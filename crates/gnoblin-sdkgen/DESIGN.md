@@ -217,24 +217,30 @@ records a `NEEDED` entry for `libgnoblin-{core,std,services}.so.1`: `cargo xtask
 
 ### Where a plugin's process finds the SDK
 
-A Python or TypeScript plugin imports `gnoblin` with no pip or npm step: the SDK has a home beside the session's own
-libraries, which the session's program spawn puts on the plugin's path.
+A Python, JavaScript or TypeScript plugin imports `gnoblin` with no pip or npm step and no `node_modules` beside it: the
+SDK has a home beside the session's own libraries, which the session's program spawn puts on the plugin's path
+(`gnoblin_plugin_lookup::program_environment`).
 
-| Tree                             | Python home (`PYTHONPATH`)    | Node home (`NODE_PATH`)     |
-| -------------------------------- | ----------------------------- | --------------------------- |
-| Install (`cargo xtask dist`)     | `<libdir>/gnoblin/python`     | `<libdir>/gnoblin/node`     |
-| Build tree (`cargo xtask stage`) | `target/<profile>/sdk/python` | `target/<profile>/sdk/node` |
+| Tree                             | Python home (`PYTHONPATH`)    | Node home (`NODE_OPTIONS=--import=...`) |
+| -------------------------------- | ----------------------------- | --------------------------------------- |
+| Install (`cargo xtask dist`)     | `<libdir>/gnoblin/python`     | `<libdir>/gnoblin/node`                 |
+| Build tree (`cargo xtask stage`) | `target/<profile>/sdk/python` | `target/<profile>/sdk/node`             |
 
 `<libdir>` is the directory the core library is mapped from, where the bundled plugins are found too
 (`<libdir>/gnoblin/plugins`). A build tree cannot use `target/<profile>/gnoblin/`, because Cargo writes the binary
-`gnoblin` there, so its homes are under `sdk/`.
+`gnoblin` there, so its homes are under `sdk/`. The session takes the first of the two that is there.
 
 - The Python home holds the module `gnoblin.abi3.so`, one module for every CPython from 3.11, and the stub-only package
   `gnoblin-stubs/` (`__init__.pyi`, `std.pyi`, `services.pyi`), which type checkers find on the same path (PEP 561).
-- The Node home holds the package `gnoblin/`: `package.json`, `index.js`, `index.d.ts` and
-  `gnoblin.<platform>.node`. `NODE_PATH` reaches `require` only. An ES module (`.mjs`, `.mts`, a `.ts` file with
-  `import`) resolves a bare `gnoblin` from a `node_modules` directory and never reads `NODE_PATH`, so the spawn needs
-  another way for one, such as a resolve hook registered with `node --import`.
+  The session puts the home first on the program's `PYTHONPATH`, before the user's own entries.
+- The Node home holds the package `gnoblin/`: `package.json`, `index.js`, `index.d.ts`, `gnoblin.<platform>.node` and
+  `register.mjs`. `NODE_PATH` would reach `require` only: an ES module (`.mjs`, `.mts`, a `.js` or `.ts` file with
+  `import`) resolves a bare `gnoblin` from a `node_modules` directory alone. So the session starts the program with
+  `NODE_OPTIONS=--import=file://<home>/gnoblin/register.mjs` before the user's own options. That file registers a
+  resolve hook (`module.registerHooks`, run in the plugin's own thread before its first module loads) that answers
+  `gnoblin` with the package's `index.js`, for `import` and `require` alike. `NODE_OPTIONS` reaches Node however the
+  program starts it, with `node` or from a `#!/usr/bin/env node` line. Node 24 strips the types of a `.ts` file as it
+  loads it, so a TypeScript plugin runs with no build step.
 
 `just python-sdk` and `just node-sdk` build an SDK and run `cargo xtask stage --sdks`, which assembles its home from
 what the binding tools wrote (the module Cargo wrote as `target/<profile>/deps/libgnoblin.so` with the stubs from

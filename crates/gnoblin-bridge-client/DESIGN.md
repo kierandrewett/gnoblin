@@ -76,18 +76,26 @@ of the program that comes back in a value the host sends (a property read) is se
 
 ### What the host answers when it cannot wait
 
-The host never waits on a program. Each proxy answers at once:
+The host never blocks on a program for long. Each proxy answers as follows:
 
-| Callback                                         | The host answers                                                            | Then                                                       |
-| ------------------------------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Signals, changes, claims, timers, exits, events  | `E_OK`                                                                      | the program runs it on its next dispatch                   |
-| A closure or an implemented method with a value  | The last answer the program gave for that member, or none when it gave none | the new answer is kept for the next ask                    |
-| An export run by a `call` bind or `gnoblinctl`   | Nothing yet                                                                 | the answer goes back when it comes, or `timeout` after 2 s |
-| An export run by a native plugin's `export_call` | an error: the call is synchronous                                           |                                                            |
+| Callback                                         | The host answers                                                              | Then                                                       |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Signals, changes, claims, timers, exits, events  | `E_OK`                                                                        | the program runs it on its next dispatch                   |
+| A closure or an implemented method with a value  | The program's answer to this ask, waited for up to 250 ms                     | a late answer is `E_BUSY`, and counts as a missed deadline |
+| An export run by a `call` bind or `gnoblinctl`   | Nothing yet                                                                   | the answer goes back when it comes, or `timeout` after 2 s |
+| An export run by a native plugin's `export_call` | an error: the call is synchronous                                             |                                                            |
 
-So a layout a program implements places windows with its last answer, and a key binding a program implements always
-takes the press. A computed binding in a program is not tracked (`track` is refused): it is asked again only when the
-host asks.
+While the host waits for an answer it handles everything else the program sends, its calls into the session above
+all, so a method that reads the session before it answers works as it does in a native plugin. An ask made while the
+host handles a message of the same program (the program's own call runs its own callback) cannot be answered before
+that call's reply, so it is answered at once with the program's last answer for that member, or none.
+
+A late answer is `E_BUSY` with the words "the program plugin did not answer within 250 ms". The library treats it as
+an implementation that has no answer yet: std's layout pass keeps the windows where they are and computes the
+workspace again on its next turn, so a layout a program implements places a new window with its own answer, never
+with an answer computed for the windows before. Three missed deadlines within 30 s, of exports and implemented
+methods together, stop the program as hung, as an export's do. A computed binding in a program is not tracked
+(`track` is refused): it is asked again only when the host asks.
 
 ### Refused for programs
 

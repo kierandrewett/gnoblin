@@ -413,6 +413,12 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 .st
                 .borrow_mut()
                 .apply_placements(&run.tiled, &placements, &plan.cx.area),
+            Err(fail) if fail.code == gnoblin_core_abi::E_BUSY => {
+                // The layout has no answer yet (a program plugin's, which the host waits a bounded time for): the windows stay
+                // where they are, and the workspace computes again on the next turn, as it does when the layout's options change.
+                std.st.borrow_mut().invalidate_workspace(workspace);
+                schedule(std);
+            }
             Err(fail) => {
                 std.st.borrow_mut().compute_failed = Some(fail.message.clone());
                 // A transition that is committing answers the failure to the plugin that asked for it (`transaction::commit`), so it is

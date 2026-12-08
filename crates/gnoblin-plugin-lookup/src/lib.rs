@@ -14,9 +14,9 @@
 //! In a directory, the plugin `window-menu` is `libwindow_menu.so` (as Cargo builds it) or `window-menu.so`: `-` and `_` are
 //! one ([`file_names`]). A program plugin is `window-menu.py`, `.js`, `.mjs`, `.ts` or `.mts`, a `window-menu/` directory with a
 //! `__main__.py`, a `pyproject.toml` or a `package.json`, or a `window-menu` file with a `#!` line or an execute bit (a compiled
-//! program); [`FoundPlugin::kind`] says which,
-//! and [`program_command`] how it starts. Two of them in one directory are an error that names both. A user or installed plugin with
-//! a bundled plugin's name replaces the bundled one, and [`FoundPlugin::replaces`] says which file it replaced.
+//! program); [`FoundPlugin::kind`] says which, [`program_command`] how it starts and [`program_environment`] the variables that
+//! find the language SDKs. Two of them in one directory are an error that names both. A user or installed plugin with a bundled
+//! plugin's name replaces the bundled one, and [`FoundPlugin::replaces`] says which file it replaced.
 //!
 //! ```no_run
 //! use gnoblin_plugin_lookup::{Environment, find};
@@ -35,5 +35,5 @@ mod find;
 pub use environment::{CONFIG_FILE_NAME, CONFIG_VARIABLE, Environment, PLUGINS_DIRECTORY};
 pub use find::{
     FoundPlugin, LookupError, PluginKind, ProgramCommand, Source, file_names, find, find_in, kind_of, program_command,
-    search_dirs,
+    program_environment, search_dirs,
 };

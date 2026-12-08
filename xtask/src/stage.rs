@@ -242,6 +242,9 @@ const PYTHON_STUB_PACKAGE: &str = "gnoblin-stubs";
 const NODE_BUILT_DIR: &str = "node-addon";
 /// The package manifest of the Node SDK, staged with the addon.
 const NODE_PACKAGE_JSON: &str = "crates/gnoblin-node/package.json";
+/// The resolve hook Node imports before every JavaScript or TypeScript plugin (the session's `NODE_OPTIONS=--import=...`), so that
+/// a bare `gnoblin` names the package in an ES module too; staged with the addon.
+const NODE_REGISTER: &str = "crates/gnoblin-node/register.mjs";
 
 /// Refuses a module that records a NEEDED entry for a Gnoblin library: the SDKs reach the session over the bridge (the `program`
 /// feature), so a module that links a library was built without it and could not load in a plugin's process.
@@ -295,7 +298,8 @@ fn files_ending(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, String> {
 /// ```text
 /// sdk/python/gnoblin.abi3.so                       PYTHONPATH=sdk/python: `import gnoblin`
 /// sdk/python/gnoblin-stubs/{__init__,std,services}.pyi
-/// sdk/node/gnoblin/{package.json,index.js,index.d.ts,gnoblin.<platform>.node}   NODE_PATH=sdk/node: `require("gnoblin")`
+/// sdk/node/gnoblin/{package.json,index.js,index.d.ts,gnoblin.<platform>.node}
+/// sdk/node/gnoblin/register.mjs                    NODE_OPTIONS=--import=<it>: `import "gnoblin"` and `require("gnoblin")`
 /// ```
 fn stage_sdks(dir: &Path, repo: &Path) -> Result<Vec<String>, String> {
     let mut staged = Vec::new();
@@ -345,14 +349,15 @@ fn stage_sdks(dir: &Path, repo: &Path) -> Result<Vec<String>, String> {
         let home = package.join("gnoblin");
         fresh_dir(&home)?;
         copy(&repo.join(NODE_PACKAGE_JSON), &home.join("package.json"))?;
+        copy(&repo.join(NODE_REGISTER), &home.join("register.mjs"))?;
         for file in ["index.js", "index.d.ts"] {
             copy(&addon_dir.join(file), &home.join(file))?;
         }
         copy(addon, &home.join(addon.file_name().unwrap_or_default()))?;
         staged.push(format!(
-            "{}: the Node SDK (the package `gnoblin`); NODE_PATH={} requires it",
+            "{}: the Node SDK (the package `gnoblin`); NODE_OPTIONS=--import={} imports it",
             home.display(),
-            package.display()
+            home.join("register.mjs").display()
         ));
     }
     Ok(staged)
@@ -633,6 +638,7 @@ mod tests {
         std::fs::write(addon.join("index.d.ts"), "export {};\n").unwrap();
         std::fs::create_dir_all(repo.join("crates/gnoblin-node")).unwrap();
         std::fs::write(repo.join(NODE_PACKAGE_JSON), "{\"name\": \"gnoblin\"}\n").unwrap();
+        std::fs::write(repo.join(NODE_REGISTER), "export {};\n").unwrap();
 
         // A file of an earlier stage that this build no longer has is gone after the next.
         std::fs::create_dir_all(dir.join("sdk/python")).unwrap();
@@ -647,6 +653,7 @@ mod tests {
             "sdk/node/gnoblin/index.js",
             "sdk/node/gnoblin/index.d.ts",
             "sdk/node/gnoblin/gnoblin.linux-x64-gnu.node",
+            "sdk/node/gnoblin/register.mjs",
         ] {
             assert!(dir.join(file).is_file(), "{file} is staged");
         }

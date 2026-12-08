@@ -3,13 +3,15 @@
 //!
 //! The reader cuts what arrives into messages, keeps them in the inbox and wakes the host thread. The writer sends what the host
 //! thread queues, in order; more than [`OUTBOX_LIMIT`] bytes waiting means the program stopped reading, and the link says so
-//! ([`Link::overflowed`]) instead of growing.
+//! ([`Link::overflowed`]) instead of growing. The host thread may also wait a bounded time for what arrives
+//! ([`Link::wait_incoming`]), which an ask of an implemented method does.
 
 use std::collections::VecDeque;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Instant;
 
 use gnoblin_bridge_client::wire::{Frames, Message};
 use rustix::net::{AddressFamily, Shutdown, SocketFlags, SocketType};
@@ -31,7 +33,14 @@ pub(crate) struct Link {
     outbox: Mutex<Option<Sender<Vec<u8>>>>,
     queued: Arc<AtomicUsize>,
     overflowed: AtomicBool,
-    inbox: Arc<Mutex<VecDeque<Incoming>>>,
+    inbox: Arc<Inbox>,
+}
+
+/// What the reader kept, and the signal that it kept something.
+#[derive(Default)]
+struct Inbox {
+    items: Mutex<VecDeque<Incoming>>,
+    arrived: Condvar,
 }
 
 impl Link {
@@ -47,7 +56,7 @@ impl Link {
         let socket = Arc::new(ours);
         let (sender, frames) = mpsc::channel::<Vec<u8>>();
         let queued = Arc::new(AtomicUsize::new(0));
-        let inbox = Arc::new(Mutex::new(VecDeque::new()));
+        let inbox = Arc::new(Inbox::default());
         {
             let socket = Arc::clone(&socket);
             let inbox = Arc::clone(&inbox);
@@ -102,10 +111,36 @@ impl Link {
     /// Everything the reader kept since the last call, oldest first.
     pub(crate) fn take_incoming(&self) -> Vec<Incoming> {
         self.inbox
+            .items
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .drain(..)
             .collect()
+    }
+
+    /// Everything the reader kept, waiting until it kept something or `until` passed (then nothing).
+    pub(crate) fn wait_incoming(&self, until: Instant) -> Vec<Incoming> {
+        let mut items = self.inbox.items.lock().unwrap_or_else(PoisonError::into_inner);
+        while items.is_empty() {
+            let Some(left) = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) else {
+                return Vec::new();
+            };
+            items = self
+                .inbox
+                .arrived
+                .wait_timeout(items, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        items.drain(..).collect()
+    }
+
+    /// Puts `incoming` back before what waits, in order, for the next [`take_incoming`](Self::take_incoming).
+    pub(crate) fn put_back(&self, incoming: Vec<Incoming>) {
+        let mut items = self.inbox.items.lock().unwrap_or_else(PoisonError::into_inner);
+        for item in incoming.into_iter().rev() {
+            items.push_front(item);
+        }
     }
 }
 
@@ -115,12 +150,13 @@ impl Drop for Link {
     }
 }
 
-fn keep(inbox: &Mutex<VecDeque<Incoming>>, incoming: Incoming) {
-    inbox.lock().unwrap_or_else(PoisonError::into_inner).push_back(incoming);
+fn keep(inbox: &Inbox, incoming: Incoming) {
+    inbox.items.lock().unwrap_or_else(PoisonError::into_inner).push_back(incoming);
+    inbox.arrived.notify_all();
 }
 
 /// Reads until the program closes its end: each whole message goes to the inbox, then `wake` runs.
-fn read_loop(socket: &OwnedFd, inbox: &Mutex<VecDeque<Incoming>>, wake: fn()) {
+fn read_loop(socket: &OwnedFd, inbox: &Inbox, wake: fn()) {
     let mut frames = Frames::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
