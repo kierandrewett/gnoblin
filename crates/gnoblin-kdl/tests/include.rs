@@ -1015,3 +1015,45 @@ fn a_glob_whose_directory_is_a_symlink_watches_that_directory_and_not_as_a_file(
     assert!(!watch.files.contains(&root.join("profiles/home")), "{:?}", watch.files);
     assert!(watch.concerns(&root.join("profiles/home/10-a.kdl")));
 }
+
+/// A directory on the way only (the home directory above `.config`, the runtime directory above a session's directory) is in the set
+/// so that its own removal or move is seen; what is made or written in it is no business of the document. The directory of a file,
+/// where a missing file or directory will appear, a symlink's holder and a glob's directories hold what is read.
+#[test]
+fn only_the_directories_that_hold_what_is_read_need_their_entries_watched() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "include \"conf.d/*.kdl\"\ninclude \"profiles/home/extra.kdl\"\ninclude \"later/dir/x.kdl\" optional=#true\n",
+    );
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    home.write("profiles/home/extra.kdl", "b 1\n");
+    let loaded = home.load();
+    let watch = &loaded.watch;
+    let root = home
+        .path("config.kdl")
+        .parent()
+        .expect("the directory of config.kdl")
+        .to_path_buf();
+    let above = root.parent().expect("a directory above").to_path_buf();
+    for holds in [&root, &root.join("conf.d"), &root.join("profiles/home")] {
+        assert!(
+            watch.directories.contains(holds),
+            "{holds:?} is watched: {:?}",
+            watch.directories
+        );
+        assert!(watch.needs_entries(holds), "{holds:?} holds what is read");
+    }
+    for way in [root.join("profiles"), above] {
+        assert!(
+            watch.directories.contains(&way),
+            "{way:?} is watched: {:?}",
+            watch.directories
+        );
+        assert!(!watch.needs_entries(&way), "{way:?} is only on the way");
+    }
+    assert!(
+        !watch.directories.contains(&root.join("later")),
+        "a directory that does not exist is not watched: the nearest one that does is"
+    );
+}

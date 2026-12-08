@@ -79,8 +79,10 @@ zeroize.workspace = true
 gnoblin-config = { path = "../gnoblin-config" }
 # The files `config.kdl` includes, and the set of them a live reload watches.
 gnoblin-kdl = { path = "../gnoblin-kdl" }
-# The file watcher behind live reload of `config.kdl`: inotify on Linux.
-notify.workspace = true
+# The process's one file watcher thread and its directory watches (`dirwatch`), which the configuration watch is an entry on beside
+# the plugins' file watches; the process table that starts every program a plugin starts (the children test starts one the way the
+# launcher does and reads what it inherited).
+gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 # The backend selection's error type.
 thiserror.workspace = true
 # `[tag]` log lines, the same crate the Wayland engine logs through.
@@ -99,9 +101,6 @@ gnoblin-std-wm = { path = "../gnoblin-std-wm" }
 gnoblin-dialog-api = { path = "../gnoblin-dialog-api", features = ["testing"] }
 # Reads back what the compositor logs, so a test proves a typed passphrase reaches no log line.
 gnoblin-log = { path = "../gnoblin-log", features = ["capture"] }
-# The plugin host's process table, which starts every program a plugin starts: the children test starts one the way the
-# launcher does and reads what it inherited.
-gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 # A real client for the real Wayland socket: the end-to-end tests drive the
 # session the way another process would.
 wayland-client.workspace = true

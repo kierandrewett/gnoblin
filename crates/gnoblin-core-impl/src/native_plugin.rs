@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gnoblin_client::wire::PluginRow;
 use gnoblin_compositor::inproc_plugin::{
@@ -36,9 +36,10 @@ use gnoblin_compositor::inproc_plugin::{
 };
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_kdl::{PluginEntry, PluginSet};
+use gnoblin_plugin_host::dirwatch::{Listener, Notice, Scope, Subscription, WatchHandle};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadTrigger};
 use gnoblin_plugin_host::supervisor::SystemClock;
-use gnoblin_plugin_host::watch::ConfigWatcher;
+use gnoblin_plugin_host::watch::{RequestWatch, WatchError};
 use gnoblin_plugin_lookup::PluginKind;
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
@@ -58,8 +59,6 @@ const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DE
 
 /// The directories a program plugin that is a directory is not watched in: what a build, a package manager, Python and Git write.
 const NOT_WATCHED: &[&str] = &["__pycache__", ".venv", "node_modules", ".git", "target"];
-/// How long a watcher thread waits for a change before it looks at whether it should end.
-const WATCH_TURN: Duration = Duration::from_millis(200);
 
 /// The spec the compositor runs on the plugin host thread.
 pub(crate) fn spec() -> InProcPluginSpec {
@@ -139,21 +138,22 @@ impl TreeLinkProvider for OneLink {
     }
 }
 
-/// A thread that turns a change of some files into a request on `controller`, until it is dropped.
+/// What watches the files of a plugin and turns a change into a request on its `controller`, until it is dropped. It is no thread:
+/// it is an entry on the process's one file watcher thread (`gnoblin-watch`, [`gnoblin_plugin_host::dirwatch`]), which makes the
+/// request. Dropping it ends the watch, and no request is made once the drop returns.
 ///
-/// A file whose directory does not exist yet (a first session has no `~/.config/gnoblin`) is not an error: the thread watches the
-/// nearest directory on the way that exists, follows the path down as each directory appears, and watches the files from then on. A
-/// file that is already there when its directory appears is a change.
+/// A file whose directory does not exist yet (a first session has no `~/.config/gnoblin`) is not an error: the watch follows the
+/// nearest directory on the way that exists, follows the path down as each directory appears ([`Arrival`]), and watches the files
+/// from then on. A file that is already there when its directory appears is a change.
 struct Watching {
-    ended: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    _held: Box<dyn Send>,
 }
 
 impl Watching {
     fn start(what: &str, files: &[PathBuf], controller: ReloadController) -> Option<Watching> {
-        let ready = match missing_dir(files) {
-            None => match ModuleWatch::new(files, DEBOUNCE) {
-                Ok(watch) => Some(watch),
+        let held: Box<dyn Send> = match missing_dir(files) {
+            None => match ModuleWatch::new(files, DEBOUNCE, controller) {
+                Ok(watch) => Box::new(watch),
                 Err(error) => {
                     log::error!("cannot watch {what}: {error}");
                     return None;
@@ -161,39 +161,21 @@ impl Watching {
             },
             Some(dir) => {
                 log::info!("{what} is watched from when {} exists", dir.display());
-                None
+                let (name, files) = (what.to_owned(), files.to_vec());
+                match Subscription::new(|handle| Arrival::new(name, files, controller, handle)) {
+                    Ok(subscription) => {
+                        // The first look at the path is the watcher thread's, once the subscription is there.
+                        subscription.rescan();
+                        Box::new(subscription)
+                    }
+                    Err(error) => {
+                        log::error!("cannot start the watcher for {what}: {error}");
+                        return None;
+                    }
+                }
             }
         };
-        let ended = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&ended);
-        let what_owned = what.to_owned();
-        let files = files.to_vec();
-        let thread = std::thread::Builder::new()
-            .name("gnoblin-plugin-watch".to_owned())
-            .spawn(move || {
-                let watch = match ready {
-                    Some(watch) => watch,
-                    None => {
-                        let Some(watch) = arrive(&what_owned, &files, &flag) else {
-                            return;
-                        };
-                        let there: Vec<PathBuf> = files.iter().filter(|file| file.exists()).cloned().collect();
-                        if !there.is_empty() {
-                            controller.request(ReloadTrigger::Files(there));
-                        }
-                        watch
-                    }
-                };
-                while !flag.load(Ordering::Acquire) {
-                    watch.forward_to(&controller, WATCH_TURN);
-                }
-            })
-            .map_err(|error| log::error!("cannot start the watcher thread for {what}: {error}"))
-            .ok()?;
-        Some(Watching {
-            ended,
-            thread: Some(thread),
-        })
+        Some(Watching { _held: held })
     }
 
     /// Watches the directory `dir` and every directory under it but [`NOT_WATCHED`]: a program plugin that is a directory reloads
@@ -208,31 +190,17 @@ impl Watching {
                     .any(|part| NOT_WATCHED.iter().any(|skip| part.as_os_str() == *skip))
             })
         };
-        let mut watcher = ConfigWatcher::new(&root, DEBOUNCE, relevant)
-            .map_err(|error| log::error!("cannot watch {what}: {error}"))
-            .ok()?;
-        if let Err(error) = watcher.watch_tree(NOT_WATCHED) {
+        let watch = RequestWatch::new(&root, DEBOUNCE, relevant, move |request, dirs| {
+            // A directory made since is watched from now on.
+            let _ = dirs.watch_tree(NOT_WATCHED);
+            controller.request(ReloadTrigger::Files(request.paths));
+        })
+        .map_err(|error| log::error!("cannot watch {what}: {error}"))
+        .ok()?;
+        if let Err(error) = watch.directories().watch_tree(NOT_WATCHED) {
             log::warn!("part of {what} is not watched: {error}");
         }
-        let ended = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&ended);
-        let thread = std::thread::Builder::new()
-            .name("gnoblin-plugin-watch".to_owned())
-            .spawn(move || {
-                while !flag.load(Ordering::Acquire) {
-                    if let Some(request) = watcher.next_request(WATCH_TURN) {
-                        // A directory made since is watched from now on.
-                        let _ = watcher.watch_tree(NOT_WATCHED);
-                        controller.request(ReloadTrigger::Files(request.paths));
-                    }
-                }
-            })
-            .map_err(|error| log::error!("cannot start the watcher thread for {what}: {error}"))
-            .ok()?;
-        Some(Watching {
-            ended,
-            thread: Some(thread),
-        })
+        Some(Watching { _held: Box::new(watch) })
     }
 }
 
@@ -245,48 +213,117 @@ fn missing_dir(files: &[PathBuf]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Waits, watching the nearest directory that exists, until every directory of `files` exists, and returns the watch of the files;
-/// `None` when `ended` is set first or a watch cannot be made (logged).
-fn arrive(what: &str, files: &[PathBuf], ended: &AtomicBool) -> Option<ModuleWatch> {
-    loop {
-        let Some(dir) = missing_dir(files) else {
-            return ModuleWatch::new(files, DEBOUNCE)
-                .map_err(|error| log::error!("cannot watch {what}: {error}"))
-                .ok();
-        };
-        let nearest = |dir: &Path| dir.ancestors().find(|up| up.is_dir()).map(Path::to_path_buf);
-        let Some(ancestor) = nearest(&dir) else {
-            log::error!(
-                "cannot watch {what}: no directory on the way to {} exists",
-                dir.display()
-            );
-            return None;
-        };
-        let resolved = std::fs::canonicalize(&ancestor).unwrap_or_else(|_| ancestor.clone());
-        let below = dir.strip_prefix(&ancestor).map(Path::to_path_buf).unwrap_or_default();
-        let target = resolved.join(below);
-        let watcher = match ConfigWatcher::new(&ancestor, DEBOUNCE, move |path| target.starts_with(path)) {
-            Ok(watcher) => watcher,
+/// The nearest directory on the way to `dir` that exists, `dir` itself included.
+fn nearest(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|up| up.is_dir())
+}
+
+/// Waits for the directories of some files to exist, watching the nearest directory on the way that does, and then watches the
+/// files. It runs on the watcher thread, as the listener of its own subscription.
+struct Arrival {
+    what: String,
+    files: Vec<PathBuf>,
+    controller: ReloadController,
+    handle: WatchHandle,
+    /// The directory watched now: the nearest on the way, canonical.
+    watching: Option<PathBuf>,
+    /// The first missing directory as the watch names it: the canonical nearest directory and what lies below it.
+    target: PathBuf,
+    /// The watch of the files, once every directory of them exists.
+    arrived: Option<ModuleWatch>,
+}
+
+impl Arrival {
+    fn new(what: String, files: Vec<PathBuf>, controller: ReloadController, handle: WatchHandle) -> Self {
+        Self {
+            what,
+            files,
+            controller,
+            handle,
+            watching: None,
+            target: PathBuf::new(),
+            arrived: None,
+        }
+    }
+
+    /// Follows the path down: watches the nearest directory on the way that exists, and again when a directory has been made, until
+    /// every directory of the files exists.
+    fn advance(&mut self) {
+        loop {
+            let Some(dir) = missing_dir(&self.files) else {
+                self.arrive();
+                return;
+            };
+            let Some(ancestor) = nearest(&dir).map(Path::to_path_buf) else {
+                log::error!(
+                    "cannot watch {}: no directory on the way to {} exists",
+                    self.what,
+                    dir.display()
+                );
+                self.stop();
+                return;
+            };
+            let resolved = std::fs::canonicalize(&ancestor).unwrap_or_else(|_| ancestor.clone());
+            let below = dir.strip_prefix(&ancestor).map(Path::to_path_buf).unwrap_or_default();
+            self.target = resolved.join(below);
+            if self.watching.as_ref() != Some(&resolved) {
+                if let Err(error) = self.handle.watch(&resolved, Scope::Entries) {
+                    let error = WatchError::Watch {
+                        path: resolved,
+                        source: error,
+                    };
+                    log::error!("cannot watch {}: {error}", self.what);
+                    self.stop();
+                    return;
+                }
+                if let Some(above) = self.watching.replace(resolved) {
+                    self.handle.unwatch(&above);
+                }
+            }
+            // Looked at after the watch is armed, so a directory made in between is not missed.
+            if nearest(&dir) == Some(ancestor.as_path()) {
+                return;
+            }
+        }
+    }
+
+    /// Every directory exists: the files are watched from now on, and any that is there already is a change.
+    fn arrive(&mut self) {
+        match ModuleWatch::new(&self.files, DEBOUNCE, self.controller.clone()) {
+            Ok(watch) => {
+                self.arrived = Some(watch);
+                self.stop();
+                let there: Vec<PathBuf> = self.files.iter().filter(|file| file.exists()).cloned().collect();
+                if !there.is_empty() {
+                    self.controller.request(ReloadTrigger::Files(there));
+                }
+            }
             Err(error) => {
-                log::error!("cannot watch {what}: {error}");
-                return None;
+                log::error!("cannot watch {}: {error}", self.what);
+                self.stop();
             }
-        };
-        // Looked at after the watch is armed, so a directory made in between is not missed.
-        while nearest(&dir).as_ref() == Some(&ancestor) {
-            if ended.load(Ordering::Acquire) {
-                return None;
-            }
-            watcher.next_request(WATCH_TURN);
+        }
+    }
+
+    /// Stops following the path.
+    fn stop(&mut self) {
+        if let Some(above) = self.watching.take() {
+            self.handle.unwatch(&above);
         }
     }
 }
 
-impl Drop for Watching {
-    fn drop(&mut self) {
-        self.ended.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+impl Listener for Arrival {
+    fn notice(&mut self, notice: Notice, _now: Instant) {
+        if self.arrived.is_some() {
+            return;
+        }
+        let on_the_way = match &notice {
+            Notice::Changed(path) => self.target.starts_with(path),
+            Notice::Rescan => true,
+        };
+        if on_the_way {
+            self.advance();
         }
     }
 }

@@ -14,18 +14,20 @@
 //! is. Any relevant file in a watched directory triggers a reload, named or not: a new file can change what a build makes,
 //! and a file that failed to build is not in any list until it is fixed.
 //!
-//! A watcher error, and the kernel's queue overflow, mean events may have been lost. Both surface as a
-//! request with no paths, which reloads, because "possibly changed" must not be "unchanged".
+//! The watches are on the process's one watcher thread ([`crate::dirwatch`]), which reads the events and runs each watcher's
+//! debounce: a watcher is a table entry, not a thread. A watcher error, and the kernel's queue overflow, mean events may have been
+//! lost. Both surface as a request with no paths, which reloads, because "possibly changed" must not be "unchanged".
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use thiserror::Error;
+
+use crate::dirwatch::{Listener, Notice, Scope, Subscription, WatchHandle};
 
 /// A debounced request to reload the plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -52,42 +54,236 @@ pub enum WatchError {
         /// The directory that could not be watched.
         path: PathBuf,
         /// The watcher's error.
-        source: notify::Error,
+        source: std::io::Error,
     },
     /// The operating system's watcher could not be created.
     #[error("cannot start the file watcher: {0}")]
-    Start(#[source] notify::Error),
-}
-
-/// What the notify thread sends the reload loop.
-#[derive(Debug)]
-enum WatchMessage {
-    /// Module files that changed.
-    Changed(Vec<PathBuf>),
-    /// Events may have been lost.
-    Rescan,
+    Start(#[source] std::io::Error),
 }
 
 /// Whether a changed path can change the plugin: the caller's test, applied after the editor-junk filter.
 pub type Relevant = Box<dyn Fn(&Path) -> bool + Send + 'static>;
 
-/// A debouncing watcher over a plugin's directory and the directories of its imported modules.
-pub struct ConfigWatcher {
-    watcher: RecommendedWatcher,
-    events: Receiver<WatchMessage>,
+/// What a debounced watch does with each request. It runs on the watcher thread, so it must not block; it may place the
+/// watches again through the [`Directories`] it is given.
+type Handler = Box<dyn FnMut(ReloadRequest, &Directories) + Send>;
+
+/// The directories a watch follows: its root and the directories the caller adds, kept in step with what the caller names.
+#[derive(Clone)]
+pub struct Directories {
+    handle: WatchHandle,
     root: PathBuf,
-    /// The directories currently watched.
-    dirs: BTreeSet<PathBuf>,
+}
+
+impl std::fmt::Debug for Directories {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Directories")
+            .field("root", &self.root)
+            .field("dirs", &self.watched_dirs())
+            .finish()
+    }
+}
+
+impl Directories {
+    /// The watched root directory, canonical.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The directories being watched, sorted.
+    #[must_use]
+    pub fn watched_dirs(&self) -> Vec<PathBuf> {
+        self.handle.directories()
+    }
+
+    /// Points the watch at the directories of `modules`, the module graph of the current generation,
+    /// plus the root directory. Directories that are no longer needed are released.
+    ///
+    /// Call it after every generation, so a newly imported sub-directory is observed.
+    ///
+    /// # Errors
+    ///
+    /// The first directory the operating system's watcher refused (the others are still watched).
+    pub fn watch_modules(&self, modules: &[PathBuf]) -> Result<(), WatchError> {
+        let mut wanted = BTreeSet::from([self.root.clone()]);
+        wanted.extend(
+            modules
+                .iter()
+                .filter_map(|module| module.parent())
+                .map(Path::to_path_buf),
+        );
+        self.watch_dirs(&wanted)
+    }
+
+    /// Points the watch at the root and every directory under it, but a directory whose name is in `skip` and what is under it, and
+    /// a symbolic link: how a program plugin that is a directory is watched. Directories that are gone are released.
+    ///
+    /// Call it again after every request, so a directory made since is observed.
+    ///
+    /// # Errors
+    ///
+    /// The first directory the operating system's watcher refused (the others are still watched).
+    pub fn watch_tree(&self, skip: &[&str]) -> Result<(), WatchError> {
+        let mut wanted = BTreeSet::new();
+        let mut pending = vec![self.root.clone()];
+        while let Some(dir) = pending.pop() {
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                    if is_dir && !skip.iter().any(|name| entry.file_name() == **name) {
+                        pending.push(entry.path());
+                    }
+                }
+            }
+            wanted.insert(dir);
+        }
+        self.watch_dirs(&wanted)
+    }
+
+    /// Watches exactly the directories of `wanted`. A directory the kernel stopped watching (it was removed) and is wanted
+    /// again is watched again.
+    fn watch_dirs(&self, wanted: &BTreeSet<PathBuf>) -> Result<(), WatchError> {
+        let watched: BTreeSet<PathBuf> = self.handle.directories().into_iter().collect();
+        for dir in watched.difference(wanted) {
+            self.handle.unwatch(dir);
+        }
+        let mut first_error = None;
+        for dir in wanted.difference(&watched) {
+            if let Err(error) = self.watch_dir(dir) {
+                first_error.get_or_insert(error);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    fn watch_dir(&self, dir: &Path) -> Result<(), WatchError> {
+        self.handle
+            .watch(dir, Scope::Entries)
+            .map_err(|source| WatchError::Watch {
+                path: dir.to_path_buf(),
+                source,
+            })
+    }
+}
+
+/// A debouncing watch over a plugin's directory and the directories of its imported modules, whose requests go to a function that
+/// runs on the watcher thread. Dropping it ends the watch, and no request is made once the drop returns.
+#[derive(Debug)]
+pub struct RequestWatch {
+    _subscription: Subscription,
+    dirs: Directories,
+}
+
+impl RequestWatch {
+    /// A watch over `root`, the plugin's directory, that waits `debounce` of quiet after an event before it hands `handler` a
+    /// request. A burst that never goes quiet is reported after 20 debounces. `relevant` says which changed paths can change the
+    /// plugin (editor junk is dropped before it is asked): see [`with_extensions`].
+    ///
+    /// Only `root` is watched until [`Directories::watch_modules`] or [`Directories::watch_tree`] adds more.
+    ///
+    /// # Errors
+    ///
+    /// `root` cannot be resolved, or the operating system's watcher cannot be started or pointed at it.
+    pub fn new(
+        root: &Path,
+        debounce: Duration,
+        relevant: impl Fn(&Path) -> bool + Send + 'static,
+        handler: impl FnMut(ReloadRequest, &Directories) + Send + 'static,
+    ) -> Result<Self, WatchError> {
+        let root = fs::canonicalize(root).map_err(|source| WatchError::Resolve {
+            path: root.to_path_buf(),
+            source,
+        })?;
+        let subscription = Subscription::new(|handle| Debouncer {
+            relevant: Box::new(relevant),
+            debounce,
+            max_burst: debounce.saturating_mul(20),
+            changed: BTreeSet::new(),
+            burst: None,
+            dirs: Directories {
+                handle,
+                root: root.clone(),
+            },
+            handler: Box::new(handler),
+        })
+        .map_err(WatchError::Start)?;
+        let dirs = Directories {
+            handle: subscription.handle().clone(),
+            root,
+        };
+        dirs.watch_dir(&dirs.root)?;
+        Ok(Self {
+            _subscription: subscription,
+            dirs,
+        })
+    }
+
+    /// The directories the watch follows.
+    #[must_use]
+    pub fn directories(&self) -> &Directories {
+        &self.dirs
+    }
+}
+
+/// The part of a watch that turns events into requests: it runs on the watcher thread, which asks it when it next needs to run.
+struct Debouncer {
+    relevant: Relevant,
     debounce: Duration,
     max_burst: Duration,
+    /// The paths of the burst so far.
+    changed: BTreeSet<PathBuf>,
+    /// When the burst began and when its last event came; `None` while nothing is pending.
+    burst: Option<(Instant, Instant)>,
+    dirs: Directories,
+    handler: Handler,
+}
+
+impl Listener for Debouncer {
+    fn notice(&mut self, notice: Notice, now: Instant) {
+        match notice {
+            Notice::Changed(path) => {
+                if !is_watched(&path, &*self.relevant) {
+                    return;
+                }
+                self.changed.insert(path);
+            }
+            // A rescan adds no path: an empty request is the "possibly everything" signal.
+            Notice::Rescan => {}
+        }
+        let began = self.burst.map_or(now, |(began, _)| began);
+        self.burst = Some((began, now));
+    }
+
+    /// A burst ends when `debounce` has passed since its last event, or `max_burst` since its first.
+    fn deadline(&self) -> Option<Instant> {
+        self.burst
+            .map(|(began, last)| (last + self.debounce).min(began + self.max_burst))
+    }
+
+    fn tick(&mut self, now: Instant) {
+        if self.deadline().is_none_or(|deadline| deadline > now) {
+            return;
+        }
+        self.burst = None;
+        let request = ReloadRequest {
+            paths: std::mem::take(&mut self.changed).into_iter().collect(),
+        };
+        (self.handler)(request, &self.dirs);
+    }
+}
+
+/// A debouncing watcher over a plugin's directory and the directories of its imported modules, whose requests wait in a queue
+/// for [`next_request`](Self::next_request).
+pub struct ConfigWatcher {
+    watch: RequestWatch,
+    events: Receiver<ReloadRequest>,
 }
 
 impl std::fmt::Debug for ConfigWatcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ConfigWatcher")
-            .field("root", &self.root)
-            .field("dirs", &self.dirs)
-            .field("debounce", &self.debounce)
+            .field("dirs", self.watch.directories())
             .finish_non_exhaustive()
     }
 }
@@ -111,173 +307,47 @@ impl ConfigWatcher {
         debounce: Duration,
         relevant: impl Fn(&Path) -> bool + Send + 'static,
     ) -> Result<Self, WatchError> {
-        let root = fs::canonicalize(root).map_err(|source| WatchError::Resolve {
-            path: root.to_path_buf(),
-            source,
-        })?;
         let (sender, events) = mpsc::channel();
-        let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-            let message = match result {
-                Ok(event) => match classify(&event, &relevant) {
-                    Some(message) => message,
-                    None => return,
-                },
-                // An error from the backend means events were possibly dropped.
-                Err(_) => WatchMessage::Rescan,
-            };
+        let watch = RequestWatch::new(root, debounce, relevant, move |request, _| {
             // The receiver is gone when the watcher is being dropped; nothing is left to tell.
-            let _ = sender.send(message);
-        })
-        .map_err(WatchError::Start)?;
-        let mut this = Self {
-            watcher,
-            events,
-            root,
-            dirs: BTreeSet::new(),
-            debounce,
-            max_burst: debounce.saturating_mul(20),
-        };
-        let root = this.root.clone();
-        this.watch_dir(&root)?;
-        Ok(this)
+            let _ = sender.send(request);
+        })?;
+        Ok(Self { watch, events })
     }
 
     /// The watched root directory, canonical.
     pub fn root(&self) -> &Path {
-        &self.root
+        self.watch.directories().root()
     }
 
     /// The directories being watched, sorted.
     pub fn watched_dirs(&self) -> Vec<PathBuf> {
-        self.dirs.iter().cloned().collect()
+        self.watch.directories().watched_dirs()
     }
 
-    /// Points the watcher at the directories of `modules`, the module graph of the current generation,
-    /// plus the root directory. Directories that are no longer needed are released.
-    ///
-    /// Call it after every generation, so a newly imported sub-directory is observed.
+    /// Points the watcher at the directories of `modules`: see [`Directories::watch_modules`].
     ///
     /// # Errors
     ///
     /// The first directory the operating system's watcher refused (the others are still watched).
     pub fn watch_modules(&mut self, modules: &[PathBuf]) -> Result<(), WatchError> {
-        let mut wanted = BTreeSet::from([self.root.clone()]);
-        wanted.extend(
-            modules
-                .iter()
-                .filter_map(|module| module.parent())
-                .map(Path::to_path_buf),
-        );
-        self.watch_dirs(&wanted)
+        self.watch.directories().watch_modules(modules)
     }
 
-    /// Points the watcher at the root and every directory under it, but a directory whose name is in `skip` and what is under it, and
-    /// a symbolic link: how a program plugin that is a directory is watched. Directories that are gone are released.
-    ///
-    /// Call it again after every request, so a directory made since is observed.
+    /// Points the watcher at the root and every directory under it: see [`Directories::watch_tree`].
     ///
     /// # Errors
     ///
     /// The first directory the operating system's watcher refused (the others are still watched).
     pub fn watch_tree(&mut self, skip: &[&str]) -> Result<(), WatchError> {
-        let mut wanted = BTreeSet::new();
-        let mut pending = vec![self.root.clone()];
-        while let Some(dir) = pending.pop() {
-            if let Ok(entries) = fs::read_dir(&dir) {
-                for entry in entries.flatten() {
-                    let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-                    if is_dir && !skip.iter().any(|name| entry.file_name() == **name) {
-                        pending.push(entry.path());
-                    }
-                }
-            }
-            wanted.insert(dir);
-        }
-        self.watch_dirs(&wanted)
+        self.watch.directories().watch_tree(skip)
     }
 
-    /// Watches exactly the directories of `wanted`.
-    fn watch_dirs(&mut self, wanted: &BTreeSet<PathBuf>) -> Result<(), WatchError> {
-        for dir in self.dirs.difference(wanted).cloned().collect::<Vec<_>>() {
-            // A directory that was deleted is already unwatched by the kernel; nothing to undo.
-            let _ = self.watcher.unwatch(&dir);
-            self.dirs.remove(&dir);
-        }
-        let added: Vec<PathBuf> = wanted.difference(&self.dirs).cloned().collect();
-        let mut first_error = None;
-        for dir in &added {
-            if let Err(error) = self.watch_dir(dir) {
-                first_error.get_or_insert(error);
-            }
-        }
-        first_error.map_or(Ok(()), Err)
-    }
-
-    fn watch_dir(&mut self, dir: &Path) -> Result<(), WatchError> {
-        self.watcher
-            .watch(dir, RecursiveMode::NonRecursive)
-            .map_err(|source| WatchError::Watch {
-                path: dir.to_path_buf(),
-                source,
-            })?;
-        self.dirs.insert(dir.to_path_buf());
-        Ok(())
-    }
-
-    /// Waits up to `wait` for a relevant change and returns the debounced request, or `None` when
-    /// nothing relevant happened.
-    ///
-    /// After the first event it keeps reading until `debounce` passes with no further event, so an
-    /// editor's several writes are one request. `wait` bounds only the wait for that first event.
+    /// Waits up to `wait` for a relevant change and returns the debounced request, or `None` when nothing relevant
+    /// happened. The debounce runs out on the watcher thread, so an editor's several writes are one request.
     pub fn next_request(&self, wait: Duration) -> Option<ReloadRequest> {
-        let mut changed = BTreeSet::new();
-        match self.events.recv_timeout(wait) {
-            Ok(message) => absorb(&mut changed, message),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return None,
-        }
-        let burst_end = Instant::now() + self.max_burst;
-        loop {
-            let left = burst_end.saturating_duration_since(Instant::now());
-            let quiet = self.debounce.min(left);
-            if quiet.is_zero() {
-                break;
-            }
-            match self.events.recv_timeout(quiet) {
-                Ok(message) => absorb(&mut changed, message),
-                Err(_) => break,
-            }
-        }
-        Some(ReloadRequest {
-            paths: changed.into_iter().collect(),
-        })
+        self.events.recv_timeout(wait).ok()
     }
-}
-
-/// Folds one message into the set of changed paths. A rescan adds nothing: an empty request is the
-/// "possibly everything" signal, and paths found alongside it are still reported.
-fn absorb(changed: &mut BTreeSet<PathBuf>, message: WatchMessage) {
-    match message {
-        WatchMessage::Changed(paths) => changed.extend(paths),
-        WatchMessage::Rescan => {}
-    }
-}
-
-/// The message a raw event is worth, or `None` for an event that cannot change a module.
-fn classify(event: &Event, relevant: &dyn Fn(&Path) -> bool) -> Option<WatchMessage> {
-    if event.need_rescan() {
-        return Some(WatchMessage::Rescan);
-    }
-    // Reads and opens cannot change a file; every write also arrives as a modify.
-    if matches!(event.kind, EventKind::Access(_)) {
-        return None;
-    }
-    let paths: Vec<PathBuf> = event
-        .paths
-        .iter()
-        .filter(|path| is_watched(path, relevant))
-        .cloned()
-        .collect();
-    (!paths.is_empty()).then_some(WatchMessage::Changed(paths))
 }
 
 /// Whether a changed path counts: not an editor's scratch file, and relevant to the caller.
