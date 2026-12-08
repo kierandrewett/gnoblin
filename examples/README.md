@@ -73,6 +73,11 @@ These use only `libgnoblin-core`: windows, input, programs and the session. Thei
 | [`46-native-hot-corner`](46-native-hot-corner/src/lib.rs)     | A hit test on the compositor thread: a hot corner                                           | Move the pointer to the top-left corner; read `hot-corner:` lines                                     |
 | [`47-native-frame-time`](47-native-frame-time/src/lib.rs)     | A per-frame hook that measures presented frames                                             | Read the `frame-time:` lines                                                                          |
 | [`48-native-protocol`](48-native-protocol/src/lib.rs)         | A Wayland protocol a plugin serves from its XML; events that make objects, windows as nodes | `cargo run -p gnoblin-example-native-protocol-client -- 10 2 3` (or `split 11`, `identify`, `hold 4`) |
+| [`49-program-rust`](49-program-rust/src/main.rs)              | A plugin that is a program of its own: started, served and reloaded by the compositor       | `Super+p` lines the windows up; replace the program while it runs                                     |
+
+`49-program-rust` is a binary in a workspace of its own. Build it with
+`cargo build --manifest-path examples/49-program-rust/Cargo.toml` and give its block the `path` of
+`examples/49-program-rust/target/debug/program-rust`.
 
 ## The std library
 
