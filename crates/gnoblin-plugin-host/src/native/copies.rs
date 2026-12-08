@@ -128,31 +128,46 @@ fn create_in(base: &Path) -> io::Result<Scratch> {
     sweep(&modules);
     for attempt in 0..NAME_TRIES {
         let dir = modules.join(format!("{}-{attempt}", std::process::id()));
-        match DirBuilder::new().mode(0o700).create(&dir) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
+        if let Some(scratch) = claim(dir, || {})? {
+            return Ok(scratch);
         }
-        let lock = File::open(&dir)?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            // Another start's sweep took it between our `mkdir` and our lock: it is being removed, so take the next name.
-            Err(TryLockError::WouldBlock) => continue,
-            Err(TryLockError::Error(error)) => return Err(error),
-        }
-        // A sweep that locked the directory first may also have removed it already.
-        let named = fs::symlink_metadata(&dir);
-        let held = lock.metadata()?;
-        if !named.is_ok_and(|named| named.dev() == held.dev() && named.ino() == held.ino()) {
-            continue;
-        }
-        check_private(&dir)?;
-        return Ok(Scratch { dir, _lock: lock });
     }
     Err(io::Error::other(format!(
         "no free directory name under {}",
         modules.display()
     )))
+}
+
+/// Makes `dir`, opens it and locks it. `None` when the name is lost to another start: it exists, or a sweep that found it unlocked
+/// locked it, or removed it, before this process locked it; the caller takes the next name. `after_mkdir` runs between the
+/// `mkdir` and the open, where a sweep can strike: a test puts it there.
+fn claim(dir: PathBuf, after_mkdir: impl FnOnce()) -> io::Result<Option<Scratch>> {
+    match DirBuilder::new().mode(0o700).create(&dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    after_mkdir();
+    let lock = match File::open(&dir) {
+        Ok(lock) => lock,
+        // Another start's sweep removed the directory before we opened it.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    match lock.try_lock() {
+        Ok(()) => {}
+        // Another start's sweep took it between our `mkdir` and our lock: it is being removed.
+        Err(TryLockError::WouldBlock) => return Ok(None),
+        Err(TryLockError::Error(error)) => return Err(error),
+    }
+    // A sweep that locked the directory first may also have removed it already.
+    let named = fs::symlink_metadata(&dir);
+    let held = lock.metadata()?;
+    if !named.is_ok_and(|named| named.dev() == held.dev() && named.ino() == held.ino()) {
+        return Ok(None);
+    }
+    check_private(&dir)?;
+    Ok(Some(Scratch { dir, _lock: lock }))
 }
 
 /// Removes the directories under `modules` that this user made and no process holds: their process is gone.
@@ -286,6 +301,52 @@ mod tests {
         assert!(!dead.exists(), "the directory nobody holds is removed");
         assert!(alive.dir.exists(), "the directory a process holds stays");
         assert!(fresh.dir.exists());
+    }
+
+    #[test]
+    fn a_name_a_sweep_removes_or_locks_before_we_lock_it_is_lost_and_the_next_name_is_taken() {
+        let base = tempfile::tempdir().expect("a base");
+        let modules = modules_of(base.path());
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&modules)
+            .expect("modules");
+
+        // The sweep removes the fresh directory between our `mkdir` and our open: a lost name, not an error.
+        let removed = modules.join("1-0");
+        let lost = claim(removed.clone(), || {
+            fs::remove_dir(&removed).expect("the sweep removes it")
+        })
+        .expect("no error");
+        assert!(lost.is_none());
+
+        // The sweep locks it in that window: also a lost name, and the sweep's directory is left to it.
+        let locked = modules.join("1-1");
+        let mut sweeping: Vec<File> = Vec::new();
+        let lost = claim(locked.clone(), || {
+            let dir = File::open(&locked).expect("the sweep opens it");
+            dir.try_lock().expect("the sweep locks it");
+            sweeping.push(dir);
+        })
+        .expect("no error");
+        assert!(lost.is_none());
+        assert_eq!(sweeping.len(), 1);
+        assert!(locked.exists());
+
+        // No sweep: the name is ours. A taken name is lost, not an error either.
+        let free = modules.join("1-2");
+        let ours = claim(free.clone(), || {}).expect("no error").expect("the name is ours");
+        assert_eq!(ours.dir, free);
+        assert!(claim(free, || {}).expect("no error").is_none());
+
+        // `create_in` itself goes on to a free name when its first is lost.
+        let first = modules.join(format!("{}-0", std::process::id()));
+        fs::create_dir(&first).expect("a name held by someone");
+        let _held = File::open(&first).expect("open");
+        _held.try_lock().expect("held");
+        let next = create_in(base.path()).expect("a directory under the next name");
+        assert_ne!(next.dir, first);
     }
 
     #[test]
