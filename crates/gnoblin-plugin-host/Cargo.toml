@@ -27,8 +27,9 @@ gnoblin-client = { path = "../gnoblin-client" }
 notify.workspace = true
 # Error types: each `Display` says what failed and the `source` chain is kept.
 thiserror.workspace = true
-# The effective user (the private directory module copies live in is ours), and signals to a spawned process group.
-rustix.workspace = true
+# The effective user (the private directory module copies live in is ours), `FICLONE` (a copy that is a reflink where the file
+# system has them), and signals to a spawned process group.
+rustix = { workspace = true, features = ["fs"] }
 # The options of a spawn cross the module boundary as JSON, and the build step reads cargo's artifact messages.
 serde.workspace = true
 serde_json.workspace = true
