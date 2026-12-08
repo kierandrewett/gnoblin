@@ -31,12 +31,13 @@ clippy:
 # `libgnoblin-core.so.1` link its build script makes points at nothing and every test binary that links the core stops
 # with exit 127 (the unit tests of `gnoblin` are the first). `cargo xtask stage` builds the library and its links.
 # `--all-targets` builds every example as a test harness, so the polkit service's D-Bus tests, which run the
-# `fake_polkit_helper` example as a program, have it built as one first. The Python and Node SDKs are built first: the
-# program-language session tests (`modular/program_languages.rs`) run plugins that import them.
-test: sdks
+# `fake_polkit_helper` example as a program, have it built as one first. The program-language session tests
+# (`modular/program_languages.rs`) are skipped here: they need the SDKs, which need maturin and Node 24, and the distribution
+# containers of the CI matrix have neither. `just program-languages` runs them.
+test:
     cargo xtask stage
     cargo build -p gnoblin-service-polkit --example fake_polkit_helper
-    cargo test --workspace --all-targets
+    cargo test --workspace --all-targets -- --skip program_languages::
 
 # The tests that start a private `pipewire` daemon and read the frames a stream carries: the export crate's own
 # failure-mode tests and the compositor-side capture end-to-end tests. `just test` runs them too; this recipe is the
@@ -104,12 +105,18 @@ golden-check:
 # not search), `roles`, and `abi_upgrade` (example 12: the golden plugins on the next minor, refused on another major, and the
 # dependency validation with `readelf -d`, `nm -D`, `ldd` and `/proc/PID/maps`). Then the crates whose tests drive the real core and
 # std libraries with a fake compositor: lifetimes, stale callbacks, generations, the C ABI. Add a suite here when it joins them.
-# The Python and Node SDKs are built first, for the program-language sessions, and example 52 is type-checked against them.
-modular: sdks example-typecheck
+# The program-language sessions are skipped here, as in `test`; `just program-languages` runs them.
+modular:
     cargo xtask stage
-    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_plugin --test native_plugin_failures --test native_plugin_verbs --test native_plugin_spelling --test std_providers --test plugin_prefix --test reload_session --test startup --test roles
+    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_plugin --test native_plugin_failures --test native_plugin_verbs --test native_plugin_spelling --test std_providers --test plugin_prefix --test reload_session --test startup --test roles -- --skip program_languages::
     cargo test --locked -p gnoblin-core-impl -p gnoblin-plugin-host -p gnoblin-std-impl
     cargo test --locked -p gnoblinctl
+
+# The program-language sessions (`modular/program_languages.rs`): Python, JavaScript and TypeScript plugins on the staged
+# SDKs. Builds the SDKs first (maturin and Node 24 on PATH) and type-checks example 52 against them.
+program-languages: sdks example-typecheck
+    cargo xtask stage
+    cargo test --locked -p gnoblin-bin --test modular program_languages::
 
 # One renderer, end to end: its crate's tests, then a one-minute soak of a compositor session drawing with it (windows
 # map, frames draw, the session locks and unlocks; see crates/gnoblin-bin/tests/gpu_memory_soak.rs). RENDERER is software,
