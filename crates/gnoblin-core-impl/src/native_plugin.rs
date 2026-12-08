@@ -303,7 +303,7 @@ enum PluginState {
     /// `config.kdl`, whichever comes first.
     Degraded,
     /// A program plugin's process ended without being asked to, or did not get ready: its generation retired, and it starts again after
-    /// its back-off or at the next save of `config.kdl`, whichever comes first.
+    /// its back-off, or when its file or its block in `config.kdl` changes, whichever comes first.
     Crashed,
     Failed,
     /// It asked to exit with code 0. It loads again when its block changes.
@@ -452,10 +452,20 @@ impl HostThread {
         id
     }
 
-    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded plugin
-    /// loads again now, whatever changed in its block, and its back-off starts over.
+    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded native
+    /// plugin loads again now, whatever changed in its block, and its back-off starts over. A crashed program plugin loads again early
+    /// only when its block changed: a reload that leaves the block as it was (a save that changed something else, or no edit at all)
+    /// leaves it to its back-off, so a program that crashes at start is not restarted by every save.
     fn apply(&mut self, set: &PluginSet) {
-        self.restarts.config_reloaded();
+        let waiting: Vec<PluginId> = self
+            .slots
+            .iter()
+            .filter(|slot| {
+                slot.program.is_some() && slot.state.backing_off() && set.get(&slot.entry.name) == Some(&slot.entry)
+            })
+            .map(|slot| slot.id)
+            .collect();
+        self.restarts.config_reloaded(&waiting);
         let mut old: Vec<PluginSlot> = std::mem::take(&mut self.slots);
         // A plugin no longer in the set (its block was removed) stops first, last loaded first.
         old.retain_mut(|slot| {
@@ -479,7 +489,7 @@ impl HostThread {
                     let keys_changed = slot.entry.settings != entry.settings;
                     slot.entry = entry.clone();
                     self.update(&mut slot, edited, keys_changed);
-                    if slot.state.backing_off() {
+                    if slot.state.backing_off() && !waiting.contains(&slot.id) {
                         let name = slot.entry.name.clone();
                         log::info!(
                             plugin = name.as_str(),
@@ -801,8 +811,8 @@ impl HostThread {
                         RestartVerdict::RestartIn(wait) => {
                             log::warn!(
                                 plugin = name.as_str(),
-                                "the plugin {name} crashed: {why}; it starts again in {} s, or at the next config.kdl save; the \
-                                 others run",
+                                "the plugin {name} crashed: {why}; it starts again in {} s, or when its file or its block in \
+                                 config.kdl changes; the others run",
                                 wait.as_secs()
                             );
                             slot.state = PluginState::Crashed;

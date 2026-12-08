@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use crate::near;
 use crate::support::Mapper;
 use crate::support::native_plugin::{
-    Gnoblin, Home, KEY_O, KEY_P, Launch, Typist, ctl, plugin_row, program_plugins, scene_ids, wait_plugin_state,
+    Gnoblin, Home, KEY_O, KEY_P, Launch, Typist, ctl, plugin_row, program_plugins, save_over, scene_ids,
+    wait_plugin_state,
 };
 
 /// The evdev code of `h`.
@@ -191,12 +192,34 @@ fn the_registrations_of_a_program_that_was_killed_are_gone_and_it_starts_again()
 }
 
 /// (c) A program that ends at once, every time: `crashed`, started again after 1 s and then 2 s, and `failed` at the third end within
-/// 30 s.
+/// 30 s. A save of `config.kdl` that leaves its block as it was, during a back-off, does not start it early.
 #[test]
 fn a_program_that_keeps_crashing_backs_off_and_then_fails() {
     let dir = tempfile::tempdir().expect("a directory");
     let crasher = script(dir.path(), "crasher", "exit 3");
-    let (mut session, _live) = start(&[("crasher", &crasher)], |live| block("crasher", &live[0], &[]));
+    let (mut session, live) = start(&[("crasher", &crasher)], |live| block("crasher", &live[0], &[]));
+    // During the second back-off (2 s), config.kdl is saved with the same text: the session reads it again and applies its plugin set.
+    session.wait_for("the second crash", |session| {
+        count(session, "crashed: it exited with code 3") == 2
+    });
+    let reads = count(&session, "the configuration was read again: applying its plugin set");
+    save_over(
+        &session.home().config().join("config.kdl"),
+        &block("crasher", &live[0], &[]),
+    );
+    session.wait_for("the saved config.kdl is read again", |session| {
+        count(session, "the configuration was read again: applying its plugin set") > reads
+    });
+    let reread = session
+        .log()
+        .into_iter()
+        .filter(|line| {
+            line.text
+                .contains("the configuration was read again: applying its plugin set")
+        })
+        .nth(reads)
+        .expect("the line")
+        .at;
     let row = wait_plugin_state(&mut session, "crasher", "failed");
     assert!(
         row["error"]
@@ -211,6 +234,18 @@ fn a_program_that_keeps_crashing_backs_off_and_then_fails() {
         .map(|line| line.at)
         .collect();
     assert_eq!(starts.len(), 3, "{}", session.log_text());
+    assert!(
+        starts[1] < reread && reread < starts[2],
+        "the save was read during the second back-off\n{}",
+        session.log_text()
+    );
+    assert!(
+        session
+            .find(|line| line.contains("loads again before its back-off ends"))
+            .is_none(),
+        "{}",
+        session.log_text()
+    );
     let waits = [starts[1] - starts[0], starts[2] - starts[1]];
     assert!(
         waits[0] >= Duration::from_millis(900) && waits[1] >= Duration::from_millis(1900) && waits[1] > waits[0],
