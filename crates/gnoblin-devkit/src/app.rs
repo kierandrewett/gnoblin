@@ -2443,6 +2443,7 @@ mod tests {
             generation: 0,
             error: String::new(),
             status: String::new(),
+            kind: "native".to_owned(),
         }
     }
 

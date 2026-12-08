@@ -33,6 +33,7 @@ gnoblin_log::logger!(pub(crate) log = "core");
 // modules reach them as `crate::guard`.
 use gnoblin_plugin_host::guard;
 
+mod bridge;
 pub mod budget;
 mod catalog;
 mod check_role;

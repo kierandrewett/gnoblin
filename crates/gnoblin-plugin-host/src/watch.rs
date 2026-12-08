@@ -168,7 +168,37 @@ impl ConfigWatcher {
                 .filter_map(|module| module.parent())
                 .map(Path::to_path_buf),
         );
-        for dir in self.dirs.difference(&wanted).cloned().collect::<Vec<_>>() {
+        self.watch_dirs(&wanted)
+    }
+
+    /// Points the watcher at the root and every directory under it, but a directory whose name is in `skip` and what is under it, and
+    /// a symbolic link: how a program plugin that is a directory is watched. Directories that are gone are released.
+    ///
+    /// Call it again after every request, so a directory made since is observed.
+    ///
+    /// # Errors
+    ///
+    /// The first directory the operating system's watcher refused (the others are still watched).
+    pub fn watch_tree(&mut self, skip: &[&str]) -> Result<(), WatchError> {
+        let mut wanted = BTreeSet::new();
+        let mut pending = vec![self.root.clone()];
+        while let Some(dir) = pending.pop() {
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                    if is_dir && !skip.iter().any(|name| entry.file_name() == **name) {
+                        pending.push(entry.path());
+                    }
+                }
+            }
+            wanted.insert(dir);
+        }
+        self.watch_dirs(&wanted)
+    }
+
+    /// Watches exactly the directories of `wanted`.
+    fn watch_dirs(&mut self, wanted: &BTreeSet<PathBuf>) -> Result<(), WatchError> {
+        for dir in self.dirs.difference(wanted).cloned().collect::<Vec<_>>() {
             // A directory that was deleted is already unwatched by the kernel; nothing to undo.
             let _ = self.watcher.unwatch(&dir);
             self.dirs.remove(&dir);
@@ -362,6 +392,27 @@ mod tests {
         fs::write(root.join("plugin.toml"), "x").expect("plugin.toml");
         let request = watcher.next_request(PATIENCE).expect("a request");
         assert_eq!(request.paths, vec![root.join("libplugin.so"), root.join("plugin.toml")]);
+    }
+
+    #[test]
+    fn a_tree_is_watched_below_its_root_but_not_in_the_directories_it_skips() {
+        let (_dir, root) = config_dir();
+        fs::create_dir_all(root.join("src/deep")).expect("src/deep");
+        fs::create_dir_all(root.join("target/debug")).expect("target/debug");
+        let mut watcher = watcher(&root);
+        watcher.watch_tree(&["target"]).expect("the tree is watched");
+        assert_eq!(
+            watcher.watched_dirs(),
+            vec![root.clone(), root.join("src"), root.join("src/deep")]
+        );
+        fs::write(root.join("target/debug/x.rs"), "1;\n").expect("a build's file");
+        assert_eq!(watcher.next_request(QUIET), None, "target is not watched");
+        fs::write(root.join("src/deep/x.rs"), "1;\n").expect("a source deep down");
+        let request = watcher.next_request(PATIENCE).expect("a request");
+        assert_eq!(request.paths, vec![root.join("src/deep/x.rs")]);
+        fs::create_dir(root.join("lib")).expect("a new directory");
+        watcher.watch_tree(&["target"]).expect("the tree is watched again");
+        assert!(watcher.watched_dirs().contains(&root.join("lib")));
     }
 
     #[test]

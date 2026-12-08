@@ -203,7 +203,7 @@ fn a_directory_is_a_program_only_with_a_project_in_it() {
 }
 
 #[test]
-fn a_bare_file_is_a_program_only_with_a_shebang() {
+fn a_bare_file_is_a_program_only_with_a_shebang_or_an_execute_bit() {
     let home = Home::new();
     let script = home.path("config/gnoblin/plugins/clock");
     fs::create_dir_all(script.parent().expect("a parent")).expect("the directories");
@@ -217,6 +217,18 @@ fn a_bare_file_is_a_program_only_with_a_shebang() {
         command.argv,
         vec!["/usr/bin/env".into(), "bun".into(), script.into_os_string()]
     );
+}
+
+#[test]
+fn a_compiled_program_runs_as_itself() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = Home::new();
+    let program = home.file("config/gnoblin/plugins/clock");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("an execute bit");
+    let found = find(&home.environment(), "clock", None).expect("a compiled program");
+    assert_eq!(found.kind, PluginKind::Executable);
+    let command = program_command(&found).expect("a command");
+    assert_eq!(command.argv, vec![program.into_os_string()]);
 }
 
 #[test]

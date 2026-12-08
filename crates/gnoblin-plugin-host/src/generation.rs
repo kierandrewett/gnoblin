@@ -493,6 +493,16 @@ impl<E> GenerationHost<E> {
             .count()
     }
 
+    /// The generation that owns the registration `id`, `None` once it is gone or dead: how a host that serves a plugin in another
+    /// process checks that a handle it is asked to remove is that plugin's own.
+    pub fn owner_of(&self, id: RegistrationId) -> Option<GenerationId> {
+        self.lock()
+            .registrations
+            .get(&id)
+            .filter(|registration| !registration.dead)
+            .map(|registration| registration.owner)
+    }
+
     /// How many posts of a generation are waiting.
     pub fn posts_of(&self, id: GenerationId) -> usize {
         self.lock().posts.iter().filter(|post| post.owner == id).count()

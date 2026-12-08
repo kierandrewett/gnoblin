@@ -67,6 +67,25 @@ pub(crate) fn new_context(module_path: &str, reload_count: u32) -> GnoblinCtx {
     encode(KIND_CTX, id)
 }
 
+/// Makes a staged context of the plugin `plugin`, as the loader does for a native module, owned by the calling thread: the generation a
+/// program plugin's process runs as, whose calls the bridge replays on this thread.
+pub(crate) fn new_plugin_context(
+    plugin: &gnoblin_plugin_host::generation::PluginRef,
+    module_path: &str,
+    reload_count: u32,
+) -> GnoblinCtx {
+    use gnoblin_plugin_host::generation::GenerationInfo;
+
+    let id = HOST.new_generation(GenerationInfo {
+        plugin: plugin.id,
+        plugin_name: plugin.name.clone(),
+        module_path: module_path.to_owned(),
+        state_dir: String::new(),
+        reload_count,
+    });
+    encode(KIND_CTX, id)
+}
+
 /// The plugin generation `id` belongs to; `None` once the host no longer knows the generation. Contexts the core makes for itself (the std
 /// host's, a test's) belong to plugin 0.
 pub(crate) fn plugin_of(id: u64) -> Option<gnoblin_plugin_host::generation::PluginId> {

@@ -49,7 +49,8 @@ pub enum PluginKind {
     Python,
     /// A JavaScript or TypeScript program: `<name>.js`, `.mjs`, `.ts` or `.mts`, or a directory with `package.json`.
     Node,
-    /// Any other file whose first line is a `#!` line: it runs as that line says.
+    /// Any other file whose first line is a `#!` line, which runs as that line says, or a file with no extension that may be run (a
+    /// compiled program, such as a Rust plugin built with the SDK's `program` feature).
     Executable,
 }
 
@@ -179,7 +180,8 @@ fn stems(name: &str) -> Vec<String> {
 
 /// The names a plugin called `name` may have in a plugin directory: Cargo's `lib<name>.so` (with `-` written `_`) and
 /// `<name>.so` for a native plugin; `<name>.py`, `.js`, `.mjs`, `.ts`, `.mts`, and `<name>` (a directory, or a file with a `#!`
-/// line) for a program. `-` and `_` are one: `window-menu` is `libwindow_menu.so` as Cargo builds it, and `window_menu.py`.
+/// line or an execute bit) for a program. `-` and `_` are one: `window-menu` is `libwindow_menu.so` as Cargo builds it, and
+/// `window_menu.py`.
 pub fn file_names(name: &str) -> Vec<String> {
     let underscored = name.replace('-', "_");
     let mut names = vec![
@@ -210,8 +212,14 @@ fn has_shebang(path: &Path) -> bool {
         .is_ok_and(|()| &start == b"#!")
 }
 
+/// Whether the file at `path` may be run: an execute bit is set.
+fn is_runnable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+}
+
 /// What the file or directory at `path` is as a plugin, `None` when it is not one: a directory with none of `__main__.py`,
-/// `pyproject.toml` and `package.json`, a file with no extension and no `#!` line, or nothing at all.
+/// `pyproject.toml` and `package.json`, a file with no extension, no `#!` line and no execute bit, or nothing at all.
 pub fn kind_of(path: &Path) -> Option<PluginKind> {
     if path.is_dir() {
         if path.join("__main__.py").is_file() || path.join("pyproject.toml").is_file() {
@@ -230,6 +238,7 @@ pub fn kind_of(path: &Path) -> Option<PluginKind> {
         Some(extension) if NODE_EXTENSIONS.contains(&extension) => Some(PluginKind::Node),
         Some("so") => Some(PluginKind::Native),
         _ if has_shebang(path) => Some(PluginKind::Executable),
+        None if is_runnable(path) => Some(PluginKind::Executable),
         // A library named some other way (`libplugin.so.1`) is still the loader's to judge.
         _ => Some(PluginKind::Native),
     }
@@ -245,7 +254,7 @@ pub fn find_in(dir: &Path, name: &str) -> Result<Option<(PathBuf, PluginKind)>, 
         .into_iter()
         .filter_map(|file| {
             let path = dir.join(&file);
-            // A bare name is a program only as a directory with a project in it, or a file with a `#!` line.
+            // A bare name is a program only as a directory with a project in it, or a file with a `#!` line or an execute bit.
             let kind = if Path::new(&file).extension().is_none() {
                 kind_of(&path).filter(|kind| *kind != PluginKind::Native)
             } else if path.is_file() {
