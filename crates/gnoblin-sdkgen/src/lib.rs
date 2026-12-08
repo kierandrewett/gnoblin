@@ -391,7 +391,7 @@ mod tests {
         let spec = SdkSpec::load(&root()).expect("the specification loads");
         for (path, _) in files_of(&render(&spec, None).expect("every target renders")) {
             assert!(
-                ["rust-core/", "rust-objects/", "reference/"]
+                ["rust-core/", "rust-objects/", "rust-pyo3/", "rust-napi/", "reference/"]
                     .iter()
                     .any(|prefix| path.starts_with(prefix)),
                 "{path}"

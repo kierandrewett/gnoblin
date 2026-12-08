@@ -5,6 +5,6 @@ const gnoblin = require("gnoblin");
 gnoblin.exportFunction("js-smoke::count", (_g, args) => args.length);
 
 gnoblin.main((g) => {
-  g.log(`js-smoke: running as process ${process.pid}`);
-  setTimeout(() => g.log("js-smoke: a timer of the event loop ran"), 200);
+    g.log(`js-smoke: running as process ${process.pid}`);
+    setTimeout(() => g.log("js-smoke: a timer of the event loop ran"), 200);
 });

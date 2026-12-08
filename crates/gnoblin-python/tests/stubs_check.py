@@ -13,6 +13,11 @@ import gnoblin
 
 MODULES = {"gnoblin": gnoblin, "gnoblin.std": gnoblin.std, "gnoblin.services": gnoblin.services}
 
+# What pyo3's introspection cannot describe, by module: `gnoblin.Error` is made with `create_exception!` (a class can extend
+# `Exception` only from CPython 3.12 under the stable ABI, and the module supports 3.11). For such a name the stub ends with a
+# module `__getattr__` that answers `Incomplete`, which is checked to be there.
+UNDESCRIBED = {"gnoblin": {"Error"}}
+
 
 def declared(stubs: pathlib.Path) -> dict[str, set[str]]:
     """The classes, functions and names each stub file declares, by the module it stands for (`gnoblin-stubs/std.pyi` is
@@ -51,9 +56,12 @@ def main() -> int:
             problems.append(f"{module_name}: no stub file under {stubs} (found {sorted(names)})")
             continue
         runtime = present(module)
-        for name in sorted(runtime - names[module_name]):
+        undescribed = UNDESCRIBED.get(module_name, set())
+        if undescribed and "__getattr__" not in names[module_name]:
+            problems.append(f"{module_name}: the stub has no `__getattr__` for {sorted(undescribed)}")
+        for name in sorted(runtime - names[module_name] - undescribed):
             problems.append(f"{module_name}.{name}: in the module, not in its stub")
-        for name in sorted(names[module_name] - runtime - {"Incomplete"}):
+        for name in sorted(names[module_name] - runtime - {"Incomplete", "__getattr__"}):
             if not hasattr(module, name):
                 problems.append(f"{module_name}.{name}: in the stub, not in the module")
     for problem in problems:

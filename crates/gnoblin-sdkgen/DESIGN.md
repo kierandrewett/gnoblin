@@ -28,14 +28,14 @@ never source text. `Catalog::fingerprint()` hashes everything a target reads; th
 
 ## Targets
 
-| Target       | Writes                                                                                            | Consumed by                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `rust`       | `rust-core/generated.rs`: name constants, the catalog hash, a wrapper per node class, `ErrorKind` | `build.rs` of `gnoblin-core`                                     |
-| `objects`    | `rust-objects/{model,std,services}_catalog.rs`: the static `CATALOG` of each namespace            | `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` |
-| `object-api` | `rust-objects/{model,std,services}_api.rs`: the typed Rust API of each namespace                  | `build.rs` of `gnoblin-core`, `gnoblin-std`, `gnoblin-services`  |
-| `object-pyo3` | `rust-pyo3/{model,std,services}.rs` and `module.rs`: the Python classes over the typed Rust API  | `build.rs` of `gnoblin-python`                                   |
-| `object-napi` | `rust-napi/{model,std,services}.rs`: the Node classes over the typed Rust API                    | `build.rs` of `gnoblin-node`                                     |
-| `reference`  | `reference/reference.json`: classes, members, descriptions and declarations                       | `yarn build` in `infra/site`                                     |
+| Target        | Writes                                                                                            | Consumed by                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `rust`        | `rust-core/generated.rs`: name constants, the catalog hash, a wrapper per node class, `ErrorKind` | `build.rs` of `gnoblin-core`                                     |
+| `objects`     | `rust-objects/{model,std,services}_catalog.rs`: the static `CATALOG` of each namespace            | `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` |
+| `object-api`  | `rust-objects/{model,std,services}_api.rs`: the typed Rust API of each namespace                  | `build.rs` of `gnoblin-core`, `gnoblin-std`, `gnoblin-services`  |
+| `object-pyo3` | `rust-pyo3/{model,std,services}.rs` and `module.rs`: the Python classes over the typed Rust API   | `build.rs` of `gnoblin-python`                                   |
+| `object-napi` | `rust-napi/{model,std,services}.rs`: the Node classes over the typed Rust API                     | `build.rs` of `gnoblin-node`                                     |
+| `reference`   | `reference/reference.json`: classes, members, descriptions and declarations                       | `yarn build` in `infra/site`                                     |
 
 A `build.rs` renders only its own targets, and rewrites a file only when its text changed, so a build that did not touch
 a catalog touches no file. Generated Rust is not formatted in a build; `gen-sdks` formats the copy a person reads.
@@ -132,16 +132,16 @@ binding tools: the `.pyi` stubs from pyo3's introspection (`maturin generate-stu
 
 ### What each catalog type becomes
 
-| Catalog          | Rust                       | Python                                             | Node                                                |
-| ---------------- | -------------------------- | -------------------------------------------------- | --------------------------------------------------- |
-| enum             | enum                       | enum class, members in capitals (`HORIZONTAL`)      | string enum of the catalog's values (`horizontal`)  |
-| record           | struct, a detached value   | class with read-write attributes, keyword arguments | plain object, an interface in `index.d.ts`          |
-| family           | enum over its variants     | a class per variant; a slot takes any of them       | object whose `kind` names the variant               |
-| handle, service  | struct over one reference  | class that holds the Rust value                    | class that holds the Rust value                     |
-| interface        | struct of boxed handlers   | `Layout.implement(obj)` calls the methods of `obj` | `Layout.implement(obj)` calls the methods of `obj`  |
-| callback         | closure, the root first    | callable, the root first                           | function, the root first                            |
-| `int`, `uint`    | `i64`, `u64`               | `int`                                              | `number`; a `uint` must be whole and 0 or more      |
-| `bytes`, `any`   | `Octets`, `Val`            | `bytes`; `None`, `bool`, `int`, `float`, `str`, `bytes`, `list` | `Buffer`; the same kinds in JavaScript  |
+| Catalog         | Rust                      | Python                                                          | Node                                               |
+| --------------- | ------------------------- | --------------------------------------------------------------- | -------------------------------------------------- |
+| enum            | enum                      | enum class, members in capitals (`HORIZONTAL`)                  | string enum of the catalog's values (`horizontal`) |
+| record          | struct, a detached value  | class with read-write attributes, keyword arguments             | plain object, an interface in `index.d.ts`         |
+| family          | enum over its variants    | a class per variant; a slot takes any of them                   | object whose `kind` names the variant              |
+| handle, service | struct over one reference | class that holds the Rust value                                 | class that holds the Rust value                    |
+| interface       | struct of boxed handlers  | `Layout.implement(obj)` calls the methods of `obj`              | `Layout.implement(obj)` calls the methods of `obj` |
+| callback        | closure, the root first   | callable, the root first                                        | function, the root first                           |
+| `int`, `uint`   | `i64`, `u64`              | `int`                                                           | `number`; a `uint` must be whole and 0 or more     |
+| `bytes`, `any`  | `Octets`, `Val`           | `bytes`; `None`, `bool`, `int`, `float`, `str`, `bytes`, `list` | `Buffer`; the same kinds in JavaScript             |
 
 Core classes are at the root of the module (`gnoblin.Client`), std classes in `gnoblin.std` and service classes in
 `gnoblin.services`. Names are the Rust names. Node spells members in camel case, as napi-rs does (`onNameChanged`).
@@ -256,18 +256,18 @@ Node's `client.raise()` is Python's `client.raise_()`.
 
 ### How the glue can go wrong
 
-| Failure                                                     | What happens                                                                 |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| A catalog type with no binding                              | The target fails and names the member, as `object-api` does                  |
-| One class name in two namespaces                            | napi-rs keys classes by name alone, so the later one is named with its namespace (`StdClientCollection`) |
-| A list attribute of a Python record is changed in place     | Nothing changes: a read is a new list. Assign the list                       |
-| A record read from the library is changed                   | Nothing changes, as in Rust: write it back                                   |
-| A `uint` above 2^53 in JavaScript                           | It loses precision, as any JavaScript number does                            |
-| A JavaScript exception in a callback                        | It is cleared and becomes the callback's failure, never the next call's     |
-| A call from a thread that is not the plugin thread          | pyo3 raises; napi-rs reaches the JavaScript thread only                      |
-| A handle used after its generation retired                  | `invalid_state`, as in Rust                                                  |
-| A callback that blocks                                      | The plugin stops; the session never waits for it and keeps the last answer  |
-| pyo3 cannot introspect a type                               | The stub writes it as `Incomplete`; `object-pyo3` gives every value a type it can |
+| Failure                                                 | What happens                                                                                             |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A catalog type with no binding                          | The target fails and names the member, as `object-api` does                                              |
+| One class name in two namespaces                        | napi-rs keys classes by name alone, so the later one is named with its namespace (`StdClientCollection`) |
+| A list attribute of a Python record is changed in place | Nothing changes: a read is a new list. Assign the list                                                   |
+| A record read from the library is changed               | Nothing changes, as in Rust: write it back                                                               |
+| A `uint` above 2^53 in JavaScript                       | It loses precision, as any JavaScript number does                                                        |
+| A JavaScript exception in a callback                    | It is cleared and becomes the callback's failure, never the next call's                                  |
+| A call from a thread that is not the plugin thread      | pyo3 raises; napi-rs reaches the JavaScript thread only                                                  |
+| A handle used after its generation retired              | `invalid_state`, as in Rust                                                                              |
+| A callback that blocks                                  | The plugin stops; the session never waits for it and keeps the last answer                               |
+| pyo3 cannot introspect a type                           | The stub writes it as `Incomplete`; `object-pyo3` gives every value a type it can                        |
 
 ## Ids and locks
 

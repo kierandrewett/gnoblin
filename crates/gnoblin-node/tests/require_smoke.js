@@ -13,11 +13,11 @@ assert.equal(gnoblin.std.SplitAxis.Horizontal, "horizontal");
 
 let failure;
 for (const call of [() => new gnoblin.std.Workspace("main"), () => gnoblin.main(() => {})]) {
-  assert.throws(call, (error) => {
-    assert.match(error.message, /^unavailable: not running as a plugin/);
-    failure = error.message;
-    return true;
-  });
+    assert.throws(call, (error) => {
+        assert.match(error.message, /^unavailable: not running as a plugin/);
+        failure = error.message;
+        return true;
+    });
 }
 
 console.log(`gnoblin: std.Workspace loads; a call outside a plugin fails: ${failure}`);

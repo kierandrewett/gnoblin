@@ -5,6 +5,6 @@ import * as gnoblin from "gnoblin";
 gnoblin.exportFunction("ts-smoke::count", (_g: gnoblin.Gnoblin, args: Array<unknown>) => args.length);
 
 gnoblin.main((g: gnoblin.Gnoblin) => {
-  g.log(`ts-smoke: running as process ${process.pid}`);
-  setTimeout(() => g.log("ts-smoke: a timer of the event loop ran"), 200);
+    g.log(`ts-smoke: running as process ${process.pid}`);
+    setTimeout(() => g.log("ts-smoke: a timer of the event loop ran"), 200);
 });

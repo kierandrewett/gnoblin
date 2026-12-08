@@ -652,13 +652,14 @@ mod tests {
         }
         assert!(!dir.join("sdk/python/stale.py").exists());
 
-        // A module built without the bridge records the core's SONAME, and is refused.
+        // A module built without the bridge records the core's SONAME, and is refused. `--no-as-needed`: the module uses nothing of
+        // the core, and a linker that drops unused libraries by default would leave the NEEDED entry out.
         let core = good_core(&dir).to_string_lossy().into_owned();
         cc(
             &dir.join(DEPS_DIR),
             "module.c",
             module_source,
-            &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME, &core],
+            &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME, "-Wl,--no-as-needed", &core],
         );
         let refused = stage_sdks(&dir, &repo).unwrap_err();
         assert!(refused.contains("needs libgnoblin-core.so.1"), "{refused}");
