@@ -1753,4 +1753,8 @@ abi_exports! {
     /// generation or one of the host's own. A provider kind another registrant already holds is left to it. Returns `E_OK`, or
     /// an error with the reason in `gnoblin_std_last_error`. Call it once per context; the providers live as long as `ctx`.
     StdInitFn => gnoblin_std_init = unsafe extern "C" fn(ctx: GnoblinCtx) -> i32;
+    /// `int32_t gnoblin_std_object_api(ctx, namespace, out)`: attaches the library to the generation `ctx`, as the table's `open`
+    /// does, and writes the object protocol of `namespace` to `out`, as its `object_api` does. For a host that cannot name the table's
+    /// type: the compositor's bridge, which serves std's classes to a program plugin.
+    StdObjectApiFn => gnoblin_std_object_api = unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32;
 }

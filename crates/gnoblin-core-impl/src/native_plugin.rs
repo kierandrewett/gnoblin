@@ -34,12 +34,15 @@ use gnoblin_client::wire::PluginRow;
 use gnoblin_compositor::inproc_plugin::{
     ExportAnswer, InProcContext, InProcPluginSpec, PluginControl, PluginError, PluginReports,
 };
+use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_kdl::{PluginEntry, PluginSet};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadTrigger};
 use gnoblin_plugin_host::supervisor::SystemClock;
 use gnoblin_plugin_host::watch::ConfigWatcher;
+use gnoblin_plugin_lookup::PluginKind;
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
+use crate::bridge::{Event as ProgramEvent, ProgramPlugin};
 use crate::budget::{RestartVerdict, Restarts};
 use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
 use crate::{guard, log};
@@ -53,6 +56,8 @@ const NO_DOCUMENT: u64 = 0;
 /// The quiet after the last event of a rebuild or a save before the watcher asks for a reload.
 const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DEBOUNCE;
 
+/// The directories a program plugin that is a directory is not watched in: what a build, a package manager, Python and Git write.
+const NOT_WATCHED: &[&str] = &["__pycache__", ".venv", "node_modules", ".git", "target"];
 /// How long a watcher thread waits for a change before it looks at whether it should end.
 const WATCH_TURN: Duration = Duration::from_millis(200);
 
@@ -190,6 +195,45 @@ impl Watching {
             thread: Some(thread),
         })
     }
+
+    /// Watches the directory `dir` and every directory under it but [`NOT_WATCHED`]: a program plugin that is a directory reloads
+    /// when any of its files changes.
+    fn start_tree(what: &str, dir: &Path, controller: ReloadController) -> Option<Watching> {
+        let root = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+        let inside = root.clone();
+        let relevant = move |path: &Path| {
+            path.strip_prefix(&inside).is_ok_and(|below| {
+                !below
+                    .components()
+                    .any(|part| NOT_WATCHED.iter().any(|skip| part.as_os_str() == *skip))
+            })
+        };
+        let mut watcher = ConfigWatcher::new(&root, DEBOUNCE, relevant)
+            .map_err(|error| log::error!("cannot watch {what}: {error}"))
+            .ok()?;
+        if let Err(error) = watcher.watch_tree(NOT_WATCHED) {
+            log::warn!("part of {what} is not watched: {error}");
+        }
+        let ended = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&ended);
+        let thread = std::thread::Builder::new()
+            .name("gnoblin-plugin-watch".to_owned())
+            .spawn(move || {
+                while !flag.load(Ordering::Acquire) {
+                    if let Some(request) = watcher.next_request(WATCH_TURN) {
+                        // A directory made since is watched from now on.
+                        let _ = watcher.watch_tree(NOT_WATCHED);
+                        controller.request(ReloadTrigger::Files(request.paths));
+                    }
+                }
+            })
+            .map_err(|error| log::error!("cannot start the watcher thread for {what}: {error}"))
+            .ok()?;
+        Some(Watching {
+            ended,
+            thread: Some(thread),
+        })
+    }
 }
 
 /// The first directory of `files` that does not exist.
@@ -252,10 +296,15 @@ impl Drop for Watching {
 enum PluginState {
     Disabled,
     Missing,
+    /// A program plugin's process started and has not said it is ready yet.
+    Starting,
     Running,
     /// The callback budget struck it out: its generation retired, and it loads again after its back-off or at the next save of
     /// `config.kdl`, whichever comes first.
     Degraded,
+    /// A program plugin's process ended without being asked to, or did not get ready: its generation retired, and it starts again after
+    /// its back-off, or when its file or its block in `config.kdl` changes, whichever comes first.
+    Crashed,
     Failed,
     /// It asked to exit with code 0. It loads again when its block changes.
     Stopped,
@@ -266,11 +315,18 @@ impl PluginState {
         match self {
             PluginState::Disabled => "disabled",
             PluginState::Missing => "missing",
+            PluginState::Starting => "starting",
             PluginState::Running => "running",
             PluginState::Degraded => "degraded",
+            PluginState::Crashed => "crashed",
             PluginState::Failed => "failed",
             PluginState::Stopped => "stopped",
         }
+    }
+
+    /// Whether the plugin waits for its back-off to load again.
+    fn backing_off(self) -> bool {
+        matches!(self, PluginState::Degraded | PluginState::Crashed)
     }
 }
 
@@ -283,12 +339,28 @@ struct PluginSlot {
     source: Option<&'static str>,
     /// Its file, once it was found.
     path: Option<PathBuf>,
+    /// What its file is, once it was found.
+    kind: Option<PluginKind>,
+    /// A native plugin: the library the host loads.
     plugin: Option<host::NativePlugin>,
+    /// A program plugin: the process the host starts.
+    program: Option<ProgramPlugin>,
     error: Option<String>,
     watching: Option<Watching>,
 }
 
 impl PluginSlot {
+    /// The context and the generation number that serve, of either kind.
+    fn current(&self) -> Option<(GnoblinCtx, u64)> {
+        if let Some(program) = &self.program {
+            return program.current();
+        }
+        self.plugin
+            .as_ref()
+            .and_then(|plugin| plugin.current())
+            .map(|module| (module.ctx(), module.generation()))
+    }
+
     fn row(&self) -> (PluginId, PluginRow) {
         (
             self.id,
@@ -301,17 +373,14 @@ impl PluginSlot {
                     .as_ref()
                     .map(|path| path.display().to_string())
                     .unwrap_or_default(),
-                generation: self
-                    .plugin
-                    .as_ref()
-                    .and_then(|plugin| plugin.current())
-                    .map_or(0, |module| module.generation()),
+                generation: self.current().map_or(0, |(_, generation)| generation),
                 error: self.error.clone().unwrap_or_default(),
                 status: self
                     .plugin
                     .as_ref()
                     .map(|plugin| plugin.controller().status().to_string())
                     .unwrap_or_default(),
+                kind: self.kind.map(|kind| kind.as_str().to_owned()).unwrap_or_default(),
             },
         )
     }
@@ -319,14 +388,16 @@ impl PluginSlot {
     /// Retires the running generation, if there is one, and stops watching.
     fn stop(&mut self) {
         self.watching = None;
-        if let Some(mut plugin) = self.plugin.take() {
-            let removed = plugin.stop();
-            let name = self.entry.name.as_str();
-            log::info!(
-                plugin = name,
-                "the plugin {name} stopped ({removed} registrations removed)"
-            );
+        if self.plugin.is_none() && self.program.is_none() {
+            return;
         }
+        let native = self.plugin.take().map_or(0, |mut plugin| plugin.stop());
+        let removed = native + self.program.take().map_or(0, |mut program| program.stop());
+        let name = self.entry.name.as_str();
+        log::info!(
+            plugin = name,
+            "the plugin {name} stopped ({removed} registrations removed)"
+        );
     }
 }
 
@@ -381,10 +452,20 @@ impl HostThread {
         id
     }
 
-    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded plugin
-    /// loads again now, whatever changed in its block, and its back-off starts over.
+    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded native
+    /// plugin loads again now, whatever changed in its block, and its back-off starts over. A crashed program plugin loads again early
+    /// only when its block changed: a reload that leaves the block as it was (a save that changed something else, or no edit at all)
+    /// leaves it to its back-off, so a program that crashes at start is not restarted by every save.
     fn apply(&mut self, set: &PluginSet) {
-        self.restarts.config_reloaded();
+        let waiting: Vec<PluginId> = self
+            .slots
+            .iter()
+            .filter(|slot| {
+                slot.program.is_some() && slot.state.backing_off() && set.get(&slot.entry.name) == Some(&slot.entry)
+            })
+            .map(|slot| slot.id)
+            .collect();
+        self.restarts.config_reloaded(&waiting);
         let mut old: Vec<PluginSlot> = std::mem::take(&mut self.slots);
         // A plugin no longer in the set (its block was removed) stops first, last loaded first.
         old.retain_mut(|slot| {
@@ -408,7 +489,7 @@ impl HostThread {
                     let keys_changed = slot.entry.settings != entry.settings;
                     slot.entry = entry.clone();
                     self.update(&mut slot, edited, keys_changed);
-                    if slot.state == PluginState::Degraded {
+                    if slot.state.backing_off() && !waiting.contains(&slot.id) {
                         let name = slot.entry.name.clone();
                         log::info!(
                             plugin = name.as_str(),
@@ -425,7 +506,9 @@ impl HostThread {
                         state: PluginState::Disabled,
                         source: None,
                         path: None,
+                        kind: None,
                         plugin: None,
+                        program: None,
                         error: None,
                         watching: None,
                     };
@@ -471,46 +554,49 @@ impl HostThread {
         let moved = slot.path.as_deref() != Some(found.path.as_path());
         slot.source = Some(found.source.as_str());
         slot.path = Some(found.path.clone());
-        match slot.plugin.as_mut() {
-            Some(plugin) if plugin.current().is_some() => {
-                if moved {
-                    plugin.set_path(&found.path);
-                    plugin.controller().request(host::ReloadTrigger::Config);
-                } else if keys_changed {
-                    if crate::plugin_config::changed(slot.id) {
-                        log::info!(
-                            plugin = name.as_str(),
-                            "the plugin {name} was told its keys in config.kdl changed"
-                        );
-                    } else {
-                        log::info!(
-                            plugin = name.as_str(),
-                            "the plugin {name} reloads: its keys in config.kdl changed and it has no on_config callback"
-                        );
+        // A plugin whose file changed between a library and a program starts again as the other kind.
+        if slot
+            .kind
+            .is_some_and(|kind| kind.is_program() != found.kind.is_program())
+        {
+            slot.stop();
+        }
+        slot.kind = Some(found.kind);
+        if found.kind.is_program() {
+            update_program(slot, &found.path, edited, keys_changed, moved);
+        } else {
+            match slot.plugin.as_mut() {
+                Some(plugin) if plugin.current().is_some() => {
+                    if moved {
+                        plugin.set_path(&found.path);
+                        plugin.controller().request(host::ReloadTrigger::Config);
+                    } else if keys_changed && !told(slot.id, &name) {
                         plugin.controller().request(host::ReloadTrigger::Config);
                     }
                 }
-            }
-            Some(plugin) if edited || moved => {
-                // A failed plugin whose block changed loads again.
-                plugin.set_path(&found.path);
-                start(slot);
-            }
-            Some(_) => {}
-            None => {
-                slot.plugin = Some(host::native_plugin(PluginRef::new(slot.id, name.clone()), &found.path));
-                start(slot);
+                Some(plugin) if edited || moved => {
+                    // A failed plugin whose block changed loads again.
+                    plugin.set_path(&found.path);
+                    start(slot);
+                }
+                Some(_) => {}
+                None => {
+                    slot.plugin = Some(host::native_plugin(PluginRef::new(slot.id, name.clone()), &found.path));
+                    start(slot);
+                }
             }
         }
-        // Every enabled plugin's file is watched, a bundled one's too: a rebuild, or a package update that replaces it, reloads it.
+        // Every enabled plugin's file is watched, a bundled one's too: a rebuild, or a package update that replaces it, reloads it. A
+        // program plugin that is a directory is watched with every directory under it.
         if slot.watching.is_none() || moved {
             log::info!(plugin = name.as_str(), "watching {} for a change", found.path.display());
             let controller = host::plugin_controller(slot.id);
-            slot.watching = Watching::start(
-                &found.path.display().to_string(),
-                std::slice::from_ref(&found.path),
-                controller,
-            );
+            let what = found.path.display().to_string();
+            slot.watching = if found.path.is_dir() {
+                Watching::start_tree(&what, &found.path, controller)
+            } else {
+                Watching::start(&what, std::slice::from_ref(&found.path), controller)
+            };
         }
     }
 
@@ -521,8 +607,8 @@ impl HostThread {
     /// Commits what each running generation wrote to its settings.
     fn commit_settings(&self) {
         for slot in &self.slots {
-            if let Some(module) = slot.plugin.as_ref().and_then(|plugin| plugin.current()) {
-                host::commit_document_changes(module.ctx());
+            if let Some((ctx, _)) = slot.current() {
+                host::commit_document_changes(ctx);
             }
         }
     }
@@ -531,6 +617,10 @@ impl HostThread {
     fn serve_requests(&mut self) -> bool {
         let mut changed = false;
         for slot in &mut self.slots {
+            if slot.program.is_some() {
+                changed |= serve_program_request(slot, &mut self.restarts);
+                continue;
+            }
             let Some(plugin) = slot.plugin.as_mut() else {
                 continue;
             };
@@ -659,7 +749,7 @@ impl HostThread {
             let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
                 continue;
             };
-            if slot.state != PluginState::Degraded {
+            if !slot.state.backing_off() {
                 continue;
             }
             let name = slot.entry.name.clone();
@@ -669,6 +759,80 @@ impl HostThread {
             );
             start(slot);
             changed = true;
+        }
+        changed
+    }
+
+    /// Hears what each program plugin did since the last turn: a generation that took over, a start or a reload that failed, a
+    /// program that ended. A program that ended starts again after its back-off, and the third end within 30 s is `failed`. True
+    /// when something changed.
+    fn serve_programs(&mut self) -> bool {
+        let mut changed = false;
+        for slot in &mut self.slots {
+            let Some(program) = slot.program.as_mut() else {
+                continue;
+            };
+            let name = slot.entry.name.clone();
+            let path = program.path().display().to_string();
+            for event in program.poll() {
+                changed = true;
+                match event {
+                    ProgramEvent::Started(generation) => {
+                        slot.state = PluginState::Running;
+                        slot.error = None;
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} runs from {path} (generation {generation})"
+                        );
+                    }
+                    ProgramEvent::Reloaded(generation) => {
+                        slot.error = None;
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} reloaded: generation {generation}"
+                        );
+                    }
+                    ProgramEvent::ReloadFailed(why) => {
+                        log::warn!(
+                            plugin = name.as_str(),
+                            "the plugin {name} did not reload and keeps running: {why}"
+                        );
+                        slot.error = Some(format!("the reload did not take over: {why}"));
+                    }
+                    ProgramEvent::Failed(why) => {
+                        log::error!(
+                            plugin = name.as_str(),
+                            "the plugin {name} did not start, the others run: {why}"
+                        );
+                        slot.state = PluginState::Failed;
+                        slot.error = Some(why);
+                    }
+                    ProgramEvent::Crashed(why) => match self.restarts.degraded(slot.id) {
+                        RestartVerdict::RestartIn(wait) => {
+                            log::warn!(
+                                plugin = name.as_str(),
+                                "the plugin {name} crashed: {why}; it starts again in {} s, or when its file or its block in \
+                                 config.kdl changes; the others run",
+                                wait.as_secs()
+                            );
+                            slot.state = PluginState::Crashed;
+                            slot.error = Some(format!("{why}; starting again in {} s", wait.as_secs()));
+                        }
+                        RestartVerdict::GiveUp => {
+                            log::error!(
+                                plugin = name.as_str(),
+                                "the plugin {name} crashed three times within 30 s and is not started again: {why}; edit its \
+                                 block in config.kdl, or change its file, to try again; the others run"
+                            );
+                            slot.state = PluginState::Failed;
+                            slot.error = Some(format!(
+                                "{why}; it crashed three times within 30 s and was not started again: edit its block in \
+                                 config.kdl, or change its file, to try again"
+                            ));
+                        }
+                    },
+                }
+            }
         }
         changed
     }
@@ -685,6 +849,10 @@ impl HostThread {
 /// that starts afresh (after a failure, a degradation or an exit) starts with no strikes against its callback budget.
 fn start(slot: &mut PluginSlot) {
     let name = slot.entry.name.clone();
+    if slot.program.is_some() {
+        start_program(slot);
+        return;
+    }
     let Some(plugin) = slot.plugin.as_mut() else {
         return;
     };
@@ -710,6 +878,113 @@ fn start(slot: &mut PluginSlot) {
             );
         }
     }
+}
+
+/// Starts the slot's program plugin: `starting` until it says it is ready, or `failed` when the program cannot start at all. Beside a
+/// generation that serves, this is a reload: the new one takes over once it is ready, and the old one serves until then.
+fn start_program(slot: &mut PluginSlot) {
+    let name = slot.entry.name.clone();
+    let Some(program) = slot.program.as_mut() else {
+        return;
+    };
+    let fresh = program.current().is_none();
+    if fresh {
+        crate::budget::restarted(slot.id);
+    }
+    match program.start() {
+        Ok(generation) => {
+            if fresh {
+                slot.state = PluginState::Starting;
+                slot.error = None;
+            }
+            log::info!(
+                plugin = name.as_str(),
+                "the plugin {name} starts {} (generation {generation})",
+                program.path().display()
+            );
+        }
+        Err(error) if fresh => {
+            slot.state = PluginState::Failed;
+            log::error!(
+                plugin = name.as_str(),
+                "the plugin {name} did not start, the others run: {error}"
+            );
+            slot.error = Some(error);
+        }
+        Err(error) => {
+            log::warn!(
+                plugin = name.as_str(),
+                "the plugin {name} did not reload and keeps running: {error}"
+            );
+            slot.error = Some(format!("the reload did not take over: {error}"));
+        }
+    }
+}
+
+/// A running plugin's keys in `config.kdl` changed: its `on_config` callbacks hear it, and false when it has none (it reloads instead).
+fn told(id: PluginId, name: &str) -> bool {
+    if crate::plugin_config::changed(id) {
+        log::info!(
+            plugin = name,
+            "the plugin {name} was told its keys in config.kdl changed"
+        );
+        true
+    } else {
+        log::info!(
+            plugin = name,
+            "the plugin {name} reloads: its keys in config.kdl changed and it has no on_config callback"
+        );
+        false
+    }
+}
+
+/// Brings a program plugin in line with its entry, as [`HostThread::update`] does a native one: `path` is its file or directory.
+fn update_program(slot: &mut PluginSlot, path: &Path, edited: bool, keys_changed: bool, moved: bool) {
+    let name = slot.entry.name.clone();
+    match slot.program.as_mut() {
+        Some(program) if program.current().is_some() || program.starting() => {
+            if moved {
+                program.set_path(path);
+                host::plugin_controller(slot.id).request(ReloadTrigger::Config);
+            } else if keys_changed && !told(slot.id, &name) {
+                host::plugin_controller(slot.id).request(ReloadTrigger::Config);
+            }
+        }
+        Some(program) if edited || moved => {
+            // A failed or crashed program whose block changed starts again.
+            program.set_path(path);
+            start(slot);
+        }
+        Some(_) => {}
+        None => {
+            slot.program = Some(ProgramPlugin::new(PluginRef::new(slot.id, name), path));
+            start(slot);
+        }
+    }
+}
+
+/// Serves a program plugin's reload request: its file changed, its block changed, or it asked. One that runs (or is starting)
+/// starts a new generation beside the one that serves; a crashed or failed one starts again when its file or block changed. True when
+/// something changed.
+fn serve_program_request(slot: &mut PluginSlot, restarts: &mut Restarts<SystemClock>) -> bool {
+    let Some(program) = slot.program.as_ref() else {
+        return false;
+    };
+    let live = program.current().is_some() || program.starting();
+    let Some(trigger) = host::plugin_controller(slot.id).take_request() else {
+        return false;
+    };
+    if !live && matches!(trigger, ReloadTrigger::Plugin) {
+        // A request its ended generation made before it ended: a crashed plugin waits for its back-off.
+        return false;
+    }
+    if !live {
+        restarts.cancel(slot.id);
+    }
+    let name = slot.entry.name.as_str();
+    log::info!(plugin = name, "the plugin {name} starts again: {trigger:?}");
+    start(slot);
+    true
 }
 
 /// Runs on the plugin host thread: open std, load the set, report, serve, stop.
@@ -787,6 +1062,10 @@ fn turn_until_done(
         let turn = crate::registry::dispatch_any(TURN_MS);
         plugins.commit_settings();
         let mut changed = false;
+        // What the programs sent is served by the bridge's job inside the turn; this hears which programs ended, kills the ones that
+        // ran past their grace, answers the export calls that ran out of time, and commits the generations that are ready.
+        crate::bridge::tick();
+        changed |= plugins.serve_programs();
         for (plugin, code) in host::take_exit_requests() {
             changed |= plugins.exited(plugin, code);
         }

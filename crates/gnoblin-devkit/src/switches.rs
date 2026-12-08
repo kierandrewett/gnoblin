@@ -227,6 +227,7 @@ mod tests {
             generation: u64::from(state == "running"),
             error: String::new(),
             status: String::new(),
+            kind: "native".to_owned(),
         }
     }
 

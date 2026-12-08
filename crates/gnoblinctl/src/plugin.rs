@@ -120,9 +120,12 @@ pub(crate) fn call<T: Transport>(
     Ok(0)
 }
 
-/// One plugin as the text output shows it: `NAME  STATE  SOURCE  PATH  generation N  ERROR`, the empty parts left out.
+/// One plugin as the text output shows it: `NAME  STATE  KIND  SOURCE  PATH  generation N  ERROR`, the empty parts left out.
 fn line(row: &PluginRow, width: usize) -> String {
     let mut text = format!("{:<width$}  {:<8}", row.name, row.state);
+    if !row.kind.is_empty() {
+        text.push_str(&format!("  {:<10}", row.kind));
+    }
     if !row.source.is_empty() {
         text.push_str(&format!("  {:<9}", row.source));
     }
@@ -142,6 +145,7 @@ fn row_json(row: &PluginRow) -> serde_json::Value {
     serde_json::json!({
         "name": row.name,
         "state": row.state,
+        "kind": row.kind,
         "source": row.source,
         "path": row.path,
         "generation": row.generation,
@@ -162,11 +166,26 @@ mod tests {
             source: "bundled".to_owned(),
             path: "/usr/lib64/gnoblin/plugins/libwindow_menu.so".to_owned(),
             generation: 2,
+            kind: "native".to_owned(),
             ..PluginRow::default()
         };
         assert_eq!(
             line(&running, 11),
-            "window-menu  running   bundled    /usr/lib64/gnoblin/plugins/libwindow_menu.so  generation 2"
+            "window-menu  running   native      bundled    /usr/lib64/gnoblin/plugins/libwindow_menu.so  generation 2"
+        );
+        let program = PluginRow {
+            name: "clock".to_owned(),
+            state: "crashed".to_owned(),
+            source: "installed".to_owned(),
+            path: "/usr/share/gnoblin/plugins/clock.py".to_owned(),
+            error: "it exited with code 1; starting again in 2 s".to_owned(),
+            kind: "python".to_owned(),
+            ..PluginRow::default()
+        };
+        assert_eq!(
+            line(&program, 11),
+            "clock        crashed   python      installed  /usr/share/gnoblin/plugins/clock.py  it exited with code 1; starting \
+             again in 2 s"
         );
         let off = PluginRow {
             name: "launcher".to_owned(),

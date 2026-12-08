@@ -79,9 +79,8 @@ The plugin checks its block when it loads, and logs each entry with a mistake wi
 with neither `command` nor `call`, with both, or with an unknown key. That entry is left out, and the others are bound.
 `gnoblinctl config validate` does not check the entries: read the log after you save.
 
-`shortcuts false` turns the plugin off, and then no shortcut of the block is bound. The names `enabled`, `path`,
-`command` and `isolate` belong to the plugin host at the top of the block, so a shortcut cannot have one of them as its
-name.
+`shortcuts false` turns the plugin off, and then no shortcut of the block is bound. The names `enabled` and `path`
+belong to the plugin host at the top of the block, so a shortcut cannot have one of them as its name.
 
 ## Call a plugin's function
 
@@ -169,7 +168,7 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | --------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------- |
 | `Super+1` to `Super+9`                                          | Shows the Nth declared workspace on the monitor under the pointer  | `workspace-switcher` |
 | `Super+space`                                                   | Opens the launcher                                                 | `launcher`           |
-| `Alt+Tab`, `Alt+Shift+Tab`                                      | Switches windows, most recently used first                         | `window-switcher`    |
+| `Alt+Tab`, `Alt+Shift+Tab`                                      | Switches windows, last used first                                  | `window-switcher`    |
 | `Super`, tapped on its own                                      | Opens and closes the overview                                      | `overview`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused              | `window-state`       |
 | `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window | `window-menu`        |
@@ -184,9 +183,11 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 declares them. With no `workspace-switcher` block there are no workspaces, so these keys do nothing. A key past the last
 declared workspace also does nothing. [Workspaces](/guides/workspaces) shows how to declare them.
 
-The overview also opens when the pointer rests in the top-left corner and with a four-finger pinch in on the touchpad. A
-tap of `Super` does not take `Super` from your other chords: `Super` with another key or a click is that chord as before.
-[Window switcher and overview](/guides/window-switcher) sets the keys, the corner and the pinch.
+Two more gestures open the overview: resting the pointer in the top-left corner, and a four-finger pinch in on the
+touchpad. [Window switcher and overview](/guides/window-switcher) sets the key, the corner and the pinch.
+
+A tap of `Super` does not take `Super` from your other chords: `Super` with another key or a click is that chord as
+before.
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.
@@ -285,10 +286,11 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 ```
 
 The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
-the pointer and the window under it behave as usual. Nothing fires while the session is locked. The pointer has to
-come into the region: if it is already there when the plugin starts (the pointer starts in the top-left corner), or
-stays there while the session is locked or the plugin holds a grab of the pointer, the region fires only after the
-pointer leaves and comes back.
+the pointer and the window under it behave as usual. Nothing fires while the session is locked.
+
+The pointer has to come into the region. If it is already there when the plugin starts (the pointer starts in the
+top-left corner), or stays there while the session is locked or the plugin holds a grab of the pointer, the region fires
+only after the pointer leaves and comes back.
 
 ### Touchscreen gestures
 

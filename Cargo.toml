@@ -24,6 +24,7 @@ members = [
     "crates/gnoblin-backend",
     "crates/gnoblin-backend-drm",
     "crates/gnoblin-bin",
+    "crates/gnoblin-bridge-client",
     "crates/gnoblin-capture",
     "crates/gnoblin-cli-style",
     "crates/gnoblin-client",
@@ -149,7 +150,11 @@ members = [
 # stack (eframe on winit) turns on `wayland-backend`'s `client_system` feature, and Cargo unifies features across a
 # workspace: as a member it switched every crate's `wayland-client`, the nested backend's among them, to libwayland in a
 # `--workspace` build. Outside the workspace it builds with its own feature set and leaves the session's untouched.
-exclude = ["crates/gnoblin-devkit"]
+#
+# The program plugins `examples/49-program-rust` and `crates/gnoblin-bin/tests/program-fixture` (the tests' own) are outside for the
+# same reason: they turn on the SDK's `program` feature, which serves the plugin API over the bridge instead of linking
+# `libgnoblin-core`, and as members they would switch every native plugin of a `--workspace` build to the bridge too.
+exclude = ["crates/gnoblin-devkit", "examples/49-program-rust", "crates/gnoblin-bin/tests/program-fixture"]
 
 [workspace.package]
 # Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. A release sets the released
@@ -347,8 +352,8 @@ gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
 # The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
 # depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,
-# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the crate a plugin depends
-# on).
+# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-bridge-client, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the
+# crate a plugin depends on).
 gnoblin-schema = { path = "crates/gnoblin-schema", version = "0.2.0-alpha.0" }
 gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "0.2.0-alpha.0" }
 gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "0.2.0-alpha.0" }
@@ -356,6 +361,7 @@ gnoblin-services-abi = { path = "crates/gnoblin-services-abi", version = "0.2.0-
 gnoblin-object = { path = "crates/gnoblin-object", version = "0.2.0-alpha.0" }
 gnoblin-macros = { path = "crates/gnoblin-macros", version = "0.2.0-alpha.0" }
 gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "0.2.0-alpha.0" }
+gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client", version = "0.2.0-alpha.0" }
 gnoblin-core = { path = "crates/gnoblin-core", version = "0.2.0-alpha.0" }
 gnoblin-std = { path = "crates/gnoblin-std", version = "0.2.0-alpha.0" }
 gnoblin-services = { path = "crates/gnoblin-services", version = "0.2.0-alpha.0" }

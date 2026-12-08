@@ -142,8 +142,12 @@ fn a_block_whose_plugin_is_installed_nowhere_is_missing_and_the_other_plugins_ru
 
     let row = wait_plugin_state(&mut session, "nowhere", "missing");
     let error = row["error"].as_str().expect("a missing plugin says why");
+    // Every file name the plugin could have, the programs' too, in the order they are tried.
     assert!(
-        error.starts_with("the plugin nowhere is not installed: no libnowhere.so or nowhere.so in "),
+        error.starts_with(
+            "the plugin nowhere is not installed: no libnowhere.so or nowhere.so or nowhere.py or nowhere.js or nowhere.mjs or \
+             nowhere.ts or nowhere.mts or nowhere in "
+        ),
         "{error}"
     );
     assert!(

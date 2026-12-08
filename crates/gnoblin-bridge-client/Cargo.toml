@@ -1,0 +1,28 @@
+[package]
+name = "gnoblin-bridge-client"
+description = "The program half of the Gnoblin plugin bridge: the plugin API's function table served over the socket the compositor gives a program plugin, so the Rust SDK (and the Python and Node SDKs built on it) runs in a process of its own with no copy of libgnoblin-core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
+publish = true
+
+[features]
+# Test only: the table of a hypothetical ABI 1.1 (one more function). See `gnoblin-core-abi`.
+next-minor = ["gnoblin-core-abi/next-minor"]
+
+[dependencies]
+# The table, the values and the callbacks the bridge serves.
+gnoblin-core-abi.workspace = true
+# The wake descriptor (an epoll set over the socket and an eventfd) and polling the socket.
+rustix = { workspace = true, features = ["event", "net", "time"] }
+
+# The table is `extern "C"` functions over raw pointers; only the modules that open with `#![allow(unsafe_code)]` and a SAFETY note
+# use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

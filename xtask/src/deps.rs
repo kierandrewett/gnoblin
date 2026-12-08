@@ -138,11 +138,13 @@ const CLIENT_SIDE: &[&str] = &[
 /// The SDK tier: the crates compiled into a plugin. A plugin author depends on `gnoblin` alone (`gnoblin = "0.2"`), which re-exports
 /// `gnoblin-core` at its root, `gnoblin-std` as `gnoblin::std` and `gnoblin-services` as `gnoblin::services`. They hold `extern`
 /// declarations and safe wrappers and are compiled into the plugin, so they may never carry a workspace crate along (see
-/// [`sdk_isolation`]).
+/// [`sdk_isolation`]). `gnoblin-bridge-client` is what a program plugin's SDK (feature `program`) serves the plugin API with
+/// instead of linking the core.
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-macros",
     "gnoblin-object",
+    "gnoblin-bridge-client",
     "gnoblin-core",
     "gnoblin-std-abi",
     "gnoblin-std",
@@ -153,7 +155,13 @@ const SDK: &[&str] = &[
 
 /// The part of [`SDK`] that belongs to core. `gnoblin-std` sits above it, so it may name them; nothing
 /// below std may name `gnoblin-std` (see [`std_below_core`]).
-const SDK_CORE: &[&str] = &["gnoblin-core-abi", "gnoblin-macros", "gnoblin-object", "gnoblin-core"];
+const SDK_CORE: &[&str] = &[
+    "gnoblin-core-abi",
+    "gnoblin-macros",
+    "gnoblin-object",
+    "gnoblin-bridge-client",
+    "gnoblin-core",
+];
 
 /// The implementation tier: the cdylibs that carry the C ABI symbols and the only crates besides the
 /// existing FFI shims that may contain `unsafe` (see [`impl_unsafe`]). Nothing links one as a normal
@@ -185,14 +193,17 @@ const CORE_ROOTS: &[&str] = &["gnoblin-compositor", "gnoblin-core-impl", "gnobli
 
 /// The crates that may omit `[lints] workspace = true` and restate the table with
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
-/// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin-core`, `gnoblin-macros` and `gnoblin-std` of the SDK, the
+/// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin-core`, `gnoblin-macros`, `gnoblin-std` and
+/// `gnoblin-bridge-client` (the plugin API's table served over a socket) of the SDK, the
 /// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
-/// `native` module is the one loader and is the only module that opens libraries), the developer viewer `gnoblin-devkit` (whose `host`
+/// `native` module is the one loader and is the only module that opens libraries, and whose `process::inherit` module hands a
+/// program plugin its socket), the developer viewer `gnoblin-devkit` (whose `host`
 /// module adopts winit's `wl_display` with one call), the screen cast's PipeWire producer `gnoblin-pipewire-export` (whose `buffers`
 /// module fills the raw `pw_buffer` PipeWire hands a stream that allocates its own buffers), and every [`IMPL`] crate. An addition
 /// here is a reviewed change.
 const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-client",
+    "gnoblin-bridge-client",
     "gnoblin-object",
     "gnoblin-compat-wayland-gtk-shell1",
     "gnoblin-compat-wayland-mutter-x11-interop",

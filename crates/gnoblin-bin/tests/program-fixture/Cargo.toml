@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-fixture-program"
+description = "A program plugin for the tests of program plugins: an export that answers, a key that hangs the program, and the calls a program may not make."
+version = "0.2.0-alpha.0"
+edition = "2024"
+rust-version = "1.97.0"
+license = "GPL-2.0-or-later"
+publish = false
+
+[[bin]]
+name = "program-fixture"
+path = "src/main.rs"
+
+[dependencies]
+gnoblin = { path = "../../../gnoblin", default-features = false, features = ["program"] }
+
+# A workspace of its own, as example 49: in the root workspace, Cargo would turn `program` on for every native plugin too.
+[workspace]

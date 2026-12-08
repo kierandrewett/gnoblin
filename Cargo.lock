@@ -1052,6 +1052,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-bridge-client"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core-abi",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "gnoblin-capture"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1300,6 +1308,7 @@ dependencies = [
 name = "gnoblin-core"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-core-abi",
  "gnoblin-object",
  "gnoblin-sdkgen",
@@ -1313,6 +1322,7 @@ version = "0.2.0-alpha.0"
 name = "gnoblin-core-impl"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-client",
  "gnoblin-compat-host",
  "gnoblin-compositor",
@@ -2375,6 +2385,7 @@ version = "0.2.0-alpha.0"
 name = "gnoblin-services"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-core",
  "gnoblin-core-abi",
  "gnoblin-object",
@@ -2451,6 +2462,7 @@ dependencies = [
 name = "gnoblin-std"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-core",
  "gnoblin-core-abi",
  "gnoblin-object",

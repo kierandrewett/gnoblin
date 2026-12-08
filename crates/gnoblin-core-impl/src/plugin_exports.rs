@@ -31,6 +31,9 @@ use crate::guard::set_code_error;
 use crate::registry::{self, HOST, Subscription};
 use crate::{budget, log};
 
+/// How the export of a program plugin is asked: with the arguments and where its answer goes, which is later (`crate::bridge`).
+pub(crate) type RemoteExport = Arc<dyn Fn(&[Val], Answer) + Send + Sync>;
+
 /// One plugin's claim to a name.
 struct ExportClaim {
     /// Which claim it is: the key its registration's cleanup removes.
@@ -39,6 +42,8 @@ struct ExportClaim {
     generation: u64,
     invoke: GnoblinInvokeFn,
     user: usize,
+    /// Set for a program plugin's export, which answers later.
+    remote: Option<RemoteExport>,
 }
 
 /// The table: every claim by name, and the load order that ranks them.
@@ -106,6 +111,30 @@ pub(crate) fn register(
     user: *mut c_void,
     drop_user: Option<GnoblinDropFn>,
 ) -> GnoblinReg {
+    register_claim(ctx, name, invoke, user, drop_user, None)
+}
+
+/// `export_register` for a program plugin: `remote` asks the program, and `invoke`, `user` and `drop_user` are the proxy the
+/// registration holds and releases.
+pub(crate) fn register_remote(
+    ctx: GnoblinCtx,
+    name: &str,
+    remote: RemoteExport,
+    invoke: GnoblinInvokeFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    register_claim(ctx, name, invoke, user, drop_user, Some(remote))
+}
+
+fn register_claim(
+    ctx: GnoblinCtx,
+    name: &str,
+    invoke: GnoblinInvokeFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+    remote: Option<RemoteExport>,
+) -> GnoblinReg {
     const WHAT: &str = "export_register";
     if name.is_empty() {
         set_code_error(abi::E_ERR, format!("{WHAT}: an export needs a name"));
@@ -143,6 +172,7 @@ pub(crate) fn register(
         generation: owner,
         invoke,
         user: user as usize,
+        remote,
     });
     drop(table);
     let mine = plugin_name(owner);
@@ -236,18 +266,27 @@ fn render(value: &Val) -> String {
 
 /// Runs the export that holds `name` with `args`, each read as a bare value of `config.kdl`, on the plugin host thread, and says
 /// what it answered. `Err` says why nothing ran, or how the export failed, with the plugin named.
+#[cfg(test)]
 pub(crate) fn call(name: &str, args: &[String]) -> Result<String, String> {
     call_values(name, &args.iter().map(|arg| cast(arg)).collect::<Vec<_>>())
 }
 
-/// [`call`] with the arguments as values: what a plugin's `export_call` runs.
+/// Runs the export that holds `name` with `values` and says what it answered: what a plugin's `export_call` runs. An export of a
+/// program plugin cannot answer while the caller waits, so it is refused here: [`call_later`] reaches it.
 pub(crate) fn call_values(name: &str, values: &[Val]) -> Result<String, String> {
     let held = table()
         .holder(name)
-        .map(|claim| (claim.invoke, claim.user, claim.generation));
-    let Some((invoke, user, generation)) = held else {
+        .map(|claim| (claim.invoke, claim.user, claim.generation, claim.remote.is_some()));
+    let Some((invoke, user, generation, remote)) = held else {
         return Err(format!("no plugin exports {name}"));
     };
+    if remote {
+        return Err(format!(
+            "the export {name} of the plugin {} runs in a program plugin, which answers later: a synchronous call cannot wait for \
+             it (call it with `gnoblinctl plugin call` or a `call` binding)",
+            plugin_name(generation)
+        ));
+    }
     let plugin = plugin_name(generation);
     let arena = Arena::new();
     let raws: Vec<GnoblinValue> = values.iter().map(|value| to_raw(value, &arena)).collect();
@@ -272,6 +311,48 @@ pub(crate) fn call_values(name: &str, values: &[Val]) -> Result<String, String> 
     answer.map(|value| render(&value)).map_err(|fail| {
         format!("the export {name} of the plugin {plugin} answered a value that cannot be read: {fail}")
     })
+}
+
+/// Runs the export that holds `name` with `values` and gives `answer` the outcome: at once for a native plugin's export, and when it
+/// comes (or its deadline passes) for a program plugin's. `caller` is the generation of a program that calls: its own export cannot
+/// answer while it waits, so that is refused at once. Plugin host thread.
+pub(crate) fn call_later(name: &str, values: &[Val], caller: Option<u64>, answer: Answer) {
+    let held = table()
+        .holder(name)
+        .map(|claim| (claim.generation, claim.remote.clone()));
+    match held {
+        Some((generation, Some(remote))) => {
+            if caller == Some(generation) {
+                answer(Err(format!(
+                    "the export {name} is the calling plugin's own: it cannot answer while the plugin waits for it"
+                )));
+            } else {
+                remote(values, answer);
+            }
+        }
+        _ => answer(call_values(name, values)),
+    }
+}
+
+/// Words for the answer of a program plugin's export `name`, as [`call_values`] gives a native one's: `rc` is its code and `value` its
+/// answer.
+pub(crate) fn rendered(name: &str, generation: u64, rc: i32, value: Result<Val, String>) -> Result<String, String> {
+    let plugin = plugin_name(generation);
+    if rc != abi::E_OK {
+        let words = match value {
+            Ok(Val::Text(words)) if !words.is_empty() => words,
+            _ => format!("code {rc}"),
+        };
+        return Err(format!("the export {name} of the plugin {plugin} failed: {words}"));
+    }
+    value.map(|value| render(&value)).map_err(|fail| {
+        format!("the export {name} of the plugin {plugin} answered a value that cannot be read: {fail}")
+    })
+}
+
+/// The name of the plugin of `generation`, for the words of an answer that did not come.
+pub(crate) fn holder_name(generation: u64) -> String {
+    plugin_name(generation)
 }
 
 /// The plugin's exports for `gnoblinctl plugin list`: each name it claims, and who holds the ones it does not. `None` when it
@@ -319,7 +400,8 @@ pub(crate) fn serve_queued() -> bool {
     let queued = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(PoisonError::into_inner));
     let ran = !queued.is_empty();
     for QueuedCall { name, args, answer } in queued {
-        answer(call(&name, &args));
+        let values: Vec<Val> = args.iter().map(|arg| cast(arg)).collect();
+        call_later(&name, &values, None, answer);
     }
     ran
 }

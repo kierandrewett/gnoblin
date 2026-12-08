@@ -8,6 +8,9 @@
 //! build that the schema, the ABI crate or the generator changed; nothing of them is committed (`src/lib.rs` includes the file).
 
 fn main() {
-    gnoblin_core_abi::build_support::link_core(&[]);
+    // A program plugin (feature `program`) reaches the compositor over its bridge and links no core at all.
+    if std::env::var_os("CARGO_FEATURE_PROGRAM").is_none() {
+        gnoblin_core_abi::build_support::link_core(&[]);
+    }
     gnoblin_sdkgen::emit_for_build(&["rust", "object-api"]);
 }

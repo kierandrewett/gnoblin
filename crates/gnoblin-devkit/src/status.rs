@@ -137,7 +137,8 @@ pub enum PluginState {
     /// `disabled` (switched off in the configuration), or `stopped` (it asked to exit, and loads again when its block
     /// changes).
     Off,
-    /// `failed`, `missing` (its file was not found) or `degraded` (the callback budget retired it).
+    /// `failed`, `missing` (its file was not found), `degraded` (the callback budget retired it) or `crashed` (a program plugin's
+    /// process ended, and it starts again after a back-off).
     Failed,
     /// A state this devkit does not know: shown as the session words it, counted in no group.
     Other,
@@ -155,7 +156,7 @@ impl PluginState {
             "running" => (Self::Loaded, "loaded"),
             "disabled" => (Self::Off, "off"),
             "stopped" => (Self::Off, "stopped"),
-            word @ ("failed" | "missing" | "degraded") => (Self::Failed, word),
+            word @ ("failed" | "missing" | "degraded" | "crashed") => (Self::Failed, word),
             word => (Self::Other, word),
         }
     }
