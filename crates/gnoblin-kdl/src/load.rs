@@ -643,9 +643,12 @@ impl Loader<'_> {
                 return;
             }
         };
-        // Every directory the glob went into is where a file it names can appear next.
+        // Every directory the glob went into below its base is where a file it names can appear next. The directories above the
+        // base are the literal start of the pattern, on the way to it, and were added with it.
         for directory in &expanded.directories {
-            self.watch.add_directory(directory);
+            if directory.starts_with(&base) {
+                self.watch.add_directory(directory);
+            }
         }
         for path in expanded.files {
             self.include_file(&path, span, false, depth, out);

@@ -1160,3 +1160,123 @@ pub(crate) fn plugin_name(path: &Path) -> String {
         .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+    const QUIET: Duration = Duration::from_millis(700);
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gnoblin-watching-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("a scratch directory");
+        fs::canonicalize(&dir).expect("the scratch directory resolves")
+    }
+
+    /// The request `controller` has by the time `wait` has passed, if one comes.
+    fn request(controller: &ReloadController, wait: Duration) -> Option<ReloadTrigger> {
+        let deadline = Instant::now() + wait;
+        loop {
+            if let Some(trigger) = controller.take_request() {
+                return Some(trigger);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_plugin_file_whose_directories_do_not_exist_yet_is_watched_as_each_one_appears() {
+        let root = scratch("arrival");
+        let file = root.join("config/gnoblin/plugins/libplug.so");
+        let controller = ReloadController::new();
+        let _watching = Watching::start("plug", std::slice::from_ref(&file), controller.clone()).expect("a watch");
+        assert_eq!(request(&controller, QUIET), None, "nothing is there yet");
+
+        fs::create_dir(root.join("config")).expect("the first directory");
+        fs::create_dir(root.join("config/gnoblin")).expect("the second directory");
+        fs::create_dir(root.join("config/gnoblin/plugins")).expect("the last directory");
+        assert_eq!(request(&controller, QUIET), None, "a directory is not the file");
+        fs::write(&file, b"v1").expect("the file arrives");
+        assert_eq!(
+            request(&controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![file.clone()])),
+            "the file's arrival is a change"
+        );
+        fs::write(&file, b"v2").expect("the file is rebuilt");
+        assert_eq!(
+            request(&controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![file])),
+            "once its directories exist the file is watched itself"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_file_that_is_there_already_when_its_directory_appears_is_a_change() {
+        let root = scratch("moved-in");
+        let file = root.join("plugins/libplug.so");
+        fs::create_dir_all(root.join("staged")).expect("a staged directory");
+        fs::write(root.join("staged/libplug.so"), b"v1").expect("a staged file");
+        let controller = ReloadController::new();
+        let _watching = Watching::start("plug", std::slice::from_ref(&file), controller.clone()).expect("a watch");
+        fs::rename(root.join("staged"), root.join("plugins")).expect("the directory moves in whole");
+        assert_eq!(
+            request(&controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![file])),
+            "a directory that brings its file with it is a change"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_watch_that_is_dropped_asks_for_nothing_more_while_the_others_still_do() {
+        let root = scratch("dropped");
+        let (one, other) = (root.join("libone.so"), root.join("libother.so"));
+        fs::write(&one, b"v1").expect("a file");
+        fs::write(&other, b"v1").expect("another file");
+        let (one_controller, other_controller) = (ReloadController::new(), ReloadController::new());
+        let gone = Watching::start("one", std::slice::from_ref(&one), one_controller.clone()).expect("a watch");
+        let _kept = Watching::start("other", std::slice::from_ref(&other), other_controller.clone()).expect("a watch");
+        drop(gone);
+        fs::write(&one, b"v2").expect("the dropped one's file changes");
+        fs::write(&other, b"v2").expect("the kept one's file changes");
+        assert_eq!(
+            request(&other_controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![other]))
+        );
+        assert_eq!(request(&one_controller, QUIET), None);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_directory_plugin_is_watched_below_its_root_and_reloads_on_a_new_subdirectory_file() {
+        let root = scratch("tree");
+        fs::create_dir_all(root.join("src")).expect("a source directory");
+        let controller = ReloadController::new();
+        let _watching = Watching::start_tree("tree", &root, controller.clone()).expect("a watch");
+        fs::write(root.join("src/main.py"), b"1").expect("a file below the root");
+        assert!(
+            request(&controller, PATIENCE).is_some(),
+            "a file below the root is a change"
+        );
+        fs::create_dir(root.join("src/pkg")).expect("a new directory");
+        assert!(request(&controller, PATIENCE).is_some(), "a new directory is a change");
+        fs::write(root.join("src/pkg/mod.py"), b"1").expect("a file in it");
+        assert!(
+            request(&controller, PATIENCE).is_some(),
+            "the new directory is watched from the request that saw it"
+        );
+        fs::create_dir(root.join("target")).expect("a skipped directory");
+        let _ = request(&controller, QUIET);
+        fs::write(root.join("target/out.py"), b"1").expect("a file in it");
+        assert_eq!(request(&controller, QUIET), None, "a skipped directory is not watched");
+        let _ = fs::remove_dir_all(root);
+    }
+}

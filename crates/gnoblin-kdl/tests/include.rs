@@ -1023,19 +1023,15 @@ fn a_glob_whose_directory_is_a_symlink_watches_that_directory_and_not_as_a_file(
 fn only_the_directories_that_hold_what_is_read_need_their_entries_watched() {
     let home = Home::new();
     home.write(
-        "config.kdl",
+        "cfg/config.kdl",
         "include \"conf.d/*.kdl\"\ninclude \"profiles/home/extra.kdl\"\ninclude \"later/dir/x.kdl\" optional=#true\n",
     );
-    home.write("conf.d/10-a.kdl", "a 1\n");
-    home.write("profiles/home/extra.kdl", "b 1\n");
-    let loaded = home.load();
+    home.write("cfg/conf.d/10-a.kdl", "a 1\n");
+    home.write("cfg/profiles/home/extra.kdl", "b 1\n");
+    let loaded = gnoblin_kdl::load(&home.path("cfg/config.kdl"), &gnoblin_kdl::Options::default());
     let watch = &loaded.watch;
-    let root = home
-        .path("config.kdl")
-        .parent()
-        .expect("the directory of config.kdl")
-        .to_path_buf();
-    let above = root.parent().expect("a directory above").to_path_buf();
+    let root = home.path("cfg");
+    let above = home.path("");
     for holds in [&root, &root.join("conf.d"), &root.join("profiles/home")] {
         assert!(
             watch.directories.contains(holds),
@@ -1050,7 +1046,12 @@ fn only_the_directories_that_hold_what_is_read_need_their_entries_watched() {
             "{way:?} is watched: {:?}",
             watch.directories
         );
-        assert!(!watch.needs_entries(&way), "{way:?} is only on the way");
+        let listed: Vec<_> = watch
+            .directories
+            .iter()
+            .map(|directory| (directory, watch.needs_entries(directory)))
+            .collect();
+        assert!(!watch.needs_entries(&way), "{way:?} is only on the way: {listed:?}");
     }
     assert!(
         !watch.directories.contains(&root.join("later")),
