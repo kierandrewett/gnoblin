@@ -4,14 +4,16 @@
 //! a real host window. The devkit draws each window's frame itself, after the old nested session's window: a thin dark
 //! 32-point title bar with the title (`Gnoblin session (NESTED-1)`) centred in small light-grey text, plain glyph
 //! buttons at the right (the menu `≡`, which opens the session's actions, then minimise, maximise and close), and a
-//! 4-point border of the bar's colour round the stream; dragging the bar moves the window, a double click maximises it,
-//! and the edges resize it. Below the bar is the output's stream and nothing else. Each output's window:
+//! 4-point border of the bar's colour round the picture; dragging the bar moves the window, a double click maximises it,
+//! and the edges resize it. Below the bar is the output's picture and nothing else. Each output's window:
 //!
-//! - draws its output's newest cast frame as a texture at the output's logical size (one session logical pixel per host
-//!   logical pixel), from the top-left corner of the area inside the frame;
-//! - sends what the pointer does over that area to the session as absolute motion, buttons and scroll in the layout's
-//!   coordinates, or as one touch point while *Emulate touch* is on; a click there gives the stream the focus, and while it
-//!   has it (and the window has the host's), the host keyboard's evdev keys go to the session ([`crate::host`]);
+//! - draws its output's newest frame from the devkit link ([`gnoblin_devkit::display`]) as a texture at the output's
+//!   logical size (one session logical pixel per host logical pixel), from the top-left corner of the area inside the
+//!   frame, and answers the frame once it is uploaded, so the session draws its next one;
+//! - sends what the pointer does over that area to the session over the link, as motion, buttons and scroll in the
+//!   output's logical coordinates, or as one touch point while *Emulate touch* is on; the session draws its own cursor
+//!   into its frames, so the desktop's is hidden over the picture; a click there gives the picture the focus, and while
+//!   it has it (and the window has the host's), the host keyboard's evdev keys go to the session ([`crate::host`]);
 //! - follows its size: when the area inside the frame stays a different size from the output's logical size for
 //!   [`SETTLE`], the output is driven at that size (in pixels at the output's scale); when the output's size changes
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
@@ -21,8 +23,8 @@
 //! with its state beside it; *Show log*, *Show stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each
 //! state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
 //! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
-//! sizes, and the session thread serves the new one). The cast's frame rate and what a frame costs the window go to the
-//! log every [`STATS_LOG_PERIOD`], and to the stats overlay over each output's picture ([`crate::panel`]).
+//! sizes, and the session thread serves the new one). The frame rate and what a frame costs the window go to the log
+//! every [`STATS_LOG_PERIOD`], and to the stats overlay over each output's picture ([`crate::panel`]).
 //!
 //! The menus are drawn with the devkit's own rows on egui's style as [`crate::style`] sets it: square, flat, the title
 //! bar's colours, each menu as wide as its longest row's measured text, every row one line high.
@@ -35,21 +37,22 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::containers::menu::SubMenu;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
+use gnoblin_devkit::display::{DisplayHandle, Pixels};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
 use gnoblin_devkit::stats::{FrameHistory, PanelState};
 use gnoblin_devkit::status::SessionStatus;
-use gnoblin_devkit::stream::CastReceiver;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
+use gnoblin_proto::devkit_link::TouchPhase;
 
 use crate::SessionPlan;
 use crate::egl::Egl;
-use crate::host::{HostFlags, HostInput, STATS_SHORTCUT};
-use crate::panel::{CastPath, HudView, StatsPanel};
+use crate::host::{HostFlags, HostInput, HostSeat, STATS_SHORTCUT};
+use crate::panel::{FramePath, HudView, StatsPanel};
 use crate::style::{self, Mark, Row, colour};
-use crate::texture::CastTexture;
-use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
+use crate::texture::OutputTexture;
+use crate::worker::{SessionCommand, SessionWorker, Update};
 
 /// The application id of every devkit window (the Wayland `xdg_toplevel` app id): the one the old nested session's
 /// windows had, so the desktop groups them under the `org.gnoblin.Session.desktop` entry
@@ -149,6 +152,8 @@ mod label {
     pub const SHOW_LOG: &str = "Show log";
     pub const LOG_TITLE: &str = "Gnoblin session log";
     pub const INPUT_NOT_CONNECTED: &str = "input not connected";
+    pub const DISPLAY_ENDED: &str = "the session's display link ended";
+    pub const WAITING_FIRST_FRAME: &str = "Waiting for the output's first frame";
     pub const SHORTCUTS_NOT_GRABBED: &str = "shortcuts not grabbed";
     pub const NO_PLUGINS: &str = "No plugins reported";
     pub const REFRESH: &str = "Refresh";
@@ -160,7 +165,6 @@ mod label {
     pub const UNLISTED: &str = "not listed";
     pub const RENDERER: &str = "Renderer";
     pub const RENDERER_HINT: &str = "Starts the session again drawing with this renderer: the programs running in it end, and the command the devkit was started with runs again";
-    pub const RENDERER_ATTACHED: &str = "An attached session draws with the renderer it was started with";
     pub const RESTARTING: &str = "Restarting the session with ";
     pub const AUTOMATIC: &str = "automatic";
     pub const RENDERER_UNKNOWN: &str = "renderer unknown";
@@ -207,6 +211,8 @@ mod label {
         SHOW_LOG,
         LOG_TITLE,
         INPUT_NOT_CONNECTED,
+        DISPLAY_ENDED,
+        WAITING_FIRST_FRAME,
         SHORTCUTS_NOT_GRABBED,
         NO_PLUGINS,
         REFRESH,
@@ -218,7 +224,6 @@ mod label {
         UNLISTED,
         RENDERER,
         RENDERER_HINT,
-        RENDERER_ATTACHED,
         RESTARTING,
         AUTOMATIC,
         RENDERER_UNKNOWN,
@@ -248,17 +253,20 @@ const BTN_MIDDLE: u32 = 0x112;
 const BTN_SIDE: u32 = 0x113;
 const BTN_EXTRA: u32 = 0x114;
 
-/// A wheel detent, in the 120ths EI's discrete scroll counts.
+/// A wheel detent, in the 120ths the devkit link's scroll counts.
 const DETENT: f32 = 120.0;
 
-/// Opens the first window and runs until it is closed. The session is ended (when the devkit started it) as the
-/// windows go. `plan` is how a started session was started, for the *Renderer* menu to start it again; `renderer` is
-/// what it draws with.
+/// The points of a smooth scroll that make one detent: the surface units a `wl_pointer.axis` notch counts as, which is
+/// how the nested backend converts the same scroll.
+const POINTS_PER_DETENT: f32 = 10.0;
+
+/// Opens the first window and runs until it is closed. The session is ended as the windows go. `plan` is how the
+/// session was started, for the *Renderer* menu to start it again; `renderer` is what it draws with.
 pub fn run(
     session: NestedSession,
     link: DevkitLink,
     first: &DevkitOutput,
-    plan: Option<SessionPlan>,
+    plan: SessionPlan,
     renderer: Option<Renderer>,
 ) -> Result<(), String> {
     let options = eframe::NativeOptions {
@@ -432,15 +440,15 @@ struct MenuModel<'a> {
     grab: bool,
     touch: &'a mut bool,
     switches: &'a PluginSwitches,
-    /// The renderer choice of a session the devkit started; `None` for an attached one.
-    choice: Option<RendererChoice>,
+    /// The renderer the session was started with.
+    choice: RendererChoice,
     /// What the session draws with, when the devkit knows.
     renderer: Option<Renderer>,
     restarting: bool,
     show_log: &'a mut bool,
     /// The stats overlay: shown, its corner and its detail.
     stats: PanelState,
-    /// A line for each state that is not the normal one (the session gone, a cast failed, input not connected, the
+    /// A line for each state that is not the normal one (the session gone, input not connected, the
     /// shortcuts not granted, a restart under way, an action that failed), in its colour; none when all is well. Each
     /// is cut to the menu's width and shown whole under the pointer: the menu does not grow for them.
     alerts: Vec<(String, Color32)>,
@@ -458,8 +466,8 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     let input_state = input_state(model.grab, *model.touch);
     let on = model.switches.rows().filter(|row| row.on()).count();
     let plugins_state = format!("{on}/{}{}", model.switches.rows().len(), label::PLUGINS_ON);
-    let renderer_state = renderer_label(model.renderer, model.choice.unwrap_or(RendererChoice::Config));
-    let renderer_enabled = model.choice.is_some() && !model.restarting;
+    let renderer_state = renderer_label(model.renderer, model.choice);
+    let renderer_enabled = !model.restarting;
     let screenshot = Row::new(label::SCREENSHOT);
     let reload = Row::new(label::RELOAD);
     let run = Row::new(label::RUN_COMMAND);
@@ -524,19 +532,13 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
         }
     });
     let response = style::row(ui, renderer);
-    match model.choice {
-        Some(current) if renderer_enabled => {
-            SubMenu::new().show(ui, &response, |ui| {
-                if let Some(choice) = renderer_menu(ui, current, model.renderer) {
-                    actions.push(MenuAction::Renderer(choice));
-                    ui.close();
-                }
-            });
-        }
-        None => {
-            response.on_hover_text(label::RENDERER_ATTACHED);
-        }
-        Some(_) => {}
+    if renderer_enabled {
+        SubMenu::new().show(ui, &response, |ui| {
+            if let Some(choice) = renderer_menu(ui, model.choice, model.renderer) {
+                actions.push(MenuAction::Renderer(choice));
+                ui.close();
+            }
+        });
     }
 
     style::separator(ui);
@@ -889,24 +891,33 @@ fn logical(side: u32) -> f32 {
     side as f32
 }
 
-/// One output's cast as the window shows it.
-struct CastView {
-    receiver: Arc<CastReceiver>,
-    stats: CastStats,
+/// What the window keeps of one output's frames.
+struct OutputView {
+    stats: FrameStats,
     /// The frames the window showed in the last few seconds, for the stats panel.
     history: FrameHistory,
     /// How the last frame reached the window.
-    path: Option<CastPath>,
+    path: Option<FramePath>,
 }
 
-/// How often a cast's frame rate and the window's cost per frame are worked out again.
+impl OutputView {
+    fn new(now: Instant) -> Self {
+        Self {
+            stats: FrameStats::new(now),
+            history: FrameHistory::new(now),
+            path: None,
+        }
+    }
+}
+
+/// How often an output's frame rate and the window's cost per frame are worked out again.
 const STATS_PERIOD: Duration = Duration::from_secs(2);
 
 /// How often they are written to the log.
 const STATS_LOG_PERIOD: Duration = Duration::from_secs(10);
 
-/// What a cast's frames cost the window: how many arrived and how long uploading them took.
-struct CastStats {
+/// What an output's frames cost the window: how many arrived and how long putting them in its texture took.
+struct FrameStats {
     since: Instant,
     frames: u32,
     busy: Duration,
@@ -915,7 +926,7 @@ struct CastStats {
     logged: Instant,
 }
 
-impl CastStats {
+impl FrameStats {
     fn new(now: Instant) -> Self {
         Self {
             since: now,
@@ -961,10 +972,14 @@ struct OutputWindow {
     requested: Option<(u32, u32)>,
     /// Until when a size different from the output's is the window still fitting it.
     fit_until: Option<Instant>,
-    /// The buttons pressed over the stream and not released yet, as evdev codes.
+    /// The buttons pressed over the picture and not released yet, as evdev codes.
     buttons: BTreeSet<u32>,
     /// Whether the emulated touch point is down.
     touching: bool,
+    /// Whether the pointer was last sent into this output (so leaving the picture is sent as the pointer leaving).
+    inside: bool,
+    /// The part of a smooth scroll not sent yet, in 120ths of a detent.
+    scroll: Vec2,
 }
 
 impl OutputWindow {
@@ -977,6 +992,8 @@ impl OutputWindow {
             fit_until: None,
             buttons: BTreeSet::new(),
             touching: false,
+            inside: false,
+            scroll: Vec2::ZERO,
         }
     }
 }
@@ -1002,32 +1019,36 @@ struct Restarted {
 struct Devkit {
     /// The session; `None` while a restart stops it and starts the next.
     session: Option<NestedSession>,
-    /// How the session was started, when the devkit started it.
-    plan: Option<SessionPlan>,
+    /// How the session was started, to start it again with another renderer.
+    plan: SessionPlan,
     /// What the session draws with, when the devkit knows.
     renderer: Option<Renderer>,
     restarting: Option<Restarting>,
     worker: Option<SessionWorker>,
     host: Option<HostInput>,
     flags: Arc<HostFlags>,
+    /// Where the host keyboard's keys go: the session's display.
+    seat: Arc<HostSeat>,
+    /// The session's display: its outputs' frames, and where the window's pointer goes. `None` while a restart stops
+    /// the session and starts the next.
+    display: Option<DisplayHandle>,
     updates: Receiver<Update>,
     outputs: Vec<DevkitOutput>,
-    streams: BTreeMap<u64, CastView>,
-    /// Each output's texture, by output number. It outlives the output's cast, so a restarted cast shows the old
-    /// picture until its first frame.
-    textures: BTreeMap<u64, CastTexture>,
+    /// What the window keeps of each output's frames, by output number.
+    views: BTreeMap<u64, OutputView>,
+    /// Each output's texture, by output number.
+    textures: BTreeMap<u64, OutputTexture>,
     /// The textures of outputs that are gone, for the next new output: a native texture cannot be given back to
     /// egui's painter, so it is kept and reused rather than dropped.
-    spare_textures: Vec<CastTexture>,
+    spare_textures: Vec<OutputTexture>,
     /// Why the last texture could not be made, so the log says it once.
     texture_error: Option<String>,
-    /// The EGL calls that import a cast's GPU buffer, when the window's display has them: then the casts take the
-    /// session's GPU buffers.
+    /// The EGL calls that import a GPU frame, when the window's display has them: then the session sends its frames
+    /// in GPU buffers.
     egl: Option<Egl>,
     windows: BTreeMap<u64, OutputWindow>,
     /// The plugin menu's rows.
     switches: PluginSwitches,
-    input_ready: bool,
     touch: bool,
     grab: bool,
     /// Why the last action failed (keys that cannot reach the session, a message of the session thread, a restart that
@@ -1060,35 +1081,35 @@ impl Devkit {
         creation: &eframe::CreationContext<'_>,
         session: NestedSession,
         link: DevkitLink,
-        plan: Option<SessionPlan>,
+        plan: SessionPlan,
         renderer: Option<Renderer>,
     ) -> Result<Self, String> {
         let ctx = creation.egui_ctx.clone();
         // eframe made its GL context current for this call, so the display a GPU buffer would be imported on is known
-        // now, before the session thread connects the casts.
+        // now, before the session's compositor asks which formats the window imports.
         let egl = Egl::load()
-            .inspect_err(|reason| crate::log::info!("the casts take shared memory: {reason}"))
+            .inspect_err(|reason| crate::log::info!("the session's frames come in memory: {reason}"))
             .ok();
         ctx.set_fonts(fonts());
         style::apply(&ctx);
-        // Ctrl with + and - belong to the session while the stream has the keyboard; the menu does not zoom.
+        // Ctrl with + and - belong to the session while the picture has the keyboard; the menu does not zoom.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let outputs = link.outputs();
         let (updates_in, updates) = std::sync::mpsc::channel();
-        let worker = SessionWorker::spawn(link, ctx, updates_in, egl.is_some())
+        let worker = SessionWorker::spawn(link, ctx.clone(), updates_in)
             .map_err(|error| format!("the session thread could not start: {error}"))?;
         let flags = Arc::new(HostFlags::default());
+        let seat = Arc::new(HostSeat::default());
         let mut alert = None;
-        let host = match worker.sender() {
-            Some(commands) => match HostInput::start(creation, Arc::clone(&flags), commands) {
-                Ok(host) => Some(host),
-                Err(reason) => {
-                    alert = Some(format!("keys cannot be sent to the session: {reason}"));
-                    None
-                }
-            },
-            None => None,
+        let host = match HostInput::start(creation, Arc::clone(&flags), Arc::clone(&seat)) {
+            Ok(host) => Some(host),
+            Err(reason) => {
+                alert = Some(format!("keys cannot be sent to the session: {reason}"));
+                None
+            }
         };
+        let display = session.display();
+        connect_display(&display, egl.as_ref(), &seat, &ctx);
         let root_title = outputs.first().map(title).unwrap_or_default();
         Ok(Self {
             session: Some(session),
@@ -1098,16 +1119,17 @@ impl Devkit {
             worker: Some(worker),
             host,
             flags,
+            seat,
+            display: Some(display),
             updates,
             outputs,
-            streams: BTreeMap::new(),
+            views: BTreeMap::new(),
             textures: BTreeMap::new(),
             spare_textures: Vec::new(),
             texture_error: None,
             egl,
             windows: BTreeMap::new(),
             switches: PluginSwitches::default(),
-            input_ready: false,
             touch: false,
             grab: false,
             alert,
@@ -1144,11 +1166,11 @@ impl Devkit {
     }
 
     /// Takes what the session thread sent, a finished restart, and the log's new lines.
-    fn drain(&mut self) {
+    fn drain(&mut self, ctx: &egui::Context) {
         while let Ok(update) = self.updates.try_recv() {
             match update {
                 Update::Outputs(outputs) => {
-                    self.streams
+                    self.views
                         .retain(|number, _| outputs.iter().any(|output| output.number == *number));
                     self.windows
                         .retain(|number, _| outputs.iter().any(|output| output.number == *number));
@@ -1163,22 +1185,8 @@ impl Devkit {
                     }
                     self.outputs = outputs;
                 }
-                Update::Cast { number, receiver } => {
-                    // The output's texture stays until the new stream's first frame replaces it.
-                    let now = Instant::now();
-                    self.streams.insert(
-                        number,
-                        CastView {
-                            receiver,
-                            stats: CastStats::new(now),
-                            history: FrameHistory::new(now),
-                            path: None,
-                        },
-                    );
-                }
                 Update::Plugins(rows) => self.switches.report(rows),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
-                Update::InputReady(ready) => self.input_ready = ready,
                 Update::Status(status) => self.status = status,
                 Update::Message(text) => {
                     self.note(text.clone());
@@ -1193,7 +1201,7 @@ impl Devkit {
                 }
             }
         }
-        self.finish_restart();
+        self.finish_restart(ctx);
         // A switch the session has not applied in time fails (the window repaints while one is pending).
         self.switches.expire(Instant::now());
         if let Some(session) = &self.session {
@@ -1209,12 +1217,10 @@ impl Devkit {
     /// thread lets go of the session, the session is stopped, and the next one is started at the outputs' sizes with
     /// the command the devkit was started with. When `choice` does not start, the choice before it is started again.
     fn restart(&mut self, choice: RendererChoice, ctx: &egui::Context) {
-        let Some(plan) = self.plan.clone() else {
-            return;
-        };
         if self.restarting.is_some() {
             return;
         }
+        let plan = self.plan.clone();
         let sizes: Vec<((u32, u32), u32)> = self
             .outputs
             .iter()
@@ -1239,11 +1245,13 @@ impl Devkit {
         }
         self.log_seen = 0;
         let old = self.session.take();
-        self.streams.clear();
+        self.views.clear();
         // The next session's outputs start from a blank window, not the old session's last picture.
         self.spare_textures
             .extend(std::mem::take(&mut self.textures).into_values());
-        self.input_ready = false;
+        // Keys pressed while the session restarts go nowhere.
+        self.seat.attach(None);
+        self.display = None;
         let (sender, done) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
@@ -1265,8 +1273,9 @@ impl Devkit {
         }
     }
 
-    /// Takes a finished restart: the new session goes to the session thread, or the failure is shown.
-    fn finish_restart(&mut self) {
+    /// Takes a finished restart: the new session goes to the session thread and becomes the display, or the failure is
+    /// shown.
+    fn finish_restart(&mut self, ctx: &egui::Context) {
         let Some(restarting) = &self.restarting else {
             return;
         };
@@ -1286,11 +1295,12 @@ impl Devkit {
         }
         match restarted.started {
             Some((session, link, renderer, choice)) => {
+                let display = session.display();
+                connect_display(&display, self.egl.as_ref(), &self.seat, ctx);
+                self.display = Some(display);
                 self.session = Some(session);
                 self.renderer = renderer;
-                if let Some(plan) = &mut self.plan {
-                    plan.choice = choice;
-                }
+                self.plan.choice = choice;
                 self.ended = None;
                 if let Some(worker) = &self.worker {
                     worker.attach(link);
@@ -1310,7 +1320,20 @@ impl Devkit {
         }
     }
 
-    /// One output's window: the title bar with the session's menu, and the stream. Answers whether the stream has the
+    /// Why the outputs' pictures do not change any more, when they do not: the devkit link ended.
+    fn picture_failure(&self) -> Option<String> {
+        self.display
+            .as_ref()
+            .filter(|display| display.ended())
+            .map(|_| label::DISPLAY_ENDED.to_owned())
+    }
+
+    /// Whether the window's input reaches the session: a compositor took the link and was answered.
+    fn input_connected(&self) -> bool {
+        self.display.as_ref().is_some_and(DisplayHandle::is_ready)
+    }
+
+    /// One output's window: the title bar with the session's menu, and the picture. Answers whether the picture has the
     /// keyboard.
     fn window(&mut self, ui: &mut egui::Ui, viewport: ViewportId, number: u64) -> bool {
         let Some(output) = self.outputs.iter().find(|output| output.number == number).cloned() else {
@@ -1328,7 +1351,7 @@ impl Devkit {
             .ended
             .as_ref()
             .map(|reason| format!("session gone: {reason}"))
-            .or_else(|| self.streams.get(&number).and_then(|stream| stream.receiver.failure()));
+            .or_else(|| self.picture_failure());
         let menu = egui::Panel::top(("title-bar", number))
             .exact_size(TITLE_BAR)
             .frame(egui::Frame::NONE)
@@ -1392,7 +1415,7 @@ impl Devkit {
         if let Some(reason) = &self.ended {
             alerts.push((format!("session gone: {reason}"), colour::ERROR));
         }
-        if let Some(failure) = self.streams.get(&number).and_then(|stream| stream.receiver.failure()) {
+        if let Some(failure) = self.picture_failure() {
             alerts.push((failure, colour::WARN));
         }
         if let Some(restarting) = &self.restarting {
@@ -1400,7 +1423,7 @@ impl Devkit {
                 format!("{}{}…", label::RESTARTING, restarting.choice.label()),
                 colour::TEXT_BACKDROP,
             ));
-        } else if self.ended.is_none() && !self.input_ready {
+        } else if self.ended.is_none() && !self.input_connected() {
             alerts.push((label::INPUT_NOT_CONNECTED.to_owned(), colour::WARN));
         }
         if self.grab && !self.flags.grab_active.load(Ordering::Relaxed) {
@@ -1416,7 +1439,7 @@ impl Devkit {
             grab: self.grab,
             touch: &mut self.touch,
             switches: &self.switches,
-            choice: self.plan.as_ref().map(|plan| plan.choice),
+            choice: self.plan.choice,
             renderer: self.renderer,
             restarting: self.restarting.is_some(),
             show_log: &mut self.show_log,
@@ -1489,39 +1512,35 @@ impl Devkit {
             });
     }
 
-    /// Brings each cast's newest frame into its output's texture: a frame in shared memory is uploaded, one in a GPU
-    /// buffer is copied on the GPU ([`CastTexture::import`]) and its buffer released to the session. It runs in the
-    /// root window's `ui`, where eframe has made the GL context current, before any window paints.
+    /// Brings each output's newest frame from the devkit link into the output's texture and answers it, so the session
+    /// sends the next: a frame in memory is uploaded, one in a GPU buffer is copied on the GPU
+    /// ([`OutputTexture::import`]), or refused when the window cannot import it, which moves that output's frames to
+    /// memory. It runs in the root window's `ui`, where eframe has made the GL context current, before any window
+    /// paints.
     fn upload_frames(&mut self, frame: &mut eframe::Frame) {
-        /// A frame as it arrived.
-        enum Taken {
-            Shared(gnoblin_devkit::stream::CastFrame),
-            Gpu(gnoblin_devkit::stream::GpuFrame),
-        }
+        let Some(display) = self.display.clone() else {
+            return;
+        };
         let mut lines = Vec::new();
-        for (&number, stream) in &mut self.streams {
-            let taken = match stream.receiver.take_gpu_frame() {
-                Some(gpu) => Taken::Gpu(gpu),
-                None => match stream.receiver.take_frame() {
-                    Some(cast) => Taken::Shared(cast),
-                    None => continue,
-                },
+        for output in &self.outputs {
+            let connector = output.connector.as_str();
+            let Some(taken) = display.take(connector) else {
+                continue;
             };
-            let texture = match self.textures.entry(number) {
+            let texture = match self.textures.entry(output.number) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let made = match self.spare_textures.pop() {
                         Some(texture) => Ok(texture),
-                        None => CastTexture::new(frame),
+                        None => OutputTexture::new(frame),
                     };
                     match made {
                         Ok(texture) => entry.insert(texture),
                         Err(reason) => {
-                            if let Taken::Gpu(gpu) = &taken {
-                                stream.receiver.release(gpu.sequence);
-                            }
+                            // Nothing can show the frame; the answer keeps the session drawing.
+                            display.shown(connector, taken.sequence);
                             if self.texture_error.as_deref() != Some(reason.as_str()) {
-                                lines.push(format!("an output's cast cannot be shown: {reason}"));
+                                lines.push(format!("{connector} cannot be shown: {reason}"));
                                 self.texture_error = Some(reason);
                             }
                             continue;
@@ -1529,40 +1548,46 @@ impl Devkit {
                     }
                 }
             };
+            let view = self
+                .views
+                .entry(output.number)
+                .or_insert_with(|| OutputView::new(Instant::now()));
             let began = Instant::now();
-            let (width, height, how) = match &taken {
-                Taken::Shared(cast) => {
-                    texture.upload(cast);
-                    stream.path = Some(CastPath::Shared);
-                    (cast.width, cast.height, "upload")
+            let (width, height, how) = match taken.pixels {
+                Pixels::Memory(memory) => {
+                    texture.upload(&memory);
+                    display.shown(connector, taken.sequence);
+                    view.path = Some(FramePath::Memory);
+                    let shape = (memory.width, memory.height);
+                    display.recycle(memory.data);
+                    (shape.0, shape.1, "upload")
                 }
-                Taken::Gpu(gpu) => {
+                Pixels::Gpu(gpu) => {
                     let copied = match &self.egl {
-                        Some(egl) => texture.import(egl, gpu),
+                        Some(egl) => texture.import(egl, &gpu),
                         None => Err("the window imports no GPU buffer".to_owned()),
                     };
                     // The copy is submitted, or did not happen: the session may draw into the buffer again.
-                    stream.receiver.release(gpu.sequence);
-                    if let Err(reason) = copied
-                        && self.texture_error.as_deref() != Some(reason.as_str())
-                    {
-                        lines.push(format!("an output's GPU frame cannot be shown: {reason}"));
-                        self.texture_error = Some(reason);
+                    match copied {
+                        Ok(()) => {
+                            display.shown(connector, taken.sequence);
+                            view.path = Some(FramePath::Gpu);
+                        }
+                        Err(reason) => {
+                            display.refused(connector, taken.sequence);
+                            lines.push(format!(
+                                "a GPU frame of {connector} cannot be shown, so its frames come in memory: {reason}"
+                            ));
+                        }
                     }
-                    stream.path = Some(CastPath::Gpu);
                     (gpu.width, gpu.height, "copy on the GPU")
                 }
             };
             let now = Instant::now();
-            stream.history.record(now, now - began, stream.receiver.frames());
-            if let Some((fps, ms)) = stream.stats.frame(now - began, now) {
-                let connector = self
-                    .outputs
-                    .iter()
-                    .find(|output| output.number == number)
-                    .map_or("", |output| output.connector.as_str());
+            view.history.record(now, now - began, display.frames(connector));
+            if let Some((fps, ms)) = view.stats.frame(now - began, now) {
                 lines.push(format!(
-                    "{connector} cast: {fps:.1} frames/s at {width}x{height}, {ms:.2} ms a frame to {how}"
+                    "{connector}: {fps:.1} frames/s at {width}x{height}, {ms:.2} ms a frame to {how}"
                 ));
             }
         }
@@ -1571,8 +1596,8 @@ impl Devkit {
         }
     }
 
-    /// The stream area: the newest frame, the window's size, and the pointer's input. `frame` is the window's rectangle
-    /// while its edges resize it; a press there is not the session's. Answers whether the stream has the keyboard.
+    /// The picture area: the newest frame, the window's size, and the pointer's input. `frame` is the window's rectangle
+    /// while its edges resize it; a press there is not the session's. Answers whether the picture has the keyboard.
     fn stream_view(
         &mut self,
         ui: &mut egui::Ui,
@@ -1586,24 +1611,30 @@ impl Devkit {
         let image = Rect::from_min_size(area.min, Vec2::new(logical(output.width), logical(output.height)));
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, Color32::BLACK);
-        match (self.streams.contains_key(&number), self.textures.get(&number)) {
-            (true, Some(texture)) => {
+        match (self.textures.get(&number), &self.restarting) {
+            (_, Some(restarting)) => waiting(
+                &painter,
+                area,
+                &format!("{}{}…", label::RESTARTING, restarting.choice.label()),
+            ),
+            (Some(texture), None) => {
                 painter.image(
                     texture.id(),
                     image,
                     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                     Color32::WHITE,
                 );
+                // The session draws its own cursor into its frames: the desktop's is hidden over the picture (an edge
+                // that resizes the window sets its own after this).
+                if response.hovered()
+                    && ui
+                        .input(|input| input.pointer.hover_pos())
+                        .is_some_and(|pos| image.contains(pos))
+                {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+                }
             }
-            (true, None) => waiting(&painter, area, "Waiting for the output's first frame"),
-            (false, _) => match &self.restarting {
-                Some(restarting) => waiting(
-                    &painter,
-                    area,
-                    &format!("{}{}…", label::RESTARTING, restarting.choice.label()),
-                ),
-                None => waiting(&painter, area, "Starting the output's screen cast"),
-            },
+            (None, None) => waiting(&painter, area, label::WAITING_FIRST_FRAME),
         }
         self.paint_hud(ui.ctx(), output, image.intersect(area));
         self.follow_size(ui.ctx(), viewport, output, area.size());
@@ -1665,8 +1696,10 @@ impl Devkit {
         }
     }
 
-    /// Sends what the pointer did over the stream this frame. A press over the menu, the stats panel or a resizing edge
-    /// stays the devkit's, and so does motion over the menu or the panel unless a press on the stream is held.
+    /// Sends what the pointer did over the picture this frame to the session over the devkit link, in the output's
+    /// logical coordinates (nothing while a restart stops the session). A press over the menu, the stats panel or a
+    /// resizing edge stays the devkit's, and so does motion over the menu or the panel unless a press on the picture is
+    /// held; the pointer leaving the picture is sent as it leaving the session's outputs.
     fn forward_pointer(
         &mut self,
         ui: &egui::Ui,
@@ -1683,28 +1716,34 @@ impl Devkit {
             .windows
             .entry(output.number)
             .or_insert_with(|| OutputWindow::new(output));
+        // In the output's logical coordinates.
         let place = |pos: Pos2| -> (f64, f64) {
-            let clamped = image.clamp(pos);
-            let local = clamped - image.min;
+            let local = image.clamp(pos) - image.min;
             let max_x = f64::from(output.width.saturating_sub(1));
             let max_y = f64::from(output.height.saturating_sub(1));
-            (
-                output.x as f64 + f64::from(local.x).min(max_x),
-                output.y as f64 + f64::from(local.y).min(max_y),
-            )
+            (f64::from(local.x).min(max_x), f64::from(local.y).min(max_y))
         };
         for event in events {
             match event {
                 egui::Event::PointerMoved(pos) => {
                     let captured = !window.buttons.is_empty() || window.touching;
                     if (!image.contains(pos) || !hovered) && !captured {
+                        if std::mem::take(&mut window.inside) {
+                            sent.push(PointerInput::Leave);
+                        }
                         continue;
                     }
                     let (x, y) = place(pos);
                     if touch && window.touching {
-                        sent.push(SessionInput::TouchMotion { x, y });
+                        sent.push(PointerInput::TouchMotion { x, y });
                     } else if !touch {
-                        sent.push(SessionInput::Motion { x, y });
+                        window.inside = true;
+                        sent.push(PointerInput::Motion { x, y });
+                    }
+                }
+                egui::Event::PointerGone => {
+                    if window.buttons.is_empty() && !window.touching && std::mem::take(&mut window.inside) {
+                        sent.push(PointerInput::Leave);
                     }
                 }
                 egui::Event::PointerButton {
@@ -1720,44 +1759,39 @@ impl Devkit {
                         response.request_focus();
                         if touch && button == egui::PointerButton::Primary {
                             window.touching = true;
-                            sent.push(SessionInput::TouchDown { x, y });
+                            sent.push(PointerInput::TouchDown { x, y });
                         } else if window.buttons.insert(code) {
-                            sent.push(SessionInput::Motion { x, y });
-                            sent.push(SessionInput::Button { code, pressed: true });
+                            window.inside = true;
+                            sent.push(PointerInput::Motion { x, y });
+                            sent.push(PointerInput::Button { code, pressed: true });
                         }
                     } else if window.touching && button == egui::PointerButton::Primary {
                         window.touching = false;
-                        sent.push(SessionInput::TouchUp);
+                        sent.push(PointerInput::TouchUp { x, y });
                     } else if window.buttons.remove(&code) {
-                        sent.push(SessionInput::Motion { x, y });
-                        sent.push(SessionInput::Button { code, pressed: false });
+                        sent.push(PointerInput::Motion { x, y });
+                        sent.push(PointerInput::Button { code, pressed: false });
                     }
                 }
                 egui::Event::MouseWheel { unit, delta, phase, .. } if hovered => {
                     // egui's delta moves the content; the session's scroll moves the view, the other way.
                     match unit {
-                        egui::MouseWheelUnit::Line => sent.push(SessionInput::ScrollDiscrete {
+                        egui::MouseWheelUnit::Line => sent.push(PointerInput::Wheel {
                             dx: detents(-delta.x),
                             dy: detents(-delta.y),
                         }),
-                        egui::MouseWheelUnit::Point => sent.push(SessionInput::Scroll {
-                            dx: f64::from(-delta.x),
-                            dy: f64::from(-delta.y),
-                        }),
-                        egui::MouseWheelUnit::Page => sent.push(SessionInput::Scroll {
-                            dx: f64::from(-delta.x * image.width()),
-                            dy: f64::from(-delta.y * image.height()),
-                        }),
+                        egui::MouseWheelUnit::Point => sent.push(PointerInput::Smooth(-delta)),
+                        egui::MouseWheelUnit::Page => sent.push(PointerInput::Smooth(-delta * image.size())),
                     }
                     if phase == egui::TouchPhase::End {
-                        sent.push(SessionInput::ScrollStop);
+                        sent.push(PointerInput::SmoothEnd);
                     }
                 }
                 _ => {}
             }
         }
         if response.has_focus() {
-            // Tab, the arrows and Escape belong to the session while the stream has the keyboard.
+            // Tab, the arrows and Escape belong to the session while the picture has the keyboard.
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     response.id,
@@ -1770,8 +1804,10 @@ impl Devkit {
                 );
             });
         }
-        for input in sent {
-            self.send(SessionCommand::Input(input));
+        if let Some(display) = &self.display {
+            for input in sent {
+                deliver_link(display, &output.connector, &mut window.scroll, input);
+            }
         }
     }
 
@@ -1809,7 +1845,7 @@ impl Devkit {
         if !self.panel.is_open() {
             return;
         }
-        let stream = self.streams.get(&output.number);
+        let stream = self.views.get(&output.number);
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let view = HudView {
             output: output.lines(),
@@ -1822,12 +1858,10 @@ impl Devkit {
             renderer: output.renderer.as_ref(),
             status: &self.status,
             home: home.as_deref(),
-            gpu_asked: self.plan.as_ref().is_some_and(|plan| {
-                matches!(
-                    plan.choice,
-                    RendererChoice::Auto | RendererChoice::Fixed(Renderer::Gles | Renderer::Vulkan)
-                )
-            }),
+            gpu_asked: matches!(
+                self.plan.choice,
+                RendererChoice::Auto | RendererChoice::Fixed(Renderer::Gles | Renderer::Vulkan)
+            ),
         };
         crate::panel::paint(ctx, area, &view);
     }
@@ -1835,12 +1869,12 @@ impl Devkit {
 
 impl eframe::App for Devkit {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.drain();
+        let ctx = ui.ctx().clone();
+        self.drain(&ctx);
         self.upload_frames(frame);
         if self.switches.any_pending() {
             ui.ctx().request_repaint_after(SWITCH_POLL);
         }
-        let ctx = ui.ctx().clone();
         let numbers: Vec<u64> = self.outputs.iter().map(|output| output.number).collect();
         let Some((&root, others)) = numbers.split_first() else {
             let frame = resize_frame(ui);
@@ -1901,9 +1935,10 @@ impl eframe::App for Devkit {
 
 impl Drop for Devkit {
     fn drop(&mut self) {
-        // The key reader first (it uses winit's display and holds a sender to the session thread), then the session
-        // thread (it ends the casts and the input grant), then, as the fields drop, the session.
+        // The key reader first (it uses winit's display), then the session thread, then, as the fields drop, the
+        // session and its link.
         self.host = None;
+        self.seat.attach(None);
         self.worker = None;
     }
 }
@@ -2187,6 +2222,66 @@ fn button_code(button: egui::PointerButton) -> u32 {
 fn detents(lines: f32) -> i32 {
     // A wheel reports a few lines at a time; the clamp keeps the cast in range for anything it could report.
     (lines * DETENT).round().clamp(-1.0e6, 1.0e6) as i32
+}
+
+/// Whole 120ths of a detent, already truncated, as the link's scroll counts them.
+#[allow(clippy::cast_possible_truncation)]
+fn whole_steps(steps: f32) -> i32 {
+    steps.clamp(-1.0e6, 1.0e6) as i32
+}
+
+/// What the pointer did over an output's picture, in the output's logical coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PointerInput {
+    /// The pointer moved to `(x, y)`.
+    Motion { x: f64, y: f64 },
+    /// The pointer left the picture.
+    Leave,
+    /// The evdev button `code` was pressed or released.
+    Button { code: u32, pressed: bool },
+    /// A wheel scroll by `(dx, dy)` 120ths of a detent.
+    Wheel { dx: i32, dy: i32 },
+    /// A smooth scroll by this many logical pixels.
+    Smooth(Vec2),
+    /// The end of a smooth scroll.
+    SmoothEnd,
+    /// The emulated touch point went down at `(x, y)`.
+    TouchDown { x: f64, y: f64 },
+    /// The emulated touch point moved to `(x, y)`.
+    TouchMotion { x: f64, y: f64 },
+    /// The emulated touch point was lifted at `(x, y)`.
+    TouchUp { x: f64, y: f64 },
+}
+
+/// Sends `input` over output `connector` to the session over the devkit link. A smooth scroll goes as the whole 120ths
+/// of a detent it adds up to ([`POINTS_PER_DETENT`]), and the rest, kept in `scroll`, goes with the next.
+fn deliver_link(display: &DisplayHandle, connector: &str, scroll: &mut Vec2, input: PointerInput) {
+    match input {
+        PointerInput::Motion { x, y } => display.motion(connector, x, y),
+        PointerInput::Leave => display.leave(),
+        PointerInput::Button { code, pressed } => display.button(code, pressed),
+        PointerInput::Wheel { dx, dy } => display.axis(dx, dy),
+        PointerInput::Smooth(delta) => {
+            *scroll += delta * (DETENT / POINTS_PER_DETENT);
+            let whole = Vec2::new(scroll.x.trunc(), scroll.y.trunc());
+            *scroll -= whole;
+            display.axis(whole_steps(whole.x), whole_steps(whole.y));
+        }
+        PointerInput::SmoothEnd => *scroll = Vec2::ZERO,
+        PointerInput::TouchDown { x, y } => display.touch(connector, TouchPhase::Down, x, y),
+        PointerInput::TouchMotion { x, y } => display.touch(connector, TouchPhase::Motion, x, y),
+        PointerInput::TouchUp { x, y } => display.touch(connector, TouchPhase::Up, x, y),
+    }
+}
+
+/// Makes `display`, a started session's devkit link, the window's: the session draws its frames in the GPU formats
+/// `egl` imports (none: in memory), a frame repaints the root window (which uploads every output's frames), and the
+/// host keyboard's keys, keymap and modifiers go to it through `seat`.
+fn connect_display(display: &DisplayHandle, egl: Option<&Egl>, seat: &HostSeat, ctx: &egui::Context) {
+    let ctx = ctx.clone();
+    display.set_repaint(move || ctx.request_repaint_of(ViewportId::ROOT));
+    display.set_formats(egl.map(Egl::formats).unwrap_or_default());
+    seat.attach(Some(display.clone()));
 }
 
 /// A logical side, in points, as whole logical pixels no smaller than [`MIN_LOGICAL`].
@@ -2606,7 +2701,7 @@ mod tests {
             grab: true,
             touch,
             switches,
-            choice: Some(RendererChoice::Config),
+            choice: RendererChoice::Config,
             renderer: Some(Renderer::Software),
             restarting: false,
             show_log: log,
@@ -2898,9 +2993,9 @@ mod tests {
     }
 
     #[test]
-    fn cast_stats_count_frames_per_period_and_log_now_and_then() {
+    fn frame_stats_count_frames_per_period_and_log_now_and_then() {
         let start = Instant::now();
-        let mut stats = CastStats::new(start);
+        let mut stats = FrameStats::new(start);
         for frame in 1..=59 {
             let at = start + Duration::from_millis(frame * 33);
             assert_eq!(stats.frame(Duration::from_millis(2), at), None);

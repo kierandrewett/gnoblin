@@ -1,0 +1,673 @@
+//! The headless backend's display for the developer viewer: frames out and input in over the devkit link
+//! ([`gnoblin_proto::devkit_link`]).
+//!
+//! A headless session the devkit starts inherits one end of a socket pair. Through it each output's finished frame goes to
+//! the devkit and the devkit window's input comes back, so the devkit is the session's display the way a monitor is to the
+//! hardware backend: what it shows is the frame the renderer drew for the output (the lock scene while the session is
+//! locked, a secure layer as the screen shows it), read through the same copy the nested backend presents with, never the
+//! capture path's masked readback.
+//!
+//! - **Frames.** A GPU renderer copies the frame into a dmabuf allocated on its own render node in a format the devkit
+//!   said it imports ([`AnyRenderer::copy_frame_into_dmabuf`], through [`GbmPresenter`]); the software renderer, a devkit
+//!   that imports none, or a buffer the devkit refused once, send the frame as RGBA bytes in a memory file
+//!   ([`AnyRenderer::capture`]). Each output keeps one buffer of each kind, sized to its frame.
+//! - **Pacing.** An output has at most one frame on the link: until the devkit answers it shown, [`DevkitLink::awaiting`]
+//!   holds the next one back, and the host keeps the output's damage meanwhile. The session draws at the devkit's rate and
+//!   draws nothing while the devkit shows nothing.
+//! - **Input.** The devkit's keyboard, pointer and touch are devices of the session, announced when the devkit says hello
+//!   and removed when the link ends; their events go to the backend's input queue like any device's.
+//!
+//! A link that ends (the devkit is gone) leaves an ordinary headless session: frames are no longer sent and nothing waits.
+//!
+//! # Failure modes first
+//!
+//! 1. **A frame reaches the devkit while it still reads the one before.** An output's next frame waits for the devkit's
+//!    answer: `tests::a_frame_waits_for_the_last_one_to_be_shown`.
+//! 2. **A GPU buffer the devkit cannot import shows nothing for good.** A refusal sends that output's frames in memory from
+//!    then on: `tests::a_refused_gpu_buffer_moves_the_output_to_memory`.
+//! 3. **The devkit goes away and the session waits for an answer that never comes.** The end of the link releases every
+//!    output and removes the devkit's devices: `tests::the_end_of_the_link_releases_every_output`.
+//! 4. **Input for an output the session does not have.** It is dropped, never attributed to another output:
+//!    `tests::input_for_an_unknown_output_is_dropped`.
+
+use std::collections::HashMap;
+use std::io;
+use std::os::fd::{AsFd as _, OwnedFd};
+use std::os::unix::fs::FileExt as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gnoblin_proto::devkit_link::{self, Buffer, Frame, MAX_MESSAGE, ToDevkit, ToSession};
+use gnoblin_types::{DeviceId, OutputId, Point, Rect, Size};
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::{Buffer as _, Format, Fourcc, Modifier};
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
+
+use crate::log;
+use crate::nested::{DmabufPresenter, GbmPresenter};
+use crate::render::renderer::AnyRenderer;
+use crate::{DeviceInfo, DeviceKind, InputEvent, Output, TouchPhase};
+
+/// The devices the devkit's window is to the session. Numbers no headless test announces.
+const KEYBOARD: DeviceId = DeviceId::new(0xdec0_0001);
+const POINTER: DeviceId = DeviceId::new(0xdec0_0002);
+const TOUCH: DeviceId = DeviceId::new(0xdec0_0003);
+
+/// The largest keymap read from the devkit: tens of kilobytes is a large layout.
+const MAX_KEYMAP: u64 = 4 * 1024 * 1024;
+
+/// What one output has on the link.
+#[derive(Default)]
+struct LinkOutput {
+    /// The frame sent and not answered yet.
+    awaiting: Option<u64>,
+    /// Whether the devkit refused a GPU buffer of this output.
+    gpu_refused: bool,
+    /// The output's dmabuf, at its frame's size.
+    gpu: Option<Dmabuf>,
+    /// The output's memory file and its length.
+    memory: Option<(std::fs::File, u64)>,
+}
+
+/// The session's end of the devkit link.
+pub struct DevkitLink {
+    socket: OwnedFd,
+    /// Set by the event loop's source when the socket is readable.
+    readable: Arc<AtomicBool>,
+    /// The formats the devkit imports, once it said hello.
+    formats: Option<Vec<Format>>,
+    outputs: HashMap<OutputId, LinkOutput>,
+    presenter: Box<dyn DmabufPresenter>,
+    sequence: u64,
+    /// The link ended: nothing is sent and nothing waits.
+    ended: bool,
+}
+
+impl std::fmt::Debug for DevkitLink {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DevkitLink")
+            .field("formats", &self.formats.as_ref().map(Vec::len))
+            .field("ended", &self.ended)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DevkitLink {
+    /// The link on `socket`, the session's end of the devkit's pair. The devkit is told a compositor took it, and answers
+    /// with its hello and its keymap.
+    ///
+    /// # Errors
+    ///
+    /// When the socket cannot be made non-blocking or the hello cannot be sent.
+    pub fn new(socket: OwnedFd) -> io::Result<Self> {
+        rustix::io::ioctl_fionbio(&socket, true)?;
+        devkit_link::send(&socket, &ToDevkit::Hello.encode(), None)?;
+        Ok(Self {
+            socket,
+            readable: Arc::new(AtomicBool::new(true)),
+            formats: None,
+            outputs: HashMap::new(),
+            presenter: Box::new(GbmPresenter::default()),
+            sequence: 0,
+            ended: false,
+        })
+    }
+
+    /// The same link, filling GPU buffers through `presenter`: a machine with no GPU cannot allocate, so a test installs
+    /// one that can.
+    #[must_use]
+    pub fn with_presenter(mut self, presenter: Box<dyn DmabufPresenter>) -> Self {
+        self.presenter = presenter;
+        self
+    }
+
+    /// Wakes the event loop when the devkit sends something.
+    ///
+    /// # Errors
+    ///
+    /// When the socket cannot be duplicated or the source cannot be inserted.
+    pub fn register<S: 'static>(&self, loop_handle: &LoopHandle<'static, S>) -> io::Result<()> {
+        let fd = self.socket.try_clone()?;
+        let readable = Arc::clone(&self.readable);
+        loop_handle
+            .insert_source(Generic::new(fd, Interest::READ, Mode::Level), move |_, _, _| {
+                readable.store(true, Ordering::Release);
+                Ok(PostAction::Continue)
+            })
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    /// Whether output `output` has a frame on the link the devkit has not answered.
+    #[must_use]
+    pub fn awaiting(&self, output: OutputId) -> bool {
+        !self.ended && self.outputs.get(&output).is_some_and(|link| link.awaiting.is_some())
+    }
+
+    /// Whether the link still runs.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        !self.ended
+    }
+
+    /// Forgets an output that is gone.
+    pub fn forget(&mut self, output: OutputId) {
+        self.outputs.remove(&output);
+    }
+
+    /// Reads what the devkit sent: answers release outputs, and input becomes events for `outputs`, pushed with `push`.
+    pub fn pump(&mut self, outputs: &[Output], mut push: impl FnMut(InputEvent)) {
+        if self.ended || !self.readable.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let mut buffer = [0u8; MAX_MESSAGE];
+        loop {
+            match devkit_link::receive(&self.socket, &mut buffer) {
+                Ok(Some(received)) => match ToSession::decode(&buffer[..received.length]) {
+                    Ok(message) => self.take(message, received.fd, outputs, &mut push),
+                    Err(devkit_link::DecodeError::Unknown(_)) => {}
+                    Err(error) => log::warn!(area = "devkit", %error, "a devkit link message was dropped"),
+                },
+                Ok(None) => {
+                    self.end(&mut push);
+                    return;
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                    log::warn!(area = "devkit", %error, "a devkit link message was dropped");
+                }
+                Err(error) => {
+                    log::warn!(area = "devkit", %error, "the devkit link failed");
+                    self.end(&mut push);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The link ended: every output is released and the devkit's devices are removed.
+    fn end(&mut self, push: &mut impl FnMut(InputEvent)) {
+        if self.ended {
+            return;
+        }
+        self.ended = true;
+        self.outputs.clear();
+        log::info!(
+            area = "devkit",
+            "the devkit link ended; the session runs on without a display"
+        );
+        if self.formats.is_some() {
+            push(InputEvent::PointerLeave);
+            for id in [KEYBOARD, POINTER, TOUCH] {
+                push(InputEvent::DeviceRemoved { id });
+            }
+        }
+    }
+
+    /// The devkit answered frame `sequence` of output `connector`: shown, or `refused` as a GPU buffer it could not
+    /// import, which sends the output's frames in memory from then on.
+    fn answered(&mut self, connector: &str, sequence: u64, refused: bool, output: &impl Fn(&str) -> Option<OutputId>) {
+        let Some(id) = output(connector) else {
+            return;
+        };
+        let link = self.outputs.entry(id).or_default();
+        if link.awaiting == Some(sequence) {
+            link.awaiting = None;
+        }
+        if refused && !link.gpu_refused {
+            link.gpu_refused = true;
+            link.gpu = None;
+            log::warn!(area = "devkit", connector = %connector, "the devkit could not import a GPU frame, so this output's frames go in memory from now on");
+        }
+    }
+
+    fn take(&mut self, message: ToSession, fd: Option<OwnedFd>, outputs: &[Output], push: &mut impl FnMut(InputEvent)) {
+        let output = |connector: &str| {
+            outputs
+                .iter()
+                .find(|output| output.connector == connector)
+                .map(|output| output.id)
+        };
+        let position = |x: f64, y: f64| {
+            // A position is whole logical pixels on the seat's side.
+            #[allow(clippy::cast_possible_truncation)]
+            Point::new(x.floor() as i32, y.floor() as i32)
+        };
+        match message {
+            ToSession::Hello { formats } => {
+                let first = self.formats.is_none();
+                self.formats = Some(
+                    formats
+                        .into_iter()
+                        .filter_map(|(code, modifier)| {
+                            Fourcc::try_from(code).ok().map(|code| Format {
+                                code,
+                                modifier: Modifier::from(modifier),
+                            })
+                        })
+                        .collect(),
+                );
+                if first {
+                    for (id, name, kind) in [
+                        (KEYBOARD, "Devkit keyboard", DeviceKind::Keyboard),
+                        (POINTER, "Devkit pointer", DeviceKind::Mouse),
+                        (TOUCH, "Devkit touch", DeviceKind::Touch),
+                    ] {
+                        push(InputEvent::DeviceAdded {
+                            device: DeviceInfo::new(id, name, kind),
+                        });
+                    }
+                }
+            }
+            ToSession::Shown { connector, sequence } => self.answered(&connector, sequence, false, &output),
+            ToSession::Refused { connector, sequence } => self.answered(&connector, sequence, true, &output),
+            ToSession::Keymap { size } => {
+                let Some(fd) = fd else {
+                    return;
+                };
+                match read_keymap(fd, size) {
+                    Ok(keymap) => push(InputEvent::Keymap {
+                        device: KEYBOARD,
+                        keymap,
+                    }),
+                    Err(error) => log::warn!(area = "devkit", %error, "the devkit's keymap could not be read"),
+                }
+            }
+            ToSession::Key { code, pressed } => push(InputEvent::Key {
+                device: KEYBOARD,
+                keycode: code,
+                pressed,
+            }),
+            ToSession::Modifiers {
+                depressed,
+                latched,
+                locked,
+                group,
+            } => push(InputEvent::Modifiers {
+                device: KEYBOARD,
+                depressed,
+                latched,
+                locked,
+                group,
+            }),
+            ToSession::Motion { connector, x, y } => {
+                if let Some(id) = output(&connector) {
+                    push(InputEvent::PointerMotion {
+                        device: POINTER,
+                        output: id,
+                        position: position(x, y),
+                    });
+                }
+            }
+            ToSession::Leave => push(InputEvent::PointerLeave),
+            ToSession::Button { code, pressed } => push(InputEvent::PointerButton {
+                device: POINTER,
+                button: code,
+                pressed,
+            }),
+            ToSession::Axis { horizontal, vertical } => push(InputEvent::PointerAxis {
+                device: POINTER,
+                horizontal,
+                vertical,
+            }),
+            ToSession::Touch { connector, phase, x, y } => {
+                if let Some(id) = output(&connector) {
+                    push(InputEvent::Touch {
+                        device: TOUCH,
+                        output: id,
+                        slot: 0,
+                        position: position(x, y),
+                        phase: match phase {
+                            devkit_link::TouchPhase::Down => TouchPhase::Down,
+                            devkit_link::TouchPhase::Motion => TouchPhase::Motion,
+                            devkit_link::TouchPhase::Up => TouchPhase::Up,
+                        },
+                    });
+                }
+            }
+        }
+    }
+
+    /// Sends the frame `renderer` last drew for `output`, `size` pixels, with the `damage` it drew, and holds the output's
+    /// next frame until the devkit answers. Answers whether a frame went.
+    pub fn present(&mut self, output: &Output, renderer: &mut AnyRenderer, size: Size, damage: &[Rect]) -> bool {
+        if self.ended || self.awaiting(output.id) {
+            return false;
+        }
+        let formats = self.formats.clone();
+        self.sequence = self.sequence.wrapping_add(1);
+        let sequence = self.sequence;
+        let link = self.outputs.entry(output.id).or_default();
+        let damage = damage
+            .iter()
+            .map(|rect| {
+                let side = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+                [rect.x, rect.y, side(rect.width), side(rect.height)]
+            })
+            .collect();
+        let gpu = match &formats {
+            Some(formats) if !link.gpu_refused && !formats.is_empty() => {
+                gpu_frame(&mut *self.presenter, link, renderer, formats, size)
+            }
+            _ => None,
+        };
+        let sent = match gpu {
+            Some((dmabuf, buffer)) => {
+                let size = dmabuf.size();
+                let frame = Frame {
+                    connector: output.connector.clone(),
+                    sequence,
+                    width: size.w.unsigned_abs(),
+                    height: size.h.unsigned_abs(),
+                    buffer,
+                    damage,
+                };
+                dmabuf
+                    .handles()
+                    .next()
+                    .map(|fd| devkit_link::send(&self.socket, &ToDevkit::Frame(frame).encode(), Some(fd)))
+            }
+            None => match memory_frame(link, renderer) {
+                Ok((width, height, stride)) => link.memory.as_ref().map(|(file, _)| {
+                    let frame = Frame {
+                        connector: output.connector.clone(),
+                        sequence,
+                        width,
+                        height,
+                        buffer: Buffer::Memory { stride },
+                        damage,
+                    };
+                    devkit_link::send(&self.socket, &ToDevkit::Frame(frame).encode(), Some(file.as_fd()))
+                }),
+                Err(error) => {
+                    log::warn!(area = "devkit", connector = %output.connector, %error, "a frame could not be read back for the devkit");
+                    None
+                }
+            },
+        };
+        match sent {
+            Some(Ok(())) => {
+                link.awaiting = Some(sequence);
+                true
+            }
+            Some(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => false,
+            Some(Err(error)) => {
+                log::warn!(area = "devkit", %error, "the devkit link failed");
+                self.ended = true;
+                self.outputs.clear();
+                false
+            }
+            None => false,
+        }
+    }
+}
+
+/// The output's dmabuf filled with the frame, and how it is laid out; [`None`] when no buffer could be allocated or
+/// filled (the frame then goes in memory).
+fn gpu_frame(
+    presenter: &mut dyn DmabufPresenter,
+    link: &mut LinkOutput,
+    renderer: &mut AnyRenderer,
+    wanted: &[Format],
+    size: Size,
+) -> Option<(Dmabuf, Buffer)> {
+    if !presenter.can_fill(renderer) {
+        return None;
+    }
+    let support = renderer.dmabuf_support()?;
+    let drawable = renderer.frame_copy_formats()?;
+    let formats: Vec<Format> = wanted
+        .iter()
+        .copied()
+        .filter(|format| matches!(format.code, Fourcc::Argb8888 | Fourcc::Xrgb8888) && drawable.contains(format))
+        .collect();
+    let current = link.gpu.as_ref().is_some_and(|dmabuf| {
+        dmabuf.size().w.unsigned_abs() == size.width && dmabuf.size().h.unsigned_abs() == size.height
+    });
+    if !current {
+        link.gpu = None;
+        match presenter.allocate(support.main_device, size, &formats) {
+            Ok(dmabuf) if dmabuf.num_planes() == 1 => link.gpu = Some(dmabuf),
+            Ok(_) => {
+                link.gpu_refused = true;
+                return None;
+            }
+            Err(error) => {
+                log::info!(area = "devkit", %error, "no GPU buffer for the devkit, so frames go in memory");
+                link.gpu_refused = true;
+                return None;
+            }
+        }
+    }
+    let dmabuf = link.gpu.clone()?;
+    if let Err(error) = presenter.fill(renderer, &dmabuf) {
+        log::warn!(area = "devkit", %error, "a frame could not be copied into its GPU buffer, so frames go in memory");
+        link.gpu_refused = true;
+        link.gpu = None;
+        return None;
+    }
+    let buffer = Buffer::Gpu {
+        fourcc: dmabuf.format().code as u32,
+        modifier: u64::from(dmabuf.format().modifier),
+        offset: dmabuf.offsets().next().unwrap_or(0),
+        stride: dmabuf.strides().next().unwrap_or(0),
+    };
+    Some((dmabuf, buffer))
+}
+
+/// Reads the frame back into the output's memory file: its width, height and stride.
+fn memory_frame(link: &mut LinkOutput, renderer: &mut AnyRenderer) -> Result<(u32, u32, u32), String> {
+    let image = renderer.capture(true).map_err(|error| error.to_string())?;
+    let size = image.size();
+    let stride = u32::try_from(image.stride()).map_err(|_| "a stride past u32".to_owned())?;
+    let length = image.data().len() as u64;
+    let fresh = match &link.memory {
+        Some((_, known)) => *known != length,
+        None => true,
+    };
+    if fresh {
+        let fd = rustix::fs::memfd_create(c"gnoblin-devkit-frame", rustix::fs::MemfdFlags::CLOEXEC)
+            .map_err(|error| format!("no memory file for a frame: {error}"))?;
+        let file = std::fs::File::from(fd);
+        file.set_len(length)
+            .map_err(|error| format!("the frame's memory file cannot be sized: {error}"))?;
+        link.memory = Some((file, length));
+    }
+    if let Some((file, _)) = &link.memory {
+        file.write_all_at(image.data(), 0)
+            .map_err(|error| format!("the frame cannot be written: {error}"))?;
+    }
+    Ok((size.width, size.height, stride))
+}
+
+/// The keymap in the memory file `fd`, `size` bytes long, without its closing NUL.
+fn read_keymap(fd: OwnedFd, size: u32) -> io::Result<String> {
+    let file = std::fs::File::from(fd);
+    let length = u64::from(size).min(MAX_KEYMAP);
+    let mut bytes = vec![0u8; usize::try_from(length).map_err(io::Error::other)?];
+    file.read_exact_at(&mut bytes, 0)?;
+    let text = String::from_utf8(bytes).map_err(io::Error::other)?;
+    Ok(text.trim_end_matches('\0').to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gnoblin_output::DisplayMode;
+    use gnoblin_types::Scale;
+
+    /// The test output's frame, in pixels.
+    const SIZE: Size = Size::new(64, 48);
+
+    fn output(id: u64, connector: &str) -> Output {
+        Output::new(
+            OutputId::new(id),
+            connector,
+            DisplayMode::new(64, 48, 60_000),
+            Scale::IDENTITY,
+        )
+    }
+
+    struct Devkit {
+        socket: OwnedFd,
+    }
+
+    impl Devkit {
+        fn send(&self, message: ToSession) {
+            devkit_link::send(&self.socket, &message.encode(), None).expect("sent");
+        }
+
+        fn frames(&self) -> Vec<Frame> {
+            rustix::io::ioctl_fionbio(&self.socket, true).expect("non-blocking");
+            let mut buffer = [0u8; MAX_MESSAGE];
+            let mut frames = Vec::new();
+            while let Ok(Some(received)) = devkit_link::receive(&self.socket, &mut buffer) {
+                if let Ok(ToDevkit::Frame(frame)) = ToDevkit::decode(&buffer[..received.length]) {
+                    frames.push(frame);
+                }
+            }
+            frames
+        }
+    }
+
+    fn linked() -> (DevkitLink, Devkit) {
+        let (devkit, session) = devkit_link::pair().expect("a pair");
+        (DevkitLink::new(session).expect("a link"), Devkit { socket: devkit })
+    }
+
+    fn renderer() -> AnyRenderer {
+        AnyRenderer::new(crate::render::renderer::RendererKind::Software, SIZE).expect("a software renderer")
+    }
+
+    fn pump(link: &mut DevkitLink, outputs: &[Output]) -> Vec<InputEvent> {
+        let mut events = Vec::new();
+        link.readable.store(true, Ordering::Release);
+        link.pump(outputs, |event| events.push(event));
+        events
+    }
+
+    #[test]
+    fn a_frame_waits_for_the_last_one_to_be_shown() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        devkit.send(ToSession::Hello { formats: Vec::new() });
+        pump(&mut link, &outputs);
+        let mut renderer = renderer();
+        assert!(
+            link.present(&outputs[0], &mut renderer, SIZE, &[]),
+            "the first frame goes"
+        );
+        assert!(link.awaiting(outputs[0].id));
+        assert!(!link.present(&outputs[0], &mut renderer, SIZE, &[]), "the second waits");
+        let frames = devkit.frames();
+        assert_eq!(frames.len(), 1, "{frames:?}");
+        assert_eq!((frames[0].width, frames[0].height), (64, 48));
+        assert!(matches!(frames[0].buffer, Buffer::Memory { stride } if stride >= 64 * 4));
+        devkit.send(ToSession::Shown {
+            connector: "HEADLESS-1".to_owned(),
+            sequence: frames[0].sequence,
+        });
+        pump(&mut link, &outputs);
+        assert!(!link.awaiting(outputs[0].id));
+        assert!(
+            link.present(&outputs[0], &mut renderer, SIZE, &[]),
+            "the next frame goes once it was shown"
+        );
+    }
+
+    #[test]
+    fn a_refused_gpu_buffer_moves_the_output_to_memory() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        devkit.send(ToSession::Hello {
+            formats: vec![(Fourcc::Xrgb8888 as u32, 0)],
+        });
+        pump(&mut link, &outputs);
+        let mut renderer = renderer();
+        assert!(link.present(&outputs[0], &mut renderer, SIZE, &[]));
+        let sequence = devkit.frames()[0].sequence;
+        devkit.send(ToSession::Refused {
+            connector: "HEADLESS-1".to_owned(),
+            sequence,
+        });
+        pump(&mut link, &outputs);
+        assert!(link.outputs[&outputs[0].id].gpu_refused);
+        assert!(!link.awaiting(outputs[0].id), "a refusal answers the frame");
+        assert!(link.present(&outputs[0], &mut renderer, SIZE, &[]));
+        assert!(matches!(devkit.frames()[0].buffer, Buffer::Memory { .. }));
+    }
+
+    #[test]
+    fn the_end_of_the_link_releases_every_output() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        devkit.send(ToSession::Hello { formats: Vec::new() });
+        let added = pump(&mut link, &outputs);
+        assert_eq!(
+            added
+                .iter()
+                .filter(|event| matches!(event, InputEvent::DeviceAdded { .. }))
+                .count(),
+            3,
+            "the devkit's keyboard, pointer and touch: {added:?}"
+        );
+        let mut renderer = renderer();
+        assert!(link.present(&outputs[0], &mut renderer, SIZE, &[]));
+        drop(devkit);
+        let removed = pump(&mut link, &outputs);
+        assert!(!link.is_open());
+        assert!(!link.awaiting(outputs[0].id));
+        assert_eq!(
+            removed
+                .iter()
+                .filter(|event| matches!(event, InputEvent::DeviceRemoved { .. }))
+                .count(),
+            3,
+            "{removed:?}"
+        );
+        assert!(
+            !link.present(&outputs[0], &mut renderer, SIZE, &[]),
+            "nothing goes on an ended link"
+        );
+    }
+
+    #[test]
+    fn input_for_an_unknown_output_is_dropped() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(4, "HEADLESS-1")];
+        devkit.send(ToSession::Hello { formats: Vec::new() });
+        pump(&mut link, &outputs);
+        devkit.send(ToSession::Motion {
+            connector: "HEADLESS-9".to_owned(),
+            x: 1.0,
+            y: 1.0,
+        });
+        devkit.send(ToSession::Motion {
+            connector: "HEADLESS-1".to_owned(),
+            x: 10.7,
+            y: 3.2,
+        });
+        devkit.send(ToSession::Key {
+            code: 125,
+            pressed: true,
+        });
+        let events = pump(&mut link, &outputs);
+        assert_eq!(
+            events,
+            vec![
+                InputEvent::PointerMotion {
+                    device: POINTER,
+                    output: OutputId::new(4),
+                    position: Point::new(10, 3),
+                },
+                InputEvent::Key {
+                    device: KEYBOARD,
+                    keycode: 125,
+                    pressed: true,
+                },
+            ]
+        );
+    }
+}

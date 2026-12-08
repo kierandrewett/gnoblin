@@ -246,6 +246,9 @@ pub struct SessionConfig {
     /// A tap a test hotplugs virtual outputs of a headless session with, or [`None`] for the usual session. The
     /// session fills it when it builds its backend.
     pub output_tap: Option<OutputTap>,
+    /// The devkit link a test shows a headless session's outputs on (its end of a socket pair), or [`None`] for the usual
+    /// session, which takes the link it inherited when the devkit started it ([`gnoblin_proto::devkit_link`]).
+    pub devkit_link: Option<std::os::fd::OwnedFd>,
     /// The plugin host to run in this process, on a thread of its own, or [`None`] for a session with no plugins. There is
     /// one plugin host and it serves every plugin of the session; it holds the tree through an in-process link
     /// ([`inproc_plugin`]), and the loop never runs its code.
@@ -449,6 +452,7 @@ impl Compositor {
                 gnoblin_backend::render::renderer::secure_treatment_from_setting,
             ),
             config.output_tap.as_ref(),
+            config.devkit_link.take(),
         )?;
         let wayland = gnoblin_wayland::Config {
             observer: Some(observer),

@@ -106,6 +106,43 @@ fn refused(renderer: RendererChoice, backend: &'static str, reason: &'static str
     }
 }
 
+/// The devkit link the headless backend shows its outputs on: `given` when a test hands one, otherwise the one this
+/// process inherited ([`gnoblin_proto::devkit_link::LINK_VARIABLE`]) when the devkit started the session. The inherited one
+/// is taken once, so a second build cannot adopt the same descriptor number again. A variable that names no socket is
+/// logged and the session runs without a display.
+fn devkit_link(given: Option<std::os::fd::OwnedFd>) -> Option<gnoblin_backend::devkit_link::DevkitLink> {
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let socket = match given {
+        Some(socket) => socket,
+        None => {
+            if TAKEN.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                return None;
+            }
+            let variable = gnoblin_proto::devkit_link::LINK_VARIABLE;
+            match gnoblin_client::inherited_stream(variable, |name| std::env::var(name).ok()) {
+                Ok(stream) => std::os::fd::OwnedFd::from(stream?),
+                Err(error) => {
+                    crate::log::warn!(area = "devkit", %error, "the devkit link was not taken");
+                    return None;
+                }
+            }
+        }
+    };
+    match gnoblin_backend::devkit_link::DevkitLink::new(socket) {
+        Ok(link) => {
+            crate::log::info!(
+                area = "devkit",
+                "the outputs are shown in the devkit that started this session"
+            );
+            Some(link)
+        }
+        Err(error) => {
+            crate::log::warn!(area = "devkit", %error, "the devkit link was not taken");
+            None
+        }
+    }
+}
+
 /// The renderer the hardware backend scans out with for a `compositor.renderer` setting: `auto` is GLES, until the selection
 /// chain makes it Vulkan where a device is eligible, and the CPU renderer, which cannot scan out, is refused with why.
 #[cfg(feature = "drm")]
@@ -191,10 +228,11 @@ impl Backend {
         renderer: RendererChoice,
         treatment: SecureTreatment,
     ) -> Result<Box<dyn BackendTrait<State>>, Error> {
-        self.build_tapped(renderer, treatment, None)
+        self.build_tapped(renderer, treatment, None, None)
     }
 
-    /// [`Backend::build`] that also hands a headless backend's hotplug handle to `tap`.
+    /// [`Backend::build`] that also hands a headless backend's hotplug handle to `tap`, and shows a headless backend's
+    /// outputs on the devkit link `link` (a test's end of a socket pair) instead of the one the process inherited.
     ///
     /// # Errors
     ///
@@ -204,6 +242,7 @@ impl Backend {
         renderer: RendererChoice,
         treatment: SecureTreatment,
         tap: Option<&OutputTap>,
+        link: Option<std::os::fd::OwnedFd>,
     ) -> Result<Box<dyn BackendTrait<State>>, Error> {
         match self {
             Backend::Headless => {
@@ -216,6 +255,10 @@ impl Backend {
                         if let Some(tap) = tap {
                             tap.fill(headless.handle());
                         }
+                        let headless = match devkit_link(link) {
+                            Some(link) => headless.with_devkit_link(link),
+                            None => headless,
+                        };
                         Ok(Box::new(headless))
                     }
                     Err(_) => Err(refused(

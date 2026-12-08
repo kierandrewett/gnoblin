@@ -106,6 +106,12 @@ impl Session {
 
     /// Start a session that runs `plugin` with `more` after the plugin's block in its configuration.
     fn start_configured(plugin: &std::path::Path, more: &str) -> Session {
+        Session::start_linked(plugin, more, None)
+    }
+
+    /// As [`Session::start_configured`], with `link` inherited under the devkit link's variable, as a devkit starts a
+    /// session.
+    fn start_linked(plugin: &std::path::Path, more: &str, link: Option<&std::os::fd::OwnedFd>) -> Session {
         let directory = tempfile::tempdir().expect("a temporary directory");
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
         let log = directory.path().join("session.log");
@@ -139,6 +145,11 @@ impl Session {
             .stdin(Stdio::null())
             .stdout(Stdio::from(file.try_clone().expect("a duplicated log")))
             .stderr(Stdio::from(file));
+        if let Some(link) = link {
+            use std::os::fd::AsRawFd as _;
+            rustix::io::fcntl_setfd(link, rustix::io::FdFlags::empty()).expect("the link is inheritable");
+            command.env(gnoblin_proto::devkit_link::LINK_VARIABLE, link.as_raw_fd().to_string());
+        }
         let guardian = command.spawn().expect("the guardian starts");
         // A real-process test that overruns must fail, not hang: after the wall-clock limit this
         // kills the guardian and everything it started, so the test's own deadlines are bounded
@@ -753,6 +764,52 @@ fn a_privileged_descriptor_reaches_only_its_own_role() {
         !socket_inodes(compositor).contains(&services_socket),
         "the compositor holds the services connection: {:?}",
         socket_inodes(compositor)
+    );
+}
+
+#[test]
+fn the_devkit_link_reaches_only_the_compositor() {
+    let (ours, theirs) = gnoblin_proto::devkit_link::pair().expect("a link pair");
+    let link_socket = {
+        use std::os::fd::AsRawFd as _;
+        std::fs::read_link(format!("/proc/self/fd/{}", theirs.as_raw_fd()))
+            .expect("the session's end of the link")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let session = Session::start_linked(&plugins().minimal, "", Some(&theirs));
+    drop(theirs);
+    session.wait_for("configuration revision 0 accepted");
+
+    // The compositor took it: its headless backend says hello over it.
+    let mut buffer = [0u8; gnoblin_proto::devkit_link::MAX_MESSAGE];
+    let received = gnoblin_proto::devkit_link::receive(&ours, &mut buffer)
+        .expect("the link reads")
+        .expect("the compositor said something");
+    assert!(
+        matches!(
+            gnoblin_proto::devkit_link::ToDevkit::decode(&buffer[..received.length]),
+            Ok(gnoblin_proto::devkit_link::ToDevkit::Hello)
+        ),
+        "the compositor says hello first"
+    );
+    let compositor = session.pid("compositor");
+    assert!(
+        socket_inodes(compositor).contains(&link_socket),
+        "the compositor holds the link: {:?}",
+        socket_inodes(compositor)
+    );
+    // The failure this prevents: another child (or a program the session starts) holds the link, reads the frames and
+    // sends input as the devkit.
+    let services = session.pid("services");
+    assert!(
+        !socket_inodes(services).contains(&link_socket),
+        "the services role holds the link: {:?}",
+        socket_inodes(services)
+    );
+    assert!(
+        !environment(services).contains(gnoblin_proto::devkit_link::LINK_VARIABLE),
+        "the services role is not told of the link"
     );
 }
 

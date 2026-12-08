@@ -835,10 +835,18 @@ impl Client {
 
     /// Attaches a shared-memory buffer and commits, which maps the window.
     pub fn attach_buffer(&mut self, window: &Window, width: i32, height: i32) {
+        self.attach_filled(window, width, height, 0);
+    }
+
+    /// Attaches a shared-memory buffer whose every pixel is `argb` (`wl_shm` ARGB8888) and commits, which maps the window.
+    pub fn attach_filled(&mut self, window: &Window, width: i32, height: i32, argb: u32) {
         let stride = width * 4;
         let length = stride * height;
-        let file = tempfile::tempfile().expect("a shared memory file");
-        file.set_len(length as u64).expect("a buffer that big");
+        let mut file = tempfile::tempfile().expect("a shared memory file");
+        let pixels: Vec<u8> = argb
+            .to_le_bytes()
+            .repeat(usize::try_from(width * height).expect("a positive size"));
+        file.write_all(&pixels).expect("the buffer's pixels");
         let pool = self.shm.create_pool(file.as_fd(), length, &self.qh, ());
         let buffer = pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, &self.qh, ());
         window.surface.attach(Some(&buffer), 0, 0);

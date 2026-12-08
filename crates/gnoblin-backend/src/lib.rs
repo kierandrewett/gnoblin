@@ -157,6 +157,7 @@
 //!     [`nested`]'s own list, because that backend's failure modes are about the wire
 //!     rather than about the contract.
 
+pub mod devkit_link;
 pub mod dmabuf;
 pub mod explicit_sync;
 mod gpu;

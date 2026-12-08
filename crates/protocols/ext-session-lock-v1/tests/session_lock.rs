@@ -943,6 +943,103 @@ fn a_hotplugged_output_is_covered_before_it_shows_anything() {
     });
 }
 
+/// The pixels of a screenshot that are not `colour`, as a count.
+fn not_all(image: &Image, colour: [u8; 3]) -> usize {
+    let size = image.size();
+    (0..size.height as i32)
+        .flat_map(|y| (0..size.width as i32).map(move |x| Point::new(x, y)))
+        .filter(|point| {
+            image
+                .pixel(*point)
+                .is_none_or(|pixel| [pixel[0], pixel[1], pixel[2]] != colour)
+        })
+        .count()
+}
+
+/// A mode change on a covered output (a monitor switching resolution, a nested window resized) keeps the set of
+/// outputs, so the lock state machine hears nothing new. The output must still be covered at its new size at once,
+/// with no input to wake the session, the owner's lock surface must be configured to the new size, and until the
+/// owner commits for that size the output shows the bare cover: neither the desktop nor the lock surface's buffer
+/// for the old size stretched over it.
+#[test]
+fn a_resized_output_is_covered_at_its_new_size() {
+    let session = Session::start();
+    session.run(|session| {
+        let output = first_output(session);
+        let mut app = Client::app(session.socket());
+        let _window = map_grey_window(&mut app);
+        session.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
+
+        let mut locker = Client::locker(session.socket());
+        locker.lock();
+        session.wait_for_lock(LockState::Locked);
+        locker.wait_for_locked();
+        let surface = locker.lock_surface_with_pixel(0, 0xffff_ffff);
+        session.wait_for_corner(output, MASK, "the lock surface is drawn");
+        let configures = locker.state.lock_configures;
+        let old = (locker.state.lock_width, locker.state.lock_height);
+
+        let mut mode = gnoblin_backend::headless::DEFAULT_MODE;
+        mode.width = 800;
+        mode.height = 600;
+        session
+            .backend
+            .resize_output(output, mode, gnoblin_types::Scale::integral(1))
+            .expect("a mode with pixels");
+
+        // No input is sent from here on: the resize alone has to reach the lock screen.
+        let deadline = Instant::now() + TIMEOUT;
+        while locker.state.lock_configures == configures {
+            assert!(
+                Instant::now() < deadline,
+                "the lock surface was never configured for the new size"
+            );
+            locker.roundtrip();
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            (locker.state.lock_width, locker.state.lock_height),
+            (800, 600),
+            "the configure carries the new size (it was {old:?})"
+        );
+        assert_eq!(session.snapshot().lock_state(), LockState::Locked);
+
+        // The configure is acknowledged but nothing is committed for it yet.
+        let deadline = Instant::now() + TIMEOUT;
+        let image = loop {
+            let image = session.control.screenshot(output).expect("a screenshot");
+            if image.size() == Size::new(800, 600) {
+                break image;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no frame at the new size: {:?}",
+                image.size()
+            );
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(
+            not_all(&image, BLACK),
+            0,
+            "before the lock screen commits for the new size the output shows the bare cover"
+        );
+        settle_for(&mut locker, Duration::from_millis(100));
+        let image = session.control.screenshot(output).expect("a screenshot");
+        assert_eq!(
+            not_all(&image, BLACK),
+            0,
+            "and it stays the bare cover while the lock screen has not committed"
+        );
+
+        // The lock screen answers with a buffer of the new size, and that is what the whole output shows.
+        locker.attach_pixels(&surface.surface, 800, 600, 0xffff_ffff);
+        session.wait_for_corner(output, MASK, "the lock surface is drawn at the new size");
+        let image = session.control.screenshot(output).expect("a screenshot");
+        assert_eq!(image.size(), Size::new(800, 600));
+        assert_eq!(not_all(&image, MASK), 0, "the lock surface fills the resized output");
+    });
+}
+
 #[test]
 fn unlock_restores_the_previous_focus() {
     let session = Session::start();

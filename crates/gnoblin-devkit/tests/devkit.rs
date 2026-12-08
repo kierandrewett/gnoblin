@@ -5,7 +5,8 @@
 //! home, and drives it through [`DevkitLink`] as the devkit's window does:
 //!
 //! - an output added with `output.add` appears in the graph at the size asked for, and goes with `output.remove`;
-//! - a click sent through the devkit's EIS connection reaches a Wayland client's window in the session;
+//! - the devkit link shows each output's frame at the output's size, the next one only once the window showed the one
+//!   before, and a client's window in it; a click sent over the link reaches that client;
 //! - a plugin switched off and on again is written to the session's `config.kdl` and applied by the session, also when
 //!   the session was started with a renderer written over the configuration's;
 //! - the stats overlay's status names the session's configuration file, its revision and its plugins, counts a warning,
@@ -25,8 +26,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use gnoblin_devkit::display::{DisplayHandle, MemoryFrame, Pixels};
 use gnoblin_devkit::launch::{self, LaunchOptions, NestedSession};
-use gnoblin_devkit::link::{DevkitLink, DevkitWindow};
+use gnoblin_devkit::link::{DevkitLink, DevkitOutput, DevkitWindow};
 use gnoblin_devkit::plugins;
 use gnoblin_devkit::renderer::{self, Renderer, RendererChoice};
 use gnoblin_devkit::status::{Problems, SessionStatus, StatusWatch};
@@ -163,7 +165,7 @@ impl Fixture {
         let options = LaunchOptions {
             gnoblin,
             config,
-            // No PipeWire daemon is needed: these tests read no cast.
+            // No PipeWire daemon is needed: the session publishes no screen cast in these tests.
             pipewire: Some(root.join("no-pipewire")),
             env,
             renderer: None,
@@ -234,44 +236,129 @@ fn an_added_output_appears_at_its_size_and_goes_when_removed() {
     );
 }
 
+/// The started session's devkit link, taking frames in memory (the test reads their pixels), and its first output.
+fn display_of(fixture: &mut Fixture) -> (DisplayHandle, DevkitOutput) {
+    let display = fixture.session.display();
+    display.set_formats(Vec::new());
+    let first = fixture
+        .link
+        .wait_for("the first output", PATIENCE, |link| link.outputs().into_iter().next())
+        .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+    (display, first)
+}
+
+/// Waits for the next frame of output `connector` on the link.
+fn next_frame(fixture: &Fixture, display: &DisplayHandle, connector: &str) -> (u64, MemoryFrame) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(frame) = display.take(connector) {
+            match frame.pixels {
+                Pixels::Memory(memory) => return (frame.sequence, memory),
+                Pixels::Gpu(_) => panic!("a frame in a GPU buffer, though the window imports none"),
+            }
+        }
+        assert!(
+            !display.ended(),
+            "the link ended before a frame of {connector}\n{}",
+            fixture.log()
+        );
+        assert!(
+            Instant::now() < deadline,
+            "no frame of {connector} came over the link\n{}",
+            fixture.log()
+        );
+        std::thread::sleep(POLL);
+    }
+}
+
+/// The red, green, blue and alpha of `frame` at pixel `(x, y)`.
+fn pixel(frame: &MemoryFrame, x: u32, y: u32) -> [u8; 4] {
+    let at = (y * frame.stride + x * 4) as usize;
+    frame.data[at..at + 4].try_into().expect("four bytes")
+}
+
 #[test]
-fn a_click_sent_through_the_devkits_input_reaches_a_client() {
+fn the_link_shows_each_outputs_frame_and_sends_the_next_once_the_window_showed_it() {
     let mut fixture = Fixture::start();
-    let client = TestClient::start(fixture.session.wayland(), "devkit-click");
+    let (display, first) = display_of(&mut fixture);
+    let connector = first.connector.clone();
+    let (sequence, frame) = next_frame(&fixture, &display, &connector);
+    assert_eq!(
+        Some((frame.width, frame.height)),
+        first.pixels(),
+        "a frame is the output's mode: {first:?}"
+    );
+
+    // A window opening is damage, but the window has not shown the frame it holds: no other comes.
+    let _client = TestClient::start(fixture.session.wayland(), "devkit-frames");
     let window: DevkitWindow = fixture
         .link
         .wait_for("the test client's window", PATIENCE, |link| {
             link.windows()
                 .into_iter()
-                .find(|window| window.title == "devkit-click" && window.width > 0)
+                .find(|window| window.title == "devkit-frames" && window.width > 0)
         })
         .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
-    let (session, mut sender) = fixture
-        .link
-        .connect_input()
-        .unwrap_or_else(|error| panic!("the devkit's input connects: {error}\n{}", fixture.log()));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        display.frames(&connector),
+        1,
+        "no frame comes while the one before is not shown"
+    );
+
+    // Shown: the next frames come, and one shows the client's grey buffer in the middle of its window.
+    display.shown(&connector, sequence);
+    let (x, y) = (
+        u32::try_from(window.x - first.x + i64::from(CLIENT_SIZE.0 / 2)).expect("on the output"),
+        u32::try_from(window.y - first.y + i64::from(CLIENT_SIZE.1 / 2)).expect("on the output"),
+    );
     let deadline = Instant::now() + PATIENCE;
-    while !sender.is_ready() {
-        sender.pump();
+    loop {
+        let (sequence, frame) = next_frame(&fixture, &display, &connector);
+        let seen = pixel(&frame, x, y);
+        display.shown(&connector, sequence);
+        if seen == [0x80, 0x80, 0x80, 0xff] {
+            break;
+        }
         assert!(
-            sender.ended().is_none(),
-            "the EI connection ended: {:?}\n{}",
-            sender.ended(),
+            Instant::now() < deadline,
+            "the client's window never showed at ({x}, {y}): last {seen:?}\n{}",
             fixture.log()
         );
-        assert!(Instant::now() < deadline, "no EI device resumed\n{}", fixture.log());
+    }
+}
+
+#[test]
+fn a_click_sent_over_the_devkit_link_reaches_a_client() {
+    let mut fixture = Fixture::start();
+    let (display, first) = display_of(&mut fixture);
+    let client = TestClient::start(fixture.session.wayland(), "devkit-link-click");
+    let window: DevkitWindow = fixture
+        .link
+        .wait_for("the test client's window", PATIENCE, |link| {
+            link.windows()
+                .into_iter()
+                .find(|window| window.title == "devkit-link-click" && window.width > 0)
+        })
+        .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+    let deadline = Instant::now() + PATIENCE;
+    while !display.is_ready() {
+        assert!(
+            Instant::now() < deadline,
+            "the compositor never took the link\n{}",
+            fixture.log()
+        );
         std::thread::sleep(POLL);
     }
-    // The middle of the buffer the client committed, which is what the pointer hits, whether the window's place is its
-    // content's or a frame's a little above it.
+    // The middle of the client's buffer, in the output's coordinates.
+    #[allow(clippy::cast_precision_loss)]
     let (x, y) = (
-        window.x as f64 + f64::from(CLIENT_SIZE.0) / 2.0,
-        window.y as f64 + f64::from(CLIENT_SIZE.1) / 2.0,
+        (window.x - first.x) as f64 + f64::from(CLIENT_SIZE.0) / 2.0,
+        (window.y - first.y) as f64 + f64::from(CLIENT_SIZE.1) / 2.0,
     );
     let deadline = Instant::now() + PATIENCE;
     while !client.saw(|event| matches!(event, Seen::Enter)) {
-        assert!(sender.motion_absolute(x, y), "the pointer motion is sent");
-        sender.pump();
+        display.motion(&first.connector, x, y);
         assert!(
             Instant::now() < deadline,
             "the client never saw the pointer: {:?}\n{}",
@@ -280,13 +367,12 @@ fn a_click_sent_through_the_devkits_input_reaches_a_client() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(sender.button(BTN_LEFT, true), "the press is sent");
-    assert!(sender.button(BTN_LEFT, false), "the release is sent");
+    display.button(BTN_LEFT, true);
+    display.button(BTN_LEFT, false);
     let deadline = Instant::now() + PATIENCE;
     while !(client.saw(|event| *event == Seen::Button(BTN_LEFT, true))
         && client.saw(|event| *event == Seen::Button(BTN_LEFT, false)))
     {
-        sender.pump();
         assert!(
             Instant::now() < deadline,
             "the client never saw the click: {:?}\n{}",
@@ -295,7 +381,6 @@ fn a_click_sent_through_the_devkits_input_reaches_a_client() {
         );
         std::thread::sleep(POLL);
     }
-    fixture.link.end_input(&session).expect("the input grant ends");
 }
 
 #[test]

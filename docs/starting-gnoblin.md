@@ -104,8 +104,12 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
 ### In a window with the developer viewer
 
 `gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window with a title
-bar, a menu of session actions (outputs, plugins, the log), and the session's input. It is the way to see Gnoblin draw with
-OpenGL ES or Vulkan in a window:
+bar, a menu of session actions (outputs, plugins, the log), and the session's input.
+
+- The window shows what a monitor would show, the lock screen too while the session is locked.
+- It shows only the session it starts.
+
+It is the way to see Gnoblin draw with OpenGL ES or Vulkan in a window:
 
 ```sh
 gnoblin-devkit --renderer gles -- foot
@@ -121,7 +125,7 @@ Without `--renderer`, the session draws with what `compositor.renderer` in your 
 software, as for any headless session. The **Renderer** menu starts the session again with another renderer. Your
 configuration files are not changed.
 
-The devkit's own lines, such as the renderer that started or a cast's frame rate, are in the log window tagged
+The devkit's own lines, such as the renderer that started or an output's frame rate, are in the log window tagged
 `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
 `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
@@ -145,7 +149,7 @@ The top left is about the session:
 
 - the devkit's version;
 - how many new frames arrived in the last second, then the mean time between them over the last two seconds (`60 fps
-  16.6 ms`). The session sends a frame only when the picture changed, so a still desktop sends few. The time is
+16.6 ms`). The session sends a frame only when the picture changed, so a still desktop sends few. The time is
   measured only while frames arrive at 10 or more a second. When frames stop, it stays, marked with how many seconds
   ago it was measured. After 2 seconds with no new frame, `idle` replaces the frame count;
 - `draw`: how long the compositor took to draw a frame, from the last half second in which the output showed new
@@ -185,7 +189,7 @@ The top right is about the system:
   [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
 - `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
 - `Mem`: the memory the compositor and the devkit hold;
-- `Cast`: whether frames arrive as GPU buffers or shared memory.
+- `Frames`: whether frames arrive as GPU buffers or in memory.
 
 The bottom left shows a chart of frame times with one bar per frame, in the order the frames came, left to right:
 
@@ -201,16 +205,16 @@ one core.
 
 A value is light while it is in its range, and yellow or red when it is out of it:
 
-| Value                | Yellow                                                 | Red                                     |
-| -------------------- | ------------------------------------------------------ | --------------------------------------- |
-| fps                  | below the refresh rate less one                        | below half the refresh rate             |
-| frame time (ms)      | over one refresh period                                | over two refresh periods                |
-| `draw`, `show` (ms)  | over half a refresh period                             | over one refresh period                 |
-| `missed`             | any                                                    | more than 1 in 100 of the frames shown  |
-| `problems`           | any                                                    | the file was refused                    |
-| plugin state         |                                                        | `failed`, `missing` or `degraded`       |
-| `failed` plugins     |                                                        | any                                     |
-| `Renderer`           | `software` when the devkit asked for a GPU renderer    |                                         |
+| Value               | Yellow                                              | Red                                    |
+| ------------------- | --------------------------------------------------- | -------------------------------------- |
+| fps                 | below the refresh rate less one                     | below half the refresh rate            |
+| frame time (ms)     | over one refresh period                             | over two refresh periods               |
+| `draw`, `show` (ms) | over half a refresh period                          | over one refresh period                |
+| `missed`            | any                                                 | more than 1 in 100 of the frames shown |
+| `problems`          | any                                                 | the file was refused                   |
+| plugin state        |                                                     | `failed`, `missing` or `degraded`      |
+| `failed` plugins    |                                                     | any                                    |
+| `Renderer`          | `software` when the devkit asked for a GPU renderer |                                        |
 
 These ranges have exceptions:
 
@@ -221,7 +225,7 @@ These ranges have exceptions:
 - Missed refreshes count from the moment the output appeared. The session reports totals, not a count per time window.
 - CPU has no range. The compositor runs plugins on threads of their own, so its share of one core is not the load of
   the single thread that draws frames.
-- Mem, the GPU, the driver, the cast, the output's lines, the configuration file and its revision have no range.
+- Mem, the GPU, the driver, the frames, the output's lines, the configuration file and its revision have no range.
 
 ### On hardware
 
