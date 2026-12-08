@@ -78,12 +78,12 @@ of the program that comes back in a value the host sends (a property read) is se
 
 The host never blocks on a program for long. Each proxy answers as follows:
 
-| Callback                                         | The host answers                                                              | Then                                                       |
-| ------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Signals, changes, claims, timers, exits, events  | `E_OK`                                                                        | the program runs it on its next dispatch                   |
-| A closure or an implemented method with a value  | The program's answer to this ask, waited for up to 250 ms                     | a late answer is `E_BUSY`, and counts as a missed deadline |
-| An export run by a `call` bind or `gnoblinctl`   | Nothing yet                                                                   | the answer goes back when it comes, or `timeout` after 2 s |
-| An export run by a native plugin's `export_call` | an error: the call is synchronous                                             |                                                            |
+| Callback                                         | The host answers                                          | Then                                                       |
+| ------------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Signals, changes, claims, timers, exits, events  | `E_OK`                                                    | the program runs it on its next dispatch                   |
+| A closure or an implemented method with a value  | The program's answer to this ask, waited for up to 250 ms | a late answer is `E_BUSY`, and counts as a missed deadline |
+| An export run by a `call` bind or `gnoblinctl`   | Nothing yet                                               | the answer goes back when it comes, or `timeout` after 2 s |
+| An export run by a native plugin's `export_call` | an error: the call is synchronous                         |                                                            |
 
 While the host waits for an answer it handles everything else the program sends, its calls into the session above
 all, so a method that reads the session before it answers works as it does in a native plugin. An ask made while the

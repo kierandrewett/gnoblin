@@ -81,16 +81,18 @@ These use only `libgnoblin-core`: windows, input, programs and the session. Thei
 
 ## Python, JavaScript and TypeScript
 
-These are program plugins too, run from their file or directory with `python3` or `node`. They import `gnoblin` from the
-SDK Gnoblin installs (`just python-sdk` and `just node-sdk` in a source tree), with no pip or npm step. Give the block
-the `path` of the directory (or of the file, for `53`); saving any file of it reloads the plugin.
+These are program plugins too, run with `python3` or `node`. Each imports `gnoblin` from the SDK Gnoblin installs, with
+no pip or npm step. In a source tree, `just sdks` builds it.
 
-| Example                                                          | What it shows                                                                 | Try it                                                               |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [`50-python-std`](50-python-std/__main__.py)                     | Python on std: a workspace, a layout written in Python, std layouts, a style | Open windows; `Super+1` to `Super+4` change the layout               |
-| [`51-javascript`](51-javascript/main.js)                         | JavaScript as ES modules: a grid, and a chord bound in an imported module    | Open windows; `Super+m` switches between the grid and a monocle      |
-| [`52-typescript`](52-typescript/main.ts)                         | TypeScript in two modules, run with no build step: columns, then rows        | Open four windows; `Super+t` puts the focused one first              |
-| [`53-python-binding`](53-python-binding/resize_keys.py)          | A key binding whose whole logic is Python: resize with keys                  | `Super+r`, then the arrows; `Return` keeps the size, `Escape` undoes |
+Give the block the `path` of the example's directory, or of its file for example 53. Saving any of its files reloads the
+plugin.
+
+| Example                                                 | What it shows                                                                | Try it                                                               |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`50-python-std`](50-python-std/__main__.py)            | Python on std: a workspace, a layout written in Python, std layouts, a style | Open windows; `Super+1` to `Super+4` change the layout               |
+| [`51-javascript`](51-javascript/main.js)                | JavaScript as ES modules: a grid, and a chord bound in an imported module    | Open windows; `Super+m` switches between the grid and a monocle      |
+| [`52-typescript`](52-typescript/main.ts)                | TypeScript in two modules, run with no build step: columns, then rows        | Open four windows; `Super+t` puts the focused one first              |
+| [`53-python-binding`](53-python-binding/resize_keys.py) | A key binding whose whole logic is Python: resize with keys                  | `Super+r`, then the arrows; `Return` keeps the size, `Escape` undoes |
 
 ## The std library
 

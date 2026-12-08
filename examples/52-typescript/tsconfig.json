@@ -8,7 +8,7 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
-    "types": []
+    "types": ["node"]
   },
   "include": ["*.ts"]
 }

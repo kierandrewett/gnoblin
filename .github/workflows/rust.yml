@@ -74,6 +74,14 @@ jobs:
         run: |
           rustup toolchain install
           rustup show active-toolchain
+      # The program-language session tests run Python and Node plugins on the SDKs `just sdks` builds: maturin builds the
+      # Python module, and Node 24 runs TypeScript with no build step.
+      - name: Install Node and maturin for the language SDKs
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install maturin
+        run: pipx install maturin
       - name: Run the workspace gate
         run: just workspace-ci
       # The binary links `libgnoblin-core.so.1` and the install tree has a layout (`cargo xtask dist-check`):
@@ -247,6 +255,14 @@ jobs:
         run: |
           rustup toolchain install
           rustup show active-toolchain
+      # The program-language session tests run Python and Node plugins on the SDKs `just sdks` builds: maturin builds the
+      # Python module, and Node 24 runs TypeScript with no build step.
+      - name: Install Node and maturin for the language SDKs
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install maturin
+        run: pipx install maturin
       - name: Run the modular sessions
         run: just modular
 

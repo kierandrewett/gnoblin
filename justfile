@@ -31,8 +31,9 @@ clippy:
 # `libgnoblin-core.so.1` link its build script makes points at nothing and every test binary that links the core stops
 # with exit 127 (the unit tests of `gnoblin` are the first). `cargo xtask stage` builds the library and its links.
 # `--all-targets` builds every example as a test harness, so the polkit service's D-Bus tests, which run the
-# `fake_polkit_helper` example as a program, have it built as one first.
-test:
+# `fake_polkit_helper` example as a program, have it built as one first. The Python and Node SDKs are built first: the
+# program-language session tests (`modular/program_languages.rs`) run plugins that import them.
+test: sdks
     cargo xtask stage
     cargo build -p gnoblin-service-polkit --example fake_polkit_helper
     cargo test --workspace --all-targets
@@ -103,7 +104,8 @@ golden-check:
 # not search), `roles`, and `abi_upgrade` (example 12: the golden plugins on the next minor, refused on another major, and the
 # dependency validation with `readelf -d`, `nm -D`, `ldd` and `/proc/PID/maps`). Then the crates whose tests drive the real core and
 # std libraries with a fake compositor: lifetimes, stale callbacks, generations, the C ABI. Add a suite here when it joins them.
-modular:
+# The Python and Node SDKs are built first, for the program-language sessions, and example 52 is type-checked against them.
+modular: sdks example-typecheck
     cargo xtask stage
     cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_plugin --test native_plugin_failures --test native_plugin_verbs --test native_plugin_spelling --test std_providers --test plugin_prefix --test reload_session --test startup --test roles
     cargo test --locked -p gnoblin-core-impl -p gnoblin-plugin-host -p gnoblin-std-impl
@@ -362,10 +364,28 @@ node-sdk-smoke:
 # The Node SDK's whole gate.
 node-sdk-ci: node-sdk-fmt-check node-sdk-clippy node-sdk node-sdk-smoke
 
-# Run a Python, an asyncio Python, a JavaScript and a TypeScript program plugin in a real headless session, with the SDK homes
-# staged by `just python-sdk` and `just node-sdk` on PYTHONPATH and NODE_PATH: each says it runs from its own process, its
-# timer runs, and `gnoblinctl plugin call` gets its export's answer. The TypeScript plugin finds `gnoblin` through a
-# node_modules beside it (an ES module does not read NODE_PATH).
+# Build and stage both language SDKs: what a Python, JavaScript or TypeScript plugin imports.
+sdks: python-sdk node-sdk
+
+# Type-check example 52 (TypeScript) with `tsc --noEmit` against the staged Node SDK's `index.d.ts`, through a tsconfig that
+# extends the example's own and maps `gnoblin` to the staged package (whose typings use Node's). `just node-sdk` stages it
+# and installs `tsc` and Node's typings.
+example-typecheck:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    home="$(realpath -m "${CARGO_TARGET_DIR:-target}")/debug/sdk/node/gnoblin"
+    example="$PWD/examples/52-typescript"
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    types="$PWD/crates/gnoblin-node/node_modules/@types"
+    printf '{"extends": "%s/tsconfig.json", "compilerOptions": {"paths": {"gnoblin": ["%s/index.d.ts"]}, "typeRoots": ["%s"]}, "include": ["%s/*.ts"]}\n' \
+        "$example" "$home" "$types" "$example" > "$scratch/tsconfig.json"
+    crates/gnoblin-node/node_modules/.bin/tsc -p "$scratch/tsconfig.json"
+    echo "example-typecheck: examples/52-typescript passes tsc --noEmit against $home/index.d.ts"
+
+# Run a Python, an asyncio Python, a JavaScript and a TypeScript program plugin in a real headless session, which finds the SDK
+# homes staged by `just python-sdk` and `just node-sdk` beside its binary and puts them on each program's path: each says it
+# runs from its own process, its timer runs, and `gnoblinctl plugin call` gets its export's answer.
 sdk-session-smoke:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -375,10 +395,9 @@ sdk-session-smoke:
     root="$(mktemp -d)"
     pid=""
     trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; wait 2>/dev/null; rm -rf "$root"' EXIT
-    mkdir -p "$root"/{config/gnoblin,data,share,cache,home,state,live/node_modules}
+    mkdir -p "$root"/{config/gnoblin,data,share,cache,home,state,live}
     cp crates/gnoblin-python/tests/session_plugin.py crates/gnoblin-python/tests/session_plugin_async.py "$root/live/"
     cp crates/gnoblin-node/tests/session_plugin.js crates/gnoblin-node/tests/session_plugin.mts "$root/live/"
-    ln -s "$bin/sdk/node/gnoblin" "$root/live/node_modules/gnoblin"
     {
         printf 'py-smoke {\n    path "%s"\n}\n' "$root/live/session_plugin.py"
         printf 'py-async-smoke {\n    path "%s"\n}\n' "$root/live/session_plugin_async.py"
@@ -388,7 +407,7 @@ sdk-session-smoke:
     session=(env -u WAYLAND_DISPLAY -u GNOBLIN_CONFIG -u LD_LIBRARY_PATH XDG_RUNTIME_DIR="$root" XDG_STATE_HOME="$root/state"
         XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" XDG_DATA_DIRS="$root/share" XDG_CACHE_HOME="$root/cache"
         HOME="$root/home" GNOBLIN_IPC_SOCKET="$root/ipc.sock" GNOBLIN_BACKEND=headless GNOBLIN_LOG=info GNOBLIN_LOG_FORMAT=plain)
-    "${session[@]}" PYTHONPATH="$bin/sdk/python" NODE_PATH="$bin/sdk/node" "$bin/gnoblin" --role compositor > "$root/log" 2>&1 &
+    "${session[@]}" "$bin/gnoblin" --role compositor > "$root/log" 2>&1 &
     pid=$!
     lines=("py-smoke: running as process" "py-async-smoke: running as process" "py-async-smoke: a timer of the loop ran"
         "js-smoke: running as process" "js-smoke: a timer of the event loop ran"
