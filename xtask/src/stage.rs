@@ -238,6 +238,19 @@ const PYTHON_MODULE_NAME: &str = "gnoblin.abi3.so";
 /// package (PEP 561) they are staged as beside the module, which type checkers find on the same path.
 const PYTHON_STUBS_DIR: &str = "python-stubs/gnoblin";
 const PYTHON_STUB_PACKAGE: &str = "gnoblin-stubs";
+/// The line pyo3's introspection ends `__init__.pyi` with for the names it cannot describe. The one such name is `gnoblin.Error`:
+/// `create_exception!` makes it, because a class can extend `Exception` under the stable ABI only from CPython 3.12 and the module
+/// supports 3.11. Staging declares [`PYTHON_ERROR_STUB`] before that line, so a type checker knows the class and its `code` and
+/// `target`; the `__getattr__` stays for any other name pyo3 cannot describe.
+const PYTHON_UNDESCRIBED: &str = "def __getattr__(name: str) -> Incomplete: ...";
+/// The stub of `gnoblin.Error`, as `crates/gnoblin-python/src/glue.rs` makes it.
+const PYTHON_ERROR_STUB: &str = "class Error(Exception):
+    r\"\"\"
+    A call the session refused. `code` says why (`not_found`) and `target` names the call (`Workspace#3.name`).
+    \"\"\"
+
+    code: str
+    target: str";
 /// Where `napi build` writes the Node addon, its loader and its typings (`just node-sdk`), under the profile directory.
 const NODE_BUILT_DIR: &str = "node-addon";
 /// The package manifest of the Node SDK, staged with the addon.
@@ -321,7 +334,20 @@ fn stage_sdks(dir: &Path, repo: &Path) -> Result<Vec<String>, String> {
         let stub_home = home.join(PYTHON_STUB_PACKAGE);
         std::fs::create_dir_all(&stub_home).map_err(|error| format!("{}: {error}", stub_home.display()))?;
         for stub in &pyi {
-            copy(stub, &stub_home.join(stub.file_name().unwrap_or_default()))?;
+            let name = stub.file_name().unwrap_or_default();
+            if name == "__init__.pyi" {
+                let text = std::fs::read_to_string(stub).map_err(|error| format!("{}: {error}", stub.display()))?;
+                let described = describe_error(&text).ok_or_else(|| {
+                    format!(
+                        "{}: no `{PYTHON_UNDESCRIBED}` line to declare `Error` in",
+                        stub.display()
+                    )
+                })?;
+                let to = stub_home.join(name);
+                std::fs::write(&to, described).map_err(|error| format!("{}: {error}", to.display()))?;
+            } else {
+                copy(stub, &stub_home.join(name))?;
+            }
         }
         staged.push(format!(
             "{}: the Python SDK ({PYTHON_MODULE_NAME} and {} stubs); PYTHONPATH={} imports it",
@@ -356,6 +382,15 @@ fn stage_sdks(dir: &Path, repo: &Path) -> Result<Vec<String>, String> {
         ));
     }
     Ok(staged)
+}
+
+/// The module's stub `text` with the class `gnoblin.Error` declared before the `__getattr__` line pyo3 writes for the names it
+/// cannot describe, or none when the line is not there: a change of pyo3's output must be looked at, not staged as it is.
+fn describe_error(text: &str) -> Option<String> {
+    let at = text.lines().position(|line| line.trim_end() == PYTHON_UNDESCRIBED)?;
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.splice(at..at, [PYTHON_ERROR_STUB, ""]);
+    Some(lines.join("\n") + "\n")
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -617,9 +652,14 @@ mod tests {
             stage_sdks(&dir, &repo).unwrap_err().contains("no stubs"),
             "a module needs its stubs"
         );
-        for stub in ["__init__.pyi", "std.pyi", "services.pyi"] {
+        for stub in ["std.pyi", "services.pyi"] {
             std::fs::write(dir.join(PYTHON_STUBS_DIR).join(stub), "class A: ...\n").unwrap();
         }
+        std::fs::write(
+            dir.join(PYTHON_STUBS_DIR).join("__init__.pyi"),
+            format!("class A: ...\n{PYTHON_UNDESCRIBED}\n"),
+        )
+        .unwrap();
         let addon = dir.join(NODE_BUILT_DIR);
         std::fs::create_dir_all(&addon).unwrap();
         let addon_source = "int gnoblin_test_addon(void) { return 0; }\n";

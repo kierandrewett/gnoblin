@@ -1,5 +1,7 @@
 """The type stubs match the module: every class and function `gnoblin`, `gnoblin.std` and `gnoblin.services` have at run time is
-declared in the stubs `maturin generate-stubs` wrote, and the stubs declare nothing the module lacks.
+declared in the stubs `maturin generate-stubs` wrote, and the stubs declare nothing the module lacks. `gnoblin.Error` is declared
+with its `code` and `target`: staging writes it before the module `__getattr__` pyo3 ends the stub with for the names it cannot
+describe (`xtask/src/stage.rs`).
 
 Run by `just python-sdk-smoke` on the staged home, whose stub package is `gnoblin-stubs`: `python stubs_check.py HOME`.
 """
@@ -12,11 +14,6 @@ import sys
 import gnoblin
 
 MODULES = {"gnoblin": gnoblin, "gnoblin.std": gnoblin.std, "gnoblin.services": gnoblin.services}
-
-# What pyo3's introspection cannot describe, by module: `gnoblin.Error` is made with `create_exception!` (a class can extend
-# `Exception` only from CPython 3.12 under the stable ABI, and the module supports 3.11). For such a name the stub ends with a
-# module `__getattr__` that answers `Incomplete`, which is checked to be there.
-UNDESCRIBED = {"gnoblin": {"Error"}}
 
 
 def declared(stubs: pathlib.Path) -> dict[str, set[str]]:
@@ -38,6 +35,18 @@ def declared(stubs: pathlib.Path) -> dict[str, set[str]]:
     return names
 
 
+def error_fields(stubs: pathlib.Path) -> set[str]:
+    """The attributes the stub of `gnoblin.Error` declares; none when there is no such stub."""
+    path = stubs / "gnoblin-stubs" / "__init__.pyi"
+    if not path.is_file():
+        return set()
+    for node in ast.parse(path.read_text(), str(path)).body:
+        if isinstance(node, ast.ClassDef) and node.name == "Error":
+            fields = (item.target for item in node.body if isinstance(item, ast.AnnAssign))
+            return {field.id for field in fields if isinstance(field, ast.Name)}
+    return set()
+
+
 def present(module: object) -> set[str]:
     """The public classes and functions `module` has at run time."""
     return {
@@ -56,14 +65,13 @@ def main() -> int:
             problems.append(f"{module_name}: no stub file under {stubs} (found {sorted(names)})")
             continue
         runtime = present(module)
-        undescribed = UNDESCRIBED.get(module_name, set())
-        if undescribed and "__getattr__" not in names[module_name]:
-            problems.append(f"{module_name}: the stub has no `__getattr__` for {sorted(undescribed)}")
-        for name in sorted(runtime - names[module_name] - undescribed):
+        for name in sorted(runtime - names[module_name]):
             problems.append(f"{module_name}.{name}: in the module, not in its stub")
         for name in sorted(names[module_name] - runtime - {"Incomplete", "__getattr__"}):
             if not hasattr(module, name):
                 problems.append(f"{module_name}.{name}: in the stub, not in the module")
+    if missing := {"code", "target"} - error_fields(stubs):
+        problems.append(f"gnoblin.Error: the stub does not declare {sorted(missing)}")
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
