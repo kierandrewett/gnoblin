@@ -28,6 +28,11 @@ infra/site/.svelte-kit/
 # A contributor's local session configuration (`gnoblin --config ./dev.kdl`)
 /dev.kdl
 
-# Cargo build output, of the root workspace and of the devkit's own workspace when it is built without `--target-dir`
+# Cargo build output, of the root workspace and of the workspaces of the devkit, the Python module and the Node addon when one
+# is built without `--target-dir`
 /target/
 /crates/gnoblin-devkit/target/
+/crates/gnoblin-python/target/
+/crates/gnoblin-node/target/
+# What `npm install` writes for the Node SDK's build tools (`just node-sdk`)
+/crates/gnoblin-node/package-lock.json

@@ -61,6 +61,7 @@ members = [
     "crates/gnoblin-kdl",
     "crates/gnoblin-keyring-store",
     "crates/gnoblin-keyring-handoff",
+    "crates/gnoblin-lang",
     "crates/pam-gnoblin-keyring",
     "crates/gnoblin-service-keyring",
     "crates/gnoblin-lock",
@@ -153,8 +154,16 @@ members = [
 #
 # The program plugins `examples/49-program-rust` and `crates/gnoblin-bin/tests/program-fixture` (the tests' own) are outside for the
 # same reason: they turn on the SDK's `program` feature, which serves the plugin API over the bridge instead of linking
-# `libgnoblin-core`, and as members they would switch every native plugin of a `--workspace` build to the bridge too.
-exclude = ["crates/gnoblin-devkit", "examples/49-program-rust", "crates/gnoblin-bin/tests/program-fixture"]
+# `libgnoblin-core`, and as members they would switch every native plugin of a `--workspace` build to the bridge too. The Python
+# module `crates/gnoblin-python` and the Node addon `crates/gnoblin-node` are workspaces of their own for the same reason: they turn
+# on `program` (and their bindings' features).
+exclude = [
+    "crates/gnoblin-devkit",
+    "crates/gnoblin-node",
+    "crates/gnoblin-python",
+    "examples/49-program-rust",
+    "crates/gnoblin-bin/tests/program-fixture",
+]
 
 [workspace.package]
 # Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. A release sets the released

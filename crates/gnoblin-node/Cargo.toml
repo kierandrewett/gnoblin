@@ -1,0 +1,55 @@
+# The Node SDK for Gnoblin plugins: the Rust plugin SDK built as the Node-API addon of the package `gnoblin` (napi-rs), for Node,
+# Bun and Deno.
+#
+# A Cargo workspace of its own, with its own lockfile, as `crates/gnoblin-devkit` is. It turns on the `gnoblin` crate's
+# `services` and `program` features, and napi-rs's build turns on features of its own; Cargo unifies features across a
+# workspace, so as a member of the root workspace it would change how every native plugin of a `--workspace` build links. The
+# root workspace excludes it.
+#
+# Build it with `just node-sdk`: the napi-rs CLI writes the addon, `index.js` and `index.d.ts`, and `cargo xtask stage --sdks`
+# makes the package a plugin's process requires (CONTRIBUTING.md).
+[workspace]
+resolver = "3"
+
+[package]
+name = "gnoblin-node"
+description = "The Node SDK for Gnoblin plugins: the Rust plugin SDK built as the Node-API addon of the package `gnoblin`."
+# The root workspace's `[workspace.package]` values, which a separate workspace cannot inherit; keep them equal.
+version = "0.2.0-alpha.0"
+edition = "2024"
+rust-version = "1.97.0"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/kierandrewett/gnoblin"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The Rust plugin SDK the addon wraps, with the desktop library and the services. `program`: the plugin API is served over the
+# socket the session gives the plugin's process, so the addon links none of libgnoblin-{core,std,services}.so.1.
+gnoblin = { path = "../gnoblin", features = ["services", "program"] }
+# The plugin's start and turns, over the process bridge.
+gnoblin-lang = { path = "../gnoblin-lang", features = ["program"] }
+# The binding. `napi8`: type tags, which tell a class's instances from another's, and threadsafe functions.
+napi = { version = "=3.17.0", default-features = false, features = ["napi8"] }
+napi-derive = "=3.8.0"
+# `poll` on the bridge's descriptor, from the thread that wakes the JavaScript thread for a turn.
+rustix = { version = "=1.1.6", features = ["event"] }
+
+[build-dependencies]
+# The Node classes are generated at build time from the catalog and never committed.
+gnoblin-sdkgen = { path = "../gnoblin-sdkgen" }
+napi-build = "=2.7.0"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"

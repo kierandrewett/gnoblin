@@ -204,7 +204,7 @@ impl ModelRoot {
     }
 }
 
-fn class_name(object: &ObjectType) -> String {
+pub(super) fn class_name(object: &ObjectType) -> String {
     values::rust_class(&object.name, &object.export)
 }
 
@@ -259,12 +259,12 @@ pub(super) fn member_ident(name: &str, export: &Option<String>) -> String {
 }
 
 /// The method that takes the optional parameters of `base`: `where_` and `move_` (identifiers kept off a keyword) give `where_with`, not `where__with`.
-fn with_ident(base: &str) -> String {
+pub(super) fn with_ident(base: &str) -> String {
     format!("{}_with", base.trim_start_matches("r#").trim_end_matches('_'))
 }
 
 /// The name a property has before it is made an identifier: the helpers `set_<name>` and `on_<name>_changed` are built from it.
-fn property_stem(property: &Property) -> String {
+pub(super) fn property_stem(property: &Property) -> String {
     property
         .extras
         .export
@@ -273,7 +273,7 @@ fn property_stem(property: &Property) -> String {
         .unwrap_or_else(|| snake(&property.name))
 }
 
-fn property_ident(property: &Property) -> String {
+pub(super) fn property_ident(property: &Property) -> String {
     values::rust_field(property)
 }
 

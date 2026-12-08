@@ -138,6 +138,9 @@ enum InstallItem {
         to: &'static str,
         requires_built: &'static str,
     },
+    /// A language SDK's home that `cargo xtask stage` assembled under `target/<profile>/<from>`: every file below it, installed under
+    /// `to` at the same relative path, when the SDK was built and staged.
+    SdkHome { from: &'static str, to: &'static str },
 }
 
 /// What a generated development file is.
@@ -307,6 +310,17 @@ const ITEMS: &[InstallItem] = &[
     InstallItem::Dir {
         to: "@LIBDIR@/gnoblin/plugins",
         requires_built: CORE_BUILT_NAME,
+    },
+    // The language SDKs' homes, when they were built (`just python-sdk`, `just node-sdk`) and staged (`cargo xtask stage`): a
+    // program plugin's process imports `gnoblin` from `<libdir>/gnoblin/python` (the module `gnoblin.abi3.so` and its stub package
+    // `gnoblin-stubs`) and requires it from `<libdir>/gnoblin/node` (the package `gnoblin`).
+    InstallItem::SdkHome {
+        from: "sdk/python",
+        to: "@LIBDIR@/gnoblin/python",
+    },
+    InstallItem::SdkHome {
+        from: "sdk/node",
+        to: "@LIBDIR@/gnoblin/node",
     },
 ];
 
@@ -771,6 +785,20 @@ fn plan(repo: &Path, built: &Path, libdir: &str) -> Result<Vec<Planned>, DistErr
                     });
                 }
             }
+            InstallItem::SdkHome { from, to } => {
+                let home = built.join(from);
+                for rel in files_below(&home).map_err(|error| DistError::Io(home.clone(), error))? {
+                    let executable = rel
+                        .extension()
+                        .is_some_and(|extension| extension == "so" || extension == "node");
+                    planned.push(Planned {
+                        to: format!("{}/{}", expand_libdir(to, libdir), rel.to_string_lossy()),
+                        content: PlannedContent::File(home.join(&rel)),
+                        mode: if executable { FileMode::Program } else { FileMode::Data },
+                        template: false,
+                    });
+                }
+            }
         }
     }
     let mut seen = BTreeSet::new();
@@ -784,6 +812,30 @@ fn plan(repo: &Path, built: &Path, libdir: &str) -> Result<Vec<Planned>, DistErr
 
 fn expand_libdir(to: &str, libdir: &str) -> String {
     to.replace(LIBDIR_TOKEN, libdir)
+}
+
+/// Every file below `dir`, relative to it and sorted; none when `dir` is missing.
+fn files_below(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut pending = vec![PathBuf::new()];
+    while let Some(rel) = pending.pop() {
+        let entries = match fs::read_dir(dir.join(&rel)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound && rel.as_os_str().is_empty() => return Ok(found),
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let path = rel.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                pending.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// `gnoblin-core.pc`, for the development package. `@PREFIX@` is replaced with the install prefix when it is written, so
@@ -1211,6 +1263,47 @@ mod tests {
         ] {
             assert!(seen.contains(expected), "missing {expected}");
         }
+    }
+
+    #[test]
+    fn a_staged_sdk_home_is_installed_under_the_library_directory_only_when_it_was_staged() {
+        let built = std::env::temp_dir().join(format!("gnoblin-dist-sdk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&built);
+        fs::create_dir_all(&built).unwrap();
+        let installed = |planned: &[Planned]| -> Vec<String> {
+            planned
+                .iter()
+                .filter(|entry| {
+                    entry.to.starts_with("lib64/gnoblin/python") || entry.to.starts_with("lib64/gnoblin/node")
+                })
+                .map(|entry| entry.to.clone())
+                .collect()
+        };
+        assert!(installed(&plan(&repo_root(), &built, "lib64").unwrap()).is_empty());
+
+        for file in [
+            "sdk/python/gnoblin.abi3.so",
+            "sdk/python/gnoblin-stubs/__init__.pyi",
+            "sdk/node/gnoblin/package.json",
+            "sdk/node/gnoblin/gnoblin.linux-x64-gnu.node",
+        ] {
+            fs::create_dir_all(built.join(file).parent().unwrap()).unwrap();
+            fs::write(built.join(file), b"x").unwrap();
+        }
+        let planned = plan(&repo_root(), &built, "lib64").unwrap();
+        assert_eq!(
+            installed(&planned),
+            [
+                "lib64/gnoblin/python/gnoblin-stubs/__init__.pyi",
+                "lib64/gnoblin/python/gnoblin.abi3.so",
+                "lib64/gnoblin/node/gnoblin/gnoblin.linux-x64-gnu.node",
+                "lib64/gnoblin/node/gnoblin/package.json",
+            ]
+        );
+        let mode = |to: &str| planned.iter().find(|entry| entry.to == to).unwrap().mode;
+        assert_eq!(mode("lib64/gnoblin/python/gnoblin.abi3.so"), FileMode::Program);
+        assert_eq!(mode("lib64/gnoblin/node/gnoblin/package.json"), FileMode::Data);
+        fs::remove_dir_all(&built).unwrap();
     }
 
     #[test]
