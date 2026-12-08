@@ -473,6 +473,50 @@ pub fn services_plugins() -> &'static ServicesPlugins {
     }
 }
 
+/// The program plugins the tests run: binaries the compositor starts, each built in a workspace of its own (the SDK's `program`
+/// feature would switch a native plugin built beside it to the bridge).
+pub struct ProgramPlugins {
+    /// Example 49: binds a key that lines the windows up, exports `program-rust::count` and reads its block.
+    pub example: PathBuf,
+    /// The tests' program (`tests/program-fixture`): exports `fixture::ping`; `mode "hang"` and `mode "refused"`.
+    pub fixture: PathBuf,
+}
+
+/// The program plugins, built into a target directory of their own once per test binary.
+pub fn program_plugins() -> &'static ProgramPlugins {
+    static PROGRAMS: LazyLock<Result<ProgramPlugins, String>> = LazyLock::new(|| {
+        let root = repo_root();
+        let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("program-plugins");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        for manifest in [
+            "examples/49-program-rust/Cargo.toml",
+            "crates/gnoblin-bin/tests/program-fixture/Cargo.toml",
+        ] {
+            let output = Command::new(&cargo)
+                .current_dir(&root)
+                .args(["build", "--locked", "--offline", "--manifest-path"])
+                .arg(root.join(manifest))
+                .env("CARGO_TARGET_DIR", &target)
+                .output()
+                .map_err(|error| format!("cannot run cargo: {error}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "cargo build of {manifest} failed:\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+        }
+        Ok(ProgramPlugins {
+            example: target.join("debug/program-rust"),
+            fixture: target.join("debug/program-fixture"),
+        })
+    });
+    match &*PROGRAMS {
+        Ok(programs) => programs,
+        Err(message) => panic!("cannot build the program plugins: {message}"),
+    }
+}
+
 /// The directory of the staged libraries (`cargo xtask stage` puts `libgnoblin-core.so.1` and `libgnoblin-std.so.1` beside the
 /// binary): what a std plugin needs on `LD_LIBRARY_PATH`, because a plugin records no run path.
 pub fn staged_library_path() -> String {

@@ -151,10 +151,10 @@ members = [
 # workspace: as a member it switched every crate's `wayland-client`, the nested backend's among them, to libwayland in a
 # `--workspace` build. Outside the workspace it builds with its own feature set and leaves the session's untouched.
 #
-# The program plugin example `examples/49-program-rust` is outside for the same reason: it turns on the SDK's `program` feature,
-# which serves the plugin API over the bridge instead of linking `libgnoblin-core`, and as a member it would switch every native
-# plugin of a `--workspace` build to the bridge too.
-exclude = ["crates/gnoblin-devkit", "examples/49-program-rust"]
+# The program plugins `examples/49-program-rust` and `crates/gnoblin-bin/tests/program-fixture` (the tests' own) are outside for the
+# same reason: they turn on the SDK's `program` feature, which serves the plugin API over the bridge instead of linking
+# `libgnoblin-core`, and as members they would switch every native plugin of a `--workspace` build to the bridge too.
+exclude = ["crates/gnoblin-devkit", "examples/49-program-rust", "crates/gnoblin-bin/tests/program-fixture"]
 
 [workspace.package]
 # Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. A release sets the released

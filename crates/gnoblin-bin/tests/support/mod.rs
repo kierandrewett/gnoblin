@@ -20,8 +20,8 @@ use gnoblin_proto::tree::tree::{AttachArgs, AttachedPayload, ChangesPayload, Sna
 use gnoblin_proto::{Envelope, Kind, Version, read_frame, write_frame};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_keyboard,
-    wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source,
+    wl_keyboard, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols::ext::background_effect::v1::client::{
@@ -576,6 +576,8 @@ impl KeyLog {
 pub struct App {
     /// The serial of the last pointer button press the client was sent, which is what earns an activation token.
     serial: u32,
+    /// How many frame callbacks (`wl_surface.frame`) the compositor has called back.
+    frames: u32,
     /// The seat's pointer, once the client asked for it.
     pointer: Option<wl_pointer::WlPointer>,
     /// The token an activation token object delivered.
@@ -881,6 +883,28 @@ impl Mapper {
     /// Processes every event the session has sent, which answers its pings.
     pub fn roundtrip(&mut self) {
         self.queue.roundtrip(&mut self.app).expect("a round trip");
+    }
+
+    /// Draws window number `window` again (a new buffer, all of it damaged) with a frame callback, as an animating application draws
+    /// each frame, and waits up to `patience` for the compositor to call it back. True when it did: the compositor composed a frame
+    /// with the window in it.
+    pub fn frame(&mut self, window: usize, patience: Duration) -> bool {
+        let before = self.app.frames;
+        let buffer = self.buffer(200, 150);
+        let surface = &self.windows[window].0;
+        surface.frame(&self.qh, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage(0, 0, 200, 150);
+        surface.commit();
+        let deadline = std::time::Instant::now() + patience;
+        while self.app.frames == before {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            self.roundtrip();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
     }
 
     /// Closes every window the compositor asked to close (`xdg_toplevel.close`), as an application that has nothing to save does, and
@@ -1265,6 +1289,21 @@ ignore_events!(
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zwlr_layer_shell_v1::ZwlrLayerShellV1,
 );
+
+impl Dispatch<wl_callback::WlCallback, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            app.frames += 1;
+        }
+    }
+}
 
 impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
     fn event(
