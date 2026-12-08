@@ -257,7 +257,11 @@ jobs:
       - name: Install maturin
         run: pipx install maturin
       - name: Run the modular sessions
-        run: just modular program-languages
+        run: just modular
+      # Its own step, run even when the modular sessions fail, so the program-language tests always report.
+      - name: Run the program-language sessions
+        if: ${{ !cancelled() }}
+        run: just program-languages
 
   # Gnoblin draws no UI (`cargo xtask no-ui`): no UI library outside plugins/<name>, no schema class named after drawn UI, no
   # package named after a shell. The workspace gate runs it too; this job names it and fails after an xtask compile.
