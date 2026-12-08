@@ -1,9 +1,10 @@
 # The program-plugin bridge
 
 A program plugin is a plugin that runs as its own process: a Python script, a JavaScript or TypeScript file, a directory
-with a `package.json` or a `__main__.py`, or any executable with a `#!` line. It uses the same plugin API as a native
-plugin, through the same Rust SDK. This crate is the half of the bridge that runs inside the program; the other half is
-`crates/gnoblin-core-impl/src/bridge`, served on the plugin host thread of the compositor.
+with a `package.json` or a `__main__.py`, any executable with a `#!` line, or a bare executable file (a file with no
+extension and an execute bit, which is how a compiled program such as `examples/49-program-rust` is found). It uses the
+same plugin API as a native plugin, through the same Rust SDK. This crate is the half of the bridge that runs inside the
+program; the other half is `crates/gnoblin-core-impl/src/bridge`, served on the plugin host thread of the compositor.
 
 ```text
 compositor process                                         program process
