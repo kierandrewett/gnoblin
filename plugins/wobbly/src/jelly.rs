@@ -161,11 +161,26 @@ impl Jelly {
         !resting
     }
 
-    /// The window's `mesh`: the columns, the rows, then each point's offset.
-    pub(crate) fn mesh(&self) -> Vec<f64> {
-        let mut list = Vec::with_capacity(2 + POINTS * 2);
+    /// How far the furthest point lags, in logical pixels: how far past its rectangle the window is drawn.
+    pub(crate) fn reach(&self) -> f64 {
+        self.offsets
+            .iter()
+            .flatten()
+            .fold(0.0, |most, offset| most.max(offset.abs()))
+    }
+
+    /// Writes the window's `mesh` into `list`, in place of what it held: the columns, the rows, then each point's offset.
+    pub(crate) fn mesh_into(&self, list: &mut Vec<f64>) {
+        list.clear();
         list.extend([COLUMNS as f64, ROWS as f64]);
         list.extend(self.offsets.iter().flatten());
+    }
+
+    /// The window's `mesh` as a new list.
+    #[cfg(test)]
+    pub(crate) fn mesh(&self) -> Vec<f64> {
+        let mut list = Vec::new();
+        self.mesh_into(&mut list);
         list
     }
 }
