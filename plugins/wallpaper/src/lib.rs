@@ -19,7 +19,8 @@
 //! and an output that comes, goes, moves or changes its size or scale is painted again.
 //!
 //! Gnoblin draws no UI: the plugin decodes and scales the picture itself (the `image` crate, on the CPU) and hands the
-//! compositor the pixels. A picture that cannot be read is logged with its path and the error, and that output shows the colour.
+//! compositor the pixels. The decoded picture is dropped once every output is painted, so a paint (a change of the block or
+//! of the outputs) reads the file again. A picture that cannot be read is logged with its path and the error, and that output shows the colour.
 //!
 //! The plugin is opt-in (`gnoblin_kdl::OPT_IN`): with no `wallpaper` section it is off. `wallpaper false` turns it off.
 
@@ -34,7 +35,7 @@ use std::rc::Rc;
 use gnoblin::Gnoblin;
 use gnoblin::config::Block;
 use gnoblin::host::{Host, LogLevel, Node, Pixels};
-use image::RgbaImage;
+use image::DynamicImage;
 
 use config::{Look, Settings};
 
@@ -47,7 +48,7 @@ const SETTLE_MS: u32 = 30;
 /// A picture file as the plugin last read it.
 #[derive(Clone)]
 enum Picture {
-    Read(Rc<RgbaImage>),
+    Read(Rc<DynamicImage>),
     /// It could not be read; the error was logged once.
     Unreadable,
 }
@@ -63,7 +64,8 @@ enum Repaint {
 /// What the plugin keeps.
 struct Wallpaper {
     settings: Settings,
-    /// The pictures read since the block last changed, by path as written.
+    /// The picture files read since the block last changed, by path as written. A decoded picture is dropped once a paint has
+    /// used it; an unreadable one stays, so its error is logged once.
     pictures: HashMap<String, Picture>,
     /// The node of each output, by the output's node id.
     nodes: HashMap<u64, Node>,
@@ -181,6 +183,7 @@ fn paint_all(shared: &Shared, host: &Host) {
             .copied()
             .filter(|id| !kept.contains(id))
             .collect();
+        forget_decoded(&mut wallpaper.pictures);
         ids.iter().filter_map(|id| wallpaper.nodes.remove(id)).collect()
     };
     for node in gone {
@@ -239,13 +242,19 @@ fn describe(look: &Look) -> String {
     }
 }
 
-/// The picture at `path` (`~/` is the home directory), read once until the block changes. One that cannot be read is logged.
-fn picture_at(shared: &Shared, host: &Host, path: &str) -> Option<Rc<RgbaImage>> {
+/// Drops the decoded pictures, keeping the unreadable marks so a bad file is logged once per block.
+fn forget_decoded(pictures: &mut HashMap<String, Picture>) {
+    pictures.retain(|_, picture| matches!(picture, Picture::Unreadable));
+}
+
+/// The picture at `path` (`~/` is the home directory), decoded once per paint and shared by the outputs that use it. One that
+/// cannot be read is logged once and remembered until the block changes.
+fn picture_at(shared: &Shared, host: &Host, path: &str) -> Option<Rc<DynamicImage>> {
     let known = shared.borrow().pictures.get(path).cloned();
     let picture = known.unwrap_or_else(|| {
         let file = expand(path);
         let read = match image::open(&file) {
-            Ok(image) => Picture::Read(Rc::new(image.into_rgba8())),
+            Ok(image) => Picture::Read(Rc::new(image)),
             Err(error) => {
                 host.log_at(
                     LogLevel::Warn,
@@ -271,5 +280,23 @@ fn expand(path: &str) -> PathBuf {
     match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(path),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forget_decoded_keeps_only_the_unreadable_marks() {
+        let mut pictures = HashMap::new();
+        pictures.insert(
+            "a.png".to_owned(),
+            Picture::Read(Rc::new(DynamicImage::new_rgba8(1, 1))),
+        );
+        pictures.insert("b.png".to_owned(), Picture::Unreadable);
+        forget_decoded(&mut pictures);
+        assert_eq!(pictures.len(), 1);
+        assert!(matches!(pictures.get("b.png"), Some(Picture::Unreadable)));
     }
 }
