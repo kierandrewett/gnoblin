@@ -10,10 +10,10 @@
 //!   steps a machine through `drag_step` and writes the answer to them.
 //!
 //! The rules are those of the TypeScript library's move, resize, tiling and drag bindings before they became a layer over this module
-//! (design 22.7 and 25.4). What they do beyond a plain drag: a moved window keeps its whole frame (the content and the frame inset
-//! round it) inside the work area; a drop within a few pixels of a screen edge snaps the window to half or all of the work area when
-//! the seat's `edge_tiling` is on; a resize stops at the window's own minimum and maximum size; a move or resize remembers the
-//! rectangle the window floats at; and the split resize drags the divider of a tiling layout that has one.
+//! (design 22.7 and 25.4). What they do beyond a plain drag: a drop within a few pixels of a screen edge snaps the window to half or
+//! all of the work area when the seat's `edge_tiling` is on; a resize stops at the window's own minimum and maximum size; a move or
+//! resize remembers the rectangle the window floats at; and the split resize drags the divider of a tiling layout that has one. A moved
+//! window is held inside nothing: where the pointer takes it is where it goes, unless a plugin limits the move.
 
 use gnoblin_core::host::Rect;
 use gnoblin_std_abi::{
@@ -27,7 +27,7 @@ use gnoblin_std_abi::{
 
 use super::DragCtx;
 use crate::builtin::{OptionSet, Pt};
-use crate::floating::{Inset, grow, shrink};
+use crate::floating::Inset;
 use crate::state::NodeId;
 
 /// How much of a window stays on screen under `STD_CONSTRAINT_MINIMUM_STRIP`.
@@ -51,16 +51,6 @@ pub(crate) fn clamp_axis(pos: f64, size: f64, start: f64, span: f64, constraint:
     } else {
         pos.max(start).min(start + span - size)
     }
-}
-
-/// `rect` moved to where `constraint` allows inside `area`; the size is kept.
-fn constrain_rect(rect: Rect, area: Rect, constraint: u32) -> Rect {
-    Rect::new(
-        clamp_axis(rect.x, rect.width, area.x, area.width, constraint),
-        clamp_axis(rect.y, rect.height, area.y, area.height, constraint),
-        rect.width,
-        rect.height,
-    )
 }
 
 /// The zone of the edge of `area` the pointer at (`x`, `y`) is within `margin` pixels of, if any. Left and right win over top at the
@@ -427,19 +417,14 @@ fn move_step(snap: Option<f64>, phase: u32, step: &DragInput) -> DragAnswer {
         }
         STD_DRAG_UPDATE => {
             let start = step.start;
-            let target = Rect::new(
+            // The window goes where the pointer takes it, past any edge: a plugin that keeps windows inside an area limits the move
+            // (`window_state.move_limit`) where the answer is written.
+            DragAnswer::bounds(Rect::new(
                 start.x + (event.position.x - event.origin.x),
                 start.y + (event.position.y - event.origin.y),
                 start.width,
                 start.height,
-            );
-            // The frame (the content with its frame around it) is what stays in the work area: a titlebar dragged off the top could
-            // not be grabbed again. Without a work area there is nothing to keep it in.
-            DragAnswer::bounds(event.work_area.map_or(target, |area| {
-                let inset = step.client.map(|client| client.inset).unwrap_or_default();
-                let content = shrink(&constrain_rect(grow(&target, &inset), area, event.constraint), &inset);
-                Rect::new(content.x, content.y, target.width, target.height)
-            }))
+            ))
         }
         STD_DRAG_END => DragAnswer {
             floating: step.client.map(|client| client.bounds),
@@ -566,7 +551,6 @@ fn split_step(phase: u32, step: &DragInput) -> DragAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gnoblin_std_abi::STD_CONSTRAINT_WORK_AREA;
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
         Rect::new(x, y, width, height)
@@ -584,7 +568,6 @@ mod tests {
             local: None,
             button: 1,
             work_area: Some(rect(0.0, 0.0, 1000.0, 800.0)),
-            constraint: STD_CONSTRAINT_WORK_AREA,
             edge_tiling: false,
         }
     }
@@ -612,6 +595,27 @@ mod tests {
         assert_eq!(
             clamp_axis(-5000.0, 300.0, 0.0, 1000.0, STD_CONSTRAINT_MINIMUM_STRIP),
             -225.0
+        );
+    }
+
+    #[test]
+    fn a_move_goes_where_the_pointer_takes_it_whatever_the_work_area_is() {
+        let start = rect(100.0, 100.0, 300.0, 200.0);
+        let mut moving = event(Some(1), pt(5000.0, -3000.0));
+        moving.origin = pt(0.0, 0.0);
+        let step = DragInput {
+            event: &moving,
+            client: Some(view(STD_DRAG_CLIENT_FLOATING, start)),
+            start,
+            sides: Sides::from_flags(0),
+            split: None,
+            tiles: &[],
+        };
+        let answer = DragRule::Move { snap: None }.step(STD_DRAG_UPDATE, &step);
+        assert_eq!(
+            answer.bounds,
+            Some(rect(5100.0, -2900.0, 300.0, 200.0)),
+            "past the area's edge and off the screen: nothing in the library holds a moved window inside"
         );
     }
 
@@ -702,10 +706,10 @@ mod tests {
         now.position = pt(130.0, 90.0);
         let moved = rule.step(STD_DRAG_UPDATE, &step(&now, Some(window), window.bounds));
         assert_eq!(moved.bounds, Some(rect(80.0, 50.0, 300.0, 200.0)));
-        // Far off the screen: held inside the work area.
+        // Far off the screen: the rule holds it inside nothing, so it goes where the pointer takes it.
         now.position = pt(5000.0, 5000.0);
         let held = rule.step(STD_DRAG_UPDATE, &step(&now, Some(window), window.bounds));
-        assert_eq!(held.bounds, Some(rect(700.0, 600.0, 300.0, 200.0)));
+        assert_eq!(held.bounds, Some(rect(4950.0, 4960.0, 300.0, 200.0)));
         let cancelled = rule.step(STD_DRAG_CANCEL, &step(&now, Some(window), window.bounds));
         assert_eq!(cancelled.bounds, Some(window.bounds));
     }

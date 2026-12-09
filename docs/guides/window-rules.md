@@ -120,7 +120,8 @@ How these settings combine:
 
 - A rule with a size, a position or `centre true` floats the window, unless it says `float false`.
 - In a size or a position, a percentage is a share of the work area: of its width for the first value, of its height for
-  the second.
+  the second. The work area is the whole monitor, or what [safe-areas](/guides/safe-areas) leaves of it; a rule does not
+  keep a window inside it.
 - `centre true` wins over a position.
 - `cascade true` acts only with `centre true` or a position. Without it, windows centred by one rule open exactly on
   top of each other.

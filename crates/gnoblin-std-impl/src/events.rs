@@ -48,9 +48,9 @@ const SCREEN_PROPERTIES: [&str; 13] = [
     "make",
     "model",
     "identity",
-    // The strips the output's layer surfaces reserve: the work area changes, and each workspace computes again when its pass finds
-    // the area is not the one it computed for (`begin_compute`).
-    "reserved",
+    // The rectangle a plugin published for windows (`area`): the work area changes, and each workspace computes again when its pass
+    // finds the area is not the one it computed for (`begin_compute`).
+    "area",
 ];
 
 impl State {
@@ -65,7 +65,6 @@ impl State {
             rec: HashMap::new(),
             outputs: Vec::new(),
             disp: crate::displays::Displays::default(),
-            insets: HashMap::new(),
             workspaces: Vec::new(),
             ws: HashMap::new(),
             colls: HashMap::new(),
@@ -337,7 +336,6 @@ impl State {
             return;
         }
         self.outputs.retain(|one| *one != id);
-        self.insets.remove(&id);
         let root = self.roots[1];
         self.notify_one(abi::STD_EVENT_REMOVED, id, root);
         self.recompute(abi::STD_COLLECTION_OUTPUTS, id);

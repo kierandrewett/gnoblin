@@ -23,6 +23,7 @@ Some run only when `config.kdl` has a section for them:
 | `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                                                                                              |
 | `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys                                                                                   |
 | `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags |
+| `safe-areas`          | Off until you write `safe-areas true`: keeps windows [inside the monitor and clear of bars](/guides/safe-areas)                                                                     |
 | `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                        |
 | `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                  |
 | `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                               |

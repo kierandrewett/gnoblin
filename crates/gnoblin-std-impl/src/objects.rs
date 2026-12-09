@@ -1,6 +1,6 @@
 //! What a plugin that keeps its own objects asks of the desk, beyond the objects themselves: the facts about an output, the room the
-//! plugin's bars take from it, a workspace stretched over several outputs, the areas a window is in, and the window a reload gives
-//! back to its workspace.
+//! plugin's bars take from it (a fact the screen holds), a workspace stretched over several outputs, the areas a window is in, and the
+//! window a reload gives back to its workspace.
 //!
 //! The TypeScript library reads these from its own desk table (`host/desks.ts`, `work_area.ts`, `displays.ts`); with the library's
 //! desks behind its workspaces, a plugin reaches them here.
@@ -15,6 +15,7 @@ use gnoblin_std_abi::{
 
 use crate::desks::output_rect;
 use crate::error::{Fail, Res};
+use crate::nodes;
 use crate::plugin_state::Snap;
 use crate::state::{NodeId, State};
 use crate::table::{call, fill_out, mutate, read, read_ext};
@@ -64,20 +65,11 @@ impl State {
         }
     }
 
-    /// The room the plugin's bars take from the top and the bottom of `output` changed: every workspace is laid out in what is left.
+    /// The room the plugin's bars take from the top and the bottom of `output` changed. It is a fact the screen node holds
+    /// (`bar_insets`): nothing is taken off the output for it here, and a plugin that works out the output's `area` (the bundled
+    /// `safe-areas`) hears the change as any property's.
     pub(crate) fn set_insets(&mut self, output: NodeId, top: f64, bottom: f64) {
-        let before = self.insets.get(&output).copied().unwrap_or((0.0, 0.0));
-        if before == (top, bottom) {
-            return;
-        }
-        if (top, bottom) == (0.0, 0.0) {
-            self.insets.remove(&output);
-        } else {
-            self.insets.insert(output, (top, bottom));
-        }
-        for ws in self.ws.values_mut() {
-            ws.invalidate();
-        }
+        nodes::write_list(&self.g, output, "bar_insets", &[top, bottom]);
     }
 
     /// The output a client is on and the room it may be laid out in (for client 0, the primary output's).
