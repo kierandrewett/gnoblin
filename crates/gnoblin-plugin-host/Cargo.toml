@@ -25,8 +25,9 @@ gnoblin-log = { path = "../gnoblin-log" }
 gnoblin-client = { path = "../gnoblin-client" }
 # Error types: each `Display` says what failed and the `source` chain is kept.
 thiserror.workspace = true
-# The effective user (the private directory module copies live in is ours), and signals to a spawned process group. The file
-# watcher behind hot reload is inotify through it (`dirwatch`: `fs` for the inotify calls, `event` for `poll` and the wake descriptor).
+# The effective user (the private directory module copies live in is ours), `FICLONE` (a copy that is a reflink where the file
+# system has them), and signals to a spawned process group. The file watcher behind hot reload is inotify through it
+# (`dirwatch`: `fs` for the inotify calls, `event` for `poll` and the wake descriptor).
 rustix = { workspace = true, features = ["event", "fs"] }
 # The options of a spawn cross the module boundary as JSON, and the build step reads cargo's artifact messages.
 serde.workspace = true

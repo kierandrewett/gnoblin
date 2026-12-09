@@ -67,6 +67,7 @@ use crate::devkit_link::DevkitLink;
 use crate::gpu::{DmabufHub, GpuTarget, TargetParts};
 use crate::input_settings::{DeviceBook, Setting, VirtualDevice};
 use crate::log;
+use crate::loop_wake::{LoopWake, Queued};
 use crate::render::recovery::Recovery;
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{
@@ -484,11 +485,13 @@ struct HeadlessRequests {
 ///
 /// A test takes one with [`Headless::handle`] before handing the backend to a server,
 /// and then hotplugs, unplugs or withholds presentation from its own thread while the
-/// session runs.
+/// session runs. Every request wakes the session's loop, which applies it in its next turn.
 #[derive(Clone, Debug)]
 pub struct HeadlessHandle {
     requests: Arc<Mutex<HeadlessRequests>>,
     control: Arc<Mutex<HeadlessControl>>,
+    /// What wakes the loop the backend is registered in, once it is.
+    wake: Arc<LoopWake>,
 }
 
 impl HeadlessHandle {
@@ -600,9 +603,9 @@ impl HeadlessHandle {
         self.requests().present = Some(!hold);
     }
 
-    /// The request queue, locked for writing.
-    fn requests(&self) -> MutexGuard<'_, HeadlessRequests> {
-        self.requests.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The request queue, locked for writing; the loop is woken when the guard is dropped.
+    fn requests(&self) -> Queued<'_, HeadlessRequests> {
+        Queued::new(self.requests.lock().unwrap_or_else(PoisonError::into_inner), &self.wake)
     }
 
     /// The gamma tables last loaded on `output`, one per channel, or [`None`] when it is at
@@ -662,6 +665,8 @@ pub struct Headless {
     secure_treatment: SecureTreatment,
     /// The gamma and power state last applied, shared with the handle a test holds.
     control: Arc<Mutex<HeadlessControl>>,
+    /// What wakes the session's loop for a request a [`HeadlessHandle`] queued, once the backend is registered in it.
+    wake: Arc<LoopWake>,
     /// What clients were offered of a GPU buffer, and the stand-in importer a test may install.
     dmabuf: DmabufHub,
     /// The devkit this session is shown in, when the devkit started it: each output's frames go to it and its window's
@@ -734,6 +739,7 @@ impl Headless {
             gpu: GpuShare::default(),
             secure_treatment: SecureTreatment::default(),
             control: Arc::new(Mutex::new(HeadlessControl::default())),
+            wake: Arc::new(LoopWake::default()),
             dmabuf: DmabufHub::default(),
             link: None,
         }
@@ -794,6 +800,7 @@ impl Headless {
         HeadlessHandle {
             requests: Arc::clone(&self.requests),
             control: Arc::clone(&self.control),
+            wake: Arc::clone(&self.wake),
         }
     }
 
@@ -1097,8 +1104,10 @@ impl<S: Host + 'static> Backend<S> for Headless {
     }
 
     fn register(&mut self, loop_handle: &LoopHandle<'static, S>) -> io::Result<()> {
-        // A headless session is driven by its clients and the synthetic input queue; only the devkit's link, when the
-        // session is shown in one, has a descriptor to wait on.
+        // A headless session is driven by its clients, the synthetic input queue and the requests of its handles, which
+        // wake the loop through a ping of their own; the devkit's link, when the session is shown in one, has a
+        // descriptor to wait on.
+        self.wake.attach(loop_handle)?;
         match &self.link {
             Some(link) => link.register(loop_handle),
             None => Ok(()),
@@ -1194,6 +1203,15 @@ impl<S: Host + 'static> Backend<S> for Headless {
         // What a handle queued this turn is delivered this turn.
         self.deliver_input(host);
         std::mem::take(&mut self.pending)
+    }
+
+    fn next_wake(&self) -> Option<std::time::Duration> {
+        // A lost renderer is rebuilt when its paced wait is over, and nothing else wakes the loop for that.
+        let now = Instant::now();
+        self.targets
+            .iter()
+            .filter_map(|target| target.recovery.retry_in(now))
+            .min()
     }
 
     fn secure_treatment(&self) -> SecureTreatment {

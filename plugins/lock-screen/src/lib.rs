@@ -32,7 +32,7 @@ use iced_widget::{column, container, text};
 use picture::Painter;
 
 /// How often the plugin looks at the lock while the session is locked, in milliseconds: the clock follows the minute and the card
-/// takes the keyboard back.
+/// takes the keyboard back. A session that is not locked is not looked at: its lock's state changing starts the timer.
 const TICK_MS: u32 = 250;
 
 /// The card, in logical pixels: its size, and where it sits on the screen (a third of the way down).
@@ -143,6 +143,9 @@ struct LockScreen {
     lock: Rc<SessionLock>,
     painter: Painter,
     phase: CardPhase,
+    /// The timer that looks at the lock again, which runs only while the session is locked: an unlocked session has nothing to
+    /// look at until the lock's state changes, and that change is what starts it.
+    ticker: Option<Subscription>,
 }
 
 impl LockScreen {
@@ -164,6 +167,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         lock: Rc::clone(&lock),
         painter: Painter::new(),
         phase: CardPhase::Down,
+        ticker: None,
     }));
     let host = g.host();
     {
@@ -183,10 +187,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     {
         let shared = Rc::clone(&shared);
         host.on_shutdown(move |_| hide(&shared))?;
-    }
-    {
-        let shared = Rc::clone(&shared);
-        host.every(TICK_MS, move |host| turn(&shared, host))?;
     }
     turn(&shared, host)
 }
@@ -212,8 +212,10 @@ fn turn(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     let state = shared.borrow().lock.state()?;
     if state == LockCondition::NotLocked {
         hide(shared);
+        stop_ticker(shared);
         return Ok(());
     }
+    start_ticker(shared, host)?;
     if matches!(shared.borrow().phase, CardPhase::Down) {
         show(shared, host)?;
     }
@@ -223,6 +225,28 @@ fn turn(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     hold_keyboard(shared, host)?;
     draw(shared)?;
     Ok(())
+}
+
+/// Starts the timer that keeps the card up to date, unless it runs.
+fn start_ticker(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
+    if shared.borrow().ticker.is_some() {
+        return Ok(());
+    }
+    let ticker = {
+        let shared = Rc::clone(shared);
+        host.every(TICK_MS, move |host| turn(&shared, host))?
+    };
+    shared.borrow_mut().ticker = Some(ticker);
+    Ok(())
+}
+
+/// Stops the timer: the session is not locked, so there is nothing to follow. Called from the timer's own turn too, which the
+/// core allows.
+fn stop_ticker(shared: &Shared) {
+    let ticker = shared.borrow_mut().ticker.take();
+    if let Some(ticker) = ticker {
+        let _ = ticker.unsubscribe();
+    }
 }
 
 /// Puts the card up under the lock node. The tree has no lock node or no screen yet: it waits for the next turn.
