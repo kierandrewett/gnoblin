@@ -1181,7 +1181,12 @@ impl Devkit {
                         .filter(|number| !outputs.iter().any(|output| output.number == *number))
                         .collect();
                     for number in gone {
-                        self.spare_textures.extend(self.textures.remove(&number));
+                        if let Some(mut texture) = self.textures.remove(&number) {
+                            if let Some(egl) = &self.egl {
+                                texture.release(egl);
+                            }
+                            self.spare_textures.push(texture);
+                        }
                     }
                     self.outputs = outputs;
                 }
@@ -1246,9 +1251,14 @@ impl Devkit {
         self.log_seen = 0;
         let old = self.session.take();
         self.views.clear();
-        // The next session's outputs start from a blank window, not the old session's last picture.
-        self.spare_textures
-            .extend(std::mem::take(&mut self.textures).into_values());
+        // The next session's outputs start from a blank window, not the old session's last picture, and its buffers are
+        // its own.
+        for mut texture in std::mem::take(&mut self.textures).into_values() {
+            if let Some(egl) = &self.egl {
+                texture.release(egl);
+            }
+            self.spare_textures.push(texture);
+        }
         // Keys pressed while the session restarts go nowhere.
         self.seat.attach(None);
         self.display = None;
@@ -1555,6 +1565,9 @@ impl Devkit {
             let began = Instant::now();
             let (width, height, how) = match taken.pixels {
                 Pixels::Memory(memory) => {
+                    if let Some(egl) = &self.egl {
+                        texture.release(egl);
+                    }
                     texture.upload(&memory);
                     display.shown(connector, taken.sequence);
                     view.path = Some(FramePath::Memory);
