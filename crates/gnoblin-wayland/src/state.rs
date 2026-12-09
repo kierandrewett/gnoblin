@@ -2836,12 +2836,11 @@ impl State {
         self.composer.set_window_surface_alpha(window, factor);
         match committed_content(surface) {
             Some((buffer, content)) => {
-                self.composer.set_window_content(window, Some(content));
                 // The scene holds the handle; Smithay keeps the object alive for as long as a
                 // frame can read it.
                 let damage = committed_damage(surface);
                 let source = crate::glue::wp_color_representation_v1::source_of(surface, buffer);
-                self.composer.set_window_buffer(window, Some((source, damage)));
+                self.composer.commit_window(window, content, source, &damage);
                 // The region's rectangles are clipped to the surface just committed, so they go with its content.
                 let region = crate::glue::ext_background_effect_v1::published_blur_region(surface);
                 self.composer.set_window_blur_region(window, region);

@@ -15,6 +15,7 @@
 //! The software renderer is the reference and is compared exactly. The GLES renderer (llvmpipe here) and the Vulkan
 //! renderer (lavapipe) run the same walks, each against itself, so what differs is only what the damage changed.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -23,7 +24,8 @@ use gnoblin_backend::render::renderer::{AnyRenderer, RendererKind};
 use gnoblin_render_frame::frame::{OutputFrame, Overlay, SurfaceSource};
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{OutputId, Point, Rect, RectF, Scale, Size, WindowId};
-use smithay::utils::Transform;
+use smithay::backend::renderer::utils::DamageBag;
+use smithay::utils::{Buffer as BufferCoord, Rectangle, Transform};
 
 /// The output's logical size: small enough that a walk is quick on a software GL, big enough for several windows.
 const WIDTH: u32 = 192;
@@ -92,6 +94,12 @@ fn cursor_overlay(at: Rect) -> Option<Overlay> {
     Overlay::new(at, &image)
 }
 
+/// What a window's client last drew and the record of what its commits damaged, as a client's surface keeps them.
+struct Drawn {
+    picture: Arc<Image>,
+    damage: DamageBag<i32, BufferCoord>,
+}
+
 /// The scene, the buffer that is repainted from damage, and the buffer that is repainted whole.
 struct Rig {
     composer: Composer,
@@ -101,6 +109,7 @@ struct Rig {
     reference: AnyRenderer,
     frame: OutputFrame,
     windows: Vec<(WindowId, Rect)>,
+    drawn: BTreeMap<WindowId, Drawn>,
     next: u64,
     cursor: Option<Rect>,
     /// The steps taken so far, for the failure message.
@@ -130,6 +139,7 @@ impl Rig {
             reference,
             frame: OutputFrame::new(),
             windows: Vec::new(),
+            drawn: BTreeMap::new(),
             next: 1,
             cursor: None,
             log: String::new(),
@@ -143,7 +153,7 @@ impl Rig {
     /// One random change to the scene.
     fn step(&mut self, rng: &mut Rng) {
         let count = self.windows.len();
-        match rng.below(11) {
+        match rng.below(12) {
             0 | 1 if count < 6 => self.open(rng),
             2 if count > 0 => self.relocate(rng, false),
             3 if count > 0 => self.relocate(rng, true),
@@ -172,9 +182,13 @@ impl Rig {
             9 if count > 0 => {
                 let (window, area) = self.windows[rng.below(count as u32) as usize];
                 self.note(format!("commit {window:?}"));
+                let picture = picture(rng);
                 self.composer.set_window_content(window, Some(content(area.size())));
                 self.composer
-                    .set_window_source(window, Some(SurfaceSource::Snapshot(picture(rng))));
+                    .set_window_source(window, Some(SurfaceSource::Snapshot(Arc::clone(&picture))));
+                if let Some(drawn) = self.drawn.get_mut(&window) {
+                    drawn.picture = picture;
+                }
             }
             10 if count > 0 => {
                 let (window, _) = self.windows[rng.below(count as u32) as usize];
@@ -182,6 +196,7 @@ impl Rig {
                 self.note(format!("corner radius {window:?} {radius}"));
                 self.composer.set_window_corner_radius(window, radius);
             }
+            11 if count > 0 => self.draw_part(rng),
             _ => self.move_cursor(rng),
         }
     }
@@ -197,10 +212,51 @@ impl Rig {
         );
         self.note(format!("open {window:?} at {area:?}"));
         self.composer.insert_window(window, area);
-        self.composer.set_window_content(window, Some(content(area.size())));
-        self.composer
-            .set_window_source(window, Some(SurfaceSource::Snapshot(picture(rng))));
+        let picture = picture(rng);
+        let mut damage = DamageBag::new(4);
+        damage.add([Rectangle::<i32, BufferCoord>::from_size((16, 12).into())]);
+        self.composer.commit_window(
+            window,
+            content(area.size()),
+            SurfaceSource::Snapshot(Arc::clone(&picture)),
+            &damage.snapshot(),
+        );
+        self.drawn.insert(window, Drawn { picture, damage });
         self.windows.push((window, area));
+    }
+
+    /// A window's client draws a new colour into a part of its picture and commits it with that part damaged, as a client
+    /// that redraws a little of a large window does.
+    fn draw_part(&mut self, rng: &mut Rng) {
+        let (window, area) = self.windows[rng.below(self.windows.len() as u32) as usize];
+        let Some(drawn) = self.drawn.get_mut(&window) else {
+            return;
+        };
+        let size = drawn.picture.size();
+        let x = rng.below(size.width);
+        let y = rng.below(size.height);
+        let width = 1 + rng.below(size.width - x);
+        let height = 1 + rng.below(size.height - y);
+        let colour = [rng.below(256) as u8, rng.below(256) as u8, rng.below(256) as u8, 255];
+        let stride = drawn.picture.stride();
+        let mut data = drawn.picture.data().to_vec();
+        for row in y..y + height {
+            for column in x..x + width {
+                let at = row as usize * stride + column as usize * 4;
+                data[at..at + 4].copy_from_slice(&colour);
+            }
+        }
+        drawn.picture = Arc::new(Image::new(size, stride, data).expect("an image of that size"));
+        let part = Rect::new(x as i32, y as i32, width, height);
+        drawn.damage.add([Rectangle::<i32, BufferCoord>::new(
+            (part.x, part.y).into(),
+            (width as i32, height as i32).into(),
+        )]);
+        let source = SurfaceSource::Snapshot(Arc::clone(&drawn.picture));
+        let snapshot = drawn.damage.snapshot();
+        self.note(format!("draw {part:?} of {window:?}"));
+        self.composer
+            .commit_window(window, content(area.size()), source, &snapshot);
     }
 
     /// Moves a window, and with `resize` gives it a new size too, as a client that follows its configure does.

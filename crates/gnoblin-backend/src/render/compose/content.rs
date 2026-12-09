@@ -72,18 +72,18 @@ impl ContentTrack {
         }
     }
 
-    /// Folds in the surface's pixels as they are now.
+    /// Folds in the surface's pixels as they are now, and returns whether they changed: whether this is a new commit.
     ///
     /// `damage` is Smithay's snapshot when the caller has one; the track then reports what changed since the last
     /// snapshot it saw, and nothing at all when it is the same one and the buffer is the same. Without a snapshot the
     /// change is unknown, so it is reported whole when `committed` says the surface committed or `source` is not what the
     /// track last saw, and is not a commit otherwise.
-    pub(super) fn observe(&mut self, source: &SurfaceSource, damage: Option<&BufferDamage>, committed: bool) {
+    pub(super) fn observe(&mut self, source: &SurfaceSource, damage: Option<&BufferDamage>, committed: bool) -> bool {
         let same_source = self.source.as_ref().is_some_and(|held| same_pixels(held, source));
         match damage {
             None => {
                 if !committed && same_source {
-                    return;
+                    return false;
                 }
                 self.commit += 1;
                 self.damage = None;
@@ -92,7 +92,7 @@ impl ContentTrack {
             Some(snapshot) => {
                 let current = snapshot.current_commit();
                 if self.seen == Some(current) && same_source {
-                    return;
+                    return false;
                 }
                 self.commit += 1;
                 // A buffer that changed with no damage recorded, a first commit and damage the bag no longer holds are
@@ -106,6 +106,13 @@ impl ContentTrack {
         }
         self.source = Some(source.clone());
         self.refresh();
+        true
+    }
+
+    /// The rectangles of the buffer the commit the track is at changed, in the buffer's own pixels, or `None` when that
+    /// is not known and the whole buffer counts as changed.
+    pub(super) fn damage(&self) -> Option<&[Rect]> {
+        self.damage.as_deref()
     }
 
     /// Notes that the pixels were replaced by a new picture the track knows nothing of (a canvas repainted, a View
