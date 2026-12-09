@@ -1022,3 +1022,52 @@ mod tests {
         assert_eq!(next_deadline(), None);
     }
 }
+
+/// What the host loop's tests put in the bridge: a process told to stop and an export call nobody answers, the state the loop has
+/// deadlines for, and the limits they run to.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    pub(crate) const READY_WITHIN: Duration = super::READY_WITHIN;
+    pub(crate) const STOP_GRACE: Duration = super::STOP_GRACE;
+    pub(crate) const EXPORT_WITHIN: Duration = super::EXPORT_WITHIN;
+    pub(crate) const CLOSED_GRACE: Duration = super::CLOSED_GRACE;
+
+    /// Starts `argv` as a process of the bridge and marks it told to stop, as stopping a program does: the tick kills it once its grace
+    /// has passed. Returns when that is.
+    pub(crate) fn process_told_to_stop(argv: &[&str]) -> Instant {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        let at = Instant::now() + STOP_GRACE;
+        with(|bridge| {
+            let started = bridge
+                .processes
+                .spawn(&argv, &SpawnOptions::default())
+                .expect("the process starts");
+            bridge.stopping.push((started.id, at));
+        });
+        at
+    }
+
+    /// An export call nobody answers: the tick answers it with an error once its time has passed. Returns when that is.
+    pub(crate) fn unanswered_export(answer: Answer) -> Instant {
+        let deadline = Instant::now() + EXPORT_WITHIN;
+        with(|bridge| {
+            bridge.exports.insert(
+                1,
+                Waiting {
+                    answer,
+                    name: "export".to_owned(),
+                    generation: u64::MAX,
+                    deadline,
+                },
+            );
+        });
+        deadline
+    }
+
+    /// How many processes the bridge runs.
+    pub(crate) fn processes_running() -> usize {
+        with(|bridge| bridge.processes.running())
+    }
+}

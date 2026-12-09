@@ -454,3 +454,161 @@ fn a_restage_with_no_stage_open_changes_nothing() {
     processes.kill(started.id, "kill").expect("it is killed");
     let _ = end_of(&mut processes, started.id);
 }
+
+// ---- the waiter of a process: on a process descriptor, and polling where the kernel gives none ---------------------------------------
+
+/// How late a report of an end may be, on a loaded machine.
+const PROMPT: Duration = Duration::from_millis(50);
+
+/// Processes whose ids start where no other test's do, so a waiter thread (`process-N`) is told apart; and with the waiters on a process
+/// descriptor, or polling.
+fn waited(pidfd: bool) -> Processes {
+    static NEXT_BASE: AtomicUsize = AtomicUsize::new(10_000);
+    let mut processes = if pidfd {
+        Processes::default()
+    } else {
+        Processes::polling()
+    };
+    processes.next_id = NEXT_BASE.fetch_add(100, Ordering::SeqCst) as u64;
+    processes
+}
+
+/// The directory of the thread of the waiter of process `id`, while it runs.
+fn waiter_thread(id: u64) -> Option<std::path::PathBuf> {
+    let name = format!("process-{id}");
+    std::fs::read_dir("/proc/self/task")
+        .ok()?
+        .flatten()
+        .map(|task| task.path())
+        .find(|task| std::fs::read_to_string(task.join("comm")).is_ok_and(|comm| comm.trim_end() == name))
+}
+
+/// How many times the kernel put the thread to sleep, which it reports for the thread (always 0 where it keeps no such count).
+fn sleeps_of(task: &std::path::Path) -> u64 {
+    std::fs::read_to_string(task.join("status"))
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"))
+                .and_then(|count| count.trim().parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+#[test]
+fn a_child_that_exits_is_reported_within_a_few_milliseconds_either_way() {
+    for pidfd in [true, false] {
+        let mut processes = waited(pidfd);
+        let started = processes
+            .spawn(&sleeping("31.5001"), &SpawnOptions::default())
+            .expect("a sleeper starts");
+        std::thread::sleep(Duration::from_millis(100));
+        let ended = Instant::now();
+        processes.kill(started.id, "term").expect("it is ended");
+        let exit = end_of(&mut processes, started.id);
+        assert!(
+            ended.elapsed() < PROMPT,
+            "pidfd {pidfd}: reported {:?} after the end",
+            ended.elapsed()
+        );
+        assert_eq!(exit.signal.as_deref(), Some("term"), "pidfd {pidfd}");
+    }
+}
+
+#[test]
+fn a_child_past_its_timeout_is_ended_on_time_either_way() {
+    for pidfd in [true, false] {
+        let mut processes = waited(pidfd);
+        let began = Instant::now();
+        let started = processes
+            .spawn(&sleeping("31.5002"), &options(r#"{"timeout":300}"#))
+            .expect("a sleeper starts");
+        let exit = end_of(&mut processes, started.id);
+        let took = began.elapsed();
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_millis(300) + PROMPT,
+            "pidfd {pidfd}: a timeout of 300 ms ended it after {took:?}"
+        );
+        assert_eq!(exit.signal.as_deref(), Some("term"), "pidfd {pidfd}");
+    }
+}
+
+#[test]
+fn a_child_that_ignores_the_term_of_its_timeout_is_killed_when_the_grace_runs_out() {
+    for pidfd in [true, false] {
+        let mut processes = waited(pidfd);
+        let began = Instant::now();
+        let started = processes
+            .spawn(
+                &argv(&["sh", "-c", "trap '' TERM; while :; do sleep 31.5003; done"]),
+                &options(r#"{"timeout":300}"#),
+            )
+            .expect("a stubborn shell starts");
+        let exit = end_of(&mut processes, started.id);
+        let took = began.elapsed();
+        let due = Duration::from_millis(300) + super::KILL_GRACE;
+        assert!(
+            took >= due && took < due + PROMPT,
+            "pidfd {pidfd}: killed after {took:?}, due {due:?}"
+        );
+        assert_eq!(exit.signal.as_deref(), Some("kill"), "pidfd {pidfd}");
+    }
+}
+
+#[test]
+fn no_waiter_is_left_running_after_its_child_ends() {
+    for pidfd in [true, false] {
+        let mut processes = waited(pidfd);
+        let started = processes
+            .spawn(&argv(&["true"]), &SpawnOptions::default())
+            .expect("true starts");
+        assert!(
+            waiter_thread(started.id).is_some() || processes.running() == 0,
+            "the waiter runs while it waits"
+        );
+        let _ = end_of(&mut processes, started.id);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while waiter_thread(started.id).is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            waiter_thread(started.id).is_none(),
+            "pidfd {pidfd}: the waiter thread is still there"
+        );
+    }
+}
+
+/// A waiter on a process descriptor sleeps until its child ends; one that polls wakes every 5 ms. The kernel's own count of the sleeps
+/// tells them apart, where it keeps one: this skips where it reads 0 for the polling waiter too (a sandboxed kernel that counts none).
+#[test]
+fn a_waiter_on_a_process_descriptor_does_not_wake_while_its_child_runs() {
+    let sleeps_over_half_a_second = |pidfd: bool| {
+        let mut processes = waited(pidfd);
+        let started = processes
+            .spawn(&sleeping("31.5004"), &SpawnOptions::default())
+            .expect("a sleeper starts");
+        std::thread::sleep(Duration::from_millis(100));
+        let task = waiter_thread(started.id).expect("the waiter runs");
+        let before = sleeps_of(&task);
+        std::thread::sleep(Duration::from_millis(500));
+        let after = sleeps_of(&task);
+        processes.kill(started.id, "kill").expect("it is ended");
+        let _ = end_of(&mut processes, started.id);
+        after - before
+    };
+    let polling = sleeps_over_half_a_second(false);
+    if polling == 0 {
+        eprintln!("this kernel counts no sleeps of a thread: nothing to compare");
+        return;
+    }
+    let waiting = sleeps_over_half_a_second(true);
+    assert!(
+        polling > 50,
+        "a waiter that polls every 5 ms slept {polling} times in half a second"
+    );
+    assert!(
+        waiting < 10,
+        "a waiter on a process descriptor slept {waiting} times in half a second"
+    );
+}

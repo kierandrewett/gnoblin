@@ -1347,4 +1347,180 @@ mod tests {
         plugins.restarts.cancel(5);
         assert_eq!(plugins.next_wake(), None);
     }
+
+    // ---- the host loop with no turn: what it wakes for by itself --------------------------------------------------------------
+    //
+    // Each runs the real loop (`turn_until_done`) on this thread, the plugin host thread of the test, until the state it waits for is
+    // there. With no turn the loop sleeps until a deadline of the bridge, so each one is acted on at its deadline or not at all: a
+    // watchdog pokes the loop a second late, which turns a missing deadline into a late answer instead of a hang.
+
+    /// How late a deadline may be acted on, on a loaded machine.
+    const LATE: Duration = Duration::from_millis(100);
+
+    /// Turns the host loop of `plugins` until `done` (given the rows the loop publishes) says so; when it did, or `None` once `limit` has
+    /// passed.
+    fn turn_until(plugins: &mut HostThread, limit: Duration, done: impl Fn(&Rows) -> bool) -> Option<Instant> {
+        let rows = Rows::default();
+        rows.set(plugins.rows());
+        let (cancel, cancelled) = std::sync::mpsc::channel::<()>();
+        let watchdog = std::thread::spawn(move || {
+            if cancelled.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                crate::wake::poke();
+            }
+        });
+        let begun = Instant::now();
+        let reached = std::cell::Cell::new(None);
+        let stopped = || {
+            if reached.get().is_none() && done(&rows) {
+                reached.set(Some(Instant::now()));
+            }
+            reached.get().is_some() || begun.elapsed() >= limit
+        };
+        crate::wake::host_loop(true);
+        let _ = turn_until_done(plugins, &rows, &AtomicBool::new(false), &stopped);
+        crate::wake::host_loop(false);
+        drop(cancel);
+        watchdog.join().expect("the watchdog");
+        reached.get()
+    }
+
+    /// An executable `name` under `root` that runs `body` as a shell script: a program plugin that speaks no bridge.
+    fn program_file(root: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = root.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("the program is written");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the program is executable");
+        path
+    }
+
+    /// Starts the program at `path` as a plugin of `plugins`. Returns when it started.
+    fn start_program_slot(plugins: &mut HostThread, path: &Path) -> Instant {
+        let id: PluginId = 1;
+        let entry = PluginEntry {
+            name: "prog".to_owned(),
+            enabled: true,
+            bundled: false,
+            configured: true,
+            path: Some(path.display().to_string()),
+            settings: String::new(),
+            block: String::new(),
+        };
+        let mut slot = PluginSlot {
+            id,
+            entry,
+            state: PluginState::Disabled,
+            source: Some("path"),
+            path: Some(path.to_owned()),
+            kind: None,
+            plugin: None,
+            program: Some(ProgramPlugin::new(
+                PluginRef::new(id, "prog".to_owned()),
+                path,
+                gnoblin_config::Environment::from_env(),
+            )),
+            error: None,
+            watching: None,
+        };
+        let started = Instant::now();
+        start(&mut slot);
+        assert_eq!(slot.state, PluginState::Starting, "{:?}", slot.error);
+        plugins.slots.push(slot);
+        started
+    }
+
+    /// Runs the host loop with the program at `path` until its plugin is `crashed`; returns how long that took from the start.
+    fn crashed_after(path: &Path, limit: Duration) -> Duration {
+        let _serial = crate::tests::serial();
+        host::reset_session();
+        let mut plugins = HostThread::new();
+        let started = start_program_slot(&mut plugins, path);
+        let reached = turn_until(&mut plugins, limit, |rows| {
+            rows.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|(_, row)| row.state == "crashed")
+        });
+        plugins.stop();
+        reached.expect("the plugin never crashed").duration_since(started)
+    }
+
+    #[test]
+    fn a_program_that_never_says_it_is_ready_is_given_up_at_its_deadline_with_no_turn() {
+        let root = scratch("ready");
+        let program = program_file(&root, "silent", "sleep 60");
+        let took = crashed_after(&program, crate::bridge::testing::READY_WITHIN + Duration::from_secs(1));
+        let due = crate::bridge::testing::READY_WITHIN;
+        assert!(
+            took >= due && took < due + LATE,
+            "it was counted failed after {took:?}, due {due:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_program_whose_socket_closed_counts_as_gone_when_the_close_grace_has_passed_with_no_turn() {
+        let root = scratch("closed");
+        // It closes its end of the bridge (descriptor 3) and runs on: no message, no end of the process, only the closed socket.
+        let program = program_file(&root, "closer", "exec 3>&-\nsleep 60");
+        let took = crashed_after(&program, crate::bridge::testing::CLOSED_GRACE + Duration::from_secs(1));
+        let due = crate::bridge::testing::CLOSED_GRACE;
+        assert!(
+            took >= due && took < due + LATE,
+            "it was counted gone after {took:?}, due {due:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_program_told_to_stop_that_outlives_its_grace_is_killed_at_the_end_of_it_with_no_turn() {
+        let _serial = crate::tests::serial();
+        host::reset_session();
+        let mut plugins = HostThread::new();
+        let due = crate::bridge::testing::process_told_to_stop(&[
+            "sh",
+            "-c",
+            "trap '' TERM; while :; do sleep 31.5005; done",
+        ]);
+        let reached = turn_until(
+            &mut plugins,
+            crate::bridge::testing::STOP_GRACE + Duration::from_secs(1),
+            |_| crate::bridge::testing::processes_running() == 0,
+        )
+        .expect("the program was never killed");
+        assert!(
+            reached >= due && reached < due + LATE,
+            "it was killed {:?} after its grace",
+            reached.duration_since(due)
+        );
+    }
+
+    #[test]
+    fn an_export_call_nobody_answers_is_answered_with_an_error_at_its_deadline_with_no_turn() {
+        let _serial = crate::tests::serial();
+        host::reset_session();
+        let mut plugins = HostThread::new();
+        let answered = Arc::new(Mutex::new(None::<Result<String, String>>));
+        let answer = Arc::clone(&answered);
+        let due = crate::bridge::testing::unanswered_export(Box::new(move |outcome| {
+            *answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+        }));
+        let reached = turn_until(
+            &mut plugins,
+            crate::bridge::testing::EXPORT_WITHIN + Duration::from_secs(1),
+            |_| answered.lock().unwrap_or_else(PoisonError::into_inner).is_some(),
+        )
+        .expect("the call was never answered");
+        assert!(
+            reached >= due && reached < due + LATE,
+            "it was answered {:?} after its deadline",
+            reached.duration_since(due)
+        );
+        let outcome = answered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .expect("an answer");
+        assert!(outcome.expect_err("an error").contains("did not answer within"));
+    }
 }
