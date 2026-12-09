@@ -82,10 +82,11 @@
 
 use std::os::unix::io::OwnedFd;
 use std::process::Stdio;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use smithay::input::Seat;
-use smithay::reexports::calloop::LoopHandle;
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -147,6 +148,58 @@ impl std::fmt::Debug for XwaylandSession {
     }
 }
 
+/// How often a starting server is looked at when its readiness pipe could not be watched, which is what the loop's old
+/// idle timeout did for every start.
+const READY_POLL: Duration = Duration::from_millis(100);
+
+/// The loop's watch of a starting server's readiness pipe.
+///
+/// The server writes its display number to the pipe when it is ready, and [`Running::advance`] reads it on a turn: nothing
+/// else would turn the loop for it, since the server's last request on its Wayland connection comes before the pipe
+/// is written. The source does no work of its own; it wakes the loop and the turn reads the pipe. It is edge-triggered,
+/// because a pipe whose writer has closed reads as ready for ever and a level-triggered source would spin on it. The
+/// source is removed when the watch is dropped, which is when the server answers or its attempt ends.
+struct ReadyWatch {
+    handle: LoopHandle<'static, State>,
+    token: RegistrationToken,
+}
+
+impl ReadyWatch {
+    /// Watches `process`'s readiness pipe in the loop of `handle`, or [`None`] when it cannot be watched (logged), in
+    /// which case [`Running::next_wake`] has the loop look at the server every [`READY_POLL`].
+    fn start(handle: &LoopHandle<'static, State>, process: &XWayland) -> Option<Self> {
+        let fd = process
+            .poll_fd()
+            .try_clone_to_owned()
+            .inspect_err(
+                |error| log::warn!(area = "xwayland", %error, "the server's readiness pipe could not be duplicated"),
+            )
+            .ok()?;
+        let token = handle
+            .insert_source(Generic::new(fd, Interest::READ, Mode::Edge), |_, _, _| {
+                Ok(PostAction::Continue)
+            })
+            .inspect_err(|error| {
+                log::warn!(
+                    area = "xwayland",
+                    ?error,
+                    "the server's readiness pipe could not be watched"
+                )
+            })
+            .ok()?;
+        Some(Self {
+            handle: handle.clone(),
+            token,
+        })
+    }
+}
+
+impl Drop for ReadyWatch {
+    fn drop(&mut self) {
+        self.handle.remove(self.token);
+    }
+}
+
 /// The running attempt, and the tables that belong to it.
 ///
 /// Everything here is dropped with the attempt: a new instance has a new display, a new
@@ -181,6 +234,8 @@ pub(crate) struct Running {
     next_start: Option<Instant>,
     /// When the running attempt has to have become ready.
     deadline: Option<Instant>,
+    /// The loop's watch of the server's readiness pipe, from the start until the server answers or the attempt ends.
+    ready_watch: Option<ReadyWatch>,
     /// Whether the policy refused every attempt, or gave up on them.
     stopped: bool,
     /// Whether the instance died and the next turn should account for it.
@@ -232,12 +287,33 @@ impl Running {
             surfaces: std::collections::BTreeMap::new(),
             next_start: None,
             deadline: None,
+            ready_watch: None,
             stopped: false,
             dead: false,
             fixed_scale: None,
             scale: Scale::IDENTITY,
             published: false,
         }
+    }
+
+    /// How long from `now` until the session needs a turn though nothing it watches fires: the restart delay of a failed
+    /// attempt, the deadline of a start that has not answered ready, and, only when the readiness pipe could not be
+    /// watched, [`READY_POLL`] while the server starts. `None` when the session waits for nothing but events: it is ready,
+    /// stopped, or about to be started by the next turn.
+    pub(crate) fn next_wake(&self, now: Instant) -> Option<Duration> {
+        let due = if self.process.is_some() {
+            self.deadline
+        } else if self.stopped {
+            None
+        } else {
+            self.next_start
+        };
+        let unwatched =
+            (self.process.is_some() && self.wm.is_none() && self.ready_watch.is_none()).then_some(READY_POLL);
+        due.map(|at| at.saturating_duration_since(now))
+            .into_iter()
+            .chain(unwatched)
+            .min()
     }
 
     /// Whether an attempt is up and its window manager is running.
@@ -311,7 +387,7 @@ impl Running {
                 self.stopped = true;
                 log::warn!(area = "xwayland", "{reason}");
             }
-            Start::Spawn(launch) => self.spawn(state, launch, now),
+            Start::Spawn(launch) => self.spawn(handle, state, launch, now),
         }
     }
 
@@ -320,7 +396,7 @@ impl Running {
     /// Xwayland's stdout and stderr are read and logged line by line ([`output_streams`]), so the reason a server
     /// exits (an unknown switch, a missing display) reaches the compositor's log. Discarding them left a failed start
     /// with only "did not become ready" and no cause.
-    fn spawn(&mut self, state: &mut State, launch: Launch, now: Instant) {
+    fn spawn(&mut self, handle: &LoopHandle<'static, State>, state: &mut State, launch: Launch, now: Instant) {
         let args = launch.args.clone();
         let env = launch.env.clone();
         let (stdout, stderr) = output_streams();
@@ -346,6 +422,7 @@ impl Running {
                 }
                 let number = process.display_number();
                 log::info!(area = "xwayland", display_number = number, "starting");
+                self.ready_watch = ReadyWatch::start(handle, &process);
                 self.process = Some(process);
                 self.client_id = Some(client.id());
                 self.scale_client = Some(client.clone());
@@ -373,6 +450,7 @@ impl Running {
         };
         let number = self.process.as_ref().map_or(0, XWayland::display_number);
         self.deadline = None;
+        self.ready_watch = None;
         self.session.ready(number, now);
         match X11Wm::start_wm(handle.clone(), &state.display_handle, socket, client) {
             Ok(wm) => {
@@ -488,6 +566,7 @@ impl Running {
             state.release_client(&client);
         }
         self.deadline = None;
+        self.ready_watch = None;
         self.dead = false;
         // A new server has no XSETTINGS property, so there is nothing of ours left to replace.
         self.published = false;
@@ -600,6 +679,12 @@ impl State {
         };
         running.advance(handle, self, now);
         self.x11 = Some(running);
+    }
+
+    /// How long from `now` until the Xwayland session needs a turn though nothing it watches fires, or [`None`] when
+    /// it needs none ([`Running::next_wake`]).
+    pub(crate) fn xwayland_wake(&self, now: Instant) -> Option<Duration> {
+        self.x11.as_ref().and_then(|running| running.next_wake(now))
     }
 
     /// Whether an X11 window manager is running.
@@ -1733,5 +1818,92 @@ mod tests {
             child.output,
             fallback.window(id(6)).expect("the parent is managed").output
         );
+    }
+}
+
+/// What the session waits for when no server runs. A running server needs the real Xwayland, which the end-to-end
+/// tests of the compositor start.
+#[cfg(test)]
+mod wake_tests {
+    use super::*;
+
+    struct Policy;
+
+    impl Session for Policy {
+        fn start(&mut self, _now: Instant) -> Start {
+            Start::Disabled("a test policy starts nothing".to_owned())
+        }
+
+        fn ready(&mut self, _display: u32, _now: Instant) {}
+
+        fn failed(&mut self, _now: Instant) -> Restart {
+            Restart::Stop("a test policy gives up".to_owned())
+        }
+
+        fn startup_deadline(&self) -> Duration {
+            Duration::from_secs(10)
+        }
+    }
+
+    struct Table;
+
+    impl x11::Windows for Table {
+        fn handle(&mut self, _event: WindowEvent<'_>) -> x11::EventOutcome {
+            x11::EventOutcome::nothing()
+        }
+
+        fn close(&mut self, _window: WindowId) -> x11::EventOutcome {
+            x11::EventOutcome::nothing()
+        }
+
+        fn allow_grabs(&self) -> bool {
+            true
+        }
+
+        fn grab_allowed(&self, _class: &str, _instance: &str) -> bool {
+            true
+        }
+
+        fn managed_window(&self, _xwindow: u32) -> Option<WindowId> {
+            None
+        }
+    }
+
+    fn running() -> Running {
+        Running::new(Box::new(Policy), Box::new(Table))
+    }
+
+    /// A session that has not started yet starts on the next turn, which needs no sleep to be reached.
+    #[test]
+    fn a_session_about_to_start_waits_for_no_time() {
+        assert_eq!(running().next_wake(Instant::now()), None);
+    }
+
+    /// A failed attempt is tried again when the policy's delay is over, and nothing else turns the loop for it.
+    #[test]
+    fn a_failed_attempt_waits_for_its_restart_delay() {
+        let now = Instant::now();
+        let mut session = running();
+        session.next_start = Some(now + Duration::from_secs(5));
+        assert_eq!(session.next_wake(now), Some(Duration::from_secs(5)));
+        assert_eq!(
+            session.next_wake(now + Duration::from_secs(2)),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(
+            session.next_wake(now + Duration::from_secs(9)),
+            Some(Duration::ZERO),
+            "a delay that is over is a turn at once"
+        );
+    }
+
+    /// A session that gave up waits for nothing: a restart delay it left behind does not wake the loop.
+    #[test]
+    fn a_session_that_gave_up_waits_for_nothing() {
+        let now = Instant::now();
+        let mut session = running();
+        session.next_start = Some(now + Duration::from_secs(5));
+        session.stopped = true;
+        assert_eq!(session.next_wake(now), None);
     }
 }

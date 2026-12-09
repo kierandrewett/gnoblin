@@ -63,6 +63,7 @@ use crate::observation::{
 };
 use crate::protocols::capture_shared::{CastRefusal, CastStream};
 use crate::state::State;
+use crate::wake::soonest;
 use gnoblin_wayland_api::access::ClientRole;
 use gnoblin_wayland_protocols::ext_background_effect_v1::ExtBackgroundEffectV1ObservedBlurRect;
 use gnoblin_wayland_protocols::ext_idle_notify_v1::IdleNotifyExt as _;
@@ -816,14 +817,16 @@ impl Server {
             } = self;
             // The loop's own handle, so a sandbox listener created during a dispatch
             // can be watched from inside the turn that created it, and so the Xwayland
-            // session can be ticked from the loop's own timeout.
+            // session can watch its readiness pipe.
             let handle = event_loop.handle();
             let mut turns = crate::clock::TurnClock::default();
             // The document's `output` sections and what has been done about them.
             let mut output_sections = crate::output_sections::OutputSections::default();
             // What the backend was last told the session's clients hold the pointer to.
             let mut last_constraint = gnoblin_backend::PointerConstraint::Free;
-            let mut turn = |state: &mut State| {
+            // One turn of the loop: the work of a wake, whether an event or the time of something due started it. It answers
+            // how long the loop may sleep from here (`wake.rs`), or `None` for as long as it likes.
+            let mut turn = |state: &mut State| -> Option<Duration> {
                 // The session clock follows the loop's real time, so idle fires without a
                 // caller having to advance it; a caller that advances it as well is jumping
                 // the same counter forwards.
@@ -859,9 +862,8 @@ impl Server {
                 // A locker that dies sends no request, so the lock is told to look for
                 // a connection that is gone, once per turn.
                 state.poll_lock();
-                // The Xwayland session is ticked here: the loop's own timeout is the only
-                // clock its process needs, and a dead or hung instance is noticed within
-                // one turn.
+                // The Xwayland session is driven here: its readiness pipe wakes the loop, and its start
+                // deadline and restart delay are waits the turn reports (`wake.rs`).
                 state.poll_xwayland(&handle, Instant::now());
                 state.sync_authority_lock();
                 for pending in state.take_pending_contexts() {
@@ -953,22 +955,26 @@ impl Server {
                 // flushing them now rather than on the next wake is the difference
                 // between a client drawing at once and drawing up to a timeout later.
                 state.flush();
+                // Everything above ran because the loop woke, so the work that waits for time alone, which nothing wakes
+                // the loop for, is looked up here: the loop sleeps no longer than the soonest of it.
+                soonest(state.next_wake(&turns, clock.now()), backend.next_wake())
             };
             // The loop is calloop's `EventLoop::run` written out. `run` clears the loop's stop flag as it starts, so a
             // stop that arrived between the session being built and the loop being entered was forgotten and the loop
             // then ran for ever: a session dropped as soon as it was up never ended, and the thread joining it waited
             // for good. The flag read here is `Control::stopping`, which nothing clears.
             let mut ended = Ok(());
-            // How long the loop sleeps when nothing wakes it.
-            let idle = Duration::from_millis(100);
+            // How long the loop sleeps before its next turn. It sleeps until a source it watches fires, and not longer
+            // than the turn said: a stop, a control handle's request, a client and a plugin all wake it through one, so
+            // an idle session turns only for what time alone brings. The first turn is taken at once, which is when what
+            // was asked of the session before it ran is applied.
+            let mut sleep = Some(Duration::ZERO);
             while !control.is_stopping() {
-                // A release point that waits for the GPU is looked at again soon: a frame retiring wakes no loop.
-                let timeout = state.syncobj_poll().map_or(idle, |poll| poll.min(idle));
-                if let Err(error) = event_loop.dispatch(timeout, &mut state) {
+                if let Err(error) = event_loop.dispatch(sleep, &mut state) {
                     ended = Err(error);
                     break;
                 }
-                turn(&mut state);
+                sleep = turn(&mut state);
             }
             ended
         };

@@ -85,6 +85,15 @@ impl TurnClock {
         self.counted_to = Some(counted_to.checked_add(Duration::from_millis(whole)).unwrap_or(now));
         Some(whole)
     }
+
+    /// How long the loop may sleep from `now` until the session clock has moved on by `ms`: the wait for a change that
+    /// only time brings, `ms` of session time away. The session clock reads `counted_to` as of the last turn, so
+    /// the change is due at that instant plus `ms`, and the work the turn did since is not added to the wait. `None`
+    /// before the first turn, which only fixes where counting starts.
+    pub(crate) fn wait_for(&self, ms: u64, now: Instant) -> Option<Duration> {
+        let due = self.counted_to?.checked_add(Duration::from_millis(ms))?;
+        Some(due.saturating_duration_since(now))
+    }
 }
 
 #[cfg(test)]
@@ -163,5 +172,26 @@ mod tests {
         let hour = Duration::from_secs(3_600) + FRACTIONAL;
         assert_eq!(turns.elapsed_ms(origin + hour), Some(3_600_000));
         assert_eq!(turns.elapsed_ms(origin + hour + FRACTIONAL), Some(1));
+    }
+
+    /// A change `ms` of session time away is due `ms` after the instant counted to, not `ms` after the turn's work ended:
+    /// the sleep that waits for it does not run late by what the turn cost.
+    #[test]
+    fn a_change_due_in_session_time_is_waited_for_from_the_last_count() {
+        let origin = Instant::now();
+        let mut turns = TurnClock::default();
+        assert_eq!(turns.wait_for(10, origin), None, "no count has started");
+        turns.elapsed_ms(origin);
+        assert_eq!(turns.wait_for(10, origin), Some(Duration::from_millis(10)));
+        assert_eq!(
+            turns.wait_for(10, origin + Duration::from_millis(3)),
+            Some(Duration::from_millis(7)),
+            "three milliseconds of the turn's work are already spent"
+        );
+        assert_eq!(
+            turns.wait_for(10, origin + Duration::from_millis(40)),
+            Some(Duration::ZERO),
+            "a change already due is not waited for"
+        );
     }
 }

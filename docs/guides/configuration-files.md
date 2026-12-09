@@ -224,8 +224,10 @@ blur {
 
 A running session watches each of these directories by itself:
 
-- the directory of `config.kdl` and of every file it includes, and every directory on the way to them
-- every directory a glob reads
+- the directory of `config.kdl` and of every file it includes, for files made, written, removed and renamed in it
+- every directory a glob reads, the same
+- every directory on the way to them, only for the directory itself being moved, replaced or removed: files other programs
+  make in your home directory or the runtime directory change nothing
 
 Saving a file, an editor's save-and-rename, adding a file to a glob's directory, or moving a directory of files in where a
 glob reads applies the new document. A glob over a directory that does not exist yet watches the nearest directory above it,

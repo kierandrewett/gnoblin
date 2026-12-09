@@ -514,6 +514,19 @@ impl PortalService {
         self.settle()
     }
 
+    /// Whether a dialog is on its way, open or leaving, so the dispatcher must keep calling [`PortalService::tick`] and
+    /// pumping: the provider answers by message and the compositor's modal takes its input by polling, and neither wakes
+    /// the dispatcher. `false` once every request has settled and the modal is down, which is when an idle session
+    /// stops waking for the portal.
+    #[must_use]
+    pub fn wants_tick(&self) -> bool {
+        !self.owners.is_empty()
+            || !self.own.is_empty()
+            || !self.own_events.is_empty()
+            || self.wants_pump()
+            || self.ui.waiting() > 0
+    }
+
     /// The session lock changed. Locking settles every held request `error(locked)`.
     /// `pump` feeds it from the lock state each tick.
     pub fn set_locked(&mut self, locked: bool) -> Vec<Reply> {
@@ -1247,6 +1260,23 @@ mod stock_tests {
         let mut service = stock();
         answer(&mut service, &screenshot(), &["tab", "enter"]);
         assert!(!service.secret_granted("org.example.Requester"));
+    }
+
+    #[test]
+    fn a_portal_wants_ticks_while_a_request_or_its_modal_is_live_and_not_when_idle() {
+        let output = Some((OutputId::new(1), Rect::new(0, 0, 1280, 720)));
+        let mut service = stock();
+        assert!(!service.wants_tick(), "an idle portal needs no tick");
+        service
+            .submit(ClientId::new(1), 7, &screenshot(), Tick::ZERO)
+            .expect("the consent is admitted");
+        assert!(service.wants_tick(), "a request is held");
+        let _ = service.pump(output, false, &mut []);
+        let replies = service.key("escape", false, Tick::new(600)).expect("a dialog key");
+        assert_eq!(replies.len(), 1, "the request settled");
+        assert!(service.wants_tick(), "the modal is still up and has to be taken down");
+        let _ = service.pump(output, false, &mut []);
+        assert!(!service.wants_tick(), "nothing is held and nothing is shown");
     }
 
     #[test]

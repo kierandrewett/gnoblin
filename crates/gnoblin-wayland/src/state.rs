@@ -761,6 +761,9 @@ pub struct State {
 
     /// When the per-output memory numbers were last published (`gpu_memory.rs`).
     pub(crate) gpu_memory: crate::gpu_memory::Publisher,
+    /// A digest of the numbers last published, to tell whether the ones a quiet turn reads differ and wait for the next
+    /// publication.
+    pub(crate) gpu_memory_digest: u64,
     /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
     pub(crate) frame_stats: crate::gpu_memory::Publisher,
 
@@ -1096,6 +1099,7 @@ impl State {
             lock_auth,
             capture,
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
+            gpu_memory_digest: 0,
             frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),

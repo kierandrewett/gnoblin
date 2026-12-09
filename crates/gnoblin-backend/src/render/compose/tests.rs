@@ -3015,6 +3015,39 @@ fn a_buffer_draws_the_plugins_pixels_over_its_logical_rectangle() {
 }
 
 #[test]
+fn the_composer_holds_the_only_copy_of_a_picture_and_keeps_it_when_another_bytes_value_is_written() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let layers = canvas_layers(&mut composer, output);
+    assert_eq!(layers.len(), 1);
+    assert!(
+        composer.with_scene(|scene| scene.pixels(buffer).is_none()),
+        "the scene holds no copy of a picture the composer took"
+    );
+    let first = composer.canvas_picture(buffer).expect("drawn");
+
+    // Another bytes value moves the node's revision without a picture: the buffer is drawn from the image it has.
+    composer.with_scene(|scene| {
+        scene
+            .set_value(buffer, "blob", TreeValue::Bytes(vec![1, 2, 3]))
+            .expect("a bytes value")
+    });
+    let layers = canvas_layers(&mut composer, output);
+    assert_eq!(layers.len(), 1, "the buffer is still drawn");
+    assert_eq!(layers[0].2.pixel(Point::new(39, 19)), Some([0, 90, 0, 255]));
+    assert!(
+        Arc::ptr_eq(&first, &composer.canvas_picture(buffer).expect("drawn")),
+        "and from the same rows"
+    );
+}
+
+#[test]
 fn a_buffer_is_told_the_scale_of_the_output_it_is_on() {
     let (mut composer, output) = screen();
     let buffer = NodeId::new(1);

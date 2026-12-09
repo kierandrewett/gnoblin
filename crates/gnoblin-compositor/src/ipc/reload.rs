@@ -79,6 +79,11 @@ impl Reload {
             _ => Vec::new(),
         }
     }
+
+    /// When the outstanding reload times out, or `None` while no reload is outstanding.
+    pub(crate) fn next_deadline(&self) -> Option<Tick> {
+        self.outstanding.as_ref().map(|outstanding| outstanding.deadline)
+    }
 }
 
 /// The envelope that answers one caller with the outcome of its reload.
@@ -174,6 +179,16 @@ mod tests {
         assert_eq!(answers.len(), 1);
         assert_eq!(answers[0].1.error_code(), Some(wire::code::RELOAD_TIMEOUT));
         assert!(reload.expire(Tick::new(DEADLINE_MS * 2)).is_empty());
+        assert_eq!(reload.next_deadline(), None, "an ended reload owes no sweep");
+    }
+
+    #[test]
+    fn the_deadline_of_the_outstanding_reload_is_the_next_one_and_a_shared_reload_keeps_it() {
+        let mut reload = Reload::default();
+        assert_eq!(reload.next_deadline(), None);
+        let _ = reload.request(FIRST, 1, Tick::new(500));
+        let _ = reload.request(SECOND, 2, Tick::new(900));
+        assert_eq!(reload.next_deadline(), Some(Tick::new(500 + DEADLINE_MS)));
     }
 
     #[test]

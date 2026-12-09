@@ -210,8 +210,18 @@ all = { level = "deny", priority = -1 }
 [profile.dev]
 panic = "unwind"
 
+# Release builds trade build time for size: fat LTO and one codegen unit, which together took a stripped install of 137.4 MB
+# to 110.2 MB (core library 34.9 -> 30.4 MB, `bin/gnoblin` 18.6 -> 12.8 MB, std 4.1 -> 3.6, services 4.3 -> 3.5, the 30 plugins
+# 61.8 -> 50.6 MB in all). Idle wakes (about 24 a second), the compositor's idle CPU and the time to `serving` did not move; a full
+# release build took 534 s against 448-465 s (headless showcase session on a shared 4-core box, `cargo xtask dist-check --run`
+# passes). Fat LTO alone left the core, std and services libraries (each `cdylib` + `rlib`) the same size, so for those
+# `codegen-units = 1` is what shrinks them. `opt-level = "s"` on top reaches 95.5 MB, but it may slow the CPU paths (the software
+# renderer, the wallpaper plugin's scaling) and they were not measured with it, so it is not set.
+# `panic` stays `unwind` for the reason above.
 [profile.release]
 panic = "unwind"
+lto = "fat"
+codegen-units = 1
 
 # Versions every member shares, so a bump is one line per dependency instead of
 # one line per crate. Members inherit these with `serde_json.workspace = true`.
@@ -316,10 +326,6 @@ wayland-client = "0.31.15"
 wayland-scanner = "0.31.11"
 wayland-backend = "0.3.17"
 
-# The file watcher behind hot reload of a native module: inotify on Linux, CC0-1.0.
-# No default features: they only add the macOS FSEvents backend, which this workspace does not
-# target.
-notify = { version = "8.2.1", default-features = false }
 # Error types for the library crates: a derive, so each `Display` says what failed
 # and the `source` chain is kept.
 thiserror = "2.0.21"

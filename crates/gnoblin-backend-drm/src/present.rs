@@ -149,6 +149,14 @@ impl Presenter {
         )
     }
 
+    /// Whether the last flip was refused and none has succeeded since, so the next [`Presenter::step`] draws the frame again.
+    /// The kernel's refusal is no event, so the loop has to turn for the retry: the backend asks for a turn while this
+    /// is `true`.
+    #[must_use]
+    pub fn is_failing(&self) -> bool {
+        matches!(self.state, PresenterState::Dirty { failing: true, .. })
+    }
+
     /// The host changed what the output shows.
     pub fn mark_dirty(&mut self) {
         self.state = match self.state {
@@ -442,6 +450,27 @@ mod tests {
         assert_eq!(presenter.pending(), None, "a refused flip is not in flight");
         assert_eq!(presenter.front(), Some(0), "the screen still shows the old frame");
         assert_eq!(presenter.step(), FrameStep::Draw { slot: 1 }, "retried, not wedged");
+    }
+
+    /// The retry of a refused flip is a turn of the loop that nothing brings, so the presenter says it waits for one: from
+    /// the refusal until a flip succeeds, and not in any other state.
+    #[test]
+    fn an_output_is_failing_from_a_refused_flip_until_a_flip_succeeds() {
+        let mut presenter = Presenter::new();
+        assert!(!presenter.is_failing(), "a new output waits for nothing");
+        presenter.mark_dirty();
+        assert!(
+            !presenter.is_failing(),
+            "content that has not been tried is not a refusal"
+        );
+        presenter.flip_failed();
+        assert!(presenter.is_failing());
+        presenter.mark_dirty();
+        assert!(presenter.is_failing(), "more damage does not end the refusal");
+        present(&mut presenter, 0);
+        assert!(!presenter.is_failing(), "a flip that was accepted ends it");
+        presenter.vblank();
+        assert!(!presenter.is_failing());
     }
 
     #[test]

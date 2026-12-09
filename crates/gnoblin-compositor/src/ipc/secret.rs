@@ -108,6 +108,12 @@ impl SecretService {
         !self.prompts.is_empty()
     }
 
+    /// Whether a prompt is held. A polkit prompt is read by polling: the helper's steps arrive on a pipe the dispatcher
+    /// looks at when it pumps, so a held prompt keeps the dispatcher pumping.
+    pub(crate) fn wants_poll(&self) -> bool {
+        !self.prompts.is_empty()
+    }
+
     /// The clock moved: a dialog submitted now counts its time from here.
     pub(crate) fn tick(&mut self, now: Tick) {
         self.now = now;

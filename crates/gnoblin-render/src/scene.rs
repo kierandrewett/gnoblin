@@ -208,6 +208,26 @@ impl NodeSpec {
     }
 }
 
+/// What a node holds of a picture written and not yet taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PendingPixels {
+    /// The picture was cleared: the node shows nothing.
+    Cleared,
+    /// The whole picture (header, damage, rows).
+    Picture(std::sync::Arc<Vec<u8>>),
+}
+
+/// What [`Scene::take_pixels`] hands over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PixelsUpdate {
+    /// Nothing was written to the node's `pixels` since the last call: the picture taken before still stands.
+    Unchanged,
+    /// The picture was cleared.
+    Cleared,
+    /// A new picture, whole: the header, the damage rectangles and the rows ([`crate::pixels::decode`] reads it).
+    Picture(Vec<u8>),
+}
+
 /// A node as the scene stores it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
@@ -244,9 +264,9 @@ pub struct Node {
     /// How many byte values (a `buffer`'s `pixels`) the tree has written to this node. A renderer that keeps a
     /// picture made from the bytes compares it to know the picture is stale.
     content_revision: u64,
-    /// A `buffer`'s whole picture (its `pixels`, rows included); `values` holds what the tree echoes of it. Shared, so
-    /// the working copy a transaction makes of the scene does not copy every picture.
-    pixels: Option<std::sync::Arc<[u8]>>,
+    /// A `buffer`'s picture written since the composer last took it ([`Scene::take_pixels`]); `values` holds what the
+    /// tree echoes of it. Shared, so the working copy a transaction makes of the scene does not copy every picture.
+    pixels: Option<PendingPixels>,
 }
 
 impl Node {
@@ -1311,22 +1331,26 @@ impl Scene {
 
     /// Store the picture the tree accepted for a `buffer`'s `pixels`, already checked by [`crate::pixels::decode`] (or
     /// empty). The node's `pixels` value is what the tree echoes ([`crate::pixels::echoed`]: the header and the damage);
-    /// the rows are kept for [`Scene::pixels`]. It bumps the node's [`Scene::content_revision`] and damages what changed:
-    /// only the picture's damage rectangles, mapped onto the node's rectangle, when the picture keeps its size, names
-    /// damage and the node is drawn flat with no effects; the node's whole area otherwise.
+    /// the rows are held for [`Scene::take_pixels`] until the composer takes them. It bumps the node's
+    /// [`Scene::content_revision`] and damages what changed: only the picture's damage rectangles, mapped onto the
+    /// node's rectangle, when the picture keeps its size, names damage and the node is drawn flat with no effects; the
+    /// node's whole area otherwise.
     pub fn set_pixels(&mut self, id: NodeId, bytes: Vec<u8>) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
-        let size_of = |bytes: &[u8]| {
-            crate::pixels::decode(bytes)
-                .ok()
-                .map(|picture| (picture.width, picture.height))
+        let kept_size = match node.values.get("pixels") {
+            Some(TreeValue::Bytes(echoed)) => {
+                crate::pixels::echoed_size(echoed).is_some_and(|size| Some(size) == crate::pixels::echoed_size(&bytes))
+            }
+            _ => false,
         };
-        let kept_size =
-            size_of(node.pixels.as_deref().unwrap_or_default()).is_some_and(|size| Some(size) == size_of(&bytes));
         node.values
             .insert("pixels".to_owned(), TreeValue::Bytes(crate::pixels::echoed(&bytes)));
         node.content_revision += 1;
-        node.pixels = (!bytes.is_empty()).then(|| std::sync::Arc::from(bytes));
+        node.pixels = Some(if bytes.is_empty() {
+            PendingPixels::Cleared
+        } else {
+            PendingPixels::Picture(std::sync::Arc::new(bytes))
+        });
         let partial = self.partial_damage(id, kept_size);
         match partial {
             Some(rects) => self.pending.extend(rects),
@@ -1345,7 +1369,10 @@ impl Scene {
     /// changed, the picture names no damage, the node has effects, or it is not drawn flat.
     fn partial_damage(&self, id: NodeId, kept_size: bool) -> Option<Vec<Rect>> {
         let node = self.nodes.get(&id)?;
-        let picture = crate::pixels::decode(node.pixels.as_deref()?).ok()?;
+        let PendingPixels::Picture(bytes) = node.pixels.as_ref()? else {
+            return None;
+        };
+        let picture = crate::pixels::decode(bytes).ok()?;
         if !kept_size || picture.damage.is_empty() || !node.effects.is_empty() {
             return None;
         }
@@ -1372,10 +1399,30 @@ impl Scene {
             .collect()
     }
 
-    /// A `buffer`'s whole picture as [`Scene::set_pixels`] stored it, or `None` when it holds none.
+    /// The picture [`Scene::set_pixels`] stored and [`Scene::take_pixels`] has not taken yet, whole (header, damage and
+    /// rows), or `None` when the node was not given one since, or was given none.
     #[must_use]
     pub fn pixels(&self, id: NodeId) -> Option<&[u8]> {
-        self.nodes.get(&id)?.pixels.as_deref()
+        match self.nodes.get(&id)?.pixels.as_ref()? {
+            PendingPixels::Picture(bytes) => Some(bytes.as_slice()),
+            PendingPixels::Cleared => None,
+        }
+    }
+
+    /// What was written to a `buffer`'s `pixels` since the last call, handed over for good: the scene keeps no copy of
+    /// a picture the renderer's side has taken, so the rows exist once (in the composer, which draws them) and not
+    /// twice. The tree still echoes the header and damage as the node's `pixels` value, and the size of the picture
+    /// is kept in it, so damage and a snapshot do not need the rows.
+    pub fn take_pixels(&mut self, id: NodeId) -> PixelsUpdate {
+        match self.nodes.get_mut(&id).and_then(|node| node.pixels.take()) {
+            None => PixelsUpdate::Unchanged,
+            Some(PendingPixels::Cleared) => PixelsUpdate::Cleared,
+            Some(PendingPixels::Picture(bytes)) => {
+                // Written by the transaction that applied it, and shared only with the working copy that transaction
+                // made, which is gone by now: the rows are moved out, not copied.
+                PixelsUpdate::Picture(std::sync::Arc::try_unwrap(bytes).unwrap_or_else(|shared| (*shared).clone()))
+            }
+        }
     }
 
     /// How many byte values the tree has written to a node, or `None` for an unknown node. It changes whenever a

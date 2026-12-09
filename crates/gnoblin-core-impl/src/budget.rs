@@ -451,6 +451,16 @@ impl<C: Clock> Restarts<C> {
         Some(due.saturating_sub(self.clock.now()))
     }
 
+    /// How long until the first restart that is due, if any is: the longest the plugin host may sleep.
+    pub fn next_due(&self) -> Option<Duration> {
+        let now = self.clock.now();
+        self.plugins
+            .values()
+            .filter_map(|backoff| backoff.due)
+            .min()
+            .map(|due| due.saturating_sub(now))
+    }
+
     /// The plugins whose back-off has passed, in plugin order; each is taken once.
     pub fn due_now(&mut self) -> Vec<PluginId> {
         let now = self.clock.now();
@@ -569,6 +579,8 @@ fn report(overrun: &BudgetOverrun) {
             "the plugin {name}: the {what} {overrun}; the plugin is degraded already, so this is not counted again"
         );
     } else if overrun.latched {
+        // The host loop retires the generation once the callback returns; a poke says it has something to look at.
+        crate::wake::poke();
         log::error!(
             plugin = name.as_str(),
             generation = overrun.generation,
