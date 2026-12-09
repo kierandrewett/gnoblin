@@ -1307,12 +1307,6 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::BadValue);
     }
-    // The room a screen's bars take is the top and the bottom, each 0 or more.
-    if let ("bar_insets", TreeValue::ListDouble(room)) = (key, value)
-        && !(room.len() == 2 && room.iter().all(|side| side.is_finite() && *side >= 0.0))
-    {
-        return Err(Code::BadValue);
-    }
     if let TreeValue::ListDouble(axes) = value
         && matches!(key, "rotation" | "scale")
         && axes.len() != 3

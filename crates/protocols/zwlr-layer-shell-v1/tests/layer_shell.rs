@@ -770,6 +770,61 @@ fn a_plugin_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its
     });
 }
 
+/// What the screen node says is reserved along the output's edges, as top, right, bottom, left.
+fn reserved(top: f64, right: f64, bottom: f64, left: f64) -> TreeValue {
+    TreeValue::ListDouble(vec![top, right, bottom, left])
+}
+
+#[test]
+fn everything_reserved_on_an_output_adds_up_in_one_published_fact_and_each_reserver_gives_back_only_its_own() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let screen = plugin.wait_screen_nodes(1)[0];
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 0.0));
+
+        // The std library writes the sum of the plugins' own bars on the screen's `reserve`; the compositor publishes the total.
+        plugin.write(screen, &[("reserve", reserved(0.0, 0.0, 0.0, 48.0))]);
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 48.0));
+
+        // A layer-shell bar on top adds its zone: a side bar and a top bar are two edges of one fact.
+        let mut client = Client::connect(session.socket());
+        let bar = map_bar(
+            &mut client,
+            "org.gnoblin.TestBar",
+            zwlr_layer_shell_v1::Layer::Top,
+            30,
+            30,
+        );
+        plugin.wait_published(screen, "reserved", &reserved(30.0, 0.0, 0.0, 48.0));
+        session.wait_for(|observation| {
+            observation.layer("org.gnoblin.TestBar").map(|layer| layer.reserved) == Some(Insets::new(30, 0, 0, 0))
+        });
+
+        // A plugin's bar on the bar's own edge adds up with it.
+        plugin.write(screen, &[("reserve", reserved(12.0, 0.0, 0.0, 48.0))]);
+        plugin.wait_published(screen, "reserved", &reserved(42.0, 0.0, 0.0, 48.0));
+
+        // The plugins' share goes back to nothing and the bar's stays.
+        plugin.write(screen, &[("reserve", TreeValue::ListDouble(Vec::new()))]);
+        plugin.wait_published(screen, "reserved", &reserved(30.0, 0.0, 0.0, 0.0));
+
+        // The bar leaving gives back its own strip and not the plugins'.
+        plugin.write(screen, &[("reserve", reserved(0.0, 20.0, 0.0, 0.0))]);
+        plugin.wait_published(screen, "reserved", &reserved(30.0, 20.0, 0.0, 0.0));
+        bar.layer_surface.destroy();
+        bar.surface.destroy();
+        client.roundtrip();
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 20.0, 0.0, 0.0));
+
+        // A plugin host that lets go of the tree takes what it reserved with it.
+        plugin.detach();
+        plugin.wait_published(screen, "reserve", &TreeValue::ListDouble(Vec::new()));
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 0.0));
+    });
+}
+
 #[test]
 fn a_layer_surface_goes_back_to_the_protocol_when_the_plugin_lets_go_or_stops_placing_it() {
     let (plugin, hooks) = Plugin::new();

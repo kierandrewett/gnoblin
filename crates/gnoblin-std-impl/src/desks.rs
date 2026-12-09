@@ -361,9 +361,9 @@ impl State {
     // ---- work areas -----------------------------------------------------------------------------------------------------
 
     /// What a layout tiles in on `output`, and what a window maximises, snaps and is placed in: the rectangle a plugin published as
-    /// the output's `area` (the bundled `safe-areas` does), else the whole output. Nothing is taken off the output here: the strips
-    /// its layer surfaces reserve (`reserved`) and the room the plugin's own bars take (`desks.set_insets`, the screen's
-    /// `bar_insets`) are facts a plugin reads to work out its `area`. Every placement, maximise, snap and refit reads it.
+    /// the output's `area` (the bundled `safe-areas` does), else the whole output. Nothing is taken off the output here: what
+    /// is reserved along its edges (the screen's `reserved`: its layer surfaces' strips and the room the plugins' own bars reserve with
+    /// `desks.reserve`) is a fact a plugin reads to work out its `area`. Every placement, maximise, snap and refit reads it.
     pub(crate) fn area_of(&self, output: NodeId) -> Option<Rect> {
         let rect = output_rect(&self.g, output)?;
         Some(nodes::published_rect(&self.g, output, "area").unwrap_or(rect))

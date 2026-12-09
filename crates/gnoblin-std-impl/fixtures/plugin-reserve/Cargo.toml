@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-fixture-plugin-reserve"
+description = "Test fixture: a std plugin whose own bar reserves room along the edges of every output, as much as its block of config.kdl says, so a session can show that reservations add up with a layer-shell bar's and that a plugin that stops gives its room back."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "plugin_reserve"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../../gnoblin" }
+
+[lints]
+workspace = true

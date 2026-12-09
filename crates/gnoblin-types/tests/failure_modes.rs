@@ -193,6 +193,25 @@ fn insets_empty_a_work_area_instead_of_wrapping_it() {
 }
 
 #[test]
+fn reservations_on_one_output_add_up_edge_by_edge_and_never_wrap() {
+    let bar = Insets::new(30, 0, 0, 0);
+    let side = Insets::new(0, 0, 0, 48);
+    let another_bar = Insets::new(12, 0, 0, 0);
+    assert_eq!(bar.saturating_add(side), Insets::new(30, 0, 0, 48));
+    assert_eq!(
+        bar.saturating_add(another_bar),
+        Insets::new(42, 0, 0, 0),
+        "two on one edge add up"
+    );
+    assert_eq!(bar.saturating_add(Insets::ZERO), bar, "nothing adds nothing");
+    assert_eq!(
+        Insets::uniform(i32::MAX).saturating_add(bar),
+        Insets::new(i32::MAX, i32::MAX, i32::MAX, i32::MAX),
+        "the most an inset can be"
+    );
+}
+
+#[test]
 fn a_point_outside_every_range_clamps_to_the_rectangle() {
     let bounds = Rect::new(-10, -10, 20, 20);
     assert_eq!(bounds.clamp_point(Point::new(100, -100)), Point::new(9, -10));

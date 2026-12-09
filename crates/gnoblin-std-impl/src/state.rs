@@ -212,6 +212,8 @@ pub(crate) struct State {
     pub(crate) outputs: Vec<NodeId>,
     /// The output profiles and the displays, and what reconciles them with the outputs (`displays.rs`).
     pub(crate) disp: crate::displays::Displays,
+    /// What each plugin reserved along the edges of each output (`desks.reserve`), kept apart; their sum is the screen's `reserve`.
+    pub(crate) reserves: crate::reservations::Reservations,
     /// The added workspaces, in order.
     pub(crate) workspaces: Vec<Id>,
     pub(crate) ws: HashMap<Id, Workspace>,

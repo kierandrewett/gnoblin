@@ -342,6 +342,8 @@ pub struct StdPlugins {
     pub std_root: PathBuf,
     /// Example 38: workspaces and output profiles made with the options record of their constructors.
     pub options: PathBuf,
+    /// The fixture whose own bar reserves the room its block of `config.kdl` names along the edges of every output.
+    pub reserve: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -390,6 +392,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-example-native-std-root",
             "-p",
             "gnoblin-example-native-options",
+            "-p",
+            "gnoblin-fixture-plugin-reserve",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -416,6 +420,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         clients: debug.join("libnative_clients.so"),
         std_root: debug.join("libnative_std_root.so"),
         options: debug.join("libnative_options.so"),
+        reserve: debug.join("libplugin_reserve.so"),
     })
 }
 

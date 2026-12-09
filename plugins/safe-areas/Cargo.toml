@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-plugin-safe-areas"
-description = "Bundled plugin `safe-areas` (opt-in): works out how much of each output windows may use (less layer-shell bars and margins), publishes it, and keeps windows inside it."
+description = "Bundled plugin `safe-areas` (opt-in): works out how much of each output windows may use (less what bars reserve, and margins), publishes it, and keeps windows inside it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

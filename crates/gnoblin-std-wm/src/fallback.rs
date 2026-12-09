@@ -2,12 +2,12 @@
 //! holds the tree.
 //!
 //! The record is plain data: for each window its kind, parent, output, rectangle and the three state flags; for each
-//! output its rectangle and the insets layer surfaces reserved. The policy is a handful of pure decisions over it:
+//! output its rectangle and the insets reserved on it. The policy is a handful of pure decisions over it:
 //!
 //! - a new window cascades from (32, 32) by 32 px per visible window on its output
 //!   (`cascade_position`), or is centred over its parent;
 //! - maximise and fullscreen fill the output, and leaving either returns the floating rectangle; nothing is taken off the
-//!   output for the insets layer surfaces reserved, and no request or output change moves a floating window to keep it
+//!   output for the insets reserved, and no request or output change moves a floating window to keep it
 //!   inside anything;
 //! - minimise hides the window and hands focus on; closing the focused window does the same;
 //! - activating a window focuses it and, when asked, raises it. A raised window stays under every fullscreen one;
@@ -532,7 +532,7 @@ impl WindowManager for Fallback {
         self.refit(&output)
     }
 
-    /// The insets layer surfaces reserve on an output changed: a fact the record keeps. No window is fitted to it.
+    /// The insets reserved on an output changed: a fact the record keeps. No window is fitted to it.
     fn reserve(&mut self, id: OutputId, reserved: Insets) -> Vec<WmEffect> {
         if let Some(output) = self.outputs.iter_mut().find(|output| output.id == id) {
             output.reserved = reserved;
@@ -580,7 +580,7 @@ impl Fallback {
     }
 
     /// Where a window belongs on `output` for its state: the monitor when fullscreen or maximised, and the rectangle it
-    /// already has otherwise. Nothing is taken off the monitor for what layer surfaces reserve, and no floating window is
+    /// already has otherwise. Nothing is taken off the monitor for what is reserved, and no floating window is
     /// moved to keep it inside.
     fn fitted(window: &Window, output: &OutputRecord) -> Rect {
         if window.state.fullscreen || window.state.maximised {
