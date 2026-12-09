@@ -204,7 +204,7 @@ use gnoblin_render_frame::capabilities::Draws;
 use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::{Footprint, image_bytes};
-use gnoblin_render_frame::frame::OutputFrame;
+use gnoblin_render_frame::frame::{ColourMatrix, OutputFrame};
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::redraw::RedrawSignal;
 use gnoblin_render_frame::retire::Retirement;
@@ -554,8 +554,10 @@ pub struct Vulkan {
     warned_models: bool,
     /// The images the effects of a frame are drawn through, kept for the next frame.
     blur_images: ScratchPool,
-    /// Whether the last frame drew the magnifier or the colour matrix, which makes the next one repaint the whole output.
-    filtered: bool,
+    /// The colour matrix the target's pixels were last tinted with, or `None` when they were not.
+    filter: Option<ColourMatrix>,
+    /// Whether the last frame drew the magnifier, which makes the next one repaint the whole output.
+    magnified: bool,
     /// The depth-stencil image the output's 3D layers are tested against, made when a frame first has one.
     depth: Option<DepthTarget>,
     /// The copy of the finished output the view pass samples.
@@ -686,7 +688,8 @@ impl Vulkan {
             lost: false,
             warned_models: false,
             blur_images: ScratchPool::default(),
-            filtered: false,
+            filter: None,
+            magnified: false,
             depth: None,
             scratch: None,
             shown: None,

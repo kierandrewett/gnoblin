@@ -910,6 +910,83 @@ fn turning_the_view_off_repaints_the_pixels_it_left_behind() {
     );
 }
 
+/// A warm colour matrix with cross terms and an offset, like a night light's.
+fn warm(blue: f32) -> Option<ColourMatrix> {
+    ColourMatrix::new([
+        [1.0, 0.05, 0.0, 0.0, 0.0],
+        [0.0, 0.8, 0.05, 0.0, 0.01],
+        [0.0, 0.0, blue, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0],
+    ])
+}
+
+#[test]
+fn a_frame_that_keeps_the_colour_matrix_repaints_and_tints_only_its_damage() {
+    // Rule: the matrix is applied pixel by pixel, so a frame drawn with the same matrix as the last one repaints its damage
+    // alone and tints each of its pixels once, even where two damaged rectangles overlap.
+    let size = Size::new(64, 64);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    renderer
+        .draw(&view_scene(None, warm(0.55)), Scale::IDENTITY)
+        .expect("drawn");
+    let first = renderer.screenshot().expect("a readback");
+    let mut partial = view_scene_damaged(None, warm(0.55), Rect::new(10, 10, 20, 20));
+    partial.push_damage(Rect::new(20, 20, 20, 20));
+    renderer.draw(&partial, Scale::IDENTITY).expect("drawn");
+    assert_eq!(
+        renderer.damage,
+        [Rect::new(10, 10, 20, 20), Rect::new(20, 20, 20, 20)],
+        "the frame repaints its damage, not the whole output"
+    );
+    assert_eq!(
+        renderer.screenshot().expect("a readback").data(),
+        first.data(),
+        "every pixel is tinted once: the overlap of the two rectangles too, and none outside them again"
+    );
+}
+
+#[test]
+fn changing_or_dropping_the_colour_matrix_repaints_the_whole_output() {
+    let size = Size::new(64, 64);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    renderer
+        .draw(&view_scene(None, warm(0.55)), Scale::IDENTITY)
+        .expect("drawn");
+    renderer
+        .draw(
+            &view_scene_damaged(None, warm(0.4), Rect::new(0, 0, 1, 1)),
+            Scale::IDENTITY,
+        )
+        .expect("drawn");
+    let Some(mut changed) = gles(size) else {
+        return;
+    };
+    changed
+        .draw(&view_scene(None, warm(0.4)), Scale::IDENTITY)
+        .expect("drawn");
+    assert_eq!(
+        renderer.screenshot().expect("a readback").data(),
+        changed.screenshot().expect("a readback").data(),
+        "a new matrix is shown everywhere, not only where the frame damaged"
+    );
+    renderer
+        .draw(&view_scene_damaged(None, None, Rect::new(0, 0, 1, 1)), Scale::IDENTITY)
+        .expect("drawn");
+    let Some(mut plain) = gles(size) else {
+        return;
+    };
+    plain.draw(&view_scene(None, None), Scale::IDENTITY).expect("drawn");
+    assert_eq!(
+        renderer.screenshot().expect("a readback").data(),
+        plain.screenshot().expect("a readback").data(),
+        "no matrix is shown everywhere once it is dropped"
+    );
+}
+
 /// A `Dmabuf` no driver can import: its plane is `/dev/null`, which is not GPU memory. It has the
 /// shape of a real one (size, format, modifier, a plane), so everything before the driver accepts it.
 fn unimportable_dmabuf(width: i32, height: i32) -> smithay::backend::allocator::dmabuf::Dmabuf {

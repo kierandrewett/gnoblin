@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-//! The whole-output view pass: the magnifier and the colour matrix, drawn over a copy of the finished output.
+//! The view pass: the magnifier and the colour matrix, drawn over a copy of the finished output.
 //!
 //! The pass has its own uniform block of 128 bytes, laid out as `GnoblinView` in `wgsl/view.wgsl`: eight `vec4`s, so the
 //! std140 layout and WGSL agree on the offsets without padding. It is never the 112-byte layer block, so a layer pass cannot
@@ -9,18 +9,19 @@
 //! # What a frame does
 //!
 //! The pass runs only when the frame has a view or a matrix that changes a pixel ([`is_active`]); an identity view (a zoom of
-//! one) and an identity matrix are skipped, so a frame with neither draws exactly as it did before this pass existed. When it
-//! runs the whole output is repainted, because the filter reads and rewrites every pixel: a pixel not repainted would be
-//! filtered again, and one left unfiltered after the filter was turned off would stay wrong. So the frame is widened to the
-//! whole output whenever the filter is on now or was on the frame before ([`Vulkan`]'s `filtered`).
+//! one) and an identity matrix are skipped, so a frame with neither draws exactly as it did before this pass existed. It runs
+//! over the frame's damage. The magnifier reads other pixels than the one it writes, so a frame drawn with it, and the first
+//! one after it, is widened to the whole output. The colour matrix reads only the pixel it writes, so a frame that keeps the
+//! last frame's matrix tints only its own damage, which it painted plain, and the other pixels keep their tint; a frame that
+//! turns the matrix on, changes it or turns it off is widened to the whole output ([`Vulkan`]'s `filter` and `magnified`).
 //!
-//! The finished target (the cursor included, as GLES draws it) is copied into a scratch image the size of the output, and the
-//! view pipeline draws one quad over the whole target sampling that copy, with blending off: each pixel is the copy's pixel at
-//! its source position, not a blend over the pixel already there.
+//! The damage of the finished target (the cursor included, as GLES draws it) is copied into a scratch image the size of the
+//! output, and the view pipeline draws one quad over the target sampling that copy, clipped to each damage rectangle, with
+//! blending off: each pixel is the copy's pixel at its source position, not a blend over the pixel already there.
 
 use ash::vk;
 use gnoblin_render_frame::frame::{ColourMatrix, View};
-use gnoblin_types::Size;
+use gnoblin_types::{Rect, Size};
 
 use super::Vulkan;
 use super::pipeline::INSTANCE_FLOATS;
@@ -139,13 +140,15 @@ pub(super) fn push_block(batch: &mut DrawBatch, block: &[u8], size: Size) -> Who
 }
 
 impl Vulkan {
-    /// Records a render pass that draws `pipeline` over all of `framebuffer`, a target of `size`, sampling `texture`.
+    /// Records a render pass that draws `pipeline` over `framebuffer`, a target of `size`, sampling `texture`: the quad
+    /// covers the whole target and is drawn once for each rectangle of `areas`, which clips it.
     pub(super) fn whole_pass(
         &self,
         target: (vk::Framebuffer, Size),
         pipeline: vk::Pipeline,
         sets: (vk::DescriptorSet, vk::DescriptorSet),
         pass: WholePass,
+        areas: &[Rect],
     ) {
         let device = &self.device.context.device;
         let pipelines = &self.device.pipelines;
@@ -170,19 +173,11 @@ impl Vulkan {
             min_depth: 0.0,
             max_depth: 1.0,
         };
-        let scissor = vk::Rect2D {
-            offset: vk::Offset2D { x: 0, y: 0 },
-            extent: vk::Extent2D {
-                width: size.width,
-                height: size.height,
-            },
-        };
         // SAFETY: the pass, framebuffer, pipeline and sets are live and compatible, the instance and block are inside the
-        // buffers `upload_batch` made room for, and the viewport and scissor are the target's own.
+        // buffers `upload_batch` made room for, and the viewport is the target's own; each scissor is an area of it.
         unsafe {
             device.cmd_begin_render_pass(cmd, &begin, vk::SubpassContents::INLINE);
             device.cmd_set_viewport(cmd, 0, &[viewport]);
-            device.cmd_set_scissor(cmd, 0, &[scissor]);
             device.cmd_bind_vertex_buffers(cmd, 0, &[self.device.quad.raw(), slot.instances.raw()], &[0, 0]);
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
             device.cmd_bind_descriptor_sets(
@@ -201,20 +196,28 @@ impl Vulkan {
                 &[sets.1],
                 &[],
             );
-            device.cmd_draw(cmd, 4, 1, 0, pass.instance);
+            for area in areas {
+                device.cmd_set_scissor(cmd, 0, &[rect2d(*area)]);
+                device.cmd_draw(cmd, 4, 1, 0, pass.instance);
+            }
             device.cmd_end_render_pass(cmd);
         }
     }
 
-    /// Records the view pass over the target: copies the target into the scratch image and draws the magnified, tinted copy
-    /// back over it.
+    /// Records the view pass over `damage` of the target: copies those pixels into the scratch image and draws the
+    /// magnified, tinted copy back over them. The frame's damage is the whole output when the view magnifies
+    /// ([`Vulkan`]'s `paint_with`), since a magnified pixel reads another one.
     pub(super) fn record_view(
         &self,
         scratch: vk::Image,
         pipeline: vk::Pipeline,
         sets: (vk::DescriptorSet, vk::DescriptorSet),
         pass: WholePass,
+        damage: &[Rect],
     ) {
+        if damage.is_empty() {
+            return;
+        }
         let slot = self.slot();
         let target = self.target.image.raw();
         let size = self.physical;
@@ -236,15 +239,28 @@ impl Vulkan {
             (vk::PipelineStageFlags::TRANSFER, vk::AccessFlags::TRANSFER_WRITE),
         );
         let layers = super::textures::colour_layers();
-        let region = vk::ImageCopy::default()
-            .src_subresource(layers)
-            .dst_subresource(layers)
-            .extent(vk::Extent3D {
-                width: size.width,
-                height: size.height,
-                depth: 1,
-            });
-        // SAFETY: both images are the output's size and in the transfer layouts the barriers above put them in.
+        let regions: Vec<vk::ImageCopy> = damage
+            .iter()
+            .map(|rect| {
+                let offset = vk::Offset3D {
+                    x: rect.x,
+                    y: rect.y,
+                    z: 0,
+                };
+                vk::ImageCopy::default()
+                    .src_subresource(layers)
+                    .dst_subresource(layers)
+                    .src_offset(offset)
+                    .dst_offset(offset)
+                    .extent(vk::Extent3D {
+                        width: rect.width,
+                        height: rect.height,
+                        depth: 1,
+                    })
+            })
+            .collect();
+        // SAFETY: both images are the output's size, the damage lies inside it, and the images are in the transfer
+        // layouts the barriers above put them in.
         unsafe {
             self.device.context.device.cmd_copy_image(
                 slot.cmd,
@@ -252,7 +268,7 @@ impl Vulkan {
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                 scratch,
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                &[region],
+                &regions,
             );
         }
         slot.barrier(
@@ -272,7 +288,18 @@ impl Vulkan {
                 vk::AccessFlags::COLOR_ATTACHMENT_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
             ),
         );
-        self.whole_pass((self.target.framebuffer, size), pipeline, sets, pass);
+        self.whole_pass((self.target.framebuffer, size), pipeline, sets, pass, damage);
+    }
+}
+
+/// A rectangle of a target as a scissor.
+fn rect2d(rect: Rect) -> vk::Rect2D {
+    vk::Rect2D {
+        offset: vk::Offset2D { x: rect.x, y: rect.y },
+        extent: vk::Extent2D {
+            width: rect.width,
+            height: rect.height,
+        },
     }
 }
 

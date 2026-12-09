@@ -222,8 +222,10 @@ pub struct Gles {
     cursor_under: Option<Framebuffer>,
     /// The cursor's visible rectangle in the last frame, or `None` when it had none.
     cursor_under_rect: Option<Rectangle<i32, Physical>>,
-    /// Whether the last frame left magnified or tinted pixels in the target.
-    filtered: bool,
+    /// The colour matrix the target's pixels were last tinted with, or `None` when they were not.
+    filter: Option<ColourMatrix>,
+    /// Whether the next frame repaints the whole target: the last one magnified it, or failed part way.
+    repaint: bool,
     /// The textures of the Views this renderer draws on the GPU.
     subtrees: subtree::Subtrees,
     /// Whether the target holds no frame yet: it was just made, so it is not damage that is missing from it but all
@@ -376,7 +378,8 @@ impl Gles {
             damage: Vec::new(),
             cursor_under: None,
             cursor_under_rect: None,
-            filtered: false,
+            filter: None,
+            repaint: false,
             subtrees: subtree::Subtrees::default(),
             stale: true,
             shown: None,
@@ -669,12 +672,17 @@ impl Gles {
             self.damage = damage;
             return Ok(());
         }
-        // The magnifier and the colour matrix read and rewrite the whole output. A pixel that is
-        // not repainted would be filtered again on the next frame, and an unfiltered pixel left
-        // behind after a filter was turned off would stay wrong. So whenever the filter is on now
-        // or was on last frame, repaint the whole output.
-        let filtering = view::is_active(frame.view(), frame.colour_matrix());
-        if filtering || self.filtered || whole {
+        // The magnifier reads and rewrites the whole output, so a frame drawn with it repaints all of it, and so does the
+        // first frame after it: a pixel left alone would keep the magnified picture. The colour matrix is applied pixel by
+        // pixel, and no pass reads a pixel an earlier frame left (a program's backdrop is copied only where the damage
+        // covers it): a damaged pixel is painted plain and tinted once, and every other pixel keeps the colour the same
+        // matrix gave it before. So a frame that keeps the last frame's matrix repaints only its damage; one that turns
+        // the matrix on, changes it or turns it off repaints the whole output.
+        let view = frame.view().filter(|view| view.zoom != 1.0);
+        let matrix = frame
+            .colour_matrix()
+            .filter(|matrix| matrix.rows != ColourMatrix::IDENTITY.rows);
+        if view.is_some() || self.repaint || matrix != self.filter || whole {
             damage.clear();
             damage.push(Rect::new(0, 0, self.physical.width, self.physical.height));
         }
@@ -691,7 +699,9 @@ impl Gles {
         // A target is defined again once a frame has painted all of it, and not before.
         let covered = damage == [Rect::new(0, 0, self.physical.width, self.physical.height)];
         self.damage = damage;
-        self.filtered = filtering;
+        self.filter = matrix;
+        // A frame that failed part way may have left damaged pixels untinted: the next one repaints everything.
+        self.repaint = view.is_some() || outcome.is_err();
         // Numbered whether or not the paint failed part way: what it did send may read a client's buffer.
         self.submitted();
         // A reset during the frame is reported over whatever the frame's own calls said: the frame and every object the
@@ -1311,13 +1321,13 @@ impl Gles {
             }
         }
         painter.finish()?;
-        // The view and the colour matrix act on the finished output, so they run after every
-        // layer is drawn: the output is copied into scratch, then the view pass samples that copy
-        // over the whole output. A frame with neither is skipped and draws as it always did.
+        // The view and the colour matrix act on the finished output, so they run after every layer is drawn: the damage
+        // is copied into scratch, then the view pass samples that copy over it. A frame with neither is skipped and
+        // draws as it always did.
         let view = frame.view();
         let matrix = frame.colour_matrix();
         if view::is_active(view, matrix) {
-            painter.draw_view(view, matrix)?;
+            painter.draw_view(view, matrix, damage)?;
         }
         Ok(())
     }
@@ -2020,12 +2030,18 @@ impl Painter<'_> {
         device.end()
     }
 
-    /// Applies the magnified view and colour matrix to the whole output.
+    /// Applies the magnified view and colour matrix to the `damage` of the output, which is all of it when the view
+    /// magnifies ([`Gles::compose`]).
     ///
-    /// The output is copied to the first scratch target, then the view pass draws over the whole
-    /// output with blending replaced, so each pixel is the copy's pixel at its source position
-    /// rather than a blend over the pixel already there.
-    fn draw_view(&mut self, view: Option<View>, matrix: Option<ColourMatrix>) -> Result<(), RenderError> {
+    /// The damage is copied to the first scratch target, then the view pass draws over it with blending replaced, so
+    /// each pixel is the copy's pixel at its source position rather than a blend over the pixel already there. A pixel
+    /// two rectangles of the damage share is copied and drawn twice from the same copy, so it is still filtered once.
+    fn draw_view(
+        &mut self,
+        view: Option<View>,
+        matrix: Option<ColourMatrix>,
+        damage: &[Rect],
+    ) -> Result<(), RenderError> {
         let Self {
             device,
             target,
@@ -2044,13 +2060,22 @@ impl Painter<'_> {
         let Some([first, _]) = scratch.as_mut() else {
             return Err(RenderError::Failed);
         };
+        for rect in damage {
+            device.copy(target, first, *rect)?;
+        }
         let full = Rect::new(0, 0, physical.width, physical.height);
-        device.copy(target, first, full)?;
         device.begin(target)?;
-        device.scissor(None);
         device.blend_replace()?;
         *bytes = view::ViewUniforms::new(view, matrix, physical.width, physical.height).bytes();
-        let drawn = device.draw(&passes.view, bytes, full, Some(first.texture()), QuadPlacement::FLAT);
+        let mut drawn = Ok(());
+        for rect in damage {
+            device.scissor(Some(*rect));
+            drawn = device.draw(&passes.view, bytes, full, Some(first.texture()), QuadPlacement::FLAT);
+            if drawn.is_err() {
+                break;
+            }
+        }
+        device.scissor(None);
         device.blend_premultiplied()?;
         device.end()?;
         drawn
