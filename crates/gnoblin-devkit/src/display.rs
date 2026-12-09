@@ -336,7 +336,14 @@ fn send_hello(handle: &DisplayHandle) {
             hello.modifiers,
         )
     };
-    handle.send(&ToSession::Hello { formats }, None);
+    // The window imports a GPU frame as soon as it comes, so it asks for complete buffers: no fence.
+    handle.send(
+        &ToSession::Hello {
+            formats,
+            waits_on_fence: false,
+        },
+        None,
+    );
     handle.shared.greeted.store(true, Ordering::Relaxed);
     if let Some(keymap) = keymap {
         send_keymap(handle, &keymap);
@@ -445,11 +452,13 @@ fn read(handle: &DisplayHandle) {
                     continue;
                 };
                 let pixels = match frame.buffer {
+                    // Never fenced: the hello says this window does not wait on fences.
                     Buffer::Gpu {
                         fourcc,
                         modifier,
                         offset,
                         stride,
+                        fenced: _,
                     } => Pixels::Gpu(GpuFrame {
                         fd,
                         width: frame.width,
@@ -674,7 +683,8 @@ mod tests {
         assert_eq!(
             session.next(),
             ToSession::Hello {
-                formats: vec![(0x3432_5258, 0)]
+                formats: vec![(0x3432_5258, 0)],
+                waits_on_fence: false,
             }
         );
         assert_eq!(session.next(), ToSession::Keymap { size: 15 });

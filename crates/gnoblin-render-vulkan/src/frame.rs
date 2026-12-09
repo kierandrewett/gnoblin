@@ -74,7 +74,7 @@ use super::sync::{InFlightFrame, STAMP_QUERIES, TimestampQuery};
 use super::textures::{CacheFrame, Prepared, TextureSource, Wanted, colour_layers, write_texture_set};
 use super::view::{self, WholePass};
 use gnoblin_render_frame::error::RenderError;
-use gnoblin_render_frame::frame::{BackdropInput, Layer, OutputFrame, Surface, SurfaceSource};
+use gnoblin_render_frame::frame::{BackdropInput, ColourMatrix, Layer, OutputFrame, Surface, SurfaceSource};
 use gnoblin_render_frame::image::Image;
 
 use crate::log;
@@ -498,7 +498,6 @@ impl Vulkan {
         requests: &[ViewRequest<'_>],
         views_only: bool,
     ) -> Result<(), vk::Result> {
-        let filtering = !views_only && view::is_active(frame.view(), frame.colour_matrix());
         let widened;
         let frame = if views_only {
             frame
@@ -506,12 +505,19 @@ impl Vulkan {
             if !self.stale && damage_of(frame, scale, self.physical).is_empty() {
                 return Ok(());
             }
-            // The magnifier and the colour matrix read and rewrite the whole output: a pixel not repainted would be filtered
-            // again, and one left unfiltered after the filter was turned off would stay wrong. So the output is repainted
-            // whole whenever the filter is on now or was on the frame before. A target made anew (HDR turned on or off)
-            // holds nothing yet, and is painted whole too.
-            let widen = filtering || self.filtered || self.stale;
-            self.filtered = filtering;
+            // The magnifier reads and rewrites the whole output, so a frame drawn with it repaints all of it, and so does the
+            // first frame after it: a pixel left alone would keep the magnified picture. The colour matrix is applied pixel
+            // by pixel, and no pass reads the target it draws (`blur.rs`): a damaged pixel is painted plain and tinted once,
+            // and every other pixel keeps the colour the same matrix gave it before. So a frame that keeps the last frame's
+            // matrix repaints only its damage; one that turns the matrix on, changes it or turns it off repaints the whole
+            // output. A target made anew (HDR turned on or off) holds nothing yet, and is painted whole too.
+            let magnified = frame.view().is_some_and(|view| view.zoom != 1.0);
+            let matrix = frame
+                .colour_matrix()
+                .filter(|matrix| matrix.rows != ColourMatrix::IDENTITY.rows);
+            let widen = magnified || self.magnified || matrix != self.filter || self.stale;
+            self.magnified = magnified;
+            self.filter = matrix;
             self.stale = false;
             if widen {
                 let mut copy = frame.clone();
@@ -1373,7 +1379,13 @@ impl Vulkan {
                 );
             }
             if let (Some(filter), Some(texture)) = (&filter, filter_set) {
-                self.record_view(filter.image, filter.pipeline, (uniform_set, texture), filter.pass);
+                self.record_view(
+                    filter.image,
+                    filter.pipeline,
+                    (uniform_set, texture),
+                    filter.pass,
+                    &planned.damage,
+                );
             }
             // An HDR output's signal, from what the frame drew.
             self.record_signal(&planned.damage)?;

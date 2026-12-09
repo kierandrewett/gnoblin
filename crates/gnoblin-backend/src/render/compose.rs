@@ -110,6 +110,7 @@ use gnoblin_render_frame::footprint::Footprint;
 use gnoblin_render_frame::frame::{
     ContentKey, Layer, Model, OutputFrame, SecureTreatment, Solid, Surface, SurfaceSource,
 };
+use gnoblin_render_frame::geometry::{buffer_rect_in_surface, quarter_turn};
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::shm;
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture, size_fits};
@@ -283,6 +284,46 @@ pub struct Content {
     pub size: Size,
     /// The buffer's `wl_surface.set_buffer_transform` orientation.
     pub transform: Transform,
+}
+
+/// Where rectangles of a buffer (`rects`, in the buffer's own pixels) are shown in the plane of the node that draws
+/// `content` of that buffer with its top-left corner at `at`: each grown by one buffer pixel on every side (a buffer drawn
+/// scaled is filtered, so a pixel is seen in its neighbours), cut to the crop, turned by the buffer transform and scaled
+/// to the content's size. `None` for an empty crop, which shows nothing a rectangle can be placed in.
+fn buffer_parts(content: &Content, rects: &[Rect], at: (i32, i32)) -> Option<Vec<RectF>> {
+    let src = content.src;
+    let crop = if quarter_turn(content.transform) {
+        [src.height, src.width]
+    } else {
+        [src.width, src.height]
+    };
+    if !(crop[0] > 0.0 && crop[1] > 0.0) {
+        return None;
+    }
+    let scale = [
+        f64::from(content.size.width) / crop[0],
+        f64::from(content.size.height) / crop[1],
+    ];
+    let parts = rects.iter().filter_map(|rect| {
+        let left = (f64::from(rect.x) - 1.0).max(src.x);
+        let top = (f64::from(rect.y) - 1.0).max(src.y);
+        let right = (f64::from(rect.x) + f64::from(rect.width) + 1.0).min(src.right());
+        let bottom = (f64::from(rect.y) + f64::from(rect.height) + 1.0).min(src.bottom());
+        (right > left && bottom > top).then(|| {
+            let [x, y, width, height] = buffer_rect_in_surface(
+                content.transform,
+                [left - src.x, top - src.y, right - left, bottom - top],
+                crop,
+            );
+            RectF::new(
+                f64::from(at.0) + x * scale[0],
+                f64::from(at.1) + y * scale[1],
+                width * scale[0],
+                height * scale[1],
+            )
+        })
+    });
+    Some(parts.collect())
 }
 
 /// What a surface of a window's tree is, besides the window's own toplevel surface.
@@ -963,6 +1004,13 @@ impl Composer {
         true
     }
 
+    /// Whether some output has damage waiting for its next frame ([`Scene::damage_pending`]). A commit that asks for a
+    /// frame callback and leaves none (what it changed lies off every output) has its callback answered without a frame.
+    #[must_use]
+    pub fn damage_pending(&self) -> bool {
+        self.scene.damage_pending()
+    }
+
     /// Damages an output in full, so its next frame repaints every pixel.
     ///
     /// A caller that drew something the scene does not know about — a session lock
@@ -970,6 +1018,24 @@ impl Composer {
     /// even though no window moved.
     pub fn damage_output(&mut self, output: OutputId) {
         self.scene.damage_output(output);
+    }
+
+    /// Damages what a frame hook that asked for the next frame of `output` animates, so that frame is drawn: the nodes a
+    /// mesh bends, where they draw ([`Scene::bent_areas`]), when one of them is on the output. The hook's own writes damage
+    /// what they change when they land; this keeps frames coming between them. A hook that bends nothing on the output
+    /// animates nothing the scene can place, and has the whole output damaged.
+    pub fn damage_for_frame_hook(&mut self, output: OutputId) {
+        let Some(shown) = self.scene.outputs().get(&output).copied() else {
+            return;
+        };
+        match self.scene.bent_areas() {
+            Some(areas) if areas.iter().any(|area| area.intersection(shown).is_some()) => {
+                for area in areas {
+                    self.scene.damage_rect(area);
+                }
+            }
+            _ => self.scene.damage_output(output),
+        }
     }
 
     /// Sets where the cursor is drawn, in global layout coordinates, or hides it with
@@ -2656,10 +2722,9 @@ impl Composer {
 
     /// Replaces a window's content, or clears it.
     ///
-    /// A commit always damages the window's rectangle: the client may have drawn
-    /// into the same buffer, and nothing in the handle says whether its pixels
-    /// changed. A commit of content to a window that is fading out after an unmap cancels the
-    /// fade: the window eases back to opaque on the node it kept, rather than starting over
+    /// It damages the window's rectangle: nothing says which of its pixels changed. A client's commit goes through
+    /// [`Composer::commit_window`], which damages only what the client drew. Content given to a window that is fading out
+    /// after an unmap cancels the fade: the window eases back to opaque on the node it kept, rather than starting over
     /// with a new one. A window being destroyed is not revived.
     pub fn set_window_content(&mut self, window: WindowId, content: Option<Content>) {
         let Some(entry) = self.windows.get_mut(&window) else {
@@ -2699,28 +2764,64 @@ impl Composer {
         true
     }
 
-    /// Records the source a window's content is read from (its client's buffer, as
-    /// [`SurfaceSource::of_buffer`] makes it with the encoding the surface committed), and what its commit damaged in
-    /// it, or clears it.
-    ///
-    /// The scene does not look inside it, so it carries no damage of its own; the
-    /// commit that attached it went through [`Composer::set_window_content`]. The damage is Smithay's record of the
-    /// surface's commits, which becomes the rectangles of the key the window's layer carries
+    /// Records a client's commit to a window: the content it committed, the buffer its pixels are read from (as
+    /// [`SurfaceSource::of_buffer`] makes it with the encoding the surface committed) and Smithay's record of what the
+    /// surface's commits damaged in that buffer, which becomes the rectangles of the key the window's layer carries
     /// ([`gnoblin_render_frame::frame::ContentKey`]).
-    pub fn set_window_buffer(&mut self, window: WindowId, buffer: Option<(SurfaceSource, BufferDamage)>) {
-        match buffer {
-            Some((source, damage)) => self.set_window_pixels(window, Some(source), Some(&damage)),
-            None => self.set_window_pixels(window, None, None),
-        }
+    ///
+    /// A commit that keeps the content as it was (the same crop, size and transform) damages what the client says it drew:
+    /// the rectangles of the buffer its commits changed since the last one, where the window's node draws them, so a client
+    /// that redraws a small part of a large window has the renderers redraw that part alone. A commit that changes the
+    /// content, one whose damage is not known (a first commit, a new buffer with no damage recorded, damage Smithay no
+    /// longer holds) and one to a window drawn through a pass that reads around its pixels ([`Scene::damage_part`]) damage
+    /// the window's whole rectangle, as [`Composer::set_window_content`] does. A commit of the same buffer with no new
+    /// damage recorded damages nothing, unless it asks for a frame callback (`wants_frame`): a frame is what answers that
+    /// callback, so such a commit damages the window's whole rectangle. A client that paces itself by the callback alone
+    /// (a fifo barrier, a commit that damages without attaching, a vsync source) would otherwise wait for a frame a still
+    /// screen never draws.
+    pub fn commit_window(
+        &mut self,
+        window: WindowId,
+        content: Content,
+        source: SurfaceSource,
+        damage: &BufferDamage,
+        wants_frame: bool,
+    ) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let settled = entry.content == Some(content) && entry.visible && entry.closing.is_none();
+        let Some(node) = entry.node.filter(|_| settled) else {
+            self.set_window_content(window, Some(content));
+            self.set_window_pixels(window, Some(source), Some(damage));
+            return;
+        };
+        let changed = entry.track.observe(&source, Some(damage), true);
+        entry.buffer = Some(source);
+        let at = (-entry.surface_offset.0, -entry.surface_offset.1);
+        let parts = entry.track.damage().and_then(|rects| buffer_parts(&content, rects, at));
+        // A View that draws this window re-reads its pixels from the buffer.
+        let _ = self.scene.mark_dirty(node);
+        let whole = match parts.filter(|_| changed) {
+            Some(parts) if parts.iter().any(|part| part.width > 0.0 && part.height > 0.0) => {
+                !self.scene.damage_part(node, &parts)
+            }
+            // The commit changed no pixel the window shows.
+            Some(_) => wants_frame,
+            // What changed is not known, or nothing did.
+            None => changed || wants_frame,
+        };
+        self.sync(window, whole);
     }
 
-    /// [`Composer::set_window_buffer`] for pixels that are not a client's live buffer, or whose damage is not known:
-    /// what the layer's key says changed is the whole picture.
+    /// [`Composer::commit_window`]'s pixels for pixels that are not a client's live buffer, or whose damage is not known:
+    /// what the layer's key says changed is the whole picture. The scene does not look inside them, so they carry no damage
+    /// of their own: the change that showed them went through [`Composer::set_window_content`].
     pub fn set_window_source(&mut self, window: WindowId, source: Option<SurfaceSource>) {
         self.set_window_pixels(window, source, None);
     }
 
-    /// The body of the two above.
+    /// Records where a window's pixels come from and what changed in them, for the layer's key.
     fn set_window_pixels(&mut self, window: WindowId, source: Option<SurfaceSource>, damage: Option<&BufferDamage>) {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;

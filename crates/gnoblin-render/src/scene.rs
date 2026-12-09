@@ -1783,6 +1783,56 @@ impl Scene {
         }
     }
 
+    /// Damages parts of a node's own picture, `parts` in its local plane (its bounds' coordinates), where its world matrix
+    /// places them: what a client drew into part of its buffer. Returns `false` and damages nothing when part of the picture
+    /// cannot change alone, so the caller damages the whole node: a node or an ancestor that draws through a pass that reads
+    /// pixels around the one it draws ([`crate::Pass::reads_in_place`]) or through a mesh, a node a perspective places, and
+    /// a node that does not exist. A part with no area damages nothing.
+    pub fn damage_part(&mut self, id: NodeId, parts: &[RectF]) -> bool {
+        let Some(world) = self.world_matrix(id) else {
+            return false;
+        };
+        if world.m[3] != [0.0, 0.0, 0.0, 1.0] {
+            return false;
+        }
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            let Some(node) = self.nodes.get(&node_id) else {
+                return false;
+            };
+            if node.mesh.is_some() || !node.effects.passes().iter().all(crate::Pass::reads_in_place) {
+                return false;
+            }
+            current = node.parent;
+        }
+        let mut rects = Vec::with_capacity(parts.len());
+        for part in parts.iter().filter(|part| part.width > 0.0 && part.height > 0.0) {
+            let Some(rect) = project_bounds(&world, *part) else {
+                return false;
+            };
+            rects.push(rect.to_pixel());
+        }
+        self.pending.extend(rects);
+        true
+    }
+
+    /// Where the nodes a mesh bends draw on the output plane: each node that carries a mesh and every node under it, their
+    /// projected bounds with the room the mesh moves them by. `None` when one of them cannot be placed (a corner lies
+    /// behind the eye).
+    #[must_use]
+    pub fn bent_areas(&self) -> Option<Vec<Rect>> {
+        let mut areas = Vec::new();
+        for (id, node) in &self.nodes {
+            if node.mesh.is_none() {
+                continue;
+            }
+            for member in self.subtree_ids(*id) {
+                areas.push(self.absolute_bounds(member)?);
+            }
+        }
+        Some(areas)
+    }
+
     /// Every declared output.
     #[must_use]
     pub fn outputs(&self) -> &BTreeMap<OutputId, Rect> {
@@ -1987,6 +2037,15 @@ impl Scene {
             self.hit_walk(*root, &Mat4::IDENTITY, point, accept, &mut best);
         }
         best.map(|(_, hit)| hit)
+    }
+
+    /// Whether some output has damage waiting: [`Scene::take_damage`] would return something. Damage that lies off every
+    /// output is none.
+    #[must_use]
+    pub fn damage_pending(&self) -> bool {
+        self.outputs.iter().any(|(output, rect)| {
+            self.full.contains(output) || self.pending.iter().any(|pending| pending.intersection(*rect).is_some())
+        })
     }
 
     /// Take the accumulated damage, clipped and merged per output.
@@ -2325,7 +2384,7 @@ fn child_index(index: Option<usize>, len: usize) -> Result<usize, SceneError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effect::{Border, Pass, Shadow};
+    use crate::effect::{Border, FilterParams, Pass, Shadow};
 
     fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
         Rect::new(x, y, width, height)
@@ -2388,6 +2447,21 @@ mod tests {
         let output = damage.for_output(OutputId::new(0)).expect("output damage");
         assert!(output.covers(rect(0, 0, 100, 100)));
         assert!(output.covers(rect(500, 400, 100, 100)));
+    }
+
+    #[test]
+    fn damage_off_every_output_is_not_pending() {
+        let mut scene = scene_with_output();
+        scene.take_damage();
+        assert!(!scene.damage_pending(), "nothing changed since the last frame");
+        scene.damage_rect(rect(2000, 0, 10, 10));
+        assert!(!scene.damage_pending(), "damage right of the output");
+        scene.damage_rect(rect(1915, 0, 10, 10));
+        assert!(scene.damage_pending(), "damage that reaches the output");
+        scene.take_damage();
+        assert!(!scene.damage_pending(), "taken");
+        scene.damage_output(OutputId::new(0));
+        assert!(scene.damage_pending(), "the whole output");
     }
 
     #[test]
@@ -2684,6 +2758,56 @@ mod tests {
         let damage = scene.take_damage();
         let output = damage.for_output(OutputId::new(0)).expect("output damage");
         assert!(output.covers(rect(100, 100, 130, 130)));
+    }
+
+    #[test]
+    fn a_damaged_part_of_a_node_damages_that_part_alone_unless_a_pass_reads_around_it() {
+        let mut scene = scene_with_output();
+        let parent = NodeId::new(1);
+        let node = NodeId::new(2);
+        scene
+            .insert(parent, NodeSpec::new(rect(0, 0, 1000, 1000)))
+            .expect("parent");
+        let mut spec = NodeSpec::new(rect(100, 100, 400, 300));
+        spec.parent = Some(parent);
+        spec.transform.base = gnoblin_types::Transform::translate(50.0, 0.0);
+        scene.insert(node, spec).expect("node");
+        // A drop shadow draws from the node's shape, so it does not widen a part of the pixels.
+        let mut effects = Effects::new();
+        effects
+            .push(Pass::Shadow(Shadow {
+                offset: Vec3::new(0.0, 4.0, 0.0),
+                blur: 20.0,
+                spread: 0.0,
+                opacity: 0.5,
+                color: gnoblin_types::Color::BLACK,
+                frame: false,
+                inset: false,
+            }))
+            .expect("shadow");
+        scene.set_effects(node, effects).expect("effects");
+        scene.take_damage();
+        let part = RectF::new(110.5, 120.0, 10.0, 10.0);
+        assert!(scene.damage_part(node, &[part, RectF::EMPTY]));
+        let damage = scene.take_damage();
+        let output = damage.for_output(OutputId::new(0)).expect("output damage");
+        assert_eq!(
+            output.rects,
+            vec![rect(160, 120, 11, 10)],
+            "the part, moved with the node, whole pixels"
+        );
+        // A blur on an ancestor reads around the part: the caller damages the whole node.
+        let mut blur = Effects::new();
+        blur.push(Pass::Filter(FilterParams {
+            blur: 4.0,
+            ..FilterParams::IDENTITY
+        }))
+        .expect("filter");
+        scene.set_effects(parent, blur).expect("effects");
+        scene.take_damage();
+        assert!(!scene.damage_part(node, &[part]));
+        assert!(scene.take_damage().outputs.is_empty(), "a refused part damages nothing");
+        assert!(!scene.damage_part(NodeId::new(9), &[part]));
     }
 
     /// A window at (100, 100) 200 by 200 with a 28 pixel titlebar child above its content.
