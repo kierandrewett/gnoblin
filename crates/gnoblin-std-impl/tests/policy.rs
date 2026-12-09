@@ -478,36 +478,38 @@ fn client_state(rig: &Rig, node: u64) -> W {
 }
 
 #[test]
-fn a_maximised_window_keeps_its_frame_below_a_layer_bar_and_the_plugins_own_bars_each_counted_once() {
+fn a_maximised_window_fills_the_output_whatever_bars_say_and_follows_the_area_a_plugin_publishes() {
     let mut rig = Rig::scratch_policy(1);
     let list = rig.make("workspaces", &[]);
     let main = rig.make("workspace", &[("id", t("main"))]);
     list.call("add", &[main.val()]);
     rig.settle();
     let _state = started_state(&rig);
-    // A bar's exclusive zone of 40 on the top edge, as the compositor publishes it on the screen node, and a 28 pixel titlebar.
+    // A bar's exclusive zone of 40 on the top edge, as the compositor publishes it on the screen node, a plugin's own bar of 30, and
+    // a 28 pixel titlebar.
     set(&mut rig, 20, "reserved", MirrorValue::List(vec![40.0, 0.0, 0.0, 0.0]));
+    rig.make("desks", &[])
+        .call("set_insets", &[Val::Uint(20), d(30.0), d(0.0)]);
     client_state(&rig, 3).set("inset", record(vec![d(28.0), d(0.0), d(0.0), d(0.0)]));
     rig.settle();
     request(&mut rig, 3, "maximize");
     veq!(
         rect_of(&rig, 3),
-        (0.0, 68.0, 1000.0, 732.0),
-        "the frame starts at the bar's edge and the content below the titlebar"
+        (0.0, 28.0, 1000.0, 772.0),
+        "the bars are facts: the frame starts at the output's edge and the content below the titlebar"
     );
-    rig.make("desks", &[])
-        .call("set_insets", &[Val::Uint(20), d(30.0), d(0.0)]);
-    rig.settle();
+    // What a plugin that keeps windows off bars publishes: the output less the two bars.
+    set(&mut rig, 20, "area", MirrorValue::List(vec![0.0, 70.0, 1000.0, 730.0]));
     veq!(
         rect_of(&rig, 3),
         (0.0, 98.0, 1000.0, 702.0),
-        "the plugin's own 30 pixel bar is taken once, below the layer bar"
+        "the maximised window follows the published area"
     );
-    set(&mut rig, 20, "reserved", MirrorValue::List(vec![0.0; 4]));
+    set(&mut rig, 20, "area", MirrorValue::List(vec![]));
     veq!(
         rect_of(&rig, 3),
-        (0.0, 58.0, 1000.0, 742.0),
-        "the layer bar's strip comes back when it goes"
+        (0.0, 28.0, 1000.0, 772.0),
+        "an area published empty is the whole output again"
     );
 }
 

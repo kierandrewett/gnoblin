@@ -108,12 +108,21 @@ pub(crate) fn triple(g: &Host, id: Id, key: &str, fallback: [f64; 3]) -> [f64; 3
     }
 }
 
-/// A list of four numbers the compositor publishes (an output's `reserved`: top, right, bottom, left), zeros when it is not four
-/// numbers.
-pub(crate) fn sides(g: &Host, id: Id, key: &str) -> [f64; 4] {
+/// The rectangle a plugin published as a node's `area` (x, y, width, height), `None` when the property is not four finite numbers with
+/// a width and a height of at least a pixel, which is what it holds while nothing publishes one.
+pub(crate) fn published_rect(g: &Host, id: Id, key: &str) -> Option<Rect> {
     match node(g, id).get(key) {
-        Ok(Value::List(list)) if list.len() == 4 => [list[0], list[1], list[2], list[3]],
-        _ => [0.0; 4],
+        Ok(Value::List(list)) if list.len() == 4 && list.iter().all(|number| number.is_finite()) => {
+            (list[2] >= 1.0 && list[3] >= 1.0).then(|| Rect::new(list[0], list[1], list[2], list[3]))
+        }
+        _ => None,
+    }
+}
+
+/// Writes a list of numbers when it differs from what the node holds.
+pub(crate) fn write_list(g: &Host, id: Id, key: &str, values: &[f64]) {
+    if !matches!(node(g, id).get(key), Ok(Value::List(held)) if held == values) {
+        let _ = node(g, id).set(key, Value::List(values.to_vec()));
     }
 }
 

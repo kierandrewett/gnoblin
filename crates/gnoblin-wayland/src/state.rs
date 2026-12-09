@@ -727,6 +727,8 @@ pub struct State {
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
     /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
     pub(crate) linger_wake: crate::linger::LingerWake,
+    /// The timer that wakes the loop when a window held for its placement runs out of time: see [`crate::placement_hold`].
+    pub(crate) placement_wake: crate::placement_hold::PlacementWake,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
     pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
@@ -1089,6 +1091,7 @@ impl State {
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
+            placement_wake: crate::placement_hold::PlacementWake::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
             seat_injector: None,
@@ -1495,7 +1498,7 @@ impl State {
             let Some(entry) = self.windows.get(&window) else {
                 continue;
             };
-            if !entry.mapped || !self.window_shown(window) {
+            if !entry.mapped || !self.window_shown(window) || self.composer.window_placing(window) {
                 continue;
             }
             let Some(geometry) = self.geometry_of(window) else {
@@ -2735,12 +2738,12 @@ impl State {
             // wrote to the pending state. A toplevel that unmapped is configured afresh too, and its decoration
             // answer goes in again: Smithay's reset dropped it.
             self.pend_decoration(window);
-            // Its bounds are the work area of the output the record put it on, whoever places it: a plugin places a
-            // window from its node, after this configure, and with no bounds GTK 4 restored a saved size larger than
-            // the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706 output). A tiled window's bounds, which
-            // the plugin's node already wrote, stand.
+            // Its bounds are the area of the output the record put it on (what a plugin published for it, else the whole
+            // output), whoever places it: a plugin places a window from its node, after this configure, and with no bounds
+            // GTK 4 restored a saved size larger than the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706
+            // output). A tiled window's bounds, which the plugin's node already wrote, stand.
             let bounds = self
-                .work_area_of(window)
+                .area_of(window)
                 .map(|area| SmithaySize::from((area.width as i32, area.height as i32)));
             surface.with_pending_state(|pending| {
                 if pending.bounds.is_none() {
@@ -2748,11 +2751,13 @@ impl State {
                 }
             });
             surface.send_configure();
+            log::debug!(area = "window", %window, "the initial configure was sent");
         }
         if let Some((toplevel, mapped)) = mapping_changed {
             self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
+            log::debug!(area = "window", %window, "the first buffer was committed");
             // Whether a new window takes the focus is the window-manager provider's answer, asked with the default policy
             // (`prevent`: it takes the focus when nothing has it or it is a dialog of the focused window). With no plugin
             // the provider is `NullWm`, which focuses nothing. A plugin that holds the tree decides in its own
@@ -3184,6 +3189,9 @@ impl State {
         // A window's frame parts the transactions wrote belong to the size they left its node at, whatever size a
         // client's commit gives the node before the frame is drawn.
         self.composer.note_frame_part_writes();
+        // The windows the plugin placed in these transactions.
+        let placed = self.tree.take_placed();
+        self.composer.release_placed(&placed);
         // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
         self.composer.apply_plugin_motion(motion);
@@ -3501,6 +3509,10 @@ impl State {
                 // A window with no buffer has nothing on screen to have drawn, and Smithay's
                 // own helper refuses those for the same reason.
                 if !entry.mapped {
+                    continue;
+                }
+                // A window held until the plugin places it is not on screen yet, so it has drawn nothing for its client.
+                if self.composer.window_placing(*window) {
                     continue;
                 }
                 let on_monitor = self.wm.window(*window).is_some_and(|managed| managed.output.is_some());
@@ -4893,6 +4905,7 @@ impl Host for State {
         // The compositor's own changes since the last frame lead the batch the drain publishes.
         self.record_compositor_changes();
         for node in self.composer.take_tree_ready() {
+            log::debug!(area = "window", %node, "the window is announced to the plugin as ready");
             self.tree.ready(node);
         }
         for node in self.composer.take_lock_requested() {

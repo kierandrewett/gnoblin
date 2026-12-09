@@ -267,10 +267,13 @@ impl State {
         self.publish();
     }
 
-    /// The work area of the output a window is on, or `None` when it has no output.
-    pub(crate) fn work_area_of(&self, window: WindowId) -> Option<Rect> {
+    /// The room the output a window is on gives windows, which its client is told as its bounds: the rectangle a plugin wrote on
+    /// the output's screen node (`area`), else the whole output. `None` when the window has no output.
+    pub(crate) fn area_of(&self, window: WindowId) -> Option<Rect> {
         let output = self.wm.window(window)?.output?;
-        self.wm.work_area(output)
+        self.composer
+            .screen_area(output)
+            .or_else(|| self.wm.output(output).map(|output| output.rect))
     }
 
     /// Brings one window's pending configure in line with its node.
@@ -293,11 +296,11 @@ impl State {
         if suspended != state.minimised {
             self.set_visible(window, !state.minimised);
         }
-        // A tiled window is told all four edges and is sent the work area as its bounds, so its client drops the
-        // border and rounding it draws for itself and fits the area. Every window's first configure carries the work
-        // area too, from `State::toplevel_committed`.
+        // A tiled window is told all four edges and is sent the area as its bounds, so its client drops the border and rounding
+        // it draws for itself and fits the area. Every window's first configure carries the area too, from
+        // `State::toplevel_committed`.
         let tiled = self.composer.plugin_window_tiled(window);
-        let bounds = if tiled { self.work_area_of(window) } else { None };
+        let bounds = if tiled { self.area_of(window) } else { None };
         if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {
             let serial = toplevel.send_configure();
             // The next drawn frame waits, briefly, for the client to commit it; a newer configure replaces an older one.

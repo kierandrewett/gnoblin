@@ -309,6 +309,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                                               |
 | `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                                             |
 | `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)                               |
+| `safe-areas`          | Which part of a monitor windows use                  | At once    | [Safe areas](/guides/safe-areas)                                             |
 | `layer-rules`         | Blur, opacity and input of bars and docks            | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
 | `output-profiles`     | Settings for sets of monitors, as kanshi has them    | At once    | [Monitors](/guides/monitors#profiles-for-sets-of-monitors)                   |
 | `input-devices`       | Settings for one mouse or touchpad                   | At once    | [Input devices](/guides/input-devices#settings-for-one-device)               |

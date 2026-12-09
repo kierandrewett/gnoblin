@@ -23,6 +23,7 @@ Some run only when `config.kdl` has a section for them:
 | `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                                                                                              |
 | `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys                                                                                   |
 | `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags |
+| `safe-areas`          | Off until you write `safe-areas true`: keeps windows [inside the monitor and clear of bars](/guides/safe-areas)                                                                     |
 | `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                        |
 | `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                  |
 | `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                               |
@@ -43,7 +44,7 @@ Some run only when `config.kdl` has a section for them:
 | `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                           |
 | `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                    |
 | `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
-| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) when they move, resize or open                                                |
+| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) while a pointer drags them, and when they resize or open                      |
 | `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
 | `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                    |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |

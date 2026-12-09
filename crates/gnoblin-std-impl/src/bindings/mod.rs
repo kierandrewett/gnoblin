@@ -39,10 +39,9 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinDropFn};
 use gnoblin_std_abi::layouts::binding_kind;
 use gnoblin_std_abi::{
     GnoblinStdBindingSpec, GnoblinStdDragEvent, GnoblinStdDragFn, GnoblinStdGestureEvent, GnoblinStdGestureFn,
-    GnoblinStdOption, GnoblinStdRect, GnoblinStdReg, STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA,
-    STD_DRAG_CANCEL, STD_DRAG_EDGE_TILING, STD_DRAG_END, STD_DRAG_HAS_LOCAL, STD_DRAG_HAS_WORK_AREA, STD_DRAG_START,
-    STD_DRAG_UPDATE, STD_GESTURE_BEGIN, STD_GESTURE_CANCEL, STD_GESTURE_END, STD_GESTURE_HAS_POSITION,
-    STD_GESTURE_PINCH, STD_GESTURE_SWIPE, STD_GESTURE_UPDATE,
+    GnoblinStdOption, GnoblinStdRect, GnoblinStdReg, STD_DRAG_CANCEL, STD_DRAG_EDGE_TILING, STD_DRAG_END,
+    STD_DRAG_HAS_LOCAL, STD_DRAG_HAS_WORK_AREA, STD_DRAG_START, STD_DRAG_UPDATE, STD_GESTURE_BEGIN, STD_GESTURE_CANCEL,
+    STD_GESTURE_END, STD_GESTURE_HAS_POSITION, STD_GESTURE_PINCH, STD_GESTURE_SWIPE, STD_GESTURE_UPDATE,
 };
 
 use crate::builtin::{OptionSet, Pt, Val, read_set, read_text};
@@ -79,10 +78,8 @@ pub(crate) struct DragCtx {
     /// The press in the window's own coordinates.
     pub(crate) local: Option<Pt>,
     pub(crate) button: i64,
-    /// The rectangle windows are kept inside: the output the press was on.
+    /// The room of the output the press was on: what a drop at its edge tiles to.
     pub(crate) work_area: Option<Rect>,
-    /// `STD_CONSTRAINT_*`.
-    pub(crate) constraint: u32,
     /// `window_state.edge_tiling`.
     pub(crate) edge_tiling: bool,
 }
@@ -122,7 +119,8 @@ impl ForeignDrag {
             size: size_of::<GnoblinStdDragEvent>() as u32,
             phase,
             flags,
-            constraint: event.constraint,
+            // The library holds no dragged window inside an area: nothing to tell.
+            constraint: 0,
             button: event.button,
             client: event.client.unwrap_or(0),
             x: event.position.x,
@@ -313,15 +311,6 @@ fn work_area_at(std: &Std, at: Pt) -> Option<Rect> {
         .or_else(|| rects.first().copied())
 }
 
-/// `window_state.constrain_drag_to_work_area` as the drag's constraint.
-fn drag_constraint(std: &Std) -> u32 {
-    if std.st.borrow().wm.constrain_drag {
-        STD_CONSTRAINT_WORK_AREA
-    } else {
-        STD_CONSTRAINT_MINIMUM_STRIP
-    }
-}
-
 /// `window_state.edge_tiling`.
 fn edge_tiling(std: &Std) -> bool {
     std.st.borrow().wm.edge_tiling
@@ -335,7 +324,6 @@ fn ctx_of(std: &Std, press: &Press, position: Pt) -> DragCtx {
         local: press.local,
         button: press.button,
         work_area: press.work_area,
-        constraint: drag_constraint(std),
         edge_tiling: edge_tiling(std),
     }
 }

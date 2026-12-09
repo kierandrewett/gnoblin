@@ -231,7 +231,9 @@ member | op.x | property double rw | 0.2.0
 member | op.y | property double rw | 0.2.0
 member | screen.apply | method (text:string) | 0.2.0
 member | screen.apply_together | method (text:string) | 0.2.0
+member | screen.area | property list<double> rw | 0.2.0
 member | screen.band | property string rw | 0.2.0
+member | screen.bar_insets | property list<double> rw | 0.2.0
 member | screen.black_out | property bool rw | 0.2.0
 member | screen.camera | property object:node rw | 0.2.0
 member | screen.capture | method () | 0.2.0

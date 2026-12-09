@@ -84,7 +84,6 @@ fn context_of(event: &GnoblinStdDragEvent) -> Res<DragCtx> {
         }),
         button: event.button,
         work_area: (event.flags & STD_DRAG_HAS_WORK_AREA != 0).then(|| rect_in(&event.work_area)),
-        constraint: event.constraint,
         edge_tiling: event.flags & STD_DRAG_EDGE_TILING != 0,
     })
 }

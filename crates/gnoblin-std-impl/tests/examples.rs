@@ -608,12 +608,12 @@ fn pointer_drags_move_and_resize_windows_and_a_binding_of_the_plugins_own_runs()
     assert_eq!(first("below_threshold"), Some([100.0, 100.0, 300.0, 200.0]), "{stdout}");
     // Past it the window follows the pointer, measured from where the press was: (110, 60) from (150, 150) to (260, 210).
     assert_eq!(first("moved"), Some([210.0, 160.0, 300.0, 200.0]), "{stdout}");
-    // The work area is the screen: a window dragged far past its right and top edges stops at them.
-    assert_eq!(first("held_in"), Some([700.0, 0.0, 300.0, 200.0]), "{stdout}");
+    // Nothing holds a window inside the screen without the safe-areas plugin: dragged 1700 right and 750 up, it lands off the screen.
+    assert_eq!(first("dragged_off"), Some([1910.0, -590.0, 300.0, 200.0]), "{stdout}");
     // A drag the compositor cancels puts the window back where the press found it.
     assert_eq!(second("cancelled"), Some([500.0, 400.0, 200.0, 150.0]), "{stdout}");
     // A press on no window starts nothing, and no window moved.
-    assert_eq!(first("nothing"), Some([700.0, 0.0, 300.0, 200.0]), "{stdout}");
+    assert_eq!(first("nothing"), Some([1910.0, -590.0, 300.0, 200.0]), "{stdout}");
     assert_eq!(second("nothing"), Some([500.0, 400.0, 200.0, 150.0]), "{stdout}");
 
     // Resize by the nearest side: the right edge follows the pointer, then the top edge, then the left edge is stopped at the

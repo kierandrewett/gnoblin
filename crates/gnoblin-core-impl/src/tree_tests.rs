@@ -18,7 +18,7 @@ use gnoblin_core_abi::{
 };
 use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::{FakeCompositor, ROOT, text};
-use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink};
+use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink, TxOp};
 
 use crate::host::{self, AttachMode, TreeLinkProvider};
 use crate::tests::{Gen, api, serial};
@@ -1357,6 +1357,117 @@ fn a_catalog_class_has_a_name_and_a_value_the_abi_does_not_carry_is_unsupported(
         unsafe { (api().node_get)(ctx, WINDOW, effects, &raw mut out) },
         abi::E_UNSUPPORTED
     );
+}
+
+// ---- windows the compositor holds until the host says they are placed -------------------------------------------------------
+
+/// Arms a timer that is due at once, as a callback that defers its work to the turn after it does.
+unsafe extern "C" fn arm_timer_due_at_once(user: *mut c_void) {
+    let seen = seen_of(user);
+    // SAFETY: `timer_add` is a function of the core's table; the probe outlives the registration.
+    unsafe { (api().timer_add)(seen.ctx, 0, 0, see_timer, user, Some(drop_seen)) };
+}
+
+/// The windows said placed in the ops the plugin sent since `mark` transactions.
+fn placed_since(rig: &Rig, mark: usize) -> Vec<u64> {
+    rig.comp
+        .ops_since(mark)
+        .iter()
+        .filter_map(|op| match op {
+            TxOp::Placed { node } => Some(*node),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_ready_window_is_said_placed_once_the_timers_and_posts_made_in_reaction_to_it_have_run() {
+    let _serial = serial();
+    let rig = rig();
+    let seen = Seen::new(rig.ctx());
+    let mark = rig.comp.sent_count();
+    rig.comp.create_window(70, "New", "app");
+    rig.comp.ready(70);
+    // SAFETY: `post` is a function of the core's table; the probe outlives the generation.
+    assert_eq!(
+        unsafe { (api().post)(rig.ctx(), arm_timer_due_at_once, seen.user(), None) },
+        abi::E_OK
+    );
+    rig.dispatch();
+    assert!(
+        placed_since(&rig, mark).is_empty(),
+        "the timer the post made is still to run, and a placement may wait in it"
+    );
+    rig.dispatch();
+    assert_eq!(seen.lines(), ["timer"]);
+    assert_eq!(placed_since(&rig, mark), [70], "once it has run, the window is placed");
+    rig.dispatch();
+    assert_eq!(placed_since(&rig, mark), [70], "and it is said once");
+}
+
+#[test]
+fn a_timer_that_is_not_due_does_not_hold_up_the_word() {
+    let _serial = serial();
+    let rig = rig();
+    let seen = Seen::new(rig.ctx());
+    // SAFETY: `timer_add` is a function of the core's table; the probe outlives the registration.
+    let registration = unsafe { (api().timer_add)(rig.ctx(), 60_000, 0, see_timer, seen.user(), Some(drop_seen)) };
+    let mark = rig.comp.sent_count();
+    rig.comp.create_window(70, "New", "app");
+    rig.comp.ready(70);
+    rig.dispatch();
+    assert_eq!(
+        placed_since(&rig, mark),
+        [70],
+        "a plugin's timer for a minute from now is none of the window's"
+    );
+    assert!(seen.lines().is_empty());
+    // SAFETY: `remove` is a function of the core's table.
+    assert_eq!(unsafe { (api().remove)(registration) }, abi::E_OK);
+}
+
+#[test]
+fn a_window_that_leaves_before_the_host_is_quiet_is_not_said_placed() {
+    let _serial = serial();
+    let rig = rig();
+    let seen = Seen::new(rig.ctx());
+    let mark = rig.comp.sent_count();
+    rig.comp.create_window(70, "New", "app");
+    rig.comp.ready(70);
+    // SAFETY: as above.
+    unsafe { (api().post)(rig.ctx(), arm_timer_due_at_once, seen.user(), None) };
+    rig.dispatch();
+    rig.comp.destroy(70);
+    rig.dispatch();
+    rig.dispatch();
+    assert!(placed_since(&rig, mark).is_empty());
+}
+
+#[test]
+fn the_word_waits_for_the_gate_and_goes_in_the_next_transaction() {
+    let _serial = serial();
+    let rig = rig();
+    rig.comp.hold();
+    let mark = rig.comp.sent_count();
+    rig.comp.create_window(70, "New", "app");
+    rig.comp.ready(70);
+    rig.dispatch();
+    assert_eq!(
+        placed_since(&rig, mark),
+        [70],
+        "a quiet host with the gate open says it at once"
+    );
+    rig.comp.create_window(71, "Next", "app");
+    rig.comp.ready(71);
+    rig.dispatch();
+    rig.dispatch();
+    assert_eq!(
+        placed_since(&rig, mark),
+        [70],
+        "the first transaction is not answered, so the second window waits, and is not sent twice"
+    );
+    rig.comp.release();
+    rig.dispatch_until(|| placed_since(&rig, mark) == [70, 71]);
 }
 
 // ---- reload: what a generation hands the next, and what an abandoned stage gives back --------------------------------------

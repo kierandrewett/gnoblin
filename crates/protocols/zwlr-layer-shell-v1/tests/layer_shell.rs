@@ -142,7 +142,7 @@ fn a_bar_is_configured_at_its_anchor_and_size() {
 }
 
 #[test]
-fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
+fn a_bar_takes_nothing_off_the_room_a_maximised_window_gets() {
     let session = Session::start();
     session.run(|session| {
         let mut plugin_client = Client::connect(session.socket());
@@ -178,30 +178,33 @@ fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
         bar.ack(&mut plugin_client);
         plugin_client.attach_buffer(&bar.surface, 1024, 30);
 
-        // The reservation reaches the window manager, which re-applies the maximised
-        // geometry: the window's height loses the bar's strip.
-        let deadline = Instant::now() + TIMEOUT;
-        while app.state.height != 738 {
+        // The bar's strip is a fact the compositor publishes (`reserved`): nothing takes it off the maximised window, which a
+        // plugin that keeps windows off bars (`safe-areas`) does.
+        session.wait_for(|observation| {
+            observation
+                .layer("org.gnoblin.TestBar")
+                .is_some_and(|layer| layer.mapped && layer.exclusive == 30)
+        });
+        for _ in 0..20 {
             app.roundtrip();
-            assert!(
-                Instant::now() < deadline,
-                "the work area did not shrink; the window is {:?}",
-                (app.state.width, app.state.height)
-            );
-            thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(app.state.width, 1024);
+        assert_eq!(
+            (app.state.width, app.state.height),
+            (1024, 768),
+            "the window still fills the output"
+        );
         let observation = session.windows();
         let managed = observation.only().expect("one window");
         assert_eq!(
-            managed.geometry.height, 738,
-            "the window manager's work area is the same"
+            managed.geometry.height, 768,
+            "the window manager's geometry is the same"
         );
     });
 }
 
 #[test]
-fn a_bar_that_disappears_gives_its_strip_back() {
+fn a_bar_that_disappears_leaves_a_maximised_window_as_it_was() {
     let session = Session::start();
     session.run(|session| {
         let mut plugin_client = Client::connect(session.socket());
@@ -225,7 +228,13 @@ fn a_bar_that_disappears_gives_its_strip_back() {
         wait_configure(&mut plugin_client, (1024, 30));
         bar.ack(&mut plugin_client);
         plugin_client.attach_buffer(&bar.surface, 1024, 30);
-        session.wait_for(|observation| observation.only().is_some_and(|window| window.geometry.height == 738));
+        // The bar's strip is a fact the compositor publishes; nothing takes it off the maximised window.
+        session.wait_for(|observation| {
+            observation
+                .layer("org.gnoblin.TestBar")
+                .is_some_and(|layer| layer.mapped)
+        });
+        session.wait_for(|observation| observation.only().is_some_and(|window| window.geometry.height == 768));
 
         // The bar exits without saying anything about its zone.
         bar.layer_surface.destroy();
@@ -414,7 +423,7 @@ fn a_surface_that_changes_layer_is_published_in_the_one_it_moved_to() {
 }
 
 #[test]
-fn two_bars_in_one_namespace_each_keep_their_own_strip() {
+fn two_bars_in_one_namespace_each_publish_their_own_strip() {
     let session = Session::start();
     session.run(|session| {
         let mut app = Client::connect(session.socket());
@@ -424,7 +433,7 @@ fn two_bars_in_one_namespace_each_keep_their_own_strip() {
         session.wait_for(|observation| observation.only().is_some_and(|window| window.geometry.height == 768));
 
         // A namespace is the client's name for its surface. Two clients may use the same one, and the
-        // compositor keeps both: each reserves its own strip.
+        // compositor keeps both: each publishes its own strip.
         let mut first_client = Client::connect(session.socket());
         let mut second_client = Client::connect(session.socket());
         let first = map_bar(
@@ -442,8 +451,13 @@ fn two_bars_in_one_namespace_each_keep_their_own_strip() {
             20,
         );
         let observation = session.wait_for(|observation| {
-            observation.layers().len() == 2 && observation.only().is_some_and(|window| window.geometry.height == 718)
+            observation.layers().len() == 2 && observation.layers().iter().all(|layer| layer.mapped)
         });
+        assert_eq!(
+            observation.only().map(|window| window.geometry.height),
+            Some(768),
+            "the strips the bars reserve are facts: nothing takes them off the maximised window"
+        );
         assert!(
             observation
                 .layers()
@@ -459,7 +473,7 @@ fn two_bars_in_one_namespace_each_keep_their_own_strip() {
         first.surface.destroy();
         first_client.roundtrip();
         session.wait_for(|observation| {
-            observation.layers().len() == 1 && observation.only().is_some_and(|window| window.geometry.height == 748)
+            observation.layers().len() == 1 && observation.only().is_some_and(|window| window.geometry.height == 768)
         });
 
         second.layer_surface.destroy();

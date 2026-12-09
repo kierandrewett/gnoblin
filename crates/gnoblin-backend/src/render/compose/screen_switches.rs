@@ -70,9 +70,39 @@ impl Composer {
         Some(rows)
     }
 
-    /// Gives every output back to the compositor: writes each screen's `powered`, `black_out` and `colour_matrix` the plugin
-    /// wrote back to their defaults. Published like any other change, so the next plugin starts from screens nobody switched,
-    /// and a session is never left dark, or tinted, by a plugin that is gone.
+    /// The rectangle the plugin wrote on `output`'s screen node as the one windows are placed in (`area`), or `None` for the
+    /// whole output: nothing written, the empty list, or a value that is not a rectangle (the tree refuses those).
+    #[must_use]
+    pub fn screen_area(&self, output: OutputId) -> Option<Rect> {
+        let node = self.screens.get(&output).copied()?;
+        let Some(TreeValue::ListDouble(numbers)) = self.scene.value(node, member::screen::AREA) else {
+            return None;
+        };
+        let [x, y, width, height] = numbers.as_slice() else {
+            return None;
+        };
+        if !(x.is_finite()
+            && y.is_finite()
+            && *width >= 1.0
+            && *height >= 1.0
+            && width.is_finite()
+            && height.is_finite())
+        {
+            return None;
+        }
+        // Saturating casts: a value past the integer range is as large as a rectangle can be.
+        Some(Rect::new(
+            x.round() as i32,
+            y.round() as i32,
+            width.round() as u32,
+            height.round() as u32,
+        ))
+    }
+
+    /// Gives every output back to the compositor: writes each screen's `powered`, `black_out`, `colour_matrix`, `area` and
+    /// `bar_insets` the plugin wrote back to their defaults. Published like any other change, so the next plugin starts from
+    /// screens nobody switched, and a session is never left dark, or tinted, or with its windows kept out of a corner, by a
+    /// plugin that is gone.
     pub fn release_screen_switches(&mut self) {
         let nodes: Vec<NodeId> = self.screens.values().copied().collect();
         for node in nodes {
@@ -82,9 +112,14 @@ impl Composer {
                     self.write(node, key, TreeValue::Bool(unset));
                 }
             }
-            if matches!(self.scene.value(node, member::screen::COLOUR_MATRIX), Some(TreeValue::ListDouble(numbers)) if !numbers.is_empty())
-            {
-                self.write(node, member::screen::COLOUR_MATRIX, TreeValue::ListDouble(Vec::new()));
+            for (key, unset) in [
+                (member::screen::COLOUR_MATRIX, Vec::new()),
+                (member::screen::AREA, Vec::new()),
+                (member::screen::BAR_INSETS, vec![0.0, 0.0]),
+            ] {
+                if matches!(self.scene.value(node, key), Some(TreeValue::ListDouble(numbers)) if *numbers != unset) {
+                    self.write(node, key, TreeValue::ListDouble(unset));
+                }
             }
         }
     }

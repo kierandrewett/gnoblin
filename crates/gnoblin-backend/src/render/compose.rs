@@ -138,6 +138,9 @@ use content::ContentTrack;
 
 mod lock_ui;
 
+mod placement;
+pub use placement::PLACEMENT_HOLD_MS;
+
 mod layers;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};
 use layers::LayerNode;
@@ -541,6 +544,8 @@ struct WindowNode {
     track: ContentTrack,
     /// The key of the picture the window keeps while it closes, which is one commit of a surface of its own.
     snapshot_key: Option<Arc<ContentKey>>,
+    /// Set while the compositor holds the window's node out of the picture until the plugin has placed it (`placement.rs`).
+    placing: Option<placement::Placing>,
 }
 
 /// What an output is, beyond its rectangle: the values the compositor publishes on the output's screen node.
@@ -678,6 +683,8 @@ pub struct Composer {
     view_clock_ms: u64,
     /// The closed windows the plugin keeps, each with the `view_clock_ms` its time runs out at (`linger.rs`).
     lingering: BTreeMap<WindowId, u64>,
+    /// The windows whose first frames are logged, with how many frames drew each so far (`placement.rs`).
+    first_frames: BTreeMap<WindowId, u32>,
     /// The Views whose source changed inside their `fps` slot: each is drawn at the slot's end, from the state it is
     /// in then, so any number of changes in a slot cost one draw.
     paced_views: BTreeSet<NodeId>,
@@ -790,6 +797,7 @@ impl Composer {
             view_revision: 0,
             view_clock_ms: 0,
             lingering: BTreeMap::new(),
+            first_frames: BTreeMap::new(),
             paced_views: BTreeSet::new(),
             secure_treatment: SecureTreatment::default(),
             secure_scope: BTreeSet::new(),
@@ -1091,6 +1099,7 @@ impl Composer {
     /// that is stale, and a buffer `reader` answers `None` for is masked.
     pub fn begin_frame_reading(&mut self, reader: &mut ReadDmabuf<'_>) {
         let dirty = self.scene.take_dirty();
+        self.note_first_draws(&dirty);
         self.publish_extents(&dirty);
         self.take_secure_scope();
         self.render_canvases();
@@ -1290,6 +1299,7 @@ impl Composer {
                 tree: SurfaceTree::default(),
                 track: ContentTrack::new(),
                 snapshot_key: None,
+                placing: None,
             },
         );
         self.order.push(window);
@@ -1752,6 +1762,7 @@ impl Composer {
         if !holds {
             self.release_plugin_controls();
             self.release_surface_controls();
+            self.release_all_placing();
         }
         let order = self.order.clone();
         for window in order {
@@ -3836,6 +3847,7 @@ impl Composer {
                 entry.node = None;
                 entry.applied_extents = (None, None);
                 entry.toplevel = None;
+                entry.placing = None;
                 // The nodes under the window's node went with it; the tree is kept to be made again.
                 entry.tree.nodes.clear();
                 entry.tree.keys.clear();
@@ -3917,10 +3929,12 @@ impl Composer {
                             entry.applied_extents = (None, None);
                             entry.applied_base = Some(Self::target(entry).base);
                         }
+                        let fade = fades_in.then_some(self.motion_policy.map_fade_ms);
+                        let held = self.hold_for_placement(window, id, fade);
                         self.apply_extents(window);
                         self.sync_toplevel_surface(window);
                         self.publish_geometry(window);
-                        if fades_in {
+                        if fades_in && !held {
                             self.retarget_over(window, true, self.motion_policy.map_fade_ms);
                         }
                         self.sync_tree(TreeOwner::Window(window));
