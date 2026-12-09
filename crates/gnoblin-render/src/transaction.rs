@@ -326,6 +326,13 @@ pub enum TreeOp {
         /// The input itself, in the window's own coordinates.
         input: PointerInput,
     },
+    /// The plugin host has said where a new window goes, or that it will not say: it has made every write it will make for the
+    /// window in reaction to the window's arrival. It changes nothing in the scene. The compositor holds a new window out of the
+    /// picture until it hears this (or its wait runs out), so no frame shows the window anywhere but where it was put.
+    Placed {
+        /// The window node.
+        node: NodeId,
+    },
     /// TreeCall a method on a node.
     TreeCall {
         /// The target node.
@@ -558,6 +565,8 @@ pub struct TreeApplied {
     pub calls: Vec<TreeCall>,
     /// Pointer inputs, for the compositor to deliver to clients in op order.
     pub inputs: Vec<SeatInput>,
+    /// The window nodes the plugin host has placed, in op order, each as often as it said so.
+    pub placed: Vec<NodeId>,
 }
 
 /// Validate every op of `transaction` as `actor` against `scene` and, when all pass,
@@ -609,6 +618,7 @@ fn apply_op(
         TreeOp::Insert { node, parent, index } => insert_node(work, actor, node, parent, index, applied),
         TreeOp::Destroy { node } => destroy_node(work, actor, node, applied),
         TreeOp::Input { node, seat, input } => pointer_input(work, actor, node, seat, input, applied),
+        TreeOp::Placed { node } => placed_window(work, actor, node, applied),
         TreeOp::TreeCall {
             node,
             method,
@@ -750,6 +760,19 @@ fn pointer_input(
         return Err(Code::NotFinite);
     }
     applied.inputs.push(SeatInput { node, seat, input });
+    Ok(())
+}
+
+fn placed_window(work: &Scene, actor: Actor, node: NodeId, applied: &mut TreeApplied) -> Result<(), Code> {
+    if actor != Actor::Plugin {
+        return Err(Code::NotOwner);
+    }
+    match work.class(node) {
+        None => return Err(Code::UnknownNode),
+        Some("window") => {}
+        Some(_) => return Err(Code::WrongType),
+    }
+    applied.placed.push(node);
     Ok(())
 }
 
