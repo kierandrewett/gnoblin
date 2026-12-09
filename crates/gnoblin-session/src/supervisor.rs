@@ -37,11 +37,14 @@
 //! comes when the guardian process ends, not when some other thread of it does. A program a plugin starts is not the
 //! session's own and is not told: the stop sequence ends its process group.
 //!
-//! # Why the loop ticks
+//! # When the loop wakes
 //!
 //! The policy is caller-driven: nothing restarts, expires or escalates without an
-//! [`EventKind::Tick`]. The loop therefore waits for an event with the tick as its timeout,
-//! which is also what makes an idle session cost one wake-up per tick and nothing else.
+//! [`EventKind::Tick`]. The loop sends one at the policy's own next deadline
+//! ([`Guardian::next_deadline`]: a readiness or grace deadline, a restart time, the end of a
+//! stable period) and at no other time, and blocks until an event when there is none. A child's
+//! exit, a readiness report and a signal are events of their own, so an idle session costs the
+//! guardian no wake-up at all.
 //!
 //! # Failure modes first
 //!
@@ -101,7 +104,7 @@ use crate::log;
 /// The guardian's shipped numbers are the C supervisor's — a 250 ms first restart, a 4 s
 /// ladder and a 2 s stop grace — because that is what a person's desktop needs. A test that
 /// had to wait twenty seconds to see the circuit breaker trip would be a test nobody runs, so
-/// setting this variable makes the tick, the stop grace and the restart ladders small. It is
+/// setting this variable makes the stop grace and the restart ladders small. It is
 /// read once, in [`SupervisorConfig::from_environment`], and nothing else in the workspace looks at it.
 pub const TEST_FAST_VARIABLE: &str = "GNOBLIN_TEST_FAST";
 
@@ -125,8 +128,6 @@ pub struct SupervisorConfig {
     pub recovery: Recovery,
     /// The file the recovery state is written to.
     pub recovery_path: PathBuf,
-    /// How often the loop tells the policy that time passed.
-    pub tick: Duration,
     /// Whether the raw output of the services role is logged. Raw lines are scrubbed with
     /// heuristics that cannot recognise every secret; do not enable raw capture for a process
     /// that may print secrets.
@@ -166,11 +167,9 @@ impl SupervisorConfig {
         }
         let mut plan = Plan::standard(false, portal_program.is_some()).map_err(SupervisorError::Plan)?;
         let mut rules = Rules::standard(&inherited);
-        let mut tick = Duration::from_millis(200);
         if std::env::var_os(TEST_FAST_VARIABLE).is_some() {
             plan = fast_plan(&plan)?;
             rules.stop_grace = Tick::new(200);
-            tick = Duration::from_millis(10);
         }
         let raw_services = std::env::var(RAW_SERVICES_VARIABLE).is_ok_and(|value| value == "1");
         let recovery_path = state_home().join("gnoblin").join("recovery");
@@ -181,7 +180,6 @@ impl SupervisorConfig {
             rules,
             recovery: read_recovery(&recovery_path),
             recovery_path,
-            tick,
             raw_services,
             devkit_link: inherited_devkit_link(),
         })
@@ -279,6 +277,12 @@ impl Supervisor {
     /// The current tick, measured from the session's start.
     fn now(&self) -> Tick {
         Tick::new(u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX))
+    }
+
+    /// How long the loop may sleep before the policy has something to do at a tick: until its next deadline, or `None` when it
+    /// has none and only an event can give it work.
+    fn wait(&self) -> Option<Duration> {
+        wait_until(self.guardian.next_deadline(), self.now())
     }
 
     /// Perform one batch of effects, in order.
@@ -975,14 +979,20 @@ pub fn run(config: SupervisorConfig) -> Result<u8, SupervisorError> {
     watch_signals(&supervisor.sender)?;
     supervisor.report(EventKind::Start);
     loop {
-        // The tick interval bounds how long a shutdown request is unnoticed and how often
-        // the policy is told time passed; both are this one wait.
-        let wake = match supervisor.receiver.recv_timeout(supervisor.config.tick) {
-            Ok(wake) => wake,
-            Err(RecvTimeoutError::Timeout) => LoopWake::Event(Event::new(supervisor.now(), EventKind::Tick)),
-            // The supervisor holds a sender of its own, so this cannot happen; ending is the
-            // only safe answer if it did.
-            Err(RecvTimeoutError::Disconnected) => break,
+        // Wake at the policy's next deadline, or on an event: a child's exit, a readiness report or a signal is one. With no
+        // deadline the loop sleeps until an event.
+        let wake = match supervisor.wait() {
+            Some(wait) => match supervisor.receiver.recv_timeout(wait) {
+                Ok(wake) => wake,
+                Err(RecvTimeoutError::Timeout) => LoopWake::Event(Event::new(supervisor.now(), EventKind::Tick)),
+                // The supervisor holds a sender of its own, so this cannot happen; ending is the
+                // only safe answer if it did.
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match supervisor.receiver.recv() {
+                Ok(wake) => wake,
+                Err(_) => break,
+            },
         };
         let event = match wake {
             LoopWake::Event(event) => event,
@@ -1046,6 +1056,12 @@ pub fn run(config: SupervisorConfig) -> Result<u8, SupervisorError> {
         Some(StopReason::Signal | StopReason::Logout) => 0,
         _ => 1,
     })
+}
+
+/// How long to sleep until `due`, the policy's next deadline, from `now`: nothing when there is no deadline, and no time at all
+/// when it has passed.
+fn wait_until(due: Option<Tick>, now: Tick) -> Option<Duration> {
+    due.map(|due| Duration::from_millis(due.get().saturating_sub(now.get())))
 }
 
 /// Turn the session manager's signals into one event.
@@ -1146,7 +1162,6 @@ mod spawn_tests {
             rules: Rules::standard(&inherited),
             recovery: Recovery::default(),
             recovery_path: std::env::temp_dir().join(format!("gnoblin-spawn-recovery-{}", std::process::id())),
-            tick: Duration::from_millis(10),
             raw_services: false,
             devkit_link: None,
         };
@@ -1242,6 +1257,33 @@ mod spawn_tests {
         supervisor.activation =
             ActivationExport::decided(Ownership::Shared("the bus was not started for this session".to_owned()));
         assert_eq!(arguments(&supervisor), guardian, "a shared bus is not the portal's");
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_loop_with_no_deadline_sleeps_until_an_event() {
+        assert_eq!(wait_until(None, Tick::new(5_000)), None);
+    }
+
+    #[test]
+    fn a_loop_sleeps_exactly_until_the_deadline_and_never_a_tick_past_it() {
+        assert_eq!(
+            wait_until(Some(Tick::new(5_250)), Tick::new(5_000)),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            wait_until(Some(Tick::new(5_000)), Tick::new(5_000)),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            wait_until(Some(Tick::new(4_000)), Tick::new(5_000)),
+            Some(Duration::ZERO),
+            "a deadline that has passed is due now"
+        );
     }
 }
 
