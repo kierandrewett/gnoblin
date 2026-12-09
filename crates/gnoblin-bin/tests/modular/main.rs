@@ -48,6 +48,7 @@ mod plugin_hooks;
 mod program_languages;
 mod program_plugins;
 mod safe_areas;
+mod safe_areas_outputs;
 mod services_audio;
 mod services_battery;
 mod services_media;

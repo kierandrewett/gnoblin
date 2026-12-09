@@ -45,7 +45,7 @@ use config::{Rules, Settings};
 use geometry::{Rect, fit_into, grow, keep_inside, safe_area, shrink};
 
 /// The screen properties whose change moves an output's area.
-const WATCHED: &[&str] = &["x", "y", "width", "height", "reserved", "bar_insets"];
+const WATCHED: &[&str] = &["x", "y", "width", "height", "reserved", "bar_insets", "enabled"];
 
 /// One output as the plugin last worked it out.
 #[derive(Clone, Debug, PartialEq)]
@@ -167,6 +167,9 @@ fn update(state: &State, host: &Host, removed: Option<Why>) {
     let mut found = Vec::new();
     let mut changed = Vec::new();
     for output in &outputs {
+        if matches!(output.is_enabled(), Ok(false)) {
+            continue;
+        }
         let Ok(connector) = output.connector() else {
             continue;
         };
@@ -201,6 +204,11 @@ fn update(state: &State, host: &Host, removed: Option<Why>) {
         }
         found.push(OutputArea { rect, area, rules });
     }
+    let lost = state
+        .borrow()
+        .outputs
+        .iter()
+        .any(|old| !found.iter().any(|new| new.rect == old.rect));
     state.borrow_mut().outputs = found;
     let Ok(windows) = host.windows() else {
         return;
@@ -213,7 +221,7 @@ fn update(state: &State, host: &Host, removed: Option<Why>) {
         let middle = frame.centre();
         if changed.iter().any(|rect| rect.distance_to(middle) == 0.0) {
             fit(state, window, Why::AreaChange);
-        } else if removed.is_some()
+        } else if (removed.is_some() || lost)
             && state
                 .borrow()
                 .outputs
