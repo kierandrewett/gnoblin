@@ -336,11 +336,11 @@ fn send_hello(handle: &DisplayHandle) {
             hello.modifiers,
         )
     };
-    // The window imports a GPU frame as soon as it comes, so it asks for complete buffers: no fence.
+    // The reader waits on a fenced GPU frame's sync file before the window sees the frame ([`copy_done`]).
     handle.send(
         &ToSession::Hello {
             formats,
-            waits_on_fence: false,
+            waits_on_fence: true,
         },
         None,
     );
@@ -452,22 +452,33 @@ fn read(handle: &DisplayHandle) {
                     continue;
                 };
                 let pixels = match frame.buffer {
-                    // Never fenced: the hello says this window does not wait on fences.
                     Buffer::Gpu {
                         fourcc,
                         modifier,
                         offset,
                         stride,
-                        fenced: _,
-                    } => Pixels::Gpu(GpuFrame {
-                        fd,
-                        width: frame.width,
-                        height: frame.height,
-                        stride,
-                        offset,
-                        modifier,
-                        fourcc,
-                    }),
+                        fenced,
+                    } => {
+                        // The session's copy into the buffer may still run: the window reads it once the copy is done.
+                        if fenced && !copy_done(received.fence.as_ref(), FENCE_PATIENCE) {
+                            crate::log::warn!(
+                                "a frame of {} was skipped: its copy did not complete in time",
+                                frame.connector
+                            );
+                            // The session waits for an answer: the frame counts as shown, and the next one comes.
+                            handle.shown(&frame.connector, frame.sequence);
+                            continue;
+                        }
+                        Pixels::Gpu(GpuFrame {
+                            fd,
+                            width: frame.width,
+                            height: frame.height,
+                            stride,
+                            offset,
+                            modifier,
+                            fourcc,
+                        })
+                    }
                     Buffer::Memory { stride } => {
                         match read_memory(handle, &frame.connector, &fd, frame.width, frame.height, stride) {
                             Ok(memory) => Pixels::Memory(memory),
@@ -503,6 +514,27 @@ fn read(handle: &DisplayHandle) {
     let repaint = locked(&handle.shared.repaint).clone();
     if let Some(repaint) = repaint {
         repaint();
+    }
+}
+
+/// How long the reader waits for the session's copy into a fenced GPU frame before it skips the frame.
+const FENCE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether the session's copy into a fenced frame's buffer is done: `fence`, the frame's sync file, signals within
+/// `patience` (a signalled sync file polls readable). A fenced frame that came without one is taken as not done.
+fn copy_done(fence: Option<&OwnedFd>, patience: std::time::Duration) -> bool {
+    let Some(fence) = fence else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match gnoblin_client::wait_readable(&[fence.as_fd()], left) {
+            Ok(true) => return true,
+            // A signal cut the wait short; the deadline still holds.
+            Ok(false) if !left.is_zero() => {}
+            Ok(false) | Err(_) => return false,
+        }
     }
 }
 
@@ -684,11 +716,82 @@ mod tests {
             session.next(),
             ToSession::Hello {
                 formats: vec![(0x3432_5258, 0)],
-                waits_on_fence: false,
+                waits_on_fence: true,
             }
         );
         assert_eq!(session.next(), ToSession::Keymap { size: 15 });
         assert!(handle.is_ready());
+    }
+
+    /// A fenced GPU frame of output HEADLESS-1, with a stand-in buffer and `fence` as its sync file (a socket, which polls
+    /// readable once its peer writes, as a sync file does once signalled).
+    fn send_fenced(session: &Session, sequence: u64, fence: std::os::fd::BorrowedFd<'_>) {
+        let buffer = rustix::fs::memfd_create(c"buffer", rustix::fs::MemfdFlags::CLOEXEC).expect("a buffer");
+        let frame = devkit_link::Frame {
+            connector: "HEADLESS-1".to_owned(),
+            sequence,
+            width: 2,
+            height: 1,
+            buffer: Buffer::Gpu {
+                fourcc: 0x3432_5258,
+                modifier: 0,
+                offset: 0,
+                stride: 8,
+                fenced: true,
+            },
+            damage: Vec::new(),
+        };
+        devkit_link::send_with(&session.0, &ToDevkit::Frame(frame).encode(), &[buffer.as_fd(), fence]).expect("sent");
+    }
+
+    #[test]
+    fn a_fenced_frame_reaches_the_window_once_its_fence_signals() {
+        let (devkit, session) = devkit_link::pair().expect("a pair");
+        let link = DisplayLink::new(devkit).expect("a link");
+        let handle = link.handle();
+        let session = Session(session);
+        let (fence, signal) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        send_fenced(&session, 4, fence.as_fd());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(handle.take("HEADLESS-1").is_none(), "no frame before its copy is done");
+        std::io::Write::write_all(&mut &signal, b"x").expect("signalled");
+        let taken = wait_for(|| handle.take("HEADLESS-1"));
+        assert_eq!(taken.sequence, 4);
+        assert!(matches!(taken.pixels, Pixels::Gpu(_)));
+    }
+
+    #[test]
+    fn a_fenced_frame_whose_fence_never_signals_is_skipped_and_answered() {
+        let (devkit, session) = devkit_link::pair().expect("a pair");
+        let link = DisplayLink::new(devkit).expect("a link");
+        let handle = link.handle();
+        let session = Session(session);
+        let (fence, _signal) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        send_fenced(&session, 5, fence.as_fd());
+        assert_eq!(
+            session.next(),
+            ToSession::Shown {
+                connector: "HEADLESS-1".to_owned(),
+                sequence: 5
+            },
+            "the session gets its buffer back after the patience"
+        );
+        assert!(handle.take("HEADLESS-1").is_none());
+    }
+
+    #[test]
+    fn the_wait_on_a_fence_ends_when_it_signals_or_the_patience_does() {
+        let (fence, signal) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let began = std::time::Instant::now();
+        let fence = OwnedFd::from(fence);
+        assert!(!copy_done(Some(&fence), std::time::Duration::from_millis(50)));
+        assert!(began.elapsed() >= std::time::Duration::from_millis(50));
+        assert!(
+            !copy_done(None, std::time::Duration::from_secs(5)),
+            "a fenced frame without its sync file"
+        );
+        std::io::Write::write_all(&mut &signal, b"x").expect("signalled");
+        assert!(copy_done(Some(&fence), std::time::Duration::from_secs(5)));
     }
 
     #[test]
