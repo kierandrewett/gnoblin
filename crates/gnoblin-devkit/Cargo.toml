@@ -43,11 +43,11 @@ gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 # The devkit's own lines (what the log window shows tagged `[devkit]`) go through the gnoblin log, on the console the
 # session's programs use: `GNOBLIN_LOG` filters them and `GNOBLIN_LOG_FORMAT` formats them, under the role `devkit`.
 gnoblin-log = { path = "../gnoblin-log", features = ["init"] }
-# `poll` over sockets, signals for the session's process, and the devkit link's memory files (`fs`: the keymap) and
-# socket shutdown (`net`). This and the entries below that the root workspace also pins (`clap`, `wayland-client`,
-# `wayland-backend`, `tempfile`, `signal-hook`) carry the root's version and features; `Cargo.lock` here resolves them
-# to the same releases as the root lock.
-rustix = { version = "1.1.6", features = ["event", "fs", "net", "process"] }
+# `poll` over sockets, signals for the session's process, and the devkit link's memory files (`fs`: the keymap and the
+# frame files' seals; `mm`: a sealed frame file mapped) and socket shutdown (`net`). This and the entries below that the
+# root workspace also pins (`clap`, `wayland-client`, `wayland-backend`, `tempfile`, `signal-hook`) carry the root's
+# version and features; `Cargo.lock` here resolves them to the same releases as the root lock.
+rustix = { version = "1.1.6", features = ["event", "fs", "mm", "net", "process"] }
 # TERM, INT and HUP turned into an orderly stop of the session the devkit started (`launch::stop_sessions_on_signals`):
 # the handler is registered in C and reported through a safe iterator, as the guardian does (`gnoblin-session`).
 signal-hook = "0.3.18"
