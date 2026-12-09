@@ -184,7 +184,9 @@ use gnoblin_render_frame::colour::{HdrLevels, ImageDescription};
 use gnoblin_render_frame::effect::{self, MAX_RADIUS};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::Footprint;
-use gnoblin_render_frame::frame::{ColourMatrix, Layer, Model, OutputFrame, Overlay, Surface, SurfaceSource, View};
+use gnoblin_render_frame::frame::{
+    ColourMatrix, ContentKey, Layer, Model, OutputFrame, Overlay, Surface, SurfaceSource, View,
+};
 use gnoblin_render_frame::geometry::{TextureMap, physical_rect};
 use gnoblin_render_frame::grade::Grade;
 use gnoblin_render_frame::image::Image;
@@ -193,6 +195,7 @@ use gnoblin_render_frame::shader::uniforms::{Uniforms, UserBlock};
 use gnoblin_render_frame::shader::{ShaderCache, ShaderError, ShaderTimings};
 use std::time::Instant;
 use timing::{ShaderClock, TimerMode};
+use uploads::{Plan, Shape};
 
 /// How many backdrops a frame builds inside one another. A layer whose shader reads the backdrop paints the layers
 /// below it first; if one of those reads its own, that is a second picture, and each level multiplies the work by the
@@ -253,6 +256,8 @@ pub struct Gles {
     /// The textures of the single-pixel buffers the frames draw, kept while each buffer lives: such a buffer never
     /// changes, so its one pixel is uploaded once.
     single_pixels: Vec<(WlBuffer, GlesTexture)>,
+    /// The textures of client buffers and pictures, kept while their surfaces show the same pixels (`uploads.rs`).
+    uploads: uploads::Uploads,
     /// The pictures of surfaces converted into the output's working space (`colour.rs`).
     colour: colour::ColourPictures,
     /// How the output is driven in HDR10, `None` for SDR: the frame's [`OutputFrame::hdr`] last drawn.
@@ -399,6 +404,7 @@ impl Gles {
             program_backdrops_drawn: 0,
             conversions: dmabuf::Conversions::default(),
             single_pixels: Vec::new(),
+            uploads: uploads::Uploads::default(),
             colour: colour::ColourPictures::default(),
             hdr: None,
             space: ImageDescription::SRGB,
@@ -698,6 +704,7 @@ impl Gles {
         let outcome = self.paint(frame, scale, &damage, None);
         self.conversions.frame_painted(&mut self.device);
         self.colour.frame_painted(&mut self.device);
+        self.uploads.frame_painted();
         let encoded = match (&outcome, self.hdr) {
             (Ok(()), Some(_)) => self.encode_signal(&damage),
             _ => Ok(()),
@@ -1209,10 +1216,16 @@ impl Gles {
                     handle
                 }
                 // A flat layer no damage rectangle reaches is not drawn, so its pixels are not imported: a client's
-                // buffer is not uploaded and a picture is not copied for a frame that leaves them where they were.
+                // buffer is not uploaded and a picture is not copied for a frame that leaves them where they were. What
+                // is kept of them is still shown, so it stays for the frame that reaches the layer again.
                 Layer::Surface(surface)
                     if surface.model.is_none() && !damage.iter().any(|rect| intersects(layer, *rect, scale)) =>
                 {
+                    if let Some(key) = &surface.content {
+                        self.uploads.shown(key.surface);
+                        self.conversions.shown(key.surface);
+                        self.colour.shown(key.surface);
+                    }
                     None
                 }
                 Layer::Surface(surface) => {
@@ -1392,37 +1405,57 @@ impl Gles {
     }
 
     /// Imports a surface layer's pixels: its client buffer, the snapshot a closing window keeps once the client has let
-    /// the buffer go, or a buffer node's picture. A snapshot's or a picture's texture is pushed to `owned`, which keeps
-    /// its GL name alive until the frame is painted. The surface pass clamps every texture to its edge, so a picture
+    /// the buffer go, or a buffer node's picture. The texture is pushed to `owned`, which keeps its GL name alive until
+    /// the frame is painted. A layer whose pixels carry a [`ContentKey`] keeps its texture between frames and uploads
+    /// only what its commits change (`uploads.rs`). The surface pass clamps every texture to its edge, so a picture
     /// stretched over its node is sampled as `SurfaceSource::Picture` asks.
     fn import_pixels(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
-        let buffer = match &surface.source {
+        let key = surface.content.as_deref();
+        let texture = match &surface.source {
             // A single-pixel buffer has no pool for Smithay's shared-memory import: its one pixel is uploaded once as a
             // bitmap, which the surface pass stretches over the layer as it does any texture.
             SurfaceSource::Buffer(buffer) if gnoblin_render_frame::shm::single_pixel(buffer).is_some() => {
-                let texture = self.single_pixel_texture(buffer)?;
-                let handle = Texture::from_smithay(&texture);
-                owned.push(texture);
-                return handle;
+                self.single_pixel_texture(buffer)?
             }
-            SurfaceSource::Buffer(buffer) => buffer,
-            SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => {
-                let texture = self.import_overlay(image)?;
-                let handle = Texture::from_smithay(&texture);
-                owned.push(texture);
-                return handle;
-            }
+            SurfaceSource::Buffer(buffer) => self.shm_texture(buffer, key)?,
+            SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => self.picture_texture(image, key)?,
             // The picture of a View is the texture this renderer drew from the scene the frame carries.
             SurfaceSource::View(_) => return self.view_source(surface),
             // An RGB buffer is sampled where it is: the texture is the driver's view of the client's memory, so nothing
             // is copied, and Smithay's cache on the buffer keeps it across frames. A YUV buffer is drawn once per commit
             // into an RGBA picture the surface pass samples (`dmabuf.rs`).
             SurfaceSource::Dmabuf(dmabuf) => {
-                let (texture, handle) = self.dmabuf_texture(dmabuf, surface.content.as_deref())?;
+                let (texture, handle) = self.dmabuf_texture(dmabuf, key)?;
                 owned.extend(texture);
                 return Some(handle);
             }
         };
+        let handle = Texture::from_smithay(&texture);
+        // The texture owns the GL name: dropped here, the name would be queued for deletion and a collection before the
+        // frame is painted would delete it from under the pass.
+        owned.push(texture);
+        handle
+    }
+
+    /// The texture of a client's shared-memory buffer: with a `key`, the one kept for its surface, as it is when it holds
+    /// the commit and with the commit's damage written into it when it holds the commit before; otherwise the buffer
+    /// uploaded whole, and kept when there is a key.
+    fn shm_texture(&mut self, buffer: &WlBuffer, key: Option<&ContentKey>) -> Option<GlesTexture> {
+        let keyed = key.zip(gnoblin_render_frame::shm::shape(buffer).ok().map(Shape::Shm));
+        if let Some((key, shape)) = keyed {
+            match self.uploads.plan(key, shape) {
+                Plan::Keep(texture) => return Some(texture),
+                Plan::Write(texture, damage) => {
+                    if self.device.write_shm(&texture, buffer, &damage).is_ok() {
+                        self.uploads.written(key);
+                        return Some(texture);
+                    }
+                    // What the texture holds is not known: the buffer is uploaded whole below.
+                    self.uploads.forget(key.surface);
+                }
+                Plan::Whole => {}
+            }
+        }
         let texture = self
             .device
             .renderer()
@@ -1435,11 +1468,26 @@ impl Gles {
                 );
             })
             .ok()?;
-        let handle = Texture::from_smithay(&texture);
-        // The texture owns the GL name: dropped here, the name would be queued for deletion and a collection before the
-        // frame is painted would delete it from under the pass.
-        owned.push(texture);
-        handle
+        if let Some((key, shape)) = keyed {
+            self.uploads.keep(key, shape, texture.clone());
+        }
+        Some(texture)
+    }
+
+    /// The texture of a snapshot or a picture: with a `key`, the one kept for its surface when it holds the commit;
+    /// otherwise the picture copied whole, and kept when there is a key.
+    fn picture_texture(&mut self, image: &Image, key: Option<&ContentKey>) -> Option<GlesTexture> {
+        let shape = Shape::Picture(image.size());
+        if let Some(key) = key
+            && let Plan::Keep(texture) = self.uploads.plan(key, shape)
+        {
+            return Some(texture);
+        }
+        let texture = self.import_overlay(image)?;
+        if let Some(key) = key {
+            self.uploads.keep(key, shape, texture.clone());
+        }
+        Some(texture)
     }
 
     /// The texture of a single-pixel buffer: the one kept for it, or its pixel uploaded now and kept while the buffer
@@ -2404,6 +2452,7 @@ mod downsample;
 mod effects;
 mod subtree;
 mod timing;
+mod uploads;
 mod view;
 
 #[cfg(test)]

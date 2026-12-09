@@ -25,6 +25,7 @@
 //! when the context is not current, which is what a lost context has done to its names already.
 #![allow(unsafe_code)]
 
+use std::borrow::BorrowMut as _;
 use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -34,8 +35,11 @@ use glow::HasContext;
 use smithay::backend::egl::fence::EGLFence;
 use smithay::backend::renderer::Renderer as _;
 use smithay::backend::renderer::Texture as _;
-use smithay::backend::renderer::gles::{GlesError, GlesTexture};
+use smithay::backend::renderer::gles::format::{fourcc_to_gl_formats, gl_bpp};
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture, ffi};
 use smithay::backend::renderer::glow::GlowRenderer;
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::wayland::shm::{shm_format_to_fourcc, with_buffer_contents};
 
 use gnoblin_types::{Color, Rect, Size};
 
@@ -1267,6 +1271,80 @@ impl GlContext {
                 gl.bind_texture(glow::TEXTURE_2D, None);
             })
             .map_err(context_lost)
+    }
+
+    /// Writes the rectangles `rects` of a client's shared-memory buffer into `texture`, which holds an earlier picture of
+    /// the same size and layout (Smithay's import of a buffer of the surface). The rows are read from the client's pool
+    /// where they lie, as Smithay's own import reads them, so nothing is copied on the way. The rectangles are in the
+    /// buffer's pixels and are clipped to it.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when the buffer is not shared memory, its layout has no texture format, its size is not
+    /// the texture's, its rows do not fit its pool, or the context is lost. Nothing was written then.
+    pub(crate) fn write_shm(
+        &mut self,
+        texture: &GlesTexture,
+        buffer: &WlBuffer,
+        rects: &[Rect],
+    ) -> Result<(), RenderError> {
+        let size = texture.size();
+        let renderer: &mut GlesRenderer = self.renderer.borrow_mut();
+        with_buffer_contents(buffer, |pointer, length, data| {
+            let fourcc = shm_format_to_fourcc(data.format).ok_or(RenderError::Failed)?;
+            let (_, format, kind) = fourcc_to_gl_formats(fourcc).ok_or(RenderError::Failed)?;
+            let pixel = gl_bpp(format, kind).ok_or(RenderError::Failed)? / 8;
+            let (Ok(offset), Ok(stride), Ok(width), Ok(height)) = (
+                usize::try_from(data.offset),
+                usize::try_from(data.stride),
+                u32::try_from(data.width),
+                u32::try_from(data.height),
+            ) else {
+                return Err(RenderError::Failed);
+            };
+            let fits = (height as usize)
+                .checked_sub(1)
+                .and_then(|rows| rows.checked_mul(stride))
+                .and_then(|bytes| bytes.checked_add(offset)?.checked_add(width as usize * pixel))
+                .is_some_and(|end| end <= length);
+            if pointer.is_null() || (data.width, data.height) != (size.w, size.h) || stride % pixel != 0 || !fits {
+                return Err(RenderError::Failed);
+            }
+            let buffer_rect = Rect::new(0, 0, width, height);
+            renderer
+                .with_context(|gl| unsafe {
+                    // SAFETY: `texture` belongs to this context and the caller keeps it alive. Smithay keeps the pool
+                    // mapped while this closure runs and turns a client that shrank it into an error. Every rectangle
+                    // is clipped to the buffer, whose rows were checked above to lie inside the mapping, and the row
+                    // length and skips make the driver read only those rows; it reads them before the call returns.
+                    gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+                    gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, (stride / pixel) as i32);
+                    for rect in rects.iter().filter_map(|rect| rect.intersection(buffer_rect)) {
+                        gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, rect.x);
+                        gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, rect.y);
+                        gl.TexSubImage2D(
+                            ffi::TEXTURE_2D,
+                            0,
+                            rect.x,
+                            rect.y,
+                            rect.width as i32,
+                            rect.height as i32,
+                            format,
+                            kind,
+                            pointer.add(offset).cast(),
+                        );
+                    }
+                    gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, 0);
+                    gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, 0);
+                    gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
+                    gl.BindTexture(ffi::TEXTURE_2D, 0);
+                })
+                .map_err(context_lost)
+        })
+        .map_err(|error| {
+            log::debug!(area = "render", ?error, "a client buffer's pool could not be read");
+            RenderError::Failed
+        })?
     }
 
     /// Reads a whole texture back as RGBA8, first storage row first.

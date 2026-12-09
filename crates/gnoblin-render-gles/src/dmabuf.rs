@@ -135,6 +135,11 @@ impl Conversions {
         self.drawn.push(key.surface);
     }
 
+    /// Keeps the picture of `surface` through the frame being painted, which shows its layer without reading it.
+    pub(crate) fn shown(&mut self, surface: u64) {
+        self.drawn.push(surface);
+    }
+
     /// Ends a painted frame: gives back the pictures of every surface it did not draw, the transient ones, and the
     /// plane imports of buffers their clients have destroyed.
     pub(crate) fn frame_painted(&mut self, device: &mut GlContext) {
