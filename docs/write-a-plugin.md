@@ -409,7 +409,7 @@ before it decides:
 | ------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `g.host().input_filter`   | for each input event and each device joining or leaving the seat, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
 | `g.host().hit_test`       | each time the compositor asks what is under the pointer                               | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
-| `g.host().frame_hook`     | before each frame of an output and after it is presented                              | `true` to draw the next frame too                                          |
+| `g.host().frame_hook`     | before each frame of an output and after it is presented                              | `true` to draw the next frame too; may set a node's `mesh` for the frame   |
 | `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol                          | events and errors through the `ProtocolSender`                             |
 
 A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
@@ -417,6 +417,9 @@ crashes hangs or crashes the session.
 
 Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames, protocols) is logged with your plugin's
 name. Keep a hook to arithmetic and table lookups, and post longer work to the plugin thread with `g.host().poster()`.
+
+Before a compose, a frame hook's `frame.writer` reads where a node is in that frame and sets its `mesh` for it, with
+no frame of lag: [bend a window with a mesh](/guides/window-effects#animate-a-mesh-each-frame) shows it.
 
 A hook ends with your plugin's generation: turning the plugin off or reloading it removes it, after a call that is
 running returns.
