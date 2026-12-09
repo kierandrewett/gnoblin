@@ -226,6 +226,10 @@ pub struct Gles {
     filter: Option<ColourMatrix>,
     /// Whether the next frame repaints the whole target: the last one magnified it, or failed part way.
     repaint: bool,
+    /// How many surface layers' pixels this renderer imported: a test reads it to prove a layer the damage does not reach
+    /// is not uploaded.
+    #[cfg(test)]
+    surface_imports: u64,
     /// The textures of the Views this renderer draws on the GPU.
     subtrees: subtree::Subtrees,
     /// Whether the target holds no frame yet: it was just made, so it is not damage that is missing from it but all
@@ -380,6 +384,8 @@ impl Gles {
             cursor_under_rect: None,
             filter: None,
             repaint: false,
+            #[cfg(test)]
+            surface_imports: 0,
             subtrees: subtree::Subtrees::default(),
             stale: true,
             shown: None,
@@ -1202,7 +1208,20 @@ impl Gles {
                     owned.extend(texture);
                     handle
                 }
-                Layer::Surface(surface) => self.import(surface, &mut owned),
+                // A flat layer no damage rectangle reaches is not drawn, so its pixels are not imported: a client's
+                // buffer is not uploaded and a picture is not copied for a frame that leaves them where they were.
+                Layer::Surface(surface)
+                    if surface.model.is_none() && !damage.iter().any(|rect| intersects(layer, *rect, scale)) =>
+                {
+                    None
+                }
+                Layer::Surface(surface) => {
+                    #[cfg(test)]
+                    {
+                        self.surface_imports += 1;
+                    }
+                    self.import(surface, &mut owned)
+                }
             });
         }
         // The overlay is the frame's last layer, so it is drawn after the model pass and the glass.

@@ -13,6 +13,7 @@ use gnoblin_render::{Border, Effects, Mat4, Shadow, Vec3};
 use gnoblin_render_frame::frame::{Model, Solid};
 use gnoblin_render_software::Software;
 use gnoblin_types::Point;
+use std::sync::Arc;
 
 /// A renderer, or a printed reason when this machine cannot make a GLES context.
 pub(super) fn gles(physical: Size) -> Option<Gles> {
@@ -1465,4 +1466,57 @@ fn a_reset_loses_the_context_and_every_later_frame_says_so() {
         .expect("a renderer made again after a reset draws");
     let image = fresh.screenshot().expect("a readback");
     assert_eq!(probe(&image, 2, 2), [255, 255, 255, 255]);
+}
+
+/// A flat 4x4 picture layer at `dst`.
+fn picture_layer(dst: Rect, image: &Arc<Image>) -> Layer {
+    Layer::Surface(Surface {
+        source: SurfaceSource::Picture(Arc::clone(image)),
+        src: gnoblin_types::RectF::new(0.0, 0.0, 4.0, 4.0),
+        dst,
+        transform: smithay::utils::Transform::Normal,
+        opacity: 1.0,
+        tint: Color::WHITE,
+        corner_radius: 0.0,
+        silhouette: None,
+        effects: Effects::default(),
+        model: None,
+        secure: false,
+        content: None,
+    })
+}
+
+#[test]
+fn a_layer_the_damage_does_not_reach_is_not_imported() {
+    let size = Size::new(32, 32);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let white = Arc::new(Image::new(Size::new(4, 4), 16, vec![255; 64]).expect("a white 4x4"));
+    let frame = |damage: Rect| {
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::BLACK);
+        frame.push_damage(damage);
+        frame.push_layer(picture_layer(Rect::new(0, 0, 8, 8), &white));
+        frame.push_layer(picture_layer(Rect::new(20, 20, 8, 8), &white));
+        frame
+    };
+    renderer
+        .draw(&frame(Rect::new(0, 0, 32, 32)), Scale::IDENTITY)
+        .expect("drawn whole");
+    assert_eq!(renderer.surface_imports, 2);
+    renderer
+        .draw(&frame(Rect::new(2, 2, 2, 2)), Scale::IDENTITY)
+        .expect("drawn in part");
+    assert_eq!(
+        renderer.surface_imports, 3,
+        "only the layer under the damage is imported"
+    );
+    let image = renderer.screenshot().expect("a readback");
+    assert_eq!(probe(&image, 3, 3), [255, 255, 255, 255], "the damaged layer is drawn");
+    assert_eq!(
+        probe(&image, 24, 24),
+        [255, 255, 255, 255],
+        "the other keeps its pixels"
+    );
 }
