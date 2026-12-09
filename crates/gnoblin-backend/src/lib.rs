@@ -163,6 +163,7 @@ pub mod explicit_sync;
 mod gpu;
 pub mod headless;
 pub mod input_settings;
+mod loop_wake;
 pub mod nested;
 pub mod render;
 pub mod selection;
@@ -992,6 +993,16 @@ pub trait Backend<S: Host + 'static> {
     /// Input is delivered first so a host that reacts to a mode change sees the
     /// pointer where the user left it.
     fn dispatch(&mut self, host: &mut S) -> Vec<BackendEvent>;
+
+    /// How long until this backend needs a turn though nothing it watches fires, or [`None`] when it needs none.
+    ///
+    /// The host's loop sleeps until a source it watches fires (a descriptor, a timer, a ping). Work of a backend that waits
+    /// for time alone has no source of its own: a lost renderer that is rebuilt when its paced wait is over, a frame
+    /// the kernel refused and tries again. The host asks after every turn and sleeps no longer than the soonest answer;
+    /// [`std::time::Duration::ZERO`] is a turn at once. A backend whose work always arrives on a source keeps the default.
+    fn next_wake(&self) -> Option<std::time::Duration> {
+        None
+    }
 
     /// What a capture draws in place of a secure layer, from the `capture.secure-treatment` setting this backend was
     /// built with. The host reads it to treat a View's capture the way the backend treats an output's.

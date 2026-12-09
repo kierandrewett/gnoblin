@@ -269,6 +269,7 @@ mod touch_gesture;
 mod touchpad;
 mod tree_frame;
 mod view_capture;
+mod wake;
 mod window_request;
 mod x11_root;
 mod xwayland;
