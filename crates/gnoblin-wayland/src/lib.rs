@@ -240,6 +240,7 @@ mod output_config;
 mod output_control;
 mod output_policy;
 mod output_sections;
+mod placement_hold;
 mod plugin_cursor;
 mod plugin_frames;
 mod plugin_hooks;

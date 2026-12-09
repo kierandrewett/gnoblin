@@ -734,6 +734,17 @@ impl<E> GenerationHost<E> {
         self.lock().events.len()
     }
 
+    /// Whether a dispatch of `owner` has something to run now: a post of `owner` or of a generation active on the calling thread, or
+    /// an event queued for the plugins (when `owner` is active).
+    pub fn has_work(&self, owner: GenerationId) -> bool {
+        let state = self.lock();
+        state
+            .posts
+            .iter()
+            .any(|post| post.owner == owner || state.active_here(post.owner))
+            || (state.owner_is_active(owner) && !state.events.is_empty())
+    }
+
     /// Drops every event still queued and returns how many there were. Events belong to the host whose connections queued them: when
     /// it ends, nothing of it may reach a later generation to dispatch. Posts stay: they belong to a generation.
     pub fn discard_events(&self) -> usize {

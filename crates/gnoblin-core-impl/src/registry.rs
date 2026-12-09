@@ -583,6 +583,14 @@ fn pump_into_host(ctx: GnoblinCtx) -> Result<(), String> {
     Ok(())
 }
 
+/// Sends what the tick wrote. When the host has nothing left to run (no post, no queued event, no timer due), the windows the
+/// compositor announced and the host has not yet said are placed are said placed in the same transaction: whatever the plugins
+/// were going to do in reaction to them they have done, so the compositor may show the windows where they stand.
+fn flush_session(owner: u64) -> Result<bool, String> {
+    let quiet = !HOST.has_work(owner) && !session::with(|session| session.has_due_timer(is_active));
+    session::with(|session| session.flush(quiet))
+}
+
 /// One turn of the dispatch loop for every generation active on this thread, through the first of them (in load order). `None` when no
 /// generation is active here: the plugin host waits instead.
 pub(crate) fn dispatch_any(timeout_ms: u32) -> Option<i32> {
@@ -622,7 +630,7 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
             Ok(n) => called += n,
             Err(error) => return error.report("dispatch"),
         }
-        if let Err(text) = session::with(session::Session::flush) {
+        if let Err(text) = flush_session(owner) {
             log::error!(generation = owner, "the tree link failed: {text}");
             failure = Some(text);
         }
@@ -655,7 +663,7 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
             Err(error) => return error.report("dispatch"),
         }
         if called > 0 {
-            if let Err(text) = session::with(session::Session::flush) {
+            if let Err(text) = flush_session(owner) {
                 log::error!(generation = owner, "the tree link failed: {text}");
                 failure = Some(text);
             }
