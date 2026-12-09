@@ -627,7 +627,8 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
             failure = Some(text);
         }
         let now = Instant::now();
-        if called > 0 || failure.is_some() || now >= deadline {
+        // A poke is the plugin host loop's: it has something to look at that is no callback (a request to reload, a stop).
+        if called > 0 || failure.is_some() || now >= deadline || wake::poked() {
             break;
         }
         // Nothing ran. Sleep until the first of the deadline and the next timer, or until something arrives.

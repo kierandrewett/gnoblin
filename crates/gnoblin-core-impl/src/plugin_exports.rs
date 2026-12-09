@@ -392,7 +392,7 @@ pub(crate) fn queue(name: String, args: Vec<String>, answer: Answer) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(QueuedCall { name, args, answer });
-    crate::wake::signal();
+    crate::wake::poke();
 }
 
 /// Runs every queued call, in the order they came. Plugin host thread, between dispatches. True when one ran.

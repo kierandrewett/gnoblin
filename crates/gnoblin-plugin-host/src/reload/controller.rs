@@ -138,6 +138,8 @@ impl fmt::Display for ReloadStatus {
 #[derive(Default)]
 struct ControllerState {
     status: ReloadStatus,
+    /// Run after each request, outside the lock: how a host thread that sleeps until something happens hears of it.
+    waker: Option<fn()>,
 }
 
 /// Asks the host thread to reload one plugin, and tells what its reloads did.
@@ -169,15 +171,27 @@ impl ReloadController {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Runs `waker` after every request from now on, on the thread that asked: the host thread sleeps until something wakes it,
+    /// so a request from a file watcher or the compositor has to say so.
+    pub fn set_waker(&self, waker: fn()) {
+        self.lock().waker = Some(waker);
+    }
+
     /// Asks for a reload. Returns whether one was already waiting, in which case the two are one reload.
     pub fn request(&self, trigger: ReloadTrigger) -> bool {
-        let mut shared = self.lock();
-        let waiting = shared.status.pending.take();
-        let already = waiting.is_some();
-        shared.status.pending = Some(match waiting {
-            Some(earlier) => earlier.merged(trigger),
-            None => trigger,
-        });
+        let (already, waker) = {
+            let mut shared = self.lock();
+            let waiting = shared.status.pending.take();
+            let already = waiting.is_some();
+            shared.status.pending = Some(match waiting {
+                Some(earlier) => earlier.merged(trigger),
+                None => trigger,
+            });
+            (already, shared.waker)
+        };
+        if let Some(waker) = waker {
+            waker();
+        }
         already
     }
 

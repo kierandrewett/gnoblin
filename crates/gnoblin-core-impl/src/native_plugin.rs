@@ -48,8 +48,14 @@ use crate::budget::{RestartVerdict, Restarts};
 use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
 use crate::{guard, log};
 
-/// How long one turn of the dispatch loop waits for something to deliver. A stop is noticed within this.
-const TURN_MS: u32 = 100;
+/// How long a turn of the dispatch loop waits while a program plugin runs: what a program sends and what ends it are looked at between
+/// turns, and nothing wakes the loop for them. With none, the loop has no turn: it sleeps until a timer, a post, a message on the link,
+/// a poke ([`crate::wake::poke`]: a stop, a request to reload, a read of the configuration, a call of an export) or the next restart
+/// that is due.
+const PROGRAM_TURN: Duration = Duration::from_millis(100);
+
+/// The longest sleep when nothing at all is due. Every wake that can matter is a signal; this only keeps the timeout finite.
+const IDLE_CAP: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The configuration revision the host reports: the plugins have no document of their own.
 const NO_DOCUMENT: u64 = 0;
@@ -123,6 +129,7 @@ impl PluginControl for HostControl {
 
     fn config_read(&self) {
         self.config_read.store(true, Ordering::Release);
+        crate::wake::poke();
     }
 }
 
@@ -800,6 +807,17 @@ impl HostThread {
         changed
     }
 
+    /// How long the host loop may sleep: until the next restart that is due, and no longer than [`PROGRAM_TURN`] while a program plugin
+    /// runs. `None` when nothing is due.
+    fn next_wake(&self) -> Option<Duration> {
+        let programs = self
+            .slots
+            .iter()
+            .any(|slot| slot.program.is_some())
+            .then_some(PROGRAM_TURN);
+        [self.restarts.next_due(), programs].into_iter().flatten().min()
+    }
+
     /// Hears what each program plugin did since the last turn: a generation that took over, a start or a reload that failed, a
     /// program that ended. A program that ended starts again after its back-off, and the third end within 30 s is `failed`. True
     /// when something changed.
@@ -1044,6 +1062,9 @@ fn run(
     context: &InProcContext,
 ) -> Result<(), PluginError> {
     host::reset_session();
+    crate::wake::host_loop(true);
+    // A stop is a poke: a host with no generation to dispatch for sleeps on no link, so it is told.
+    context.stop.on_request(crate::wake::poke);
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
     host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_document_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
@@ -1056,6 +1077,7 @@ fn run(
     );
     // The tree is detached by the compositor when this thread returns; what belongs to the plugins goes with it.
     host::reset_session();
+    crate::wake::host_loop(false);
     outcome
 }
 
@@ -1098,6 +1120,9 @@ fn serve(
 
 /// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit, or that the callback budget degrades, stops
 /// alone.
+///
+/// A turn sleeps until the first of a timer, a post, a message on the link, a poke and the next restart that is due
+/// ([`HostThread::next_wake`]); there is no fixed turn.
 fn turn_until_done(
     plugins: &mut HostThread,
     rows: &Rows,
@@ -1108,7 +1133,12 @@ fn turn_until_done(
         if stopped() {
             return Ok(());
         }
-        let turn = crate::registry::dispatch_any(TURN_MS);
+        let wait = plugins.next_wake().unwrap_or(IDLE_CAP);
+        let turn =
+            crate::registry::dispatch_any(u32::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(u32::MAX));
+        // Taken before anything is looked at, so a poke that lands while the turn's work runs ends the next sleep at once.
+        crate::wake::take_poke();
+        crate::wake::drain();
         plugins.commit_settings();
         let mut changed = false;
         // What the programs sent is served by the bridge's job inside the turn; this hears which programs ended, kills the ones that
@@ -1149,7 +1179,20 @@ fn turn_until_done(
                 return Err(format!("the plugin host's dispatch loop ended: {}", guard::last_error()).into());
             }
             Some(_) => {}
-            None => std::thread::sleep(Duration::from_millis(u64::from(TURN_MS))),
+            None => {
+                // No generation to dispatch for: nothing reads the link or fires timers, so the set holds neither, and the sleep ends
+                // on a poke (or the next restart that is due).
+                match crate::wake::get() {
+                    Ok(set) => {
+                        crate::wake::sync(None, None);
+                        // The set exists before the flag is looked at, so a poke from here on signals it and the sleep ends at once.
+                        if !crate::wake::poked() {
+                            set.sleep(wait);
+                        }
+                    }
+                    Err(_) => std::thread::sleep(wait.min(PROGRAM_TURN)),
+                }
+            }
         }
     }
 }
@@ -1278,5 +1321,24 @@ mod tests {
         fs::write(root.join("target/out.py"), b"1").expect("a file in it");
         assert_eq!(request(&controller, QUIET), None, "a skipped directory is not watched");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_host_with_library_plugins_and_nothing_due_has_no_turn() {
+        let mut plugins = HostThread::new();
+        assert_eq!(
+            plugins.next_wake(),
+            None,
+            "nothing is due: the loop sleeps until something wakes it"
+        );
+        // A plugin the budget degraded loads again after its back-off, and that is the one thing the loop must wake for by itself.
+        let _ = plugins.restarts.degraded(5);
+        let wait = plugins.next_wake().expect("a restart is due");
+        assert!(
+            wait <= Duration::from_secs(1) && wait > Duration::from_millis(500),
+            "{wait:?}"
+        );
+        plugins.restarts.cancel(5);
+        assert_eq!(plugins.next_wake(), None);
     }
 }

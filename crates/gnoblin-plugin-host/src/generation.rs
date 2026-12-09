@@ -197,6 +197,9 @@ struct HostTables<E> {
     /// Each plugin's place in the load order ([`GenerationHost::set_order`]). A plugin that has none comes after every one that
     /// has, in the order its number says.
     ranks: BTreeMap<PluginId, u64>,
+    /// Set by [`GenerationHost::nudge`], taken by the dispatch it ends: the host thread has something to look at that no post or event
+    /// carries.
+    nudged: bool,
 }
 
 impl<E> HostTables<E> {
@@ -345,6 +348,7 @@ impl<E> GenerationHost<E> {
                 posts: VecDeque::new(),
                 in_flight: None,
                 ranks: BTreeMap::new(),
+                nudged: false,
             }),
             wake: Condvar::new(),
             callbacks: AtomicU64::new(0),
@@ -718,6 +722,13 @@ impl<E> GenerationHost<E> {
         self.wake.notify_all();
     }
 
+    /// Ends the wait of a dispatch, once, with nothing delivered: the host thread's loop has something to look at that is no post and
+    /// no event (a stop, a request to reload). Any thread.
+    pub fn nudge(&self) {
+        self.lock().nudged = true;
+        self.wake.notify_all();
+    }
+
     /// How many events are waiting.
     pub fn queued_events(&self) -> usize {
         self.lock().events.len()
@@ -748,7 +759,7 @@ impl<E> GenerationHost<E> {
             loop {
                 let active = state.owner_is_active(owner);
                 let has_posts = state.posts.iter().any(|post| runs(&state, post));
-                if has_posts || (active && !state.events.is_empty()) {
+                if has_posts || (active && !state.events.is_empty()) || state.nudged {
                     break;
                 }
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -761,6 +772,7 @@ impl<E> GenerationHost<E> {
                     .unwrap_or_else(PoisonError::into_inner)
                     .0;
             }
+            state.nudged = false;
             let active = state.owner_is_active(owner);
             let (mine, rest): (VecDeque<Post>, VecDeque<Post>) = std::mem::take(&mut state.posts)
                 .into_iter()
