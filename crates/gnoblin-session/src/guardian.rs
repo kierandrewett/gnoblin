@@ -93,6 +93,25 @@ impl Child {
             group: None,
         }
     }
+
+    /// The moment a tick next has something to do for this child while the session runs, if any: what [`Guardian::tick`]
+    /// reads, and nothing else.
+    fn next_deadline(&self) -> Option<Tick> {
+        match self.state {
+            ChildState::Starting => self.deadline,
+            // A child killed for missing its readiness deadline is given up on when the grace of the kill passes.
+            ChildState::Stopping if self.stop.map(|stop| stop.cause) == Some(StopCause::Unready) => self.deadline,
+            ChildState::Backoff => self.restart_at,
+            // The budget of a restarted child comes back once it has been up for the stable period.
+            ChildState::Ready | ChildState::Running if self.restarts > 0 => match self.spec.restart {
+                Restart::Backoff(backoff) => self
+                    .ready_at
+                    .map(|ready_at| ready_at.saturating_add(backoff.stable_after.get())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 /// The reverse-order stop in progress.
@@ -256,6 +275,32 @@ impl Guardian {
     #[must_use]
     pub const fn now(&self) -> Tick {
         self.now
+    }
+
+    /// The earliest moment an [`EventKind::Tick`] has something to do, or `None` when nothing is waiting on the clock.
+    ///
+    /// The policy moves on events (a spawn, a readiness report, an exit) and on the clock only at the deadlines it armed:
+    /// the readiness deadline of a starting child, the grace deadline of a child being stopped (a killed one counts as
+    /// stopped when it passes), the restart time of a child in back-off, and the end of the stable period after which a
+    /// restarted child gets its budget back. A tick at any other time changes nothing, so a caller that ticks at this moment
+    /// and at no other never lets a deadline slip, and one with no deadline can sleep until the next event. A tick at the
+    /// returned moment or later leaves no deadline due: the next one is after it.
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<Tick> {
+        match self.session {
+            SessionState::Idle | SessionState::Ended => None,
+            // `stop_step` reads the grace deadlines of the run being stopped and of no other.
+            SessionState::Stopping => {
+                let rank = self.stop.as_ref().and_then(|stop| stop.ranks.get(stop.current))?;
+                rank.iter()
+                    .filter(|index| self.children[**index].state == ChildState::Stopping)
+                    .filter_map(|index| self.children[*index].deadline)
+                    .min()
+            }
+            SessionState::Starting | SessionState::Up | SessionState::Degraded => {
+                self.children.iter().filter_map(Child::next_deadline).min()
+            }
+        }
     }
 
     /// The complete environment a child spawned now would inherit: the session's

@@ -93,7 +93,24 @@ impl Harness {
             EventKind::Exited { child, generation, .. } => Some((*child, *generation)),
             _ => None,
         };
+        // The clock the caller owes the guardian: a tick before the next deadline does nothing, and a tick at it leaves none due.
+        let ticked_at = matches!(event.kind, EventKind::Tick).then(|| event.now.max(guardian.now()));
+        let due = guardian.next_deadline();
         let effects = guardian.apply(event);
+        if let Some(at) = ticked_at {
+            if due.is_none_or(|due| due > at) {
+                assert!(
+                    effects.is_empty() && guardian.session() == before,
+                    "seed {seed} step {step}: a tick at {at:?} before the next deadline {due:?} did something: {effects:?}"
+                );
+            }
+            if let Some(next) = guardian.next_deadline() {
+                assert!(
+                    next > guardian.now(),
+                    "seed {seed} step {step}: after a tick at {at:?} a deadline is still due at {next:?}"
+                );
+            }
+        }
         if guardian.session() == SessionState::Up {
             self.reached_up = true;
         }

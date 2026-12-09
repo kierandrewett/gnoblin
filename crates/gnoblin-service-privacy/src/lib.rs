@@ -20,8 +20,10 @@
 //!
 //! - **No session bus, or the name is taken**: the interface is not served and nothing is
 //!   published, rather than answering an activity nobody observed. Each is logged once.
-//! - **PipeWire is not running**: the published state stays all-false and the thread retries
-//!   every [`RECONNECT_DELAY`]; the retry is logged once per outage.
+//! - **PipeWire is not running**: the published state stays all-false and the thread sleeps until the PipeWire socket appears in
+//!   the runtime directory (an inotify watch, so a session without a daemon wakes for nothing), then connects within a tenth of
+//!   a second. Where the socket exists but the connection fails, or the directory cannot be watched, it retries after
+//!   [`RECONNECT_DELAY`], doubling up to [`RECONNECT_CEILING`]. The outage is logged once.
 //! - **PipeWire goes away after it was read**: the connection is rebuilt and the published
 //!   state drops to unavailable through the same [`Privacy::publish`] path.
 //! - **Repeated identical state** emits nothing, because [`Privacy::publish`] compares with
@@ -36,6 +38,7 @@ use zbus::{Connection, interface};
 
 mod model;
 mod pipewire;
+mod socket;
 
 pub use model::Activity;
 
@@ -47,9 +50,12 @@ pub const BUS_NAME: &str = "org.gnoblin.Privacy";
 /// The object path the interface is served on.
 pub const PATH: &str = "/org/gnoblin/Privacy";
 
-/// How long the PipeWire thread waits before it reconnects after a failure. Short enough
-/// that a restarted PipeWire is noticed quickly, long enough not to spin while it is down.
+/// How long the PipeWire thread waits before it retries a connection that failed while the socket exists, and the first step of
+/// its backoff. Short enough that a restarted PipeWire is noticed quickly.
 pub const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+
+/// The longest the PipeWire thread waits between attempts when a socket exists but nothing answers on it.
+pub const RECONNECT_CEILING: Duration = Duration::from_secs(60);
 
 struct SharedActivity {
     connection: Connection,
