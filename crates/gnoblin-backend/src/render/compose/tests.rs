@@ -1069,22 +1069,29 @@ fn a_commit_damages_only_what_the_client_drew_in_its_window() {
     let source = SurfaceSource::Snapshot(picture());
     let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
     bag.add([buffer_rect(0, 0, 40, 50)]);
-    composer.commit_window(window, content(), source.clone(), &bag.snapshot());
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), false);
     assert!(
         damage_of(&mut composer, output).is_some(),
         "the window's first commit is drawn"
     );
     // The client draws a 4 by 4 square into the buffer it already showed.
     bag.add([buffer_rect(10, 12, 4, 4)]);
-    composer.commit_window(window, content(), source.clone(), &bag.snapshot());
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), false);
     assert_eq!(
         damage_of(&mut composer, output),
         Some(vec![Rect::new(29, 41, 6, 6)]),
         "the square and the pixel around it a filtered buffer is seen in, where the window shows it"
     );
     // The same commit again changed nothing.
-    composer.commit_window(window, content(), source.clone(), &bag.snapshot());
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), false);
     assert_eq!(damage_of(&mut composer, output), None);
+    // Unless it asks for a frame callback: the frame that answers it is drawn, so the window is damaged.
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), true);
+    let rects = damage_of(&mut composer, output).expect("a commit that asks for a frame is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(20, 30, 40, 50).is_inside(*rect)),
+        "{rects:?}"
+    );
     // A blur on the window reads around what changed: the commit damages the whole window.
     let node = composer.window_node(window).expect("the window's node");
     let mut blur = Effects::new();
@@ -1096,7 +1103,7 @@ fn a_commit_damages_only_what_the_client_drew_in_its_window() {
     composer.with_scene(|scene| scene.set_effects(node, blur).expect("the window's effects"));
     damage_of(&mut composer, output);
     bag.add([buffer_rect(10, 12, 4, 4)]);
-    composer.commit_window(window, content(), source, &bag.snapshot());
+    composer.commit_window(window, content(), source, &bag.snapshot(), false);
     let rects = damage_of(&mut composer, output).expect("the blurred window is drawn");
     assert!(
         rects.iter().any(|rect| Rect::new(20, 30, 40, 50).is_inside(*rect)),
@@ -1112,13 +1119,19 @@ fn a_commit_of_new_content_or_unknown_damage_damages_the_whole_window() {
     let source = SurfaceSource::Snapshot(picture());
     let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
     bag.add([buffer_rect(0, 0, 40, 50)]);
-    composer.commit_window(window, content(), source, &bag.snapshot());
+    composer.commit_window(window, content(), source, &bag.snapshot(), false);
     damage_of(&mut composer, output);
     let whole = |rects: Option<Vec<Rect>>| {
         rects.is_some_and(|rects| rects.iter().any(|rect| Rect::new(20, 30, 40, 50).is_inside(*rect)))
     };
     // A new buffer with no damage recorded: what changed is not known.
-    composer.commit_window(window, content(), SurfaceSource::Snapshot(picture()), &bag.snapshot());
+    composer.commit_window(
+        window,
+        content(),
+        SurfaceSource::Snapshot(picture()),
+        &bag.snapshot(),
+        false,
+    );
     assert!(whole(damage_of(&mut composer, output)), "a new buffer with no damage");
     // The same size cropped elsewhere: every pixel shown is another.
     let moved = Content {
@@ -1126,7 +1139,13 @@ fn a_commit_of_new_content_or_unknown_damage_damages_the_whole_window() {
         ..content()
     };
     bag.add([buffer_rect(0, 0, 1, 1)]);
-    composer.commit_window(window, moved, SurfaceSource::Snapshot(picture()), &bag.snapshot());
+    composer.commit_window(
+        window,
+        moved,
+        SurfaceSource::Snapshot(picture()),
+        &bag.snapshot(),
+        false,
+    );
     assert!(whole(damage_of(&mut composer, output)), "a new crop");
 }
 
@@ -5452,10 +5471,10 @@ fn a_layer_surfaces_layer_has_a_key_that_follows_its_commits() {
     let source = SurfaceSource::Snapshot(picture());
     let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
     bag.add([buffer_rect(0, 0, 40, 50)]);
-    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))));
+    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))), false);
     let first = keys_of(&mut composer, output)[0].clone().expect("a key");
     bag.add([buffer_rect(1, 1, 3, 3)]);
-    composer.set_layer_content(node, Some((content(), source, Some(bag.snapshot()))));
+    composer.set_layer_content(node, Some((content(), source, Some(bag.snapshot()))), false);
     let second = keys_of(&mut composer, output)[0].clone().expect("a key");
     assert_eq!((second.surface, second.commit), (first.surface, first.commit + 1));
     assert_eq!(second.damage.as_deref(), Some(&[Rect::new(1, 1, 3, 3)][..]));
@@ -5478,16 +5497,16 @@ fn a_layer_surfaces_commit_damages_only_what_its_client_drew() {
     let source = SurfaceSource::Snapshot(picture());
     let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
     bag.add([buffer_rect(0, 0, 40, 50)]);
-    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))));
+    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))), false);
     assert!(
         damage_of(&mut composer, output).is_some(),
         "the surface's first commit is drawn"
     );
     bag.add([buffer_rect(20, 5, 2, 2)]);
-    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))));
+    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))), false);
     assert_eq!(damage_of(&mut composer, output), Some(vec![Rect::new(119, 4, 4, 4)]));
     // A commit whose damage is not known damages the whole surface.
-    composer.set_layer_content(node, Some((content(), source, None)));
+    composer.set_layer_content(node, Some((content(), source, None)), false);
     let rects = damage_of(&mut composer, output).expect("the surface is drawn again");
     assert!(
         rects.iter().any(|rect| Rect::new(100, 0, 40, 50).is_inside(*rect)),

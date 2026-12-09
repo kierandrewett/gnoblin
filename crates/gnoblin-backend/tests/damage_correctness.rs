@@ -220,6 +220,7 @@ impl Rig {
             content(area.size()),
             SurfaceSource::Snapshot(Arc::clone(&picture)),
             &damage.snapshot(),
+            false,
         );
         self.drawn.insert(window, Drawn { picture, damage });
         self.windows.push((window, area));
@@ -256,7 +257,7 @@ impl Rig {
         let snapshot = drawn.damage.snapshot();
         self.note(format!("draw {part:?} of {window:?}"));
         self.composer
-            .commit_window(window, content(area.size()), source, &snapshot);
+            .commit_window(window, content(area.size()), source, &snapshot, false);
     }
 
     /// Moves a window, and with `resize` gives it a new size too, as a client that follows its configure does.

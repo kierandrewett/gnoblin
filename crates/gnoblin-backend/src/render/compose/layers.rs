@@ -209,8 +209,15 @@ impl Composer {
     ///
     /// The damage is Smithay's record of the surface's commits, which becomes the rectangles of the key the surface's layer
     /// carries ([`gnoblin_render_frame::frame::ContentKey`]). `None` says the change is not known, and the layer is drawn
-    /// whole. Giving the same snapshot again with the same buffer is not a commit of new pixels, and damages nothing.
-    pub fn set_layer_content(&mut self, node: NodeId, content: Option<(Content, SurfaceSource, Option<BufferDamage>)>) {
+    /// whole. Giving the same snapshot again with the same buffer is not a commit of new pixels, and damages nothing, unless
+    /// the commit asks for a frame callback (`wants_frame`): then the surface's rectangle is damaged so the frame that
+    /// answers the callback is drawn ([`Composer::commit_window`]).
+    pub fn set_layer_content(
+        &mut self,
+        node: NodeId,
+        content: Option<(Content, SurfaceSource, Option<BufferDamage>)>,
+        wants_frame: bool,
+    ) {
         let Some(layer) = self.layer_nodes.get_mut(&node) else {
             return;
         };
@@ -231,7 +238,16 @@ impl Composer {
             }
             None => (None, None),
         };
-        let partial = kept && (!changed || parts.is_some_and(|parts| self.scene.damage_part(node, &parts)));
+        let partial = kept
+            && match parts.filter(|_| changed) {
+                Some(parts) if parts.iter().any(|part| part.width > 0.0 && part.height > 0.0) => {
+                    self.scene.damage_part(node, &parts)
+                }
+                // The commit changed no pixel the surface shows.
+                Some(_) => !wants_frame,
+                // What changed is not known, or nothing did.
+                None => !changed && !wants_frame,
+            };
         if !partial {
             let _ = self.scene.set_draw_extent(node, extent);
         }

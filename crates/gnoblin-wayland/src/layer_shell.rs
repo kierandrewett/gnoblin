@@ -257,7 +257,11 @@ impl State {
                     let source = crate::glue::wp_color_representation_v1::source_of(surface.wl_surface(), buffer);
                     (content, source, Some(damage))
                 });
-                self.composer.set_layer_content(node, content);
+                let wants_frame = Self::frame_callbacks_pending(surface.wl_surface());
+                self.composer.set_layer_content(node, content, wants_frame);
+                if wants_frame && !self.composer.damage_pending() {
+                    self.callbacks_due = true;
+                }
             }
         }
         self.layer_output_follows(index, mapped);

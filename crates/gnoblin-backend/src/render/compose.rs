@@ -1004,6 +1004,13 @@ impl Composer {
         true
     }
 
+    /// Whether some output has damage waiting for its next frame ([`Scene::damage_pending`]). A commit that asks for a
+    /// frame callback and leaves none (what it changed lies off every output) has its callback answered without a frame.
+    #[must_use]
+    pub fn damage_pending(&self) -> bool {
+        self.scene.damage_pending()
+    }
+
     /// Damages an output in full, so its next frame repaints every pixel.
     ///
     /// A caller that drew something the scene does not know about — a session lock
@@ -2750,8 +2757,18 @@ impl Composer {
     /// content, one whose damage is not known (a first commit, a new buffer with no damage recorded, damage Smithay no
     /// longer holds) and one to a window drawn through a pass that reads around its pixels ([`Scene::damage_part`]) damage
     /// the window's whole rectangle, as [`Composer::set_window_content`] does. A commit of the same buffer with no new
-    /// damage recorded damages nothing.
-    pub fn commit_window(&mut self, window: WindowId, content: Content, source: SurfaceSource, damage: &BufferDamage) {
+    /// damage recorded damages nothing, unless it asks for a frame callback (`wants_frame`): a frame is what answers that
+    /// callback, so such a commit damages the window's whole rectangle. A client that paces itself by the callback alone
+    /// (a fifo barrier, a commit that damages without attaching, a vsync source) would otherwise wait for a frame a still
+    /// screen never draws.
+    pub fn commit_window(
+        &mut self,
+        window: WindowId,
+        content: Content,
+        source: SurfaceSource,
+        damage: &BufferDamage,
+        wants_frame: bool,
+    ) {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
@@ -2767,7 +2784,15 @@ impl Composer {
         let parts = entry.track.damage().and_then(|rects| buffer_parts(&content, rects, at));
         // A View that draws this window re-reads its pixels from the buffer.
         let _ = self.scene.mark_dirty(node);
-        let whole = changed && !parts.is_some_and(|parts| self.scene.damage_part(node, &parts));
+        let whole = match parts.filter(|_| changed) {
+            Some(parts) if parts.iter().any(|part| part.width > 0.0 && part.height > 0.0) => {
+                !self.scene.damage_part(node, &parts)
+            }
+            // The commit changed no pixel the window shows.
+            Some(_) => wants_frame,
+            // What changed is not known, or nothing did.
+            None => changed || wants_frame,
+        };
         self.sync(window, whole);
     }
 

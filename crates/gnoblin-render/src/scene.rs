@@ -2022,6 +2022,15 @@ impl Scene {
         best.map(|(_, hit)| hit)
     }
 
+    /// Whether some output has damage waiting: [`Scene::take_damage`] would return something. Damage that lies off every
+    /// output is none.
+    #[must_use]
+    pub fn damage_pending(&self) -> bool {
+        self.outputs.iter().any(|(output, rect)| {
+            self.full.contains(output) || self.pending.iter().any(|pending| pending.intersection(*rect).is_some())
+        })
+    }
+
     /// Take the accumulated damage, clipped and merged per output.
     pub fn take_damage(&mut self) -> Damage {
         let mut outputs = Vec::new();
@@ -2421,6 +2430,21 @@ mod tests {
         let output = damage.for_output(OutputId::new(0)).expect("output damage");
         assert!(output.covers(rect(0, 0, 100, 100)));
         assert!(output.covers(rect(500, 400, 100, 100)));
+    }
+
+    #[test]
+    fn damage_off_every_output_is_not_pending() {
+        let mut scene = scene_with_output();
+        scene.take_damage();
+        assert!(!scene.damage_pending(), "nothing changed since the last frame");
+        scene.damage_rect(rect(2000, 0, 10, 10));
+        assert!(!scene.damage_pending(), "damage right of the output");
+        scene.damage_rect(rect(1915, 0, 10, 10));
+        assert!(scene.damage_pending(), "damage that reaches the output");
+        scene.take_damage();
+        assert!(!scene.damage_pending(), "taken");
+        scene.damage_output(OutputId::new(0));
+        assert!(scene.damage_pending(), "the whole output");
     }
 
     #[test]

@@ -2840,7 +2840,14 @@ impl State {
                 // frame can read it.
                 let damage = committed_damage(surface);
                 let source = crate::glue::wp_color_representation_v1::source_of(surface, buffer);
-                self.composer.commit_window(window, content, source, &damage);
+                let wants_frame = Self::frame_callbacks_pending(surface);
+                self.composer
+                    .commit_window(window, content, source, &damage, wants_frame);
+                // What the commit changed may lie off every output: no frame follows it, so its callback is answered at
+                // the end of the iteration, as a popup's is.
+                if wants_frame && !self.composer.damage_pending() {
+                    self.callbacks_due = true;
+                }
                 // The region's rectangles are clipped to the surface just committed, so they go with its content.
                 let region = crate::glue::ext_background_effect_v1::published_blur_region(surface);
                 self.composer.set_window_blur_region(window, region);
@@ -3553,7 +3560,7 @@ impl State {
     }
 
     /// Whether the surface, its subsurfaces or its popups have a frame callback waiting for an answer.
-    fn frame_callbacks_pending(surface: &WlSurface) -> bool {
+    pub(crate) fn frame_callbacks_pending(surface: &WlSurface) -> bool {
         let mut pending = false;
         with_surface_tree_downward(
             surface,
