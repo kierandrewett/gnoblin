@@ -10,7 +10,8 @@
 //! - **Frames.** A GPU renderer copies the frame into a dmabuf allocated on its own render node in a format the devkit
 //!   said it imports ([`AnyRenderer::copy_frame_into_dmabuf`], through [`GbmPresenter`]); the software renderer, a devkit
 //!   that imports none, or a buffer the devkit refused once, send the frame as RGBA bytes in a memory file
-//!   ([`AnyRenderer::capture`]). Each output keeps one buffer of each kind, sized to its frame.
+//!   ([`AnyRenderer::capture`]). Each output keeps one buffer of each kind, sized to its frame; the memory file's size is
+//!   sealed (it can neither shrink nor grow), so the devkit may map it once for every frame it carries.
 //! - **Pacing.** An output has at most one frame on the link: until the devkit answers it shown, [`DevkitLink::awaiting`]
 //!   holds the next one back, and the host keeps the output's damage meanwhile. The session draws at the devkit's rate and
 //!   draws nothing while the devkit shows nothing.
@@ -468,11 +469,18 @@ fn memory_frame(link: &mut LinkOutput, renderer: &mut AnyRenderer) -> Result<(u3
         None => true,
     };
     if fresh {
-        let fd = rustix::fs::memfd_create(c"gnoblin-devkit-frame", rustix::fs::MemfdFlags::CLOEXEC)
-            .map_err(|error| format!("no memory file for a frame: {error}"))?;
+        let fd = rustix::fs::memfd_create(
+            c"gnoblin-devkit-frame",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .map_err(|error| format!("no memory file for a frame: {error}"))?;
         let file = std::fs::File::from(fd);
         file.set_len(length)
             .map_err(|error| format!("the frame's memory file cannot be sized: {error}"))?;
+        // Its size is sealed, so the devkit may map it once and keep the mapping: a file that cannot shrink cannot fault a
+        // reader of a page past its end.
+        rustix::fs::fcntl_add_seals(&file, rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW)
+            .map_err(|error| format!("the frame's memory file cannot be sealed: {error}"))?;
         link.memory = Some((file, length));
     }
     if let Some((file, _)) = &link.memory {
@@ -574,6 +582,33 @@ mod tests {
         assert!(
             link.present(&outputs[0], &mut renderer, SIZE, &[]),
             "the next frame goes once it was shown"
+        );
+    }
+
+    #[test]
+    fn a_memory_frame_comes_in_a_file_whose_size_is_sealed() {
+        // The devkit maps the file once and reads every later frame through that mapping, which is safe only while the
+        // file can neither shrink under it nor be swapped for one of another size.
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        devkit.send(ToSession::Hello { formats: Vec::new() });
+        pump(&mut link, &outputs);
+        let mut renderer = renderer();
+        assert!(link.present(&outputs[0], &mut renderer, SIZE, &[]));
+        let mut buffer = [0u8; MAX_MESSAGE];
+        // The link's own hello comes first and carries no file.
+        let file = loop {
+            let received = devkit_link::receive(&devkit.socket, &mut buffer)
+                .expect("received")
+                .expect("a message");
+            if let Ok(ToDevkit::Frame(_)) = ToDevkit::decode(&buffer[..received.length]) {
+                break received.fd.expect("the frame's memory file");
+            }
+        };
+        let seals = rustix::fs::fcntl_get_seals(&file).expect("its seals");
+        assert!(
+            seals.contains(rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW),
+            "{seals:?}"
         );
     }
 
