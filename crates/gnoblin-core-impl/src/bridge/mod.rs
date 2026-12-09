@@ -249,6 +249,29 @@ fn serve_all() {
     drain_exits();
 }
 
+/// How long until the first moment the bridge has to act with nothing sent to it: a program told to stop that is killed when its grace
+/// runs out, an export call that ran out of time, and a program whose socket closed that counts as gone once [`CLOSED_GRACE`] has passed.
+/// `None` when there is none. What a program sends, and the end of its process, post the bridge's job ([`wake`]) and need no deadline.
+/// The host loop sleeps no longer than this.
+pub(crate) fn next_deadline() -> Option<Duration> {
+    if BRIDGE.with(|bridge| bridge.borrow().is_none()) {
+        return None;
+    }
+    let now = Instant::now();
+    with(|bridge| {
+        let stopping = bridge.stopping.iter().map(|(_, at)| *at);
+        let exports = bridge.exports.values().map(|waiting| waiting.deadline);
+        // A program already counted gone waits for the host loop to retire it, not for a deadline.
+        let closed = bridge
+            .gens
+            .values()
+            .filter(|program| program.gone.borrow().is_none())
+            .filter_map(|program| program.closed.get().map(|at| at + CLOSED_GRACE));
+        stopping.chain(exports).chain(closed).min()
+    })
+    .map(|at| at.saturating_duration_since(now))
+}
+
 /// Each turn of the plugin host's loop: serves what waits, kills what is overdue and answers the export calls that ran out of time.
 pub(crate) fn tick() {
     if BRIDGE.with(|bridge| bridge.borrow().is_none()) {
@@ -798,6 +821,12 @@ impl ProgramPlugin {
         removed
     }
 
+    /// When a program that is starting must have said it is ready, if it has not yet: the host loop wakes then to count it failed.
+    pub(crate) fn next_deadline(&self) -> Option<Instant> {
+        let staged = self.staging.as_ref()?;
+        (staged.ready.borrow().is_none() && staged.gone.borrow().is_none()).then_some(staged.deadline)
+    }
+
     /// What happened since the last call: a generation that took over, a start that failed, a program that ended.
     pub(crate) fn poll(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
@@ -935,4 +964,61 @@ fn retire(program: &Gen) -> usize {
     let removed = registry::finish_retire(program.ctx);
     tell_stopped(waiting);
     removed
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::tests::serial;
+
+    const GRACE: Duration = Duration::from_millis(200);
+
+    /// The host loop sleeps no longer than `next_deadline`, so the bridge acts on time with no turn: the deadline is there while a
+    /// program that was told to stop has its grace, it is zero once the grace is out (the loop must not sleep), and it is gone once
+    /// the tick has acted.
+    #[test]
+    fn a_program_told_to_stop_is_a_deadline_for_the_host_loop_until_the_tick_kills_it() {
+        let _serial = serial();
+        crate::host::reset_session();
+        assert_eq!(next_deadline(), None, "no bridge, no deadline");
+        with(|bridge| bridge.stopping.push((u64::MAX, Instant::now() + GRACE)));
+        let wait = next_deadline().expect("the grace is a deadline");
+        assert!(wait > Duration::ZERO && wait <= GRACE, "{wait:?}");
+        std::thread::sleep(GRACE + Duration::from_millis(50));
+        assert_eq!(next_deadline(), Some(Duration::ZERO), "overdue: the loop must act now");
+        tick();
+        assert_eq!(next_deadline(), None, "the kill was done and the deadline is gone");
+        assert!(with(|bridge| bridge.stopping.is_empty()));
+    }
+
+    /// An export call nobody answers is a deadline too: the tick answers it with the error and the deadline goes.
+    #[test]
+    fn an_export_call_that_is_not_answered_is_a_deadline_and_is_answered_late_by_the_tick() {
+        let _serial = serial();
+        crate::host::reset_session();
+        let (answered, received) = mpsc::channel();
+        with(|bridge| {
+            bridge.exports.insert(
+                1,
+                Waiting {
+                    answer: Box::new(move |outcome| {
+                        let _ = answered.send(outcome);
+                    }),
+                    name: "export".to_owned(),
+                    generation: u64::MAX,
+                    deadline: Instant::now() + GRACE,
+                },
+            );
+        });
+        let wait = next_deadline().expect("the call's deadline");
+        assert!(wait > Duration::ZERO && wait <= GRACE, "{wait:?}");
+        std::thread::sleep(GRACE + Duration::from_millis(50));
+        tick();
+        let outcome = received.try_recv().expect("the tick answered the call");
+        let error = outcome.expect_err("an error");
+        assert!(error.contains("did not answer within"), "{error}");
+        assert_eq!(next_deadline(), None);
+    }
 }

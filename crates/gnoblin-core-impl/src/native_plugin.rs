@@ -48,11 +48,10 @@ use crate::budget::{RestartVerdict, Restarts};
 use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
 use crate::{guard, log};
 
-/// How long a turn of the dispatch loop waits while a program plugin runs: what a program sends and what ends it are looked at between
-/// turns, and nothing wakes the loop for them. With none, the loop has no turn: it sleeps until a timer, a post, a message on the link,
-/// a poke ([`crate::wake::poke`]: a stop, a request to reload, a read of the configuration, a call of an export) or the next restart
-/// that is due.
-const PROGRAM_TURN: Duration = Duration::from_millis(100);
+/// How long the loop sleeps when the kernel gave it no wake set (the process is out of descriptors): it looks again this often. With
+/// the set the loop has no turn: it sleeps until a timer, a post, a message on the link, a poke ([`crate::wake::poke`]: a stop, a
+/// request to reload, a read of the configuration, a call of an export) or the next deadline ([`HostThread::next_wake`]).
+const NO_WAKE_SET_TURN: Duration = Duration::from_millis(100);
 
 /// The longest sleep when nothing at all is due. Every wake that can matter is a signal; this only keeps the timeout finite.
 const IDLE_CAP: Duration = Duration::from_secs(24 * 60 * 60);
@@ -807,15 +806,22 @@ impl HostThread {
         changed
     }
 
-    /// How long the host loop may sleep: until the next restart that is due, and no longer than [`PROGRAM_TURN`] while a program plugin
-    /// runs. `None` when nothing is due.
+    /// How long the host loop may sleep: until the first of the next restart that is due and what the programs need by a time. A program's
+    /// messages and the end of its process post the bridge's job and wake the loop themselves; the times are the grace of a program
+    /// told to stop, an export call's deadline, the end of the quiet after a socket closed, and the time a program has to say it is
+    /// ready. `None` when nothing is due.
     fn next_wake(&self) -> Option<Duration> {
-        let programs = self
+        let now = Instant::now();
+        let ready = self
             .slots
             .iter()
-            .any(|slot| slot.program.is_some())
-            .then_some(PROGRAM_TURN);
-        [self.restarts.next_due(), programs].into_iter().flatten().min()
+            .filter_map(|slot| slot.program.as_ref()?.next_deadline())
+            .min()
+            .map(|at| at.saturating_duration_since(now));
+        [self.restarts.next_due(), crate::bridge::next_deadline(), ready]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Hears what each program plugin did since the last turn: a generation that took over, a start or a reload that failed, a
@@ -1190,7 +1196,7 @@ fn turn_until_done(
                             set.sleep(wait);
                         }
                     }
-                    Err(_) => std::thread::sleep(wait.min(PROGRAM_TURN)),
+                    Err(_) => std::thread::sleep(wait.min(NO_WAKE_SET_TURN)),
                 }
             }
         }

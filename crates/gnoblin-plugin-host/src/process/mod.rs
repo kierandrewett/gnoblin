@@ -31,7 +31,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -53,7 +54,8 @@ const MAX_TIMEOUT_MS: f64 = 86_400_000.0;
 const MAX_RUNNING: usize = 64;
 /// How long a timed-out process has after SIGTERM before SIGKILL.
 const KILL_GRACE: Duration = Duration::from_secs(2);
-/// How often a waiter polls its child.
+/// How often a waiter looks at its child when the kernel gave it no process descriptor (`pidfd_open`): with one it sleeps until the
+/// child ends or a timeout or a kill falls due, and wakes for nothing else.
 const POLL: Duration = Duration::from_millis(5);
 /// The read buffer for a captured stream.
 const READ_CHUNK: usize = 8 * 1024;
@@ -347,12 +349,27 @@ fn signal_group(pid: u32, signal: Signal) {
     }
 }
 
+/// Sleeps until the process of `pidfd` ends (the descriptor turns readable), or `wait` has passed when there is a limit.
+fn pause(pidfd: &std::os::fd::OwnedFd, wait: Option<Duration>) {
+    let mut fds = [PollFd::new(pidfd, PollFlags::IN)];
+    let timeout = wait.map(|wait| Timespec {
+        tv_sec: i64::try_from(wait.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: i64::from(wait.subsec_nanos()),
+    });
+    // An interrupted call is looked at again by the caller's loop.
+    let _ = poll(&mut fds, timeout.as_ref());
+}
+
 /// Owns `child` until it ends: enforces the timeout, then reports how it ended.
 fn wait_for(mut child: Child, reaped: &Mutex<bool>, timeout: Option<Duration>, readers: PipeReaders) -> ProcessExit {
     let started = Instant::now();
     let pid = child.id();
     let mut timed_out = false;
     let mut kill_at: Option<Instant> = None;
+    let pidfd = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok());
     let status = loop {
         {
             let Ok(mut done) = reaped.lock() else {
@@ -380,7 +397,17 @@ fn wait_for(mut child: Child, reaped: &Mutex<bool>, timeout: Option<Duration>, r
             signal_group(pid, Signal::KILL);
             kill_at = None;
         }
-        std::thread::sleep(POLL);
+        match &pidfd {
+            Some(pidfd) => {
+                let limit = (!timed_out)
+                    .then_some(timeout)
+                    .flatten()
+                    .map(|limit| (started + limit).saturating_duration_since(now));
+                let kill = kill_at.map(|at| at.saturating_duration_since(now));
+                pause(pidfd, [limit, kill].into_iter().flatten().min());
+            }
+            None => std::thread::sleep(POLL),
+        }
     };
     let (stdout, stdout_truncated) = readers.stdout.map_or((None, false), |reader| {
         let (bytes, truncated) = reader.join().unwrap_or_default();
