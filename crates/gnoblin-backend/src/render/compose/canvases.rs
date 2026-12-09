@@ -4,6 +4,7 @@
 //! A move out of `compose.rs`: these are methods of [`Composer`] and read its fields.
 
 use super::*;
+use gnoblin_render::PixelsUpdate;
 
 /// A `buffer` node's picture, and the image, or `None` when it holds none.
 ///
@@ -80,15 +81,23 @@ impl Composer {
     }
 
     /// The image of a `buffer`'s pixels, or `None` when it holds none. The tree checked the picture when it was written.
-    pub(super) fn buffer_image(&self, buffer: NodeId) -> Option<Arc<Image>> {
-        let bytes = self.scene.pixels(buffer)?;
-        let picture = gnoblin_render::pixels::decode(bytes).ok()?;
-        Image::new(
-            Size::new(picture.width, picture.height),
-            picture.width as usize * 4,
-            picture.rows.to_vec(),
-        )
-        .map(Arc::new)
+    ///
+    /// The picture is taken out of the scene, so the composer's image is the only copy of the rows: the renderers draw
+    /// from it, and it is what a GPU reset, a renderer switch or a new output uploads again. A write that carried no
+    /// picture (the revision moved for another bytes value) keeps the image it has.
+    pub(super) fn buffer_image(&mut self, buffer: NodeId) -> Option<Arc<Image>> {
+        match self.scene.take_pixels(buffer) {
+            PixelsUpdate::Unchanged => self.canvases.get(&buffer).and_then(|picture| picture.image.clone()),
+            PixelsUpdate::Cleared => None,
+            PixelsUpdate::Picture(mut bytes) => {
+                let picture = gnoblin_render::pixels::decode(&bytes).ok()?;
+                let (width, height) = (picture.width, picture.height);
+                let rows_at = bytes.len() - picture.rows.len();
+                // The header and the damage come off the front: the rows move up in the buffer they arrived in.
+                bytes.drain(..rows_at);
+                Image::new(Size::new(width, height), width as usize * 4, bytes).map(Arc::new)
+            }
+        }
     }
 
     /// Every `buffer` node in the scene.
