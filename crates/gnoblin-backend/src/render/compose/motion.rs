@@ -118,6 +118,13 @@ impl Composer {
         self.plugin_tracks.len()
     }
 
+    /// Whether an animation is running, a window tween or a plugin's timed `set`. It moves only when the loop turns
+    /// ([`Composer::advance_motion_from_turn`]), so the loop keeps turning while this is `true`.
+    #[must_use]
+    pub fn motion_active(&self) -> bool {
+        self.motion.active() > 0
+    }
+
     /// Ends the track the plugin's timed `set` started on `node`'s `property`, leaving the value where it is.
     pub(super) fn end_plugin_track(&mut self, node: NodeId, property: VisualProperty) {
         if let Some(track) = self.plugin_tracks.remove(&(node, property)) {

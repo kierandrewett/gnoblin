@@ -149,6 +149,7 @@ pub use present_dmabuf::{DmabufPresenter, GbmPresenter, PresentRefusal};
 pub use surface::NestedTarget;
 
 use crate::gpu::DmabufHub;
+use crate::loop_wake::{LoopWake, Queued};
 use crate::render::renderer::{GpuShare, RendererKind};
 use crate::{Backend, BackendError, BackendEvent, Host, InputSource, Output, Present, Target};
 use gnoblin_config::RendererChoice;
@@ -498,6 +499,8 @@ pub struct Nested {
     render_refused: Option<RenderError>,
     /// What a [`NestedHandle`] queued, applied by the next dispatch.
     requests: Arc<Mutex<HandleRequests>>,
+    /// What wakes the session's loop for a request a [`NestedHandle`] queued, once the backend is registered in it.
+    wake: Arc<LoopWake>,
     /// The identity the next output a handle connects gets. A counter, so an output that was closed is never named again.
     next_output: u64,
     /// The title every toplevel's connector is appended to.
@@ -696,6 +699,7 @@ impl Nested {
             share: GpuShare::default(),
             render_refused: None,
             requests: Arc::new(Mutex::new(HandleRequests::default())),
+            wake: Arc::new(LoopWake::default()),
             next_output: count as u64,
             title: config.title.clone(),
             presenter: config.dmabuf.then(|| {
@@ -760,6 +764,7 @@ impl Nested {
     pub fn handle(&self) -> NestedHandle {
         NestedHandle {
             requests: Arc::clone(&self.requests),
+            wake: Arc::clone(&self.wake),
         }
     }
 
@@ -1374,6 +1379,8 @@ struct HandleRequests {
 #[derive(Clone, Debug)]
 pub struct NestedHandle {
     requests: Arc<Mutex<HandleRequests>>,
+    /// What wakes the loop the backend is registered in, once it is.
+    wake: Arc<LoopWake>,
 }
 
 impl NestedHandle {
@@ -1388,8 +1395,9 @@ impl NestedHandle {
         self.requests().disconnect.push(output);
     }
 
-    fn requests(&self) -> std::sync::MutexGuard<'_, HandleRequests> {
-        self.requests.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The request queue, locked for writing; the loop is woken when the guard is dropped.
+    fn requests(&self) -> Queued<'_, HandleRequests> {
+        Queued::new(self.requests.lock().unwrap_or_else(PoisonError::into_inner), &self.wake)
     }
 }
 
@@ -1511,6 +1519,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
     }
 
     fn register(&mut self, loop_handle: &LoopHandle<'static, S>) -> io::Result<()> {
+        // A handle's request wakes the loop through a ping of its own; the parent's connection and the pacing timer
+        // have descriptors.
+        self.wake.attach(loop_handle)?;
         // The source owns a duplicate of the socket's descriptor and nothing else: the
         // connection stays in the backend, so the loop only says "something arrived" and
         // the next dispatch reads it. That is what keeps this backend free of interior
@@ -1799,6 +1810,16 @@ impl<S: Host + 'static> Backend<S> for Nested {
         }
         self.deliver_selections(host);
         std::mem::take(&mut self.pending)
+    }
+
+    fn next_wake(&self) -> Option<std::time::Duration> {
+        // A lost renderer is rebuilt when its paced wait is over, and nothing else wakes the loop for that.
+        let now = Instant::now();
+        self.targets
+            .iter()
+            .flatten()
+            .filter_map(|target| target.recovery.retry_in(now))
+            .min()
     }
 }
 

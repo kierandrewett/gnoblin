@@ -1,7 +1,7 @@
 //! The frame hook: one iteration of the compositor's loop.
 //!
 //! The loop that [`Server::run`](crate::Server::run) drives wakes for a client, a
-//! backend event, a control command or the loop's timeout. Every wake ends here, and
+//! backend event, a control command or the time that something is due (`wake.rs`). Every wake ends here, and
 //! here is where the frame path runs: the host takes
 //! the scene's damage once, each output asks for its frame, and an output with no
 //! damage draws nothing.
@@ -57,8 +57,8 @@ const MAX_PENDING_SHOTS: usize = 8;
 
 /// How long a screenshot waits for the loop to take it.
 ///
-/// It is generous because the loop's own timeout is 100 ms and a screenshot request
-/// is answered at the end of the next iteration; it is finite because a session that
+/// It is generous because a screenshot request is answered at the end of the next
+/// iteration, which the request's ping starts at once; it is finite because a session that
 /// has stopped must not leave a caller blocked for ever.
 pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 
