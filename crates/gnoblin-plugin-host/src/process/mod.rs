@@ -31,7 +31,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -53,7 +54,8 @@ const MAX_TIMEOUT_MS: f64 = 86_400_000.0;
 const MAX_RUNNING: usize = 64;
 /// How long a timed-out process has after SIGTERM before SIGKILL.
 const KILL_GRACE: Duration = Duration::from_secs(2);
-/// How often a waiter polls its child.
+/// How often a waiter looks at its child when the kernel gave it no process descriptor (`pidfd_open`): with one it sleeps until the
+/// child ends or a timeout or a kill falls due, and wakes for nothing else.
 const POLL: Duration = Duration::from_millis(5);
 /// The read buffer for a captured stream.
 const READ_CHUNK: usize = 8 * 1024;
@@ -257,6 +259,8 @@ pub struct Processes {
     stage: Option<SpawnStage>,
     /// What a waiter calls once it has reported an end, from its own thread: wakes a host that sleeps between drains.
     wake: fn(),
+    /// Whether a waiter sleeps on a process descriptor. Off only in a test that wants the polling a kernel without one gets.
+    pidfd: bool,
 }
 
 impl Default for Processes {
@@ -347,8 +351,32 @@ fn signal_group(pid: u32, signal: Signal) {
     }
 }
 
+/// Sleeps until the process of `pidfd` ends (the descriptor turns readable), or `wait` has passed when there is a limit.
+fn pause(pidfd: &std::os::fd::OwnedFd, wait: Option<Duration>) {
+    let mut fds = [PollFd::new(pidfd, PollFlags::IN)];
+    let timeout = wait.map(|wait| Timespec {
+        tv_sec: i64::try_from(wait.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: i64::from(wait.subsec_nanos()),
+    });
+    // An interrupted call is looked at again by the caller's loop.
+    let _ = poll(&mut fds, timeout.as_ref());
+}
+
+/// A descriptor that turns readable when the process `pid` ends, or `None` when the kernel refuses one.
+fn open_pidfd(pid: u32) -> Option<std::os::fd::OwnedFd> {
+    i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok())
+}
 /// Owns `child` until it ends: enforces the timeout, then reports how it ended.
-fn wait_for(mut child: Child, reaped: &Mutex<bool>, timeout: Option<Duration>, readers: PipeReaders) -> ProcessExit {
+fn wait_for(
+    mut child: Child,
+    reaped: &Mutex<bool>,
+    timeout: Option<Duration>,
+    readers: PipeReaders,
+    pidfd: Option<std::os::fd::OwnedFd>,
+) -> ProcessExit {
     let started = Instant::now();
     let pid = child.id();
     let mut timed_out = false;
@@ -380,7 +408,17 @@ fn wait_for(mut child: Child, reaped: &Mutex<bool>, timeout: Option<Duration>, r
             signal_group(pid, Signal::KILL);
             kill_at = None;
         }
-        std::thread::sleep(POLL);
+        match &pidfd {
+            Some(pidfd) => {
+                let limit = (!timed_out)
+                    .then_some(timeout)
+                    .flatten()
+                    .map(|limit| (started + limit).saturating_duration_since(now));
+                let kill = kill_at.map(|at| at.saturating_duration_since(now));
+                pause(pidfd, [limit, kill].into_iter().flatten().min());
+            }
+            None => std::thread::sleep(POLL),
+        }
     };
     let (stdout, stdout_truncated) = readers.stdout.map_or((None, false), |reader| {
         let (bytes, truncated) = reader.join().unwrap_or_default();
@@ -421,7 +459,17 @@ impl Processes {
             owner: 0,
             stage: None,
             wake,
+            pidfd: true,
         }
+    }
+
+    /// Processes whose waiters look at their child every [`POLL`] instead of sleeping on a process descriptor: what a kernel that
+    /// refuses `pidfd_open` gets.
+    #[cfg(test)]
+    fn polling() -> Self {
+        let mut processes = Self::default();
+        processes.pidfd = false;
+        processes
     }
 
     /// How many processes are running.
@@ -595,11 +643,12 @@ impl Processes {
         let waiter_reaped = Arc::clone(&reaped);
         let sender = self.sender.clone();
         let wake = self.wake;
+        let pidfd = self.pidfd.then(|| open_pidfd(pid)).flatten();
         let timeout = options.timeout.map(|ms| Duration::from_secs_f64(ms / 1000.0));
         std::thread::Builder::new()
             .name(format!("process-{id}"))
             .spawn(move || {
-                let exit = wait_for(child, &waiter_reaped, timeout, readers);
+                let exit = wait_for(child, &waiter_reaped, timeout, readers, pidfd);
                 gnoblin_client::children::ended(pid);
                 // The plugin may be gone: nobody is left to tell.
                 if sender.send((id, exit)).is_ok() {
