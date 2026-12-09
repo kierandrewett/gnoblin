@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gnoblin_core_abi::{self as abi, GnoblinEvent, GnoblinProcessExit, GnoblinStr};
+use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinEvent, GnoblinProcessExit, GnoblinStr};
 use gnoblin_testkit::compositor::FakeCompositor;
 use gnoblin_tree_client::tree_mirror::{EventFields, LinkError, TreeEvent, TreeIncoming, TreeLink, TreeTx};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
@@ -431,4 +431,75 @@ fn a_link_the_compositor_closes_ends_the_sleep_at_once_and_leaves_the_wake_set()
     // The closed link is readable for good: out of the set, it wakes neither the core's sleep nor a plugin's poll.
     let set = wake::get().expect("the wake set").duplicate().expect("a duplicate");
     assert!(!readable(&set, Duration::from_millis(50)), "the set is quiet");
+}
+
+/// Dispatches on `ctx` with a long timeout, as the plugin host's loop does with nothing due, while another thread runs `wake_it` after
+/// 50 ms. Returns how long after that the dispatch returned, and what it returned.
+fn returned_after(ctx: GnoblinCtx, wake_it: impl FnOnce() + Send + 'static) -> (Duration, i32) {
+    wake::host_loop(true);
+    let woken = Arc::new(Mutex::new(None::<Instant>));
+    let seen = Arc::clone(&woken);
+    let waker = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        wake_it();
+    });
+    // SAFETY: `dispatch` is a function of the core's table.
+    let n = unsafe { (api().dispatch)(ctx, 10_000) };
+    let returned = Instant::now();
+    waker.join().expect("the waker");
+    wake::take_poke();
+    wake::host_loop(false);
+    let at = woken
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .expect("the waker ran");
+    (returned.saturating_duration_since(at), n)
+}
+
+#[test]
+fn a_poke_ends_a_sleeping_dispatch_at_once_whatever_the_link_is() {
+    let _serial = serial();
+    for (what, descriptor) in [
+        ("a link with a descriptor", Some(true)),
+        ("a link with none", Some(false)),
+        ("no link", None),
+    ] {
+        let generation = match descriptor {
+            Some(descriptor) => rig(descriptor).generation,
+            None => {
+                host::reset_session();
+                Gen::active()
+            }
+        };
+        let (late, n) = returned_after(generation.ctx, wake::poke);
+        assert_eq!(n, 0, "{what}: nothing ran");
+        assert!(late < AT_ONCE, "{what}: the poke ended the sleep {late:?} late");
+    }
+}
+
+#[test]
+fn a_request_to_reload_wakes_a_sleeping_host_and_waits_for_no_turn() {
+    let _serial = serial();
+    let rig = rig(true);
+    let (late, n) = returned_after(rig.generation.ctx, || {
+        host::plugin_controller(4242).request(host::ReloadTrigger::Plugin);
+    });
+    assert_eq!(n, 0, "nothing ran");
+    assert!(
+        late < AT_ONCE,
+        "the request was seen {late:?} after it was made; a turn of 100 ms would take up to that long"
+    );
+    assert!(
+        host::plugin_controller(4242).take_request().is_some(),
+        "the request is waiting"
+    );
+}
+
+#[test]
+fn a_poke_made_while_no_host_loop_runs_leaves_no_trace() {
+    let _serial = serial();
+    wake::host_loop(false);
+    wake::poke();
+    assert!(!wake::poked(), "a stale poke would cut every later sleep short");
 }

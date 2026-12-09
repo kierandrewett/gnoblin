@@ -1322,4 +1322,23 @@ mod tests {
         assert_eq!(request(&controller, QUIET), None, "a skipped directory is not watched");
         let _ = fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn a_host_with_library_plugins_and_nothing_due_has_no_turn() {
+        let mut plugins = HostThread::new();
+        assert_eq!(
+            plugins.next_wake(),
+            None,
+            "nothing is due: the loop sleeps until something wakes it"
+        );
+        // A plugin the budget degraded loads again after its back-off, and that is the one thing the loop must wake for by itself.
+        let _ = plugins.restarts.degraded(5);
+        let wait = plugins.next_wake().expect("a restart is due");
+        assert!(
+            wait <= Duration::from_secs(1) && wait > Duration::from_millis(500),
+            "{wait:?}"
+        );
+        plugins.restarts.cancel(5);
+        assert_eq!(plugins.next_wake(), None);
+    }
 }
