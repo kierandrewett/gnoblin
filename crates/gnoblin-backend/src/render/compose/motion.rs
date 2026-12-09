@@ -63,6 +63,7 @@ impl Composer {
             .advance_capping_new(&mut self.scene, elapsed_ms, first_step_ms);
         self.reap_motion_ends();
         self.expire_lingering();
+        self.expire_placing();
     }
 
     /// Forgets the tracks the player ended, finishing a closing window's fade and noting the end of each plugin write.

@@ -899,6 +899,82 @@ fn a_write_to_a_key_that_is_not_a_state_or_a_size_is_not_an_answer() {
 }
 
 #[test]
+fn the_hosts_word_that_a_window_is_placed_is_kept_once_for_the_compositor_and_after_its_writes() {
+    let mut frame = new_frame();
+    let (window, plain) = (NodeId::new(0x300), NodeId::new(0x301));
+    let mut scene = scene_with_window(window, plain);
+    let replies = Replies::default();
+    submit(
+        &frame,
+        0,
+        TreeTransaction::new(vec![
+            set(window, "x", TreeValue::Double(30.0)),
+            TreeOp::Placed { node: window },
+            TreeOp::Placed { node: window },
+        ]),
+        &replies,
+    );
+    frame.drain(&mut scene, clock(Duration::ZERO));
+
+    assert!(replies.lock().unwrap()[0].1.is_ok(), "the write and the word apply");
+    assert_eq!(frame.take_placed(), [window], "the window is named once");
+    assert!(frame.take_placed().is_empty(), "taking drains the words");
+    assert_eq!(
+        scene.transform(window).map(|t| t.base.offset.x),
+        Some(30.0),
+        "the write before it landed"
+    );
+}
+
+#[test]
+fn a_refused_transaction_places_no_window() {
+    let mut frame = new_frame();
+    let (window, plain) = (NodeId::new(0x300), NodeId::new(0x301));
+    let mut scene = scene_with_window(window, plain);
+    let replies = Replies::default();
+    submit(
+        &frame,
+        0,
+        TreeTransaction::new(vec![
+            TreeOp::Placed { node: window },
+            set(window, "no-such-key", TreeValue::Double(1.0)),
+        ]),
+        &replies,
+    );
+    frame.drain(&mut scene, clock(Duration::ZERO));
+
+    assert!(
+        replies.lock().unwrap()[0].1.is_err(),
+        "the write is refused, and the transaction with it"
+    );
+    assert!(frame.take_placed().is_empty(), "so the word is not heard");
+}
+
+#[test]
+fn a_placed_op_changes_no_node_so_it_advances_no_serial() {
+    let mut frame = new_frame();
+    let (window, plain) = (NodeId::new(0x300), NodeId::new(0x301));
+    let mut scene = scene_with_window(window, plain);
+    let replies = Replies::default();
+    let before = frame.serial();
+    submit(
+        &frame,
+        before,
+        TreeTransaction::new(vec![TreeOp::Placed { node: window }]),
+        &replies,
+    );
+    frame.drain(&mut scene, clock(Duration::ZERO));
+
+    assert!(replies.lock().unwrap()[0].1.is_ok(), "the word applies");
+    assert_eq!(frame.take_placed(), [window]);
+    assert_eq!(
+        frame.serial(),
+        before,
+        "no batch is published for it, so no mirror sees a gap"
+    );
+}
+
+#[test]
 fn a_close_call_on_a_window_is_kept_for_the_compositor() {
     let mut frame = new_frame();
     let (window, plain) = (NodeId::new(0x300), NodeId::new(0x301));

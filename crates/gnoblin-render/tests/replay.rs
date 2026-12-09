@@ -370,6 +370,7 @@ fn op_text(op: &TreeOp) -> String {
         }
         TreeOp::Destroy { node } => format!("destroy {}", node.get()),
         TreeOp::Input { node, seat, input } => format!("input {} {} {input:?}", node.get(), seat.get()),
+        TreeOp::Placed { node } => format!("placed {}", node.get()),
         TreeOp::TreeCall { node, method, args, .. } => {
             let mut words = vec![format!("call {} {method}", node.get())];
             words.extend(args.iter().map(i64::to_string));

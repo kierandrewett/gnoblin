@@ -834,6 +834,8 @@ pub struct TreeFrame {
     /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the plugin wrote, in the order
     /// the writes applied, for the compositor to answer with a configure.
     window_writes: Vec<NodeId>,
+    /// Window nodes the plugin host said are placed (`placed` ops), in the order they applied, each once.
+    placed: Vec<NodeId>,
     /// Method calls on window nodes (`close`), in op order, for the compositor to run.
     window_calls: Vec<TreeCall>,
     /// `capture` calls on View nodes, in op order, for the compositor to answer. The text is the path to write.
@@ -883,6 +885,7 @@ impl TreeFrame {
             authentications: Vec::new(),
             lock_calls: Vec::new(),
             window_writes: Vec::new(),
+            placed: Vec::new(),
             window_calls: Vec::new(),
             view_captures: Vec::new(),
             output_calls: Vec::new(),
@@ -1062,6 +1065,11 @@ impl TreeFrame {
     /// compositor to turn into configures.
     pub fn take_window_writes(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.window_writes)
+    }
+
+    /// Take the window nodes the plugin host said are placed since the last take, each once.
+    pub fn take_placed(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.placed)
     }
 
     /// Take the method calls made on window nodes since the last take, in op order, for the compositor to run.
@@ -1286,6 +1294,11 @@ impl TreeFrame {
                             && !self.window_writes.contains(node)
                         {
                             self.window_writes.push(*node);
+                        }
+                    }
+                    for node in done.placed.drain(..) {
+                        if !self.placed.contains(&node) {
+                            self.placed.push(node);
                         }
                     }
                     self.window_calls.extend(

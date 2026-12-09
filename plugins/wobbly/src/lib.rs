@@ -12,8 +12,10 @@
 //! }
 //! ```
 //!
-//! A move lags the side of the window away from the pointer. The software renderer draws windows flat and names
-//! `mesh: unsupported-by-renderer` in their `skipped` list. Reduced motion is not wobbled: the plugin writes no mesh.
+//! A drag lags the side of the window away from the pointer. A window moved while no pointer button is held (a window placed as it
+//! opens, a snap, a slide to another workspace) is not flung: it opens, and the springs start from where it stands. The software
+//! renderer draws windows flat and names `mesh: unsupported-by-renderer` in their `skipped` list. Reduced motion is not wobbled: the
+//! plugin writes no mesh.
 //!
 //! To learn from: a frame hook that drives an animation on the plugin thread, and writing a node's `mesh`.
 //!
@@ -23,19 +25,22 @@ mod jelly;
 mod settings;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::hooks::{FrameInfo, FramePhase};
+use gnoblin::hooks::{FrameInfo, FramePhase, InputKind, Verdict};
 use gnoblin::host::{Client as Window, Host, LogLevel, Node, NodeId, Value};
 
 use jelly::{Feel, Jelly};
 
 /// The time a first tick advances when there was none before it: one frame at 60 Hz.
 const FIRST_TICK: f64 = 1.0 / 60.0;
+
+/// The evdev code of the first pointer button (`BTN_LEFT`); the codes after it are the other buttons.
+const BUTTON_BASE: u32 = 0x110;
 
 /// One window the plugin follows.
 struct Tracked {
@@ -63,6 +68,8 @@ struct Shared {
     active: Arc<AtomicBool>,
     /// Whether a tick is posted and has not run yet, so frames of several outputs post one.
     pending: Arc<AtomicBool>,
+    /// The pointer buttons held now, one bit each from `BUTTON_BASE` up: a window moves under a drag only while one is.
+    buttons: Arc<AtomicU32>,
 }
 
 impl Shared {
@@ -119,6 +126,21 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }
     })?;
 
+    // A drag holds a pointer button, which a window placed as it opens does not: the filter only watches, so every event goes on.
+    let watching = shared.buttons.clone();
+    host.input_filter(0, move |event, _| {
+        if event.kind == InputKind::PointerButton
+            && let Some(bit) = event.code.checked_sub(BUTTON_BASE).filter(|bit| *bit < u32::BITS)
+        {
+            if event.state == 1 {
+                watching.fetch_or(1 << bit, Ordering::AcqRel);
+            } else {
+                watching.fetch_and(!(1 << bit), Ordering::AcqRel);
+            }
+        }
+        Verdict::Pass
+    })?;
+
     let stopping = shared.clone();
     host.on_shutdown(move |host| {
         stopping.with(|state| {
@@ -173,8 +195,12 @@ fn changed(host: &Host, shared: &Shared, window: &Window) {
     }
     if dw != 0.0 || dh != 0.0 {
         tracked.jelly.resized(dw, dh);
-    } else {
+    } else if shared.buttons.load(Ordering::Acquire) != 0 {
         tracked.jelly.moved(dx, dy, grab(host, rect));
+    } else {
+        // Nothing drags it: the window stands where it was put.
+        shared.with(|state| state.windows.insert(id, tracked));
+        return;
     }
     kick(host, shared, id, tracked);
 }

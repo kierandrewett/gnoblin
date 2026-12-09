@@ -395,6 +395,17 @@ impl TreeSession {
             .map_err(WriteError::Tx)
     }
 
+    /// Says the window `node` is placed: the plugin host has made every write it will make for the window in reaction to its
+    /// arrival. The compositor holds a new window out of the picture until it hears this, so the op goes in the transaction that
+    /// carries the last of those writes (or the first one after them).
+    ///
+    /// # Errors
+    ///
+    /// The node is not in the tree.
+    pub fn placed(&mut self, node: NodeId) -> Result<(), WriteError> {
+        self.tick.placed(&self.mirror, node).map_err(WriteError::Tx)
+    }
+
     /// Calls `method` on `node`. `args` are the call's integers as the wire carries them and `text` its text (a chord, a
     /// password): the session keeps it as secret text, which never prints and is wiped once the transaction is sent. Returns the
     /// token the answer will come under.

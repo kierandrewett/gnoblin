@@ -104,7 +104,7 @@ fn op_line(op: &TxOp) -> Option<String> {
         }
         TxOp::Insert { node, parent, index } => Some(format!("insert node={node} parent={parent} index={index}")),
         TxOp::Destroy { node } => Some(format!("destroy node={node}")),
-        TxOp::Call { .. } => None,
+        TxOp::Call { .. } | TxOp::Placed { .. } => None,
     }
 }
 

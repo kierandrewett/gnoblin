@@ -442,6 +442,8 @@ pub fn render(
     state.arm_shader_wake();
     // A closed window the plugin keeps goes when its time is up, on the same clock; the loop is woken for that time.
     state.arm_linger_wake();
+    // A window held until the plugin places it appears when the plugin has, or when its wait is over, on the same clock.
+    state.arm_placement_wake();
     // A popup that hangs wholly off every output is drawn nowhere, so its commit damages nothing and no frame
     // follows it; its client is answered all the same, because there is no frame of it to wait for. A window the
     // plugin throttles is answered when its interval has passed, which a still screen draws no frame for.

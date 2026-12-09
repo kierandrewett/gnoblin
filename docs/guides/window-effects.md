@@ -127,6 +127,9 @@ A window's `mesh` bends it: wobbly windows, a page curl, a ripple. The mesh is a
 offset in logical pixels for each corner point of the grid. The window's content, titlebar, popups, shadow and border
 bend with it as one sheet. Write a new mesh each frame to animate it.
 
+The bundled `wobbly` plugin bends a window while a pointer button drags it, and when it resizes or opens. A window moved with
+no pointer button held (a keyboard move, a snap, a slide to another workspace, a window placed as it opens) does not wobble.
+
 This plugin bends the focused window's bottom edge 40 pixels to the right, and straightens it on `Super+B`:
 
 ```rust
