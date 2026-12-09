@@ -87,6 +87,9 @@ pub struct WatchSet {
     known_files: HashSet<PathBuf>,
     /// The paths put in `directories` the same way: a deep glob can go into thousands of directories.
     known_directories: HashSet<PathBuf>,
+    /// The directories in `directories` that [`WatchSet::add_directory`] added only because they lie on the way to one it was asked
+    /// for: [`WatchSet::needs_entries`].
+    on_the_way: HashSet<PathBuf>,
 }
 
 /// How many symlinks a chain is followed through, as the kernel's own limit on a path.
@@ -108,15 +111,30 @@ impl WatchSet {
             })
     }
 
-    /// Watches `path` and every directory above it.
+    /// Whether what happens to the entries of `directory` can change the document: it is where a file is read or will appear,
+    /// where a symlink on the way to one lives, or one a glob reads. The directories above those are in
+    /// [`directories`](Self::directories) too, but a change of what is in them reaches the document only through the directory
+    /// below (its own removal or move), so a watcher can follow them for that alone. `directory` is a path of
+    /// [`directories`](Self::directories) as written there; any other path needs its entries.
+    #[must_use]
+    pub fn needs_entries(&self, directory: &Path) -> bool {
+        !self.on_the_way.contains(directory)
+    }
+
+    /// Watches `path` and every directory above it. `path` is where something is read or will appear; the ones above it are only on
+    /// the way, unless another call asked for them.
     fn add_directory(&mut self, path: &Path) {
-        for directory in path.ancestors() {
+        self.on_the_way.remove(path);
+        for (above, directory) in path.ancestors().enumerate() {
             if directory.as_os_str().is_empty() {
                 break;
             }
             // A directory is only ever added with the directories above it, so the rest of the way up is known already.
             if !self.known_directories.insert(directory.to_path_buf()) {
                 break;
+            }
+            if above > 0 {
+                self.on_the_way.insert(directory.to_path_buf());
             }
             self.directories.push(directory.to_path_buf());
         }
@@ -625,9 +643,12 @@ impl Loader<'_> {
                 return;
             }
         };
-        // Every directory the glob went into is where a file it names can appear next.
+        // Every directory the glob went into below its base is where a file it names can appear next. The directories above the
+        // base are the literal start of the pattern, on the way to it, and were added with it.
         for directory in &expanded.directories {
-            self.watch.add_directory(directory);
+            if directory.starts_with(&base) {
+                self.watch.add_directory(directory);
+            }
         }
         for path in expanded.files {
             self.include_file(&path, span, false, depth, out);

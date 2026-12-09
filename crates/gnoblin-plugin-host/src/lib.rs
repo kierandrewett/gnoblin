@@ -20,6 +20,7 @@
 //!   generation, not the thread), adopted across a reload, ended with a report.
 //! - [`std_library`]: where `libgnoblin-std.so.1` is, and whether a plugin links it, so the loader opens std beside the core before a
 //!   std plugin under a prefix the loader's own path does not reach.
+//! - [`dirwatch`]: the process's one inotify instance and its one thread, `gnoblin-watch`, that every file watcher is a table entry on.
 //! - [`guard`] and [`handle`]: panic containment with the per-thread last-error text, and handle encoding.
 //!
 //! Nothing here names the compositor's tree. `gnoblin-core-impl` consumes the generations, the loader, the lifecycle (through
@@ -27,6 +28,7 @@
 
 gnoblin_log::logger!(pub(crate) log = "plugin-host");
 
+pub mod dirwatch;
 pub mod generation;
 pub mod guard;
 pub mod handle;
