@@ -246,7 +246,12 @@ pub fn plugin_controller(plugin: PluginId) -> ReloadController {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(plugin)
-        .or_default()
+        .or_insert_with(|| {
+            let controller = ReloadController::new();
+            // The host thread sleeps until something wakes it, so a request from a watcher or the compositor says so.
+            controller.set_waker(crate::wake::poke);
+            controller
+        })
         .clone()
 }
 
