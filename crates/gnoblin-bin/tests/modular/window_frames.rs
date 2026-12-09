@@ -6,8 +6,9 @@
 //!   draw its own again; `window-frames false` takes both back.
 //! - The room a titlebar took above a window goes with the plugin: once `window-frames` is off, a window dragged to the top of the
 //!   screen reaches y = 0.
-//! - A bar on the top layer that reserves 40 pixels (a layer-shell client, as waybar is) takes them out of the work area the
-//!   window policy places in: a new, a maximised, a snapped and a dragged window each have their whole titlebar below the bar.
+//! - A bar on the top layer that reserves 40 pixels (a layer-shell client, as waybar is) takes them out of the area the
+//!   `safe-areas` plugin publishes and the window policy places in: a new, a maximised, a snapped and a dragged window each have
+//!   their whole titlebar below the bar.
 
 use std::time::Duration;
 
@@ -145,10 +146,12 @@ fn super_drag(session: &Gnoblin, app: &str, to: impl Fn((u32, u32)) -> (u32, u32
     keys.release_super();
 }
 
-/// A session of every bundled plugin with a [`BAR`] pixel bar on the top layer that reserves its height, and the bar's client, which
-/// keeps it mapped. It returns once the tree holds the bar's exclusive zone.
+/// A session of every bundled plugin, with `safe-areas` on (only that plugin keeps windows off bars), and a [`BAR`] pixel bar on the
+/// top layer that reserves its height, and the bar's client, which keeps it mapped. It returns once the tree holds the bar's
+/// exclusive zone.
 fn barred() -> (Prefix, Gnoblin, Mapper) {
-    let (prefix, mut session) = start("// every bundled plugin is on\n");
+    let (prefix, mut session) =
+        start("// every bundled plugin is on, and windows are kept off the bar\nsafe-areas true\n");
     let mut bar = Mapper::connect(&session.wayland());
     bar.map_bar("test-bar", BAR);
     session.wait_for("the tree holds the bar's exclusive zone", |session| {

@@ -1,5 +1,5 @@
 {
-  "script": "focus 40\nchord Super+space\nplace 40 300 200 400 300\ndrag Super+Button1 400,250 450,280 end\nstep moved 40\ndrag Super+Button1 450,280 5000,-5000 end\nstep held_in 40\ndrag Super+Button3 900,100 800,50 end\nstep resized_top_right 40\ndrag Super+Button3 900,100 -4000,4000 end\nstep resized_min 40\ndrag Super+Button1 900,100 800,300 cancel\nstep cancelled 40\n",
+  "script": "focus 40\nchord Super+space\nplace 40 300 200 400 300\ndrag Super+Button1 400,250 450,280 end\nstep moved 40\ndrag Super+Button1 450,280 5000,-5000 end\nstep dragged_off 40\nplace 40 600 0 400 300\ndrag Super+Button3 900,100 800,50 end\nstep resized_top_right 40\ndrag Super+Button3 900,100 -4000,4000 end\nstep resized_min 40\ndrag Super+Button1 900,100 800,300 cancel\nstep cancelled 40\n",
   "steps": [
     {
       "step": "moved",
@@ -29,13 +29,13 @@
       ]
     },
     {
-      "step": "held_in",
+      "step": "dragged_off",
       "windows": [
         {
           "id": 40,
           "rect": [
-            600.0,
-            0.0,
+            4900.0,
+            -5050.0,
             400.0,
             300.0
           ],

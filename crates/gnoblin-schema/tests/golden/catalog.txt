@@ -717,6 +717,8 @@ object screen since 0.2.0 secret false
   property renderer_driver type string since 0.2.0 secret false
   property renderer_driver_info type string since 0.2.0 secret false
   property reserved type list<double> since 0.2.0 secret false
+  property bar_insets type list<double> since 0.2.0 secret false
+  property area type list<double> since 0.2.0 secret false
   property colour_matrix type list<double> since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
@@ -2722,7 +2724,11 @@ message Screen {
     // since 0.2.0; list
     repeated double reserved = 71;
     // since 0.2.0; list
-    repeated double colour_matrix = 72;
+    repeated double bar_insets = 72;
+    // since 0.2.0; list
+    repeated double area = 73;
+    // since 0.2.0; list
+    repeated double colour_matrix = 74;
   }
 
   // Method `capture`, since 0.2.0.

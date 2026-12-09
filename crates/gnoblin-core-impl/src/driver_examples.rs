@@ -491,7 +491,7 @@ pub(crate) fn std_bindings(plugin: &Path) -> i32 {
     );
     out!("step=moved");
     geometry(&comp, FIRST);
-    // The work area is the 1000 by 800 screen: a window dragged far off it stops at the edge.
+    // Nothing clamps the window to the screen without the safe-areas plugin: it follows the pointer off the screen.
     drag(
         &comp,
         &module,
@@ -500,7 +500,7 @@ pub(crate) fn std_bindings(plugin: &Path) -> i32 {
         &[(2000.0, 250.0), (2000.0, -500.0)],
         "end",
     );
-    out!("step=held_in");
+    out!("step=dragged_off");
     geometry(&comp, FIRST);
     // A drag the compositor cancels puts the window back.
     drag(
@@ -533,7 +533,9 @@ pub(crate) fn std_bindings(plugin: &Path) -> i32 {
     out!("step=resized_min");
     geometry(&comp, SECOND);
 
-    // The plugin's own binding: raises the window it landed on, once the pointer is ten pixels away.
+    // The plugin's own binding: raises the window it landed on, once the pointer is ten pixels away. The first window went off the
+    // screen above, so it is put back under the press.
+    place(&comp, &module, FIRST, (700.0, 0.0, 300.0, 200.0));
     out!("order_before={:?}", comp.children(ROOT));
     drag(
         &comp,

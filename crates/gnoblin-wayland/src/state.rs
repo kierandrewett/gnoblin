@@ -2738,12 +2738,12 @@ impl State {
             // wrote to the pending state. A toplevel that unmapped is configured afresh too, and its decoration
             // answer goes in again: Smithay's reset dropped it.
             self.pend_decoration(window);
-            // Its bounds are the work area of the output the record put it on, whoever places it: a plugin places a
-            // window from its node, after this configure, and with no bounds GTK 4 restored a saved size larger than
-            // the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706 output). A tiled window's bounds, which
-            // the plugin's node already wrote, stand.
+            // Its bounds are the area of the output the record put it on (what a plugin published for it, else the whole
+            // output), whoever places it: a plugin places a window from its node, after this configure, and with no bounds
+            // GTK 4 restored a saved size larger than the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706
+            // output). A tiled window's bounds, which the plugin's node already wrote, stand.
             let bounds = self
-                .work_area_of(window)
+                .area_of(window)
                 .map(|area| SmithaySize::from((area.width as i32, area.height as i32)));
             surface.with_pending_state(|pending| {
                 if pending.bounds.is_none() {

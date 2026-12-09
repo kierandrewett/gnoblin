@@ -212,8 +212,6 @@ pub(crate) struct State {
     pub(crate) outputs: Vec<NodeId>,
     /// The output profiles and the displays, and what reconciles them with the outputs (`displays.rs`).
     pub(crate) disp: crate::displays::Displays,
-    /// The room the plugin's own bars take from the top and the bottom of each output (`output_set_insets`).
-    pub(crate) insets: HashMap<NodeId, (f64, f64)>,
     /// The added workspaces, in order.
     pub(crate) workspaces: Vec<Id>,
     pub(crate) ws: HashMap<Id, Workspace>,

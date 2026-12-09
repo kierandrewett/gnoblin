@@ -4,8 +4,8 @@
 //!
 //! Its block of `config.kdl` holds the window management settings: focus (`focus-mode`, `focus-new-windows`,
 //! `focus-change-on-pointer-rest`), raising (`raise-on-click`, `auto-raise`, `auto-raise-delay`), titlebar clicks
-//! (`action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`) and drags (`edge-tiling`,
-//! `constrain-drag-to-work-area`). The plugin gives them to std (`FocusPolicy.settings` and the `WindowState` properties), where
+//! (`action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`) and drags (`edge-tiling`). The
+//! plugin gives them to std (`FocusPolicy.settings` and the `WindowState` properties), where
 //! every plugin reads the same values: the titlebars `window-frames` draws, the drags of `pointer-drags`. A saved change applies at
 //! once (`on_config`); a key with a mistake is logged with its file and line and keeps its default.
 //!
@@ -76,7 +76,6 @@ fn configure(g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
     FocusPolicy::get(&objects)?.set_settings(&settings.focus)?;
     let state = WindowState::get(&objects)?;
     state.set_edge_tiling(settings.edge_tiling)?;
-    state.set_constrain_drag_to_work_area(settings.constrain_drag)?;
     state.set_titlebar_double_click(settings.double_click)?;
     state.set_titlebar_middle_click(settings.middle_click)?;
     state.set_titlebar_right_click(settings.right_click)?;

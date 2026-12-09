@@ -348,7 +348,14 @@ fn every_bundled_plugin_is_on_without_a_section_and_off_with_name_false() {
     // An opt-in bundled plugin is on with a section that does not say `enabled false`, and off without one.
     assert_eq!(
         gnoblin_kdl::OPT_IN,
-        ["visual-bell", "wobbly", "cube", "wallpaper", "night-light"]
+        [
+            "visual-bell",
+            "wobbly",
+            "cube",
+            "wallpaper",
+            "night-light",
+            "safe-areas"
+        ]
     );
     let set = PluginSet::new(&[], gnoblin_kdl::BUNDLED);
     for name in gnoblin_kdl::OPT_IN {

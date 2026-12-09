@@ -560,13 +560,20 @@ fn a_child_that_ignores_the_term_of_its_timeout_is_killed_when_the_grace_runs_ou
 fn no_waiter_is_left_running_after_its_child_ends() {
     for pidfd in [true, false] {
         let mut processes = waited(pidfd);
+        // A child that outlives the check, so the waiter is there to find: one that ends at once may have its waiter gone before
+        // the first look (the waiter names its own thread as it starts, and a loaded machine can run it first or last).
         let started = processes
-            .spawn(&argv(&["true"]), &SpawnOptions::default())
-            .expect("true starts");
+            .spawn(&sleeping("31.5005"), &SpawnOptions::default())
+            .expect("a sleeper starts");
+        let appears = Instant::now() + Duration::from_secs(10);
+        while waiter_thread(started.id).is_none() && Instant::now() < appears {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(
-            waiter_thread(started.id).is_some() || processes.running() == 0,
-            "the waiter runs while it waits"
+            waiter_thread(started.id).is_some(),
+            "pidfd {pidfd}: the waiter runs while it waits"
         );
+        processes.kill(started.id, "kill").expect("it is ended");
         let _ = end_of(&mut processes, started.id);
         let deadline = Instant::now() + Duration::from_secs(2);
         while waiter_thread(started.id).is_some() && Instant::now() < deadline {

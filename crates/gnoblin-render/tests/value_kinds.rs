@@ -35,7 +35,7 @@ impl ClassInfo for Kinds {
             "ratio" | "frame_rate" | "fov" | "near" | "far" => (ValueType::Double, false),
             "visible" | "placement_override" | "pointer_through" => (ValueType::Bool, false),
             "stack" => (ValueType::Int, false),
-            "reserve" | "mesh" | "colour_matrix" => (ValueType::ListDouble, false),
+            "reserve" | "mesh" | "colour_matrix" | "area" | "bar_insets" => (ValueType::ListDouble, false),
             "x" | "width" => {
                 return Some(PropertyInfo {
                     kind: ValueType::Double,
@@ -711,6 +711,54 @@ fn colour_matrix_takes_no_numbers_or_twenty_finite_ones_and_refuses_the_rest() {
         Some(&TreeValue::ListDouble(warm)),
         "a refused write leaves the transform as it was"
     );
+}
+
+/// A screen's `area` is nothing (the whole output) or a rectangle of at least a pixel each way; another length or a size below a
+/// pixel is `bad-value`, and a number that is not finite is `not-finite`. Its `bar_insets` are two numbers of 0 or more.
+#[test]
+fn a_screens_area_and_bar_insets_take_what_they_describe_and_refuse_the_rest() {
+    let mut scene = scene();
+    let screen = node(&mut scene, 0x401, "Window");
+    for numbers in [vec![], vec![0.0, 40.0, 1920.0, 1040.0]] {
+        assert!(apply(&mut scene, set(screen, "area", TreeValue::ListDouble(numbers.clone()))).is_none());
+        assert_eq!(scene.value(screen, "area"), Some(&TreeValue::ListDouble(numbers)));
+    }
+    for numbers in [
+        vec![0.0; 3],
+        vec![0.0, 0.0, 0.0, 100.0],
+        vec![0.0, 0.0, 100.0, 0.5],
+        vec![0.0; 5],
+    ] {
+        assert_refused(
+            apply(&mut scene, set(screen, "area", TreeValue::ListDouble(numbers))),
+            Code::BadValue,
+        );
+    }
+    assert_refused(
+        apply(
+            &mut scene,
+            set(screen, "area", TreeValue::ListDouble(vec![f64::NAN, 0.0, 10.0, 10.0])),
+        ),
+        Code::NotFinite,
+    );
+    assert_eq!(
+        scene.value(screen, "area"),
+        Some(&TreeValue::ListDouble(vec![0.0, 40.0, 1920.0, 1040.0])),
+        "a refused write leaves the area as it was"
+    );
+    assert!(
+        apply(
+            &mut scene,
+            set(screen, "bar_insets", TreeValue::ListDouble(vec![30.0, 0.0]))
+        )
+        .is_none()
+    );
+    for numbers in [vec![], vec![1.0], vec![-1.0, 0.0], vec![1.0, 2.0, 3.0]] {
+        assert_refused(
+            apply(&mut scene, set(screen, "bar_insets", TreeValue::ListDouble(numbers))),
+            Code::BadValue,
+        );
+    }
 }
 
 /// A surface's place and size are read once a frame and acted on, so a timed write of them is `not-animated`, while the

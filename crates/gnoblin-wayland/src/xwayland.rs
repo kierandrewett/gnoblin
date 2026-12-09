@@ -1775,8 +1775,8 @@ mod tests {
         assert_eq!(effects, [WmEffect::Focus(None)]);
     }
 
-    /// A geometry change goes through the record, so the answer is the geometry the work area allows rather than
-    /// the geometry the client asked for.
+    /// A geometry change goes through the record, and the record keeps nothing inside an area: with no plugin to say
+    /// otherwise, the answer is exactly the geometry the client asked for, wherever it is.
     #[test]
     fn a_geometry_change_goes_through_the_record() {
         let mut fallback = session();
@@ -1785,16 +1785,14 @@ mod tests {
             .expect("opens");
         let before = fallback.window(id(5)).expect("managed").geometry;
 
-        // Far outside the output, so the record's clamp is what decides.
+        // Far outside the output: nothing in the record pulls it back.
         let effects = fallback
             .move_resize(id(5), Rect::new(9_000, 9_000, 600, 400))
             .expect("a floating window moves");
 
         let managed = fallback.window(id(5)).expect("still managed");
         assert_ne!(managed.geometry, before, "the request moved the window");
-        assert_eq!(managed.geometry.size().width, 600);
-        assert_eq!(managed.geometry.size().height, 400);
-        assert!(managed.geometry.is_inside(Rect::new(0, 0, 1920, 1080)));
+        assert_eq!(managed.geometry, Rect::new(9_000, 9_000, 600, 400));
         assert_eq!(configured(&effects, id(5)), Some(managed.geometry));
     }
 
