@@ -2288,13 +2288,25 @@ fn deliver_link(display: &DisplayHandle, connector: &str, scroll: &mut Vec2, inp
 }
 
 /// Makes `display`, a started session's devkit link, the window's: the session draws its frames in the GPU formats
-/// `egl` imports (none: in memory), a frame repaints the root window (which uploads every output's frames), and the
-/// host keyboard's keys, keymap and modifiers go to it through `seat`.
+/// `egl` imports (none: in memory), a frame repaints the root window once ([`repaint_for_frame`], which uploads every
+/// output's frames), and the host keyboard's keys, keymap and modifiers go to it through `seat`.
 fn connect_display(display: &DisplayHandle, egl: Option<&Egl>, seat: &HostSeat, ctx: &egui::Context) {
     let ctx = ctx.clone();
-    display.set_repaint(move || ctx.request_repaint_of(ViewportId::ROOT));
+    display.set_repaint(move || repaint_for_frame(&ctx));
     display.set_formats(egl.map(Egl::formats).unwrap_or_default());
     seat.attach(Some(display.clone()));
+}
+
+/// The wait egui is asked to repaint after when a frame arrives: the shortest that is not zero. egui answers a request
+/// with no wait with two passes (the second "to give some things time to settle"), and the second takes no frame
+/// unless the session's next one came in time, so while the session draws slower than the window refreshes, the window
+/// would lay out, tessellate and draw most pictures twice. A request with any wait is one pass; eframe runs it as soon
+/// as it is due, which this one is at once.
+const FRAME_REPAINT: Duration = Duration::from_nanos(1);
+
+/// Repaints the root window, which takes the frames the link has, once.
+fn repaint_for_frame(ctx: &egui::Context) {
+    ctx.request_repaint_after_for(FRAME_REPAINT, ViewportId::ROOT);
 }
 
 /// A logical side, in points, as whole logical pixels no smaller than [`MIN_LOGICAL`].
@@ -2525,6 +2537,34 @@ mod tests {
             .iter()
             .map(|(name, id, rect, _)| (name.clone(), *id, *rect))
             .collect()
+    }
+
+    #[test]
+    fn a_frame_from_the_session_repaints_the_window_once() {
+        let ctx = egui::Context::default();
+        let pass = |paint: &dyn Fn(&egui::Context)| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| paint(ui.ctx()));
+            output.textures_delta.clear();
+            output.viewport_output[&ViewportId::ROOT].repaint_delay
+        };
+        // A new context runs a pass or two of its own first.
+        let settled = (0..4).any(|_| pass(&|_| {}) == Duration::MAX);
+        assert!(settled, "a context with nothing to do stops repainting");
+
+        repaint_for_frame(&ctx);
+        assert!(ctx.has_requested_repaint(), "a frame between passes asks for one");
+        assert_eq!(
+            pass(&|_| {}),
+            Duration::MAX,
+            "the pass that takes the frame asks for no second one"
+        );
+
+        assert_eq!(
+            pass(&repaint_for_frame),
+            FRAME_REPAINT,
+            "a frame that arrives during a pass gets the next pass"
+        );
+        assert_eq!(pass(&|_| {}), Duration::MAX, "and only that one");
     }
 
     #[test]
