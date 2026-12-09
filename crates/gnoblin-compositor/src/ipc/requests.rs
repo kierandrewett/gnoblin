@@ -244,7 +244,7 @@ pub(crate) struct Requests {
     secret_opened: Vec<RequestId>,
     /// Built-in requests that ended, whoever ended them, so the dialog closes.
     secret_ended: Vec<RequestId>,
-    /// The last time [`Requests::tick`] was given: the clock an observation window starts from.
+    /// The last time [`Requests::advance`] or [`Requests::tick`] was given: the clock an observation window starts from.
     now: Tick,
 }
 
@@ -614,9 +614,26 @@ impl Requests {
         Ok(self.drain())
     }
 
+    /// Moves the clock an observation window starts from. The dispatcher does this before every event, because it
+    /// sweeps only when a deadline is due: with no request held the clock would otherwise be as old as the last sweep.
+    pub(crate) fn advance(&mut self, now: Tick) {
+        self.now = now;
+    }
+
+    /// The earliest moment [`Requests::tick`] has something to end: the first request deadline, or the end of the
+    /// shortest observation window. `None` when nothing is held, so nothing is owed a tick.
+    pub(crate) fn next_deadline(&self) -> Option<Tick> {
+        let windows = self
+            .offers
+            .values()
+            .filter(|offer| offer.observer && builtin_slot(offer.slot))
+            .filter_map(|offer| offer.observe_until);
+        windows.chain(self.broker.next_deadline()).min()
+    }
+
     /// Fail every request at or past its deadline.
     pub(crate) fn tick(&mut self, now: Tick) -> Vec<FrameDelivery> {
-        self.now = now;
+        self.advance(now);
         // A passphrase request whose observer did not settle it in time is the built-in dialog's: a script that is
         // slow, or wedged, costs the user at most the observation window.
         let overdue: Vec<RequestId> = self
@@ -2053,6 +2070,47 @@ mod tests {
         let _ = requests.tick(Tick::new(1_000 + OBSERVE_MS));
         assert_eq!(requests.take_secret_opened(), vec![request], "the dialog serves it");
         assert!(requests.secret_prompt(request).is_some());
+    }
+
+    #[test]
+    fn the_observation_window_starts_from_the_clock_the_dispatcher_advanced_not_from_the_last_sweep() {
+        // The dispatcher sweeps only when a deadline is due, so the last `tick` can be hours old when a request
+        // arrives: the window must still be a window from now.
+        let mut requests = observed();
+        requests.advance(Tick::new(5_000_000));
+        requests
+            .offer(
+                HOST,
+                "prompt.secret",
+                "Unlock",
+                "Passphrase",
+                b"keyring",
+                Tick::new(6_000_000),
+            )
+            .expect("an observed prompt is offered");
+        assert_eq!(requests.next_deadline(), Some(Tick::new(5_000_000 + OBSERVE_MS)));
+    }
+
+    #[test]
+    fn the_next_deadline_is_the_earliest_of_the_requests_and_the_observation_windows() {
+        let mut requests = observed();
+        assert_eq!(requests.next_deadline(), None, "nothing held, nothing owed");
+        let _ = requests.tick(Tick::new(1_000));
+        let (request, _) = observed_secret_request(&mut requests);
+        assert_eq!(
+            requests.next_deadline(),
+            Some(Tick::new(1_000 + OBSERVE_MS)),
+            "the window ends before the request does"
+        );
+        let _ = requests.tick(Tick::new(1_000 + OBSERVE_MS));
+        assert_eq!(requests.take_secret_opened(), vec![request]);
+        assert_eq!(
+            requests.next_deadline(),
+            Some(Tick::new(120_000)),
+            "once the dialog has the request only its deadline is left"
+        );
+        let _ = requests.tick(Tick::new(120_000));
+        assert_eq!(requests.next_deadline(), None);
     }
 
     #[test]
