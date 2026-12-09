@@ -226,6 +226,16 @@ impl WatchHandle {
         // The table is locked across the call, so an event for the new watch finds its place when the thread reads it. Another
         // follower of the directory keeps its events: the mask is added to, and narrowed again by `settle`.
         let wd = inotify::add_watch(&self.hub.inotify, dir, mask | WatchFlags::MASK_ADD).map_err(describe)?;
+        // The kernel may hold events the thread has not read yet, which happened before this watcher joined: they are for the followers
+        // there are now. Read after this watcher is in the table, they would be its own. (Another watcher of the plugins' directory
+        // saw a neighbour's write that was made before it asked, and asked for a reload of a plugin that had not changed.)
+        let mut backlog = Vec::new();
+        self.hub
+            .read_events(&mut registry, &mut [MaybeUninit::<u8>::uninit(); 8192], &mut backlog);
+        if !backlog.is_empty() {
+            registry.backlog.append(&mut backlog);
+            self.hub.wake();
+        }
         let old = registry
             .subs
             .get_mut(&self.id)
@@ -324,6 +334,9 @@ struct Registry {
     watches: HashMap<i32, Kernel>,
     /// Subscriptions that asked for a [`Notice::Rescan`].
     rescans: Vec<u64>,
+    /// Notices for events read ahead of the thread, by a watcher that joined a directory: each is for the followers there were when the
+    /// event happened. The thread delivers them first.
+    backlog: Vec<(Arc<Entry>, Notice)>,
 }
 
 impl Registry {
@@ -457,6 +470,7 @@ impl Hub {
                 if registry.closed {
                     return;
                 }
+                notices.append(&mut registry.backlog);
                 for id in std::mem::take(&mut registry.rescans) {
                     if let Some(sub) = registry.subs.get(&id) {
                         notices.push((Arc::clone(&sub.entry), Notice::Rescan));
@@ -798,6 +812,59 @@ mod tests {
         drop(entries);
         fs::write(root.join("b.txt"), "x").expect("a file");
         assert_eq!(changes(&itself_receiver, QUIET), Vec::new());
+    }
+
+    /// A listener that hands the first notice to a channel and then waits to be let go: the watcher thread stands still on it, and what
+    /// the kernel gets meanwhile stays unread.
+    struct Stall {
+        sent: Sender<Notice>,
+        release: Receiver<()>,
+        stalled: bool,
+    }
+
+    impl Listener for Stall {
+        fn notice(&mut self, notice: Notice, _now: Instant) {
+            let _ = self.sent.send(notice);
+            if !std::mem::replace(&mut self.stalled, true) {
+                let _ = self.release.recv();
+            }
+        }
+    }
+
+    #[test]
+    fn a_watcher_that_joins_a_directory_is_not_told_of_what_happened_before_it_did() {
+        let (_dir, root) = directory();
+        let (sent, first) = mpsc::channel();
+        let (let_go, release) = mpsc::channel();
+        let early = Subscription::new(|_| Stall {
+            sent,
+            release,
+            stalled: false,
+        })
+        .expect("a subscription");
+        early.watch(&root, Scope::Entries).expect("watched");
+        fs::write(root.join("first.txt"), "x").expect("a file");
+        first
+            .recv_timeout(PATIENCE)
+            .expect("the thread stands on the first notice");
+        // The thread reads no more while it stands there: this is in the kernel's queue when the late watcher joins.
+        fs::write(root.join("before.txt"), "x").expect("a file before the join");
+        let (late, late_receiver) = subscribe();
+        late.watch(&root, Scope::Entries).expect("watched");
+        let_go.send(()).expect("the thread is let go");
+        let before = Notice::Changed(root.join("before.txt"));
+        let told_early = changes(&first, QUIET);
+        assert!(
+            told_early.contains(&before),
+            "the watcher that was there is told: {told_early:?}"
+        );
+        let told_late = changes(&late_receiver, QUIET);
+        assert!(
+            !told_late.contains(&before),
+            "the late watcher is told of what it did not see: {told_late:?}"
+        );
+        fs::write(root.join("after.txt"), "x").expect("a file after the join");
+        assert!(changes(&late_receiver, QUIET).contains(&Notice::Changed(root.join("after.txt"))));
     }
 
     #[test]
