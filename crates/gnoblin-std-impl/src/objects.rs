@@ -1,6 +1,6 @@
 //! What a plugin that keeps its own objects asks of the desk, beyond the objects themselves: the facts about an output, the room the
-//! plugin's bars reserve along its edges (which the screen publishes with every other reservation), a workspace stretched over several outputs, the areas a window is in, and the
-//! window a reload gives back to its workspace.
+//! plugin's bars reserve along its edges (which the screen publishes with every other reservation), a workspace stretched over
+//! several outputs, the areas a window is in, and the window a reload gives back to its workspace.
 //!
 //! The TypeScript library reads these from its own desk table (`host/desks.ts`, `work_area.ts`, `displays.ts`); with the library's
 //! desks behind its workspaces, a plugin reaches them here.
@@ -93,6 +93,17 @@ impl State {
         nodes::write_list(&self.g, output, "reserve", &sides);
     }
 
+    /// The reservation `set_insets` stands for: `top` and `bottom` rounded to whole pixels, nothing at the left and the right.
+    pub(crate) fn inset_sides(top: f64, bottom: f64) -> Result<Sides, Fail> {
+        if !(top.is_finite() && bottom.is_finite() && top >= 0.0 && bottom >= 0.0) {
+            return Err(Fail::type_error(
+                "the room bars take must be two finite numbers of at least 0",
+            ));
+        }
+        let whole = |side: f64| side.round().min(f64::from(MOST)) as u64;
+        Self::reserve_sides(whole(top), 0, whole(bottom), 0)
+    }
+
     /// The sides of a reservation a plugin asked for, each at most what an inset holds.
     pub(crate) fn reserve_sides(top: u64, right: u64, bottom: u64, left: u64) -> Result<Sides, Fail> {
         let side = |name: &str, value: u64| {
@@ -170,16 +181,30 @@ pub(crate) unsafe extern "C" fn output_reserve(
 ) -> i32 {
     call("output_reserve", || {
         let sides = State::reserve_sides(top.into(), right.into(), bottom.into(), left.into())?;
-        mutate(ctx, |st| {
-            if !st.tracks_output(output) {
-                return Err(Fail::new(
-                    abi::E_NO_SUCH_NODE,
-                    format!("node {output} is not an output"),
-                ));
-            }
-            st.set_reserve(output, ctx, sides);
-            Ok(abi::E_OK)
-        })
+        reserve_on(ctx, output, sides)
+    })
+}
+
+/// `output_reserve` for the plugins that were built when the room a bar takes was a top and a bottom: the same reservation, with the
+/// left and the right at 0.
+pub(crate) unsafe extern "C" fn output_set_insets(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32 {
+    call("output_set_insets", || {
+        let sides = State::inset_sides(top, bottom)?;
+        reserve_on(ctx, output, sides)
+    })
+}
+
+/// Makes `sides` the room `ctx`'s bars reserve on `output`.
+fn reserve_on(ctx: GnoblinCtx, output: GnoblinNode, sides: Sides) -> Res<i32> {
+    mutate(ctx, |st| {
+        if !st.tracks_output(output) {
+            return Err(Fail::new(
+                abi::E_NO_SUCH_NODE,
+                format!("node {output} is not an output"),
+            ));
+        }
+        st.set_reserve(output, ctx, sides);
+        Ok(abi::E_OK)
     })
 }
 

@@ -1035,7 +1035,7 @@ pub(crate) static API: GnoblinStdApi = GnoblinStdApi {
     gesture_way: crate::bindings::gesture_way,
     transition_release: crate::animation::table::transition_release,
     output_info: crate::objects::output_info,
-    output_reserve: crate::objects::output_reserve,
+    output_set_insets: crate::objects::output_set_insets,
     output_span: crate::objects::output_span,
     client_areas: crate::objects::client_areas,
     workspace_restore_client: crate::objects::workspace_restore_client,
@@ -1066,6 +1066,7 @@ pub(crate) static API: GnoblinStdApi = GnoblinStdApi {
     style_reset: crate::style::table::style_reset,
     object_api: crate::object::object_api,
     begin_desktop,
+    output_reserve: crate::objects::output_reserve,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };

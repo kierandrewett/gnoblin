@@ -1892,6 +1892,30 @@ name = "left"
 type = "uint"
 unit = "px"
 
+# `reserve` for a bar on the top or the bottom: the left and the right are 0 and the two numbers are rounded to whole pixels. It replaces
+# the calling plugin's share like `reserve` does. A plugin that reserves on a side calls `reserve`.
+[[object.method]]
+name = "set_insets"
+since = "0.2.0"
+raises = ["not_found"]
+
+# The output's node number. Refused with `not_found` when it is not an output.
+[[object.method.param]]
+name = "output"
+type = "uint"
+
+# The room taken at the top, in logical pixels. A number that is below 0 or not finite is refused as a bad argument.
+[[object.method.param]]
+name = "top"
+type = "double"
+unit = "px"
+
+# The room taken at the bottom, in logical pixels. A number that is below 0 or not finite is refused as a bad argument.
+[[object.method.param]]
+name = "bottom"
+type = "double"
+unit = "px"
+
 # Stretches one workspace over the outputs `members` (the lead first); an empty list ends the span.
 [[object.method]]
 name = "span"

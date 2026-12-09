@@ -76,6 +76,7 @@ member | desks.outputs | property object:output_policy rw | 0.2.0
 member | desks.reserve | method (output:uint, top:uint, right:uint, bottom:uint, left:uint) | 0.2.0
 member | desks.restore_client | method (workspace:object:workspace, client:object:gnoblin.model.client, arrived:bool) -> bool | 0.2.0
 member | desks.restore_snap | method (client:object:gnoblin.model.client, zone:enum:snap_zone, floating:object:layout_rect) | 0.2.0
+member | desks.set_insets | method (output:uint, top:double, bottom:double) | 0.2.0
 member | desks.span | method (lead:uint, members:list<uint>) | 0.2.0
 member | desks.workspaces | property object:workspace_policy rw | 0.2.0
 member | floating_layout.area_changed | method (before:object:layout_rect, now:object:layout_rect) native-default | 0.2.0

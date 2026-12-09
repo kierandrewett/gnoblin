@@ -277,7 +277,9 @@ mod tests {
 
     /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
     fn read_text(text: &str) -> (Settings, Vec<String>) {
-        let dir = std::env::temp_dir().join(format!("safe-areas-{}-{}", std::process::id(), text.len()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("safe-areas-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("the file");

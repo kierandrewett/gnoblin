@@ -557,6 +557,31 @@ fn a_plugins_reservation_is_written_whole_and_replaced_by_its_next_one_and_zero_
 }
 
 #[test]
+fn set_insets_is_a_reservation_of_the_top_and_the_bottom_that_replaces_the_plugins_share() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    let desks = rig.make("desks", &[]);
+    desks.call("set_insets", &[Val::Uint(20), d(30.4), d(8.6)]);
+    rig.settle();
+    veq!(
+        reserve_of(&rig),
+        Some(MirrorValue::List(vec![30.0, 0.0, 9.0, 0.0])),
+        "top and bottom, in whole pixels"
+    );
+    desks.call(
+        "reserve",
+        &[Val::Uint(20), Val::Uint(0), Val::Uint(0), Val::Uint(0), Val::Uint(48)],
+    );
+    rig.settle();
+    veq!(
+        reserve_of(&rig),
+        Some(MirrorValue::List(vec![0.0, 0.0, 0.0, 48.0])),
+        "the plugin has one share, whichever call made it"
+    );
+    assert!(desks.try_call("set_insets", &[Val::Uint(20), d(-1.0), d(0.0)]).is_err());
+}
+
+#[test]
 fn a_reservation_on_what_is_not_an_output_or_past_what_an_inset_holds_is_refused() {
     let rig = Rig::scratch_policy(1);
     let _state = started_state(&rig);

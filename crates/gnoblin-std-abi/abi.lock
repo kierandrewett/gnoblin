@@ -675,7 +675,7 @@ struct | GnoblinStdStyleEntries | size 16 align 8 fixed | 1.0
 field | GnoblinStdStyleEntries.ptr | *const GnoblinStdStyleEntry @0 +8 | 1.0
 field | GnoblinStdStyleEntries.len | usize @8 +8 | 1.0
 
-struct | GnoblinStdApi | size 1016 align 8 extensible | 1.0
+struct | GnoblinStdApi | size 1024 align 8 extensible | 1.0
 
 field | GnoblinStdApi.size | u32 @0 +4 | 1.0
 field | GnoblinStdApi.major | u32 @4 +4 | 1.0
@@ -775,7 +775,7 @@ field | GnoblinStdApi.drag_zone | unsafe extern "C" fn(ctx: GnoblinCtx, x: f64, 
 field | GnoblinStdApi.drag_tile | unsafe extern "C" fn(ctx: GnoblinCtx, zone: u32, area: *const GnoblinStdRect, out: *mut GnoblinStdRect) -> i32 @744 +8 | 1.0
 field | GnoblinStdApi.gesture_way | unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, dx: f64, dy: f64, scale: f64, threshold: f64, out: *mut u32) -> i32 @752 +8 | 1.0
 field | GnoblinStdApi.output_info | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, out: *mut GnoblinStdOutputInfo) -> i32 @760 +8 | 1.0
-field | GnoblinStdApi.output_reserve | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: u32, right: u32, bottom: u32, left: u32) -> i32 @768 +8 | 1.0
+field | GnoblinStdApi.output_set_insets | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32 @768 +8 | 1.0
 field | GnoblinStdApi.output_span | unsafe extern "C" fn(ctx: GnoblinCtx, span: *const GnoblinStdSpan) -> i32 @776 +8 | 1.0
 field | GnoblinStdApi.client_areas | unsafe extern "C" fn(ctx: GnoblinCtx, client: GnoblinNode, out: *mut GnoblinStdAreas) -> i32 @784 +8 | 1.0
 field | GnoblinStdApi.workspace_restore_client | unsafe extern "C" fn(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, client: GnoblinNode, arrived: u32) -> i32 @792 +8 | 1.0
@@ -806,3 +806,4 @@ field | GnoblinStdApi.display_reflow | unsafe extern "C" fn(ctx: GnoblinCtx) -> 
 field | GnoblinStdApi.style_reset | unsafe extern "C" fn(ctx: GnoblinCtx) -> i32 @992 +8 | 1.0
 field | GnoblinStdApi.object_api | unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32 @1000 +8 | 1.0
 field | GnoblinStdApi.begin_desktop | unsafe extern "C" fn(ctx: GnoblinCtx) -> i32 @1008 +8 | 1.0
+field | GnoblinStdApi.output_reserve | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: u32, right: u32, bottom: u32, left: u32) -> i32 @1016 +8 | 1.0

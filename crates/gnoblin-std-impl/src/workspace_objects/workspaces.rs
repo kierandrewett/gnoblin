@@ -659,6 +659,22 @@ fn register_desks(builder: &mut Builder) {
             })?;
             Ok(Val::None)
         })
+        .method("set_insets", |_, cx, args| {
+            let output = args[0].uint()?;
+            let sides = State::inset_sides(args[1].double()?, args[2].double()?)?;
+            let owner = cx.ctx();
+            edit(owner, |st| {
+                if !st.tracks_output(output) {
+                    return Err(crate::error::Fail::new(
+                        abi::E_NO_SUCH_NODE,
+                        format!("node {output} is not an output"),
+                    ));
+                }
+                st.set_reserve(output, owner, sides);
+                Ok(())
+            })?;
+            Ok(Val::None)
+        })
         .method("span", |_, cx, args| {
             let lead = args[0].uint()?;
             let members = super::values::nodes_of(&args[1])?;
