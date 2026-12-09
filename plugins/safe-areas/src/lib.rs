@@ -3,29 +3,31 @@
 //! ```kdl
 //! safe-areas {
 //!     layer-shell true                        // subtract what layer-shell surfaces (bars) reserve
+//!     bar-insets true                         // subtract the room plugins reserve with `desks.set_insets`
 //!     margin top=0 right=0 bottom=0 left=0    // extra room kept free, in logical pixels
-//!     keep-windows-inside true                // hold drags, moves and new windows inside; refit when the area changes
-//!     output "DP-1" { margin top=8 }          // per-output overrides of the keys above
+//!     keep-inside {
+//!         drag true                           // pointer drags and request drags are held inside as they happen
+//!         keyboard true                       // the keyboard move mode is held inside
+//!         new-windows true                    // a window that opens outside is moved in
+//!         area-change true                    // floating windows are fitted again when an area changes
+//!         output-removed true                 // the windows of an unplugged monitor are fitted to one that remains
+//!     }
+//!     output "DP-1" { margin top=8 }          // every key above, for one monitor
 //! }
 //! ```
 //!
 //! Gnoblin keeps only facts: each output's rectangle, the strips its layer surfaces reserve (the screen's `reserved`) and the room
-//! the plugin's own bars take (`desks.set_insets`, the screen's `bar_insets`). This plugin turns them into the output's `area`
-//! (the screen property that placement, maximise, snap and the layouts read) and writes it. The room a plugin's own bars take is
-//! always subtracted: a plugin asked for it with an explicit call, and `layer-shell` names only the layer-shell strips.
+//! the plugins' own bars take (`desks.set_insets`, the screen's `bar_insets`). This plugin turns them into the output's `area` (the
+//! screen property that placement, maximise, snap and the layouts read) and writes it, again whenever one of them changes.
 //!
-//! With `keep-windows-inside` a window is held inside the area of its output: a move (a drag, a request's drag or the keyboard
-//! mode) is limited as it happens (`window_state.move_limit`), a floating window that lands outside after any other change moves
-//! back, and a new window, or the windows of an output whose area changed, are fitted to it (shrunk when larger). Layer surfaces
-//! are not moved. Maximised, fullscreen, snapped and tiled windows are the layout's: they follow the published area by themselves.
+//! A move is held inside as it happens through `window_state.move_limit`; the other ways a window gets outside are each fitted once,
+//! when they happen: a new window opens, an area changes, a monitor goes. Layer surfaces are not moved. Maximised, fullscreen, snapped
+//! and tiled windows are the layout's: they follow the published area by themselves.
 //!
-//! The plugin writes `area` for every output when it starts, when an output comes, changes or a bar's room changes, and when the
-//! block is saved; it writes it empty again when it stops.
+//! The plugin writes `area` empty again when it stops. It is opt-in (`gnoblin_kdl::OPT_IN`): with no `safe-areas` section nothing is
+//! taken off the outputs and no window is held inside them. `safe-areas false` turns it off.
 //!
 //! To learn from: working out and writing a screen property, and limiting a move with `WindowState::set_move_limit`.
-//!
-//! The plugin is opt-in (`gnoblin_kdl::OPT_IN`): with no `safe-areas` section nothing is taken off the outputs and no window is
-//! held inside them. `safe-areas false` turns it off.
 
 mod config;
 mod geometry;
@@ -39,7 +41,7 @@ use gnoblin::std::prelude::*;
 use gnoblin::std::{LayoutRect, WindowState};
 use gnoblin::{Client, Gnoblin};
 
-use config::Settings;
+use config::{Rules, Settings};
 use geometry::{Rect, fit_into, grow, keep_inside, safe_area, shrink};
 
 /// The screen properties whose change moves an output's area.
@@ -50,7 +52,7 @@ const WATCHED: &[&str] = &["x", "y", "width", "height", "reserved", "bar_insets"
 struct OutputArea {
     rect: Rect,
     area: Rect,
-    keep: bool,
+    rules: Rules,
 }
 
 /// What the plugin keeps, on the plugin thread.
@@ -72,6 +74,14 @@ impl Shared {
     }
 }
 
+/// Why a window is fitted: each is a key of `keep-inside`.
+#[derive(Clone, Copy, PartialEq)]
+enum Why {
+    NewWindow,
+    AreaChange,
+    OutputRemoved,
+}
+
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let settings = read(g, &g.config()?);
@@ -81,30 +91,26 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         outputs: Vec::new(),
     }));
     let host = g.host();
-    update(&state, host, Refit::All);
+    update(&state, host, None);
 
     {
         let state = Rc::clone(&state);
         g.on_config(move |g, block| {
             state.borrow_mut().settings = read(g, block);
-            update(&state, g.host(), Refit::All);
+            update(&state, g.host(), None);
         })?;
     }
     {
         let state = Rc::clone(&state);
-        host.on_output_created(move |host, _| update(&state, host, Refit::Changed))?;
+        host.on_output_created(move |host, _| update(&state, host, None))?;
     }
     {
         let state = Rc::clone(&state);
-        host.on_output_destroyed(move |host, _| update(&state, host, Refit::Changed))?;
+        host.on_output_destroyed(move |host, _| update(&state, host, Some(Why::OutputRemoved)))?;
     }
     for property in WATCHED {
         let state = Rc::clone(&state);
-        host.on_output_changed(property, move |host, _, _| update(&state, host, Refit::Changed))?;
-    }
-    for property in ["x", "y", "width", "height"] {
-        let state = Rc::clone(&state);
-        host.on_window_property_changed(property, move |_, window, _| keep(&state, window, Fit::Move))?;
+        host.on_output_changed(property, move |host, _, _| update(&state, host, None))?;
     }
     {
         let state = Rc::clone(&state);
@@ -112,12 +118,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             .on_added(move |g, client: Client, _| {
                 // After std placed the window.
                 let state = Rc::clone(&state);
-                let _ = g.host().after(0, move |_| {
+                let _ = g.host().after(0, move |host| {
                     if let Ok(id) = client.id()
-                        && let Ok(windows) = state.borrow().g.host().windows()
+                        && let Ok(windows) = host.windows()
                         && let Some(window) = windows.iter().find(|window| window.id().0.to_string() == id)
                     {
-                        keep(&state, window, Fit::Shrink);
+                        fit(&state, window, Why::NewWindow);
                     }
                 });
             })?
@@ -126,7 +132,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     {
         let state = Rc::clone(&state);
         WindowState::get(&g.objects()?.std()?)?
-            .set_move_limit(move |g, id, rect| Ok(limit_move(&state, g, id, rect)))?;
+            .set_move_limit(move |g, id, source, rect| Ok(limit_move(&state, g, id, &source, rect)))?;
     }
     host.on_shutdown(|host| {
         for output in host.outputs().unwrap_or_default() {
@@ -145,26 +151,9 @@ fn read(g: &Gnoblin, block: &Block) -> Settings {
     settings
 }
 
-/// Which windows an update fits again.
-#[derive(Clone, Copy, PartialEq)]
-enum Refit {
-    /// Those on an output whose area changed.
-    Changed,
-    /// Every window.
-    All,
-}
-
-/// How a window is brought inside.
-#[derive(Clone, Copy, PartialEq)]
-enum Fit {
-    /// Moved; its size is kept.
-    Move,
-    /// Shrunk when larger than the area, then moved.
-    Shrink,
-}
-
-/// Works out every output's area, writes the ones that changed, and fits the windows that `refit` names.
-fn update(state: &State, host: &Host, refit: Refit) {
+/// Works out every output's area and writes the ones that changed. Floating windows on an output whose area changed are fitted again
+/// (`area-change`); after a monitor went (`removed`), so are the windows that are on no monitor now (`output-removed`).
+fn update(state: &State, host: &Host, removed: Option<Why>) {
     let outputs = match host.outputs() {
         Ok(outputs) => outputs,
         Err(error) => {
@@ -210,28 +199,29 @@ fn update(state: &State, host: &Host, refit: Refit) {
             }
             changed.push(rect);
         }
-        found.push(OutputArea {
-            rect,
-            area,
-            keep: rules.keep_windows_inside,
-        });
+        found.push(OutputArea { rect, area, rules });
     }
     state.borrow_mut().outputs = found;
-    let g = state.borrow().g.clone();
     let Ok(windows) = host.windows() else {
         return;
     };
+    let g = state.borrow().g.clone();
     for window in &windows {
-        if refit == Refit::Changed {
-            let on_changed = frame_of(&g, window).is_some_and(|(frame, _)| {
-                let middle = frame.centre();
-                changed.iter().any(|rect| rect.distance_to(middle) == 0.0)
-            });
-            if !on_changed {
-                continue;
-            }
+        let Some((frame, _)) = frame_of(&g, window) else {
+            continue;
+        };
+        let middle = frame.centre();
+        if changed.iter().any(|rect| rect.distance_to(middle) == 0.0) {
+            fit(state, window, Why::AreaChange);
+        } else if removed.is_some()
+            && state
+                .borrow()
+                .outputs
+                .iter()
+                .all(|output| output.rect.distance_to(middle) > 0.0)
+        {
+            fit(state, window, Why::OutputRemoved);
         }
-        keep(state, window, Fit::Shrink);
     }
 }
 
@@ -243,19 +233,23 @@ fn frame_of(g: &Gnoblin, window: &Window) -> Option<(Rect, [f64; 4])> {
         window.width().ok()?,
         window.height().ok()?,
     );
-    let inset = g
-        .clients()
-        .ok()?
-        .get_by_id(&window.id().0.to_string())
-        .ok()
-        .flatten()
-        .and_then(|client| client.frame_inset().ok())
-        .map_or([0.0; 4], |inset| [inset.top, inset.right, inset.bottom, inset.left]);
-    Some((grow(content, inset), inset))
+    Some((
+        grow(content, inset_of(g, &window.id().0.to_string())),
+        inset_of(g, &window.id().0.to_string()),
+    ))
 }
 
-/// Holds a floating window inside the area of its output, when the output's rules say so.
-fn keep(state: &State, window: &Window, how: Fit) {
+/// The room the frame of the window with this id takes round its content: top, right, bottom, left.
+fn inset_of(g: &Gnoblin, id: &str) -> [f64; 4] {
+    g.clients()
+        .ok()
+        .and_then(|clients| clients.get_by_id(id).ok().flatten())
+        .and_then(|client| client.frame_inset().ok())
+        .map_or([0.0; 4], |inset| [inset.top, inset.right, inset.bottom, inset.left])
+}
+
+/// Fits a floating window to the area of its output, shrinking it when it is larger, if the output's `keep-inside` has `why` on.
+fn fit(state: &State, window: &Window, why: Why) {
     let busy = |flag: Result<bool, _>| flag.unwrap_or(true);
     if busy(window.is_maximised())
         || busy(window.is_fullscreen())
@@ -270,13 +264,19 @@ fn keep(state: &State, window: &Window, how: Fit) {
     };
     let wanted = {
         let shared = state.borrow();
-        let Some(output) = shared.output_of(frame).filter(|output| output.keep) else {
+        let Some(output) = shared.output_of(frame) else {
             return;
         };
-        match how {
-            Fit::Move => keep_inside(frame, output.area),
-            Fit::Shrink => fit_into(frame, output.area),
+        let keep = output.rules.keep;
+        let on = match why {
+            Why::NewWindow => keep.new_windows,
+            Why::AreaChange => keep.area_change,
+            Why::OutputRemoved => keep.output_removed,
+        };
+        if !on {
+            return;
         }
+        fit_into(frame, output.area)
     };
     if wanted == frame {
         return;
@@ -297,20 +297,20 @@ fn keep(state: &State, window: &Window, how: Fit) {
 }
 
 /// Where a move may put a window (`window_state.move_limit`): the content rectangle the move would write, moved so the frame stays
-/// inside the area of the output it is on. A window or an output the plugin knows nothing about goes where it was going.
-fn limit_move(state: &State, g: &Gnoblin, id: String, rect: LayoutRect) -> LayoutRect {
-    let inset = g
-        .clients()
-        .ok()
-        .and_then(|clients| clients.get_by_id(&id).ok().flatten())
-        .and_then(|client| client.frame_inset().ok())
-        .map_or([0.0; 4], |inset| [inset.top, inset.right, inset.bottom, inset.left]);
-    let content = Rect::new(rect.x, rect.y, rect.width, rect.height);
-    let frame = grow(content, inset);
+/// inside the area of the output it is on as the output's `keep-inside` says. A window or an output the plugin knows nothing about, and
+/// a kind of move (`source`: `drag` or `keyboard`) that is switched off, goes where it was going.
+fn limit_move(state: &State, g: &Gnoblin, id: String, source: &str, rect: LayoutRect) -> LayoutRect {
+    let inset = inset_of(g, &id);
+    let frame = grow(Rect::new(rect.x, rect.y, rect.width, rect.height), inset);
     let shared = state.borrow();
-    let Some(output) = shared.output_of(frame).filter(|output| output.keep) else {
+    let Some(output) = shared.output_of(frame) else {
         return rect;
     };
+    let keep = output.rules.keep;
+    let on = if source == "keyboard" { keep.keyboard } else { keep.drag };
+    if !on {
+        return rect;
+    }
     let moved = shrink(keep_inside(frame, output.area), inset);
     LayoutRect {
         x: moved.x,

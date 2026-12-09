@@ -478,6 +478,11 @@ returns = "object:layout_rect"
 name = "client"
 type = "string"
 
+# What makes the move: `drag` (a pointer drag, or a drag that a window's own request started) or `keyboard` (the keyboard move mode).
+[[callback.param]]
+name = "source"
+type = "string"
+
 # The content rectangle the move would give the window: the window's size at the place the pointer or the key takes it to.
 [[callback.param]]
 name = "rect"

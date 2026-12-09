@@ -84,7 +84,7 @@ pub(crate) fn wm_settings(ctx: gnoblin_core_abi::GnoblinCtx) -> WmSettings {
 }
 
 /// The rectangle a move may put `client` at: what the plugin that set `window_state.move_limit` answers for `rect` (the content
-/// rectangle the move would write), else `rect`. A limit that throws, or answers a rectangle that is not finite, is reported and
+/// rectangle the move would write; `source` is `drag` or `keyboard`), else `rect`. A limit that throws, or answers a rectangle that is not finite, is reported and
 /// ignored: a move is never lost to a plugin's mistake. Nothing in the library holds a window inside anything by itself.
 ///
 /// The limit is read from the generations that share the library's state, so the plugin that limits moves need not be the one whose
@@ -92,6 +92,7 @@ pub(crate) fn wm_settings(ctx: gnoblin_core_abi::GnoblinCtx) -> WmSettings {
 pub(crate) fn limit_move(
     ctx: gnoblin_core_abi::GnoblinCtx,
     client: u64,
+    source: &str,
     rect: gnoblin_core::host::Rect,
 ) -> gnoblin_core::host::Rect {
     let Ok(Some(model)) = crate::generation::model_of(ctx) else {
@@ -107,7 +108,11 @@ pub(crate) fn limit_move(
         let answer = limit
             .call(
                 0,
-                &[gnoblin_object::Val::Text(client.to_string()), stack::rect_val(&rect)],
+                &[
+                    gnoblin_object::Val::Text(client.to_string()),
+                    gnoblin_object::Val::Text(source.to_owned()),
+                    stack::rect_val(&rect),
+                ],
             )
             .and_then(|answer| stack::rect_in(&answer));
         return match answer {

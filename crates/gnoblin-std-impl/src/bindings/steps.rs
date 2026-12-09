@@ -706,10 +706,10 @@ mod tests {
         now.position = pt(130.0, 90.0);
         let moved = rule.step(STD_DRAG_UPDATE, &step(&now, Some(window), window.bounds));
         assert_eq!(moved.bounds, Some(rect(80.0, 50.0, 300.0, 200.0)));
-        // Far off the screen: held inside the work area.
+        // Far off the screen: the rule holds it inside nothing, so it goes where the pointer takes it.
         now.position = pt(5000.0, 5000.0);
         let held = rule.step(STD_DRAG_UPDATE, &step(&now, Some(window), window.bounds));
-        assert_eq!(held.bounds, Some(rect(700.0, 600.0, 300.0, 200.0)));
+        assert_eq!(held.bounds, Some(rect(4950.0, 4960.0, 300.0, 200.0)));
         let cancelled = rule.step(STD_DRAG_CANCEL, &step(&now, Some(window), window.bounds));
         assert_eq!(cancelled.bounds, Some(window.bounds));
     }

@@ -13,7 +13,7 @@ augment | core.client | members added to a class of the core catalog | 0.2.0
 augment | core.gnoblin | members added to a class of the core catalog | 0.2.0
 
 callback | gesture_run | (event:object:gesture_event) | 0.2.0
-callback | move_limit | (client:string, rect:object:layout_rect) -> object:layout_rect | 0.2.0
+callback | move_limit | (client:string, source:string, rect:object:layout_rect) -> object:layout_rect | 0.2.0
 
 enum | client_request_kind | values maximize unmaximize fullscreen unfullscreen minimize unminimize close raise lower activate move resize menu titlebar_double_click titlebar_middle_click titlebar_right_click | 0.2.0
 enum | focus_event_kind | values added enter motion leave press | 0.2.0

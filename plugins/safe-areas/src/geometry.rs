@@ -35,16 +35,17 @@ fn side(value: f64) -> f64 {
 }
 
 /// What windows may use of an `output`: the output less what its layer surfaces reserve (`reserved`: top, right, bottom, left; only
-/// when the rules count layer-shell), less the room the plugin's own bars take (`bars`: top, bottom; always) and less the margin the
-/// rules keep free. At least a pixel is left on each axis.
+/// when the rules count layer-shell), less the room the plugins' own bars take (`bars`: top, bottom; only when the rules count bar
+/// insets) and less the margin the rules keep free. At least a pixel is left on each axis.
 pub(crate) fn safe_area(output: Rect, reserved: [f64; 4], bars: [f64; 2], rules: &Rules) -> Rect {
     let [top, right, bottom, left] = if rules.layer_shell {
         reserved.map(side)
     } else {
         [0.0; 4]
     };
-    let top = top + side(bars[0]) + rules.margin.top;
-    let bottom = bottom + side(bars[1]) + rules.margin.bottom;
+    let [bar_top, bar_bottom] = if rules.bar_insets { bars.map(side) } else { [0.0; 2] };
+    let top = top + bar_top + rules.margin.top;
+    let bottom = bottom + bar_bottom + rules.margin.bottom;
     let left = left + rules.margin.left;
     let right = right + rules.margin.right;
     Rect::new(
@@ -109,7 +110,7 @@ pub(crate) fn shrink(frame: Rect, inset: [f64; 4]) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Margin;
+    use crate::config::{Keep, Margin};
 
     const OUTPUT: Rect = Rect {
         x: 0.0,
@@ -118,29 +119,35 @@ mod tests {
         height: 800.0,
     };
 
-    fn rules(layer_shell: bool, margin: Margin) -> Rules {
+    fn rules(layer_shell: bool, bar_insets: bool, margin: Margin) -> Rules {
         Rules {
             layer_shell,
+            bar_insets,
             margin,
-            keep_windows_inside: true,
+            keep: Keep::default(),
         }
     }
 
     #[test]
     fn a_layer_shell_bar_is_taken_off_only_when_layer_shell_counts() {
         let reserved = [40.0, 0.0, 0.0, 0.0];
-        let on = safe_area(OUTPUT, reserved, [0.0; 2], &rules(true, Margin::ZERO));
+        let on = safe_area(OUTPUT, reserved, [0.0; 2], &rules(true, true, Margin::ZERO));
         assert_eq!(on, Rect::new(0.0, 40.0, 1000.0, 760.0));
-        let off = safe_area(OUTPUT, reserved, [0.0; 2], &rules(false, Margin::ZERO));
+        let off = safe_area(OUTPUT, reserved, [0.0; 2], &rules(false, true, Margin::ZERO));
         assert_eq!(off, OUTPUT);
     }
 
     #[test]
-    fn the_plugins_own_bars_count_whether_or_not_layer_shell_does() {
-        let area = safe_area(OUTPUT, [40.0, 0.0, 0.0, 0.0], [30.0, 8.0], &rules(false, Margin::ZERO));
+    fn the_plugins_own_bars_count_only_when_bar_insets_does() {
+        let reserved = [40.0, 0.0, 12.0, 0.0];
+        let area = safe_area(OUTPUT, reserved, [30.0, 8.0], &rules(false, true, Margin::ZERO));
         assert_eq!(area, Rect::new(0.0, 30.0, 1000.0, 762.0));
-        let both = safe_area(OUTPUT, [40.0, 0.0, 12.0, 0.0], [30.0, 8.0], &rules(true, Margin::ZERO));
+        let both = safe_area(OUTPUT, reserved, [30.0, 8.0], &rules(true, true, Margin::ZERO));
         assert_eq!(both, Rect::new(0.0, 70.0, 1000.0, 710.0));
+        let neither = safe_area(OUTPUT, reserved, [30.0, 8.0], &rules(false, false, Margin::ZERO));
+        assert_eq!(neither, OUTPUT);
+        let layer_only = safe_area(OUTPUT, reserved, [30.0, 8.0], &rules(true, false, Margin::ZERO));
+        assert_eq!(layer_only, Rect::new(0.0, 40.0, 1000.0, 748.0));
     }
 
     #[test]
@@ -151,33 +158,33 @@ mod tests {
             bottom: 2.0,
             left: 6.0,
         };
-        let area = safe_area(OUTPUT, [0.0; 4], [0.0; 2], &rules(true, margin));
+        let area = safe_area(OUTPUT, [0.0; 4], [0.0; 2], &rules(true, true, margin));
         assert_eq!(area, Rect::new(6.0, 8.0, 990.0, 790.0));
     }
 
     #[test]
     fn a_reservation_that_is_not_a_finite_number_of_at_least_0_takes_nothing_and_a_pixel_is_left() {
-        let odd = safe_area(
-            OUTPUT,
-            [f64::NAN, -5.0, f64::INFINITY, 0.0],
-            [0.0; 2],
-            &rules(true, Margin::ZERO),
-        );
+        let nan = [f64::NAN, -5.0, f64::INFINITY, 0.0];
+        let odd = safe_area(OUTPUT, nan, [0.0; 2], &rules(true, true, Margin::ZERO));
         assert_eq!(odd, OUTPUT);
-        let all = safe_area(OUTPUT, [900.0, 0.0, 900.0, 0.0], [0.0; 2], &rules(true, Margin::ZERO));
+        let all = safe_area(
+            OUTPUT,
+            [900.0, 0.0, 900.0, 0.0],
+            [0.0; 2],
+            &rules(true, true, Margin::ZERO),
+        );
         assert_eq!((all.width, all.height), (1000.0, 1.0));
     }
 
     #[test]
-    fn a_frame_past_an_edge_moves_inside_and_keeps_its_size() {
+    fn the_whole_frame_moves_inside_and_keeps_its_size() {
         let area = Rect::new(0.0, 40.0, 1000.0, 760.0);
-        assert_eq!(
-            keep_inside(Rect::new(900.0, -50.0, 300.0, 200.0), area),
-            Rect::new(700.0, 40.0, 300.0, 200.0)
-        );
+        let past = keep_inside(Rect::new(900.0, -50.0, 300.0, 200.0), area);
+        assert_eq!(past, Rect::new(700.0, 40.0, 300.0, 200.0));
         let inside = Rect::new(10.0, 50.0, 300.0, 200.0);
         assert_eq!(keep_inside(inside, area), inside);
-        assert_eq!(keep_inside(Rect::new(100.0, 100.0, 2000.0, 100.0), area).x, 0.0);
+        let wide = keep_inside(Rect::new(100.0, 100.0, 2000.0, 100.0), area);
+        assert_eq!(wide.x, 0.0);
     }
 
     #[test]

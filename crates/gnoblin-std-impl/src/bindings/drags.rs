@@ -278,7 +278,7 @@ impl DragHandler for RuleDrag {
         // Where a move may go is a plugin's to say (`window_state.move_limit`); asked outside the library's borrow of its state.
         if let (DragRule::Move { .. }, Some(held), Some(bounds)) = (&self.rule, &self.held, outcome.bounds) {
             let ctx = std.st.borrow().ctx;
-            outcome.bounds = Some(crate::policy::limit_move(ctx, held.client, bounds));
+            outcome.bounds = Some(crate::policy::limit_move(ctx, held.client, "drag", bounds));
         }
         self.apply(std, &event, &outcome);
     }

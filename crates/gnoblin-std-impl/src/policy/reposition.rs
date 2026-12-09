@@ -190,7 +190,11 @@ fn step(rt: &Runtime, grab: &GrabPart, dx: f64, dy: f64) {
     let at = nodes::rect_of(&rt.g, grab.client);
     if grab.mode == MODE_MOVE {
         let moved = Rect::new(at.x + dx, at.y + dy, at.width, at.height);
-        nodes::write_rect(&rt.g, grab.client, &super::limit_move(rt.ctx, grab.client, moved));
+        nodes::write_rect(
+            &rt.g,
+            grab.client,
+            &super::limit_move(rt.ctx, grab.client, "keyboard", moved),
+        );
     } else {
         nodes::write_rect(
             &rt.g,
