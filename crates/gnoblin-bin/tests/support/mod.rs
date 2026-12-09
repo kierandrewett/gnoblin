@@ -36,6 +36,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_l
 
 pub mod elf;
 pub mod lock_session;
+pub mod wayland_lock;
 
 /// The provider slots of the stock desktop, as the core library gets them: std's window manager, and a dialog provider in place
 /// of the bundled `system-dialogs` plugin (the plain test dialogs, served on a thread of their own). The in-process sessions of these
