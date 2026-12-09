@@ -171,8 +171,9 @@ Every plugin's code runs on one thread, between frames. Use the plugin's objects
 callbacks short: a slow callback delays every plugin. See [Slow callbacks](#slow-callbacks).
 
 A new window is not drawn until the plugins have run what its arrival started: the listeners that hear of it, and the
-`after(0)` timers and posts they make. A place you write in one of those is the place of the window's first frame. A
-place you write later, from a timer with a delay, moves a window that is already on screen. A window waits for 300 ms
+`after(0)` timers and posts they make. A place you write in one of those is the place of the window's first frame.
+
+A place you write later, from a timer with a delay, moves a window that is already on screen. A window waits for 300 ms
 at most, then appears where the tree has it.
 
 ## Use workspaces, layouts and styles

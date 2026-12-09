@@ -43,7 +43,7 @@ Some run only when `config.kdl` has a section for them:
 | `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                           |
 | `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                    |
 | `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
-| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) while a pointer button drags them, and when they resize or open; keyboard moves, snaps and workspace slides do not wobble |
+| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) while a pointer drags them, and when they resize or open                      |
 | `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
 | `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                    |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |

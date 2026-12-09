@@ -161,9 +161,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-| `mesh`                         | Means                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `[]`                           | No mesh: the window is a plain rectangle (the default).                                   |
+| `mesh`                         | Means                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `[]`                           | No mesh: the window is a plain rectangle (the default).                                             |
 | `[columns, rows, dx, dy, ...]` | 1 to 64 cells a side, then `(columns + 1) x (rows + 1)` offset pairs, row by row from the top-left. |
 
 - An offset is at most 16384 pixels either way. A list of the wrong shape is refused with `bad-value`.
