@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "crates/**"
+      - "plugins/**"
       - "xtask/**"
       - "packaging/**"
       - "examples/**"
@@ -22,6 +23,7 @@ on:
   pull_request:
     paths:
       - "crates/**"
+      - "plugins/**"
       - "xtask/**"
       - "packaging/**"
       - "examples/**"
