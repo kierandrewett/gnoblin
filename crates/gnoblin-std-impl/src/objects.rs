@@ -1,5 +1,5 @@
 //! What a plugin that keeps its own objects asks of the desk, beyond the objects themselves: the facts about an output, the room the
-//! plugin's bars take from it (a fact the screen holds), a workspace stretched over several outputs, the areas a window is in, and the
+//! plugin's bars reserve along its edges (which the screen publishes with every other reservation), a workspace stretched over several outputs, the areas a window is in, and the
 //! window a reload gives back to its workspace.
 //!
 //! The TypeScript library reads these from its own desk table (`host/desks.ts`, `work_area.ts`, `displays.ts`); with the library's
@@ -17,6 +17,7 @@ use crate::desks::output_rect;
 use crate::error::{Fail, Res};
 use crate::nodes;
 use crate::plugin_state::Snap;
+use crate::reservations::{MOST, Sides};
 use crate::state::{NodeId, State};
 use crate::table::{call, fill_out, mutate, read, read_ext};
 
@@ -65,11 +66,47 @@ impl State {
         }
     }
 
-    /// The room the plugin's bars take from the top and the bottom of `output` changed. It is a fact the screen node holds
-    /// (`bar_insets`): nothing is taken off the output for it here, and a plugin that works out the output's `area` (the bundled
-    /// `safe-areas`) hears the change as any property's.
-    pub(crate) fn set_insets(&mut self, output: NodeId, top: f64, bottom: f64) {
-        nodes::write_list(&self.g, output, "bar_insets", &[top, bottom]);
+    /// The room `owner`'s bars reserve along the edges of `output` (top, right, bottom, left) is now `sides`. The library writes what
+    /// every plugin reserved there, added up, to the screen node (`reserve`); the compositor adds the layer surfaces' strips and
+    /// publishes the total as `reserved`. Nothing is taken off the output for it here: a plugin that works out the output's `area` (the
+    /// bundled `safe-areas`) hears the change as any property's.
+    pub(crate) fn set_reserve(&mut self, output: NodeId, owner: GnoblinCtx, sides: Sides) {
+        self.reserves.set(output, owner, sides);
+        self.publish_reserve(output);
+    }
+
+    /// The generation `owner` retires: every strip its bars reserved goes back to the outputs.
+    pub(crate) fn drop_reserves_of(&mut self, owner: GnoblinCtx) {
+        for output in self.reserves.drop_owner(owner) {
+            self.publish_reserve(output);
+        }
+    }
+
+    /// Writes the sum of what the plugins reserved on `output` to its screen node: nothing reserved is the empty list.
+    fn publish_reserve(&self, output: NodeId) {
+        let total = self.reserves.total(output);
+        let sides: Vec<f64> = if total == [0; 4] {
+            Vec::new()
+        } else {
+            total.iter().map(|side| f64::from(*side)).collect()
+        };
+        nodes::write_list(&self.g, output, "reserve", &sides);
+    }
+
+    /// The sides of a reservation a plugin asked for, each at most what an inset holds.
+    pub(crate) fn reserve_sides(top: u64, right: u64, bottom: u64, left: u64) -> Result<Sides, Fail> {
+        let side = |name: &str, value: u64| {
+            u32::try_from(value)
+                .ok()
+                .filter(|side| *side <= MOST)
+                .ok_or_else(|| Fail::type_error(format!("the room taken at the {name} is more than {MOST} pixels")))
+        };
+        Ok([
+            side("top", top)?,
+            side("right", right)?,
+            side("bottom", bottom)?,
+            side("left", left)?,
+        ])
     }
 
     /// The output a client is on and the room it may be laid out in (for client 0, the primary output's).
@@ -123,13 +160,16 @@ pub(crate) unsafe extern "C" fn output_info(
     })
 }
 
-pub(crate) unsafe extern "C" fn output_set_insets(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32 {
-    call("output_set_insets", || {
-        if !(top.is_finite() && bottom.is_finite() && top >= 0.0 && bottom >= 0.0) {
-            return Err(Fail::type_error(
-                "the room bars take must be two finite numbers of at least 0",
-            ));
-        }
+pub(crate) unsafe extern "C" fn output_reserve(
+    ctx: GnoblinCtx,
+    output: GnoblinNode,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    left: u32,
+) -> i32 {
+    call("output_reserve", || {
+        let sides = State::reserve_sides(top.into(), right.into(), bottom.into(), left.into())?;
         mutate(ctx, |st| {
             if !st.tracks_output(output) {
                 return Err(Fail::new(
@@ -137,7 +177,7 @@ pub(crate) unsafe extern "C" fn output_set_insets(ctx: GnoblinCtx, output: Gnobl
                     format!("node {output} is not an output"),
                 ));
             }
-            st.set_insets(output, top, bottom);
+            st.set_reserve(output, ctx, sides);
             Ok(abi::E_OK)
         })
     })

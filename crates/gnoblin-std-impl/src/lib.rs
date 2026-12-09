@@ -69,6 +69,7 @@ mod objects;
 mod plugin_state;
 mod policy;
 mod providers;
+mod reservations;
 mod runtime;
 mod scene;
 mod splits;

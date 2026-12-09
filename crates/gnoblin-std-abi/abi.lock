@@ -775,7 +775,7 @@ field | GnoblinStdApi.drag_zone | unsafe extern "C" fn(ctx: GnoblinCtx, x: f64, 
 field | GnoblinStdApi.drag_tile | unsafe extern "C" fn(ctx: GnoblinCtx, zone: u32, area: *const GnoblinStdRect, out: *mut GnoblinStdRect) -> i32 @744 +8 | 1.0
 field | GnoblinStdApi.gesture_way | unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, dx: f64, dy: f64, scale: f64, threshold: f64, out: *mut u32) -> i32 @752 +8 | 1.0
 field | GnoblinStdApi.output_info | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, out: *mut GnoblinStdOutputInfo) -> i32 @760 +8 | 1.0
-field | GnoblinStdApi.output_set_insets | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32 @768 +8 | 1.0
+field | GnoblinStdApi.output_reserve | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: u32, right: u32, bottom: u32, left: u32) -> i32 @768 +8 | 1.0
 field | GnoblinStdApi.output_span | unsafe extern "C" fn(ctx: GnoblinCtx, span: *const GnoblinStdSpan) -> i32 @776 +8 | 1.0
 field | GnoblinStdApi.client_areas | unsafe extern "C" fn(ctx: GnoblinCtx, client: GnoblinNode, out: *mut GnoblinStdAreas) -> i32 @784 +8 | 1.0
 field | GnoblinStdApi.workspace_restore_client | unsafe extern "C" fn(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, client: GnoblinNode, arrived: u32) -> i32 @792 +8 | 1.0

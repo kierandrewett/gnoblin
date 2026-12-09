@@ -111,6 +111,6 @@ pub trait WindowManager: std::fmt::Debug {
     /// An output's rectangle changed.
     fn output_moved(&mut self, id: OutputId, rect: Rect) -> Vec<WmEffect>;
 
-    /// The insets layer surfaces reserve on an output changed.
+    /// The insets reserved on an output, by layer surfaces and by plugins together, changed.
     fn reserve(&mut self, id: OutputId, reserved: Insets) -> Vec<WmEffect>;
 }

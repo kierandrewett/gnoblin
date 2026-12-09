@@ -1854,11 +1854,12 @@ returns = "object:output_desk"
 name = "output"
 type = "uint"
 
-# The room the plugin's bars take from the top and the bottom of `output`, written to the screen's `bar_insets`. A fact like the strips the
-# output's layer surfaces reserve (the screen's `reserved`): nothing takes it off the room windows have. A plugin that works out the output's
-# `area` (the bundled `safe-areas`) reads it.
+# Reserves the strips the calling plugin's own bars take along the edges of `output`. It replaces what this plugin reserved on `output`
+# before, so all four sides 0 give the room back. What every plugin reserves adds up, side by side, with what the output's layer
+# surfaces reserve, and the total is the screen's `reserved`: nothing takes it off the room windows have. A plugin that works out the
+# output's `area` (the bundled `safe-areas`) reads it. A plugin's share goes when the plugin stops.
 [[object.method]]
-name = "set_insets"
+name = "reserve"
 since = "0.2.0"
 raises = ["not_found"]
 
@@ -1867,16 +1868,28 @@ raises = ["not_found"]
 name = "output"
 type = "uint"
 
-# The room taken at the top, in logical pixels. A number that is below 0 or not finite is refused as a bad argument.
+# The room taken at the top, in whole logical pixels. A number above 2147483647 is refused as a bad argument.
 [[object.method.param]]
 name = "top"
-type = "double"
+type = "uint"
 unit = "px"
 
-# The room taken at the bottom, in logical pixels. A number that is below 0 or not finite is refused as a bad argument.
+# The room taken at the right, in whole logical pixels. A number above 2147483647 is refused as a bad argument.
+[[object.method.param]]
+name = "right"
+type = "uint"
+unit = "px"
+
+# The room taken at the bottom, in whole logical pixels. A number above 2147483647 is refused as a bad argument.
 [[object.method.param]]
 name = "bottom"
-type = "double"
+type = "uint"
+unit = "px"
+
+# The room taken at the left, in whole logical pixels. A number above 2147483647 is refused as a bad argument.
+[[object.method.param]]
+name = "left"
+type = "uint"
 unit = "px"
 
 # Stretches one workspace over the outputs `members` (the lead first); an empty list ends the span.

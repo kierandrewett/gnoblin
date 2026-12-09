@@ -68,7 +68,7 @@ pub struct Window {
     pub state: WindowState,
 }
 
-/// One connected output: its rectangle and what layer surfaces reserved along its edges. The reservation is a fact the record
+/// One connected output: its rectangle and what was reserved along its edges, by layer surfaces and by plugins together. The reservation is a fact the record
 /// keeps; nothing here takes it off the room windows have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutputRecord {
@@ -76,7 +76,7 @@ pub struct OutputRecord {
     pub id: OutputId,
     /// The whole monitor rectangle, which a maximised or fullscreen window covers.
     pub rect: Rect,
-    /// The insets layer surfaces reserved.
+    /// The insets reserved.
     pub reserved: Insets,
 }
 

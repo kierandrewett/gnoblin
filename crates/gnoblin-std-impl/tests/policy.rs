@@ -485,11 +485,13 @@ fn a_maximised_window_fills_the_output_whatever_bars_say_and_follows_the_area_a_
     list.call("add", &[main.val()]);
     rig.settle();
     let _state = started_state(&rig);
-    // A bar's exclusive zone of 40 on the top edge, as the compositor publishes it on the screen node, a plugin's own bar of 30, and
-    // a 28 pixel titlebar.
-    set(&mut rig, 20, "reserved", MirrorValue::List(vec![40.0, 0.0, 0.0, 0.0]));
-    rig.make("desks", &[])
-        .call("set_insets", &[Val::Uint(20), d(30.0), d(0.0)]);
+    // A bar's exclusive zone of 40 on the top edge and a plugin's own bar of 30 on it, which the compositor publishes on the screen
+    // node as the 70 it adds up to, and a 28 pixel titlebar.
+    rig.make("desks", &[]).call(
+        "reserve",
+        &[Val::Uint(20), Val::Uint(30), Val::Uint(0), Val::Uint(0), Val::Uint(0)],
+    );
+    set(&mut rig, 20, "reserved", MirrorValue::List(vec![70.0, 0.0, 0.0, 0.0]));
     client_state(&rig, 3).set("inset", record(vec![d(28.0), d(0.0), d(0.0), d(0.0)]));
     rig.settle();
     request(&mut rig, 3, "maximize");
@@ -511,6 +513,70 @@ fn a_maximised_window_fills_the_output_whatever_bars_say_and_follows_the_area_a_
         (0.0, 28.0, 1000.0, 772.0),
         "an area published empty is the whole output again"
     );
+}
+
+/// What the library has written as the plugins' reservation on screen node 20.
+fn reserve_of(rig: &Rig) -> Option<MirrorValue> {
+    rig.comp.value(20, "reserve")
+}
+
+#[test]
+fn a_plugins_reservation_is_written_whole_and_replaced_by_its_next_one_and_zero_gives_it_back() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    let desks = rig.make("desks", &[]);
+    let reserve = |top, right, bottom, left| {
+        desks.call(
+            "reserve",
+            &[
+                Val::Uint(20),
+                Val::Uint(top),
+                Val::Uint(right),
+                Val::Uint(bottom),
+                Val::Uint(left),
+            ],
+        )
+    };
+    reserve(30, 0, 0, 0);
+    rig.settle();
+    veq!(reserve_of(&rig), Some(MirrorValue::List(vec![30.0, 0.0, 0.0, 0.0])));
+    reserve(0, 0, 0, 48);
+    rig.settle();
+    veq!(
+        reserve_of(&rig),
+        Some(MirrorValue::List(vec![0.0, 0.0, 0.0, 48.0])),
+        "the next call replaces the plugin's share: it does not add to it"
+    );
+    reserve(0, 0, 0, 0);
+    rig.settle();
+    veq!(
+        reserve_of(&rig),
+        Some(MirrorValue::List(vec![])),
+        "all four sides at 0 give the room back"
+    );
+}
+
+#[test]
+fn a_reservation_on_what_is_not_an_output_or_past_what_an_inset_holds_is_refused() {
+    let rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    let desks = rig.make("desks", &[]);
+    let not_an_output = desks.try_call(
+        "reserve",
+        &[Val::Uint(3), Val::Uint(30), Val::Uint(0), Val::Uint(0), Val::Uint(0)],
+    );
+    assert!(not_an_output.is_err(), "node 3 is a window");
+    let too_much = desks.try_call(
+        "reserve",
+        &[
+            Val::Uint(20),
+            Val::Uint(u64::from(u32::MAX)),
+            Val::Uint(0),
+            Val::Uint(0),
+            Val::Uint(0),
+        ],
+    );
+    assert!(too_much.is_err(), "a side past what an inset holds");
 }
 
 #[test]

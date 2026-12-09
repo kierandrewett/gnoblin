@@ -65,6 +65,7 @@ impl State {
             rec: HashMap::new(),
             outputs: Vec::new(),
             disp: crate::displays::Displays::default(),
+            reserves: crate::reservations::Reservations::default(),
             workspaces: Vec::new(),
             ws: HashMap::new(),
             colls: HashMap::new(),
@@ -336,6 +337,7 @@ impl State {
             return;
         }
         self.outputs.retain(|one| *one != id);
+        self.reserves.drop_output(id);
         let root = self.roots[1];
         self.notify_one(abi::STD_EVENT_REMOVED, id, root);
         self.recompute(abi::STD_COLLECTION_OUTPUTS, id);

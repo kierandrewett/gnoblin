@@ -893,9 +893,9 @@ impl Composer {
         }
     }
 
-    /// Publishes the strips an output's layer surfaces reserve to its screen node's `reserved` (top, right, bottom, left),
-    /// announced as a `set` only when it differs from what the node holds. An output with no screen node yet publishes
-    /// nothing.
+    /// Publishes the strips reserved on an output (its layer surfaces' and the plugins', added up) to its screen node's
+    /// `reserved` (top, right, bottom, left), announced as a `set` only when it differs from what the node holds. An output
+    /// with no screen node yet publishes nothing.
     pub fn set_output_reserved(&mut self, output: OutputId, reserved: Insets) {
         let Some(node) = self.screens.get(&output).copied() else {
             return;

@@ -2,8 +2,6 @@
 //!
 //! ```kdl
 //! safe-areas {
-//!     layer-shell true                        // subtract what layer-shell surfaces (bars) reserve
-//!     bar-insets true                         // subtract the room plugins reserve with `desks.set_insets`
 //!     margin top=0 right=0 bottom=0 left=0    // extra room kept free, in logical pixels
 //!     keep-inside {
 //!         drag true                           // pointer drags and request drags are held inside as they happen
@@ -16,9 +14,9 @@
 //! }
 //! ```
 //!
-//! Gnoblin keeps only facts: each output's rectangle, the strips its layer surfaces reserve (the screen's `reserved`) and the room
-//! the plugins' own bars take (`desks.set_insets`, the screen's `bar_insets`). This plugin turns them into the output's `area` (the
-//! screen property that placement, maximise, snap and the layouts read) and writes it, again whenever one of them changes.
+//! Gnoblin keeps only facts: each output's rectangle and what is reserved along its edges (the screen's `reserved`: the strips of its
+//! layer surfaces and the room the plugins' own bars reserve with `desks.reserve`, added up). This plugin turns them into the output's
+//! `area` (the screen property that placement, maximise, snap and the layouts read) and writes it, again whenever one of them changes.
 //!
 //! A move is held inside as it happens through `window_state.move_limit`; the other ways a window gets outside are each fitted once,
 //! when they happen: a new window opens, an area changes, a monitor goes. Layer surfaces are not moved. Maximised, fullscreen, snapped
@@ -45,7 +43,7 @@ use config::{Rules, Settings};
 use geometry::{Rect, fit_into, grow, keep_inside, safe_area, shrink};
 
 /// The screen properties whose change moves an output's area.
-const WATCHED: &[&str] = &["x", "y", "width", "height", "reserved", "bar_insets", "enabled"];
+const WATCHED: &[&str] = &["x", "y", "width", "height", "reserved", "enabled"];
 
 /// One output as the plugin last worked it out.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,10 +186,8 @@ fn update(state: &State, host: &Host, removed: Option<Why>) {
             continue;
         }
         let reserved = output.reserved().unwrap_or_default();
-        let bars = output.bar_insets().unwrap_or_default();
         let reserved = [0, 1, 2, 3].map(|at| reserved.get(at).copied().unwrap_or(0.0));
-        let bars = [0, 1].map(|at| bars.get(at).copied().unwrap_or(0.0));
-        let area = safe_area(rect, reserved, bars, &rules);
+        let area = safe_area(rect, reserved, &rules);
         let wanted = [area.x, area.y, area.width, area.height];
         if output.area().unwrap_or_default() != wanted {
             if let Err(error) = output.set_area(&wanted) {

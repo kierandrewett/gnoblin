@@ -1631,9 +1631,11 @@ abi_structs! {
         /// Fills `out` with what the desk knows about an output: whether it can show a workspace, which one it shows, its rectangle and
         /// the area a layout tiles in on it. `E_NO_SUCH_NODE` for a node that is not an output the library tracks.
         pub output_info: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, out: *mut GnoblinStdOutputInfo) -> i32,
-        /// Sets the room the plugin's own bars take from the top and the bottom of an output. A layout tiles in what is left, so
-        /// every workspace computes again when it changes. `E_NO_SUCH_NODE` for a node that is not an output the library tracks.
-        pub output_set_insets: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32,
+        /// Reserves the strips the calling plugin's own bars take along the edges of an output, replacing what this plugin reserved on
+        /// it before (all four 0 gives the room back). What the plugins reserve adds up with what the output's layer surfaces reserve,
+        /// and the total is the screen's `reserved`. A plugin's share goes when the plugin stops. `E_NO_SUCH_NODE` for a node that is
+        /// not an output the library tracks; a side above `i32::MAX` is refused.
+        pub output_reserve: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: u32, right: u32, bottom: u32, left: u32) -> i32,
         /// Makes the desk of the span's lead show one workspace over its members (the desks of the other members show nothing of
         /// their own), or ends the lead's span. Asking for the span that holds changes nothing.
         pub output_span: unsafe extern "C" fn(ctx: GnoblinCtx, span: *const GnoblinStdSpan) -> i32,

@@ -4929,6 +4929,8 @@ impl Host for State {
         self.follow_plugin_cursor();
         // The power and the black the plugin asked of each output in those transactions.
         self.follow_screen_switches();
+        // What the plugins reserved on each output in those transactions joins what its layer surfaces reserve.
+        self.refresh_reserved();
         // A closed window the plugin kept for its close animation goes when the session locks or the plugin host leaves.
         self.follow_lingering();
         // A corner that fired is released when the session locks or the plugin grabs the pointer.

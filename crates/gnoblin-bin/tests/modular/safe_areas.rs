@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::support::native_plugin::{Pointer, Prefix, Typist};
+use crate::support::native_plugin::{Home, Launch, Pointer, Prefix, Typist, save_over, std_plugins, wait_plugin_state};
 use crate::support::{Mapper, snapshot};
 
 use super::bundled_plugins::start;
@@ -130,17 +130,142 @@ fn with_the_plugin_a_maximised_window_is_below_the_bar_and_a_drag_is_held_inside
 }
 
 #[test]
-fn layer_shell_false_ignores_the_bar() {
-    let (_prefix, mut session) = session_with(Some("    layer-shell false\n"));
+fn the_keys_that_chose_which_bars_count_are_unknown_keys_and_every_bar_counts() {
+    let (_prefix, mut session) = session_with(Some("    layer-shell false\n    bar-insets false\n"));
+    for key in ["layer-shell", "bar-insets"] {
+        session.wait_log(&format!("`{key}` is reported"), |line| {
+            line.contains(&format!("`{key}`")) && line.contains("config.kdl:")
+        });
+    }
     let mut bar = Mapper::connect(&session.wayland());
     bar.map_bar("test-bar", BAR);
-    let _window = maximised(&mut session, "big");
-    std::thread::sleep(Duration::from_millis(500));
-    let (_, y, _, _) = rect_of(&session, "big").expect("the window");
-    assert!(
-        y < f64::from(BAR),
-        "a bar that does not count leaves the window under it: {y}"
+    let mut client = open(&mut session, "big", (400, 300));
+    client.maximize(0);
+    session.wait_for(
+        "the maximised window is below the bar whatever the removed keys said",
+        |session| rect_of(session, "big").is_some_and(|(_, y, width, _)| y >= f64::from(BAR) && width >= WIDTH - 2.0),
     );
+}
+
+/// A session of the bundled plugins with `safe-areas` on and, for each of `reservers`, a copy of the fixture whose own bar reserves
+/// along the edges (see `plugin-reserve`) under the name it is given, with its keys as its block. Returns the paths of the copies, in
+/// order, with the session.
+fn session_with_reservers(reservers: &[(&str, &str)]) -> (Prefix, Gnoblin, Vec<std::path::PathBuf>) {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let live: Vec<std::path::PathBuf> = reservers
+        .iter()
+        .map(|(name, _)| home.copy(&std_plugins().reserve, &format!("live/{name}.so")))
+        .collect();
+    home.write("config/gnoblin/config.kdl", &reserver_config(reservers, &live, &[]));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    (prefix, session, live)
+}
+
+/// The `config.kdl` of `session_with_reservers`, with the plugins named in `stopped` switched off.
+fn reserver_config(reservers: &[(&str, &str)], live: &[std::path::PathBuf], stopped: &[&str]) -> String {
+    let mut text = format!("{NO_PINGS}safe-areas {{\n}}\n");
+    for ((name, keys), path) in reservers.iter().zip(live) {
+        let enabled = if stopped.contains(name) {
+            "    enabled false\n"
+        } else {
+            ""
+        };
+        text.push_str(&format!(
+            "{name} {{\n    path \"{}\"\n{enabled}{keys}}}\n",
+            path.display()
+        ));
+    }
+    text
+}
+
+/// The window of `app` fills the output less `left` pixels on its left and `top` on its top, give or take a frame's room: where its
+/// left side, its top, its right side and its bottom are.
+fn fills_the_output_less(session: &Gnoblin, app: &str, left: f64, top: f64) -> bool {
+    rect_of(session, app).is_some_and(|(x, y, width, height)| {
+        (left..=left + 12.0).contains(&x)
+            && y >= top
+            && y < top + 60.0
+            && (WIDTH - 2.0..=WIDTH).contains(&(x + width))
+            && (f64::from(SCREEN.1) - 2.0..=f64::from(SCREEN.1)).contains(&(y + height))
+    })
+}
+
+#[test]
+fn a_layer_shell_bar_and_a_plugins_side_bar_are_both_taken_off_a_maximised_window() {
+    let (_prefix, mut session, _) = session_with_reservers(&[("reserve-a", "    left 48\n")]);
+    let mut client = open(&mut session, "both", (400, 300));
+    client.maximize(0);
+    session.wait_for("the window fills the output less the plugin's side bar", |session| {
+        fills_the_output_less(session, "both", 48.0, 0.0)
+    });
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", BAR);
+    session.wait_for("the window also leaves the layer-shell bar its strip", |session| {
+        fills_the_output_less(session, "both", 48.0, f64::from(BAR))
+    });
+    drop(bar);
+    session.wait_for(
+        "the layer-shell bar going gives its strip back and only its own",
+        |session| fills_the_output_less(session, "both", 48.0, 0.0),
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_plugin_that_stops_gives_its_strip_back_and_the_layer_shell_bar_keeps_its_own() {
+    let reservers = [("reserve-a", "    left 48\n")];
+    let (_prefix, mut session, live) = session_with_reservers(&reservers);
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", BAR);
+    let mut client = open(&mut session, "stops", (400, 300));
+    client.maximize(0);
+    session.wait_for("the window leaves both strips", |session| {
+        fills_the_output_less(session, "stops", 48.0, f64::from(BAR))
+    });
+    save_over(
+        &session.home().config().join("config.kdl"),
+        &reserver_config(&reservers, &live, &["reserve-a"]),
+    );
+    wait_plugin_state(&mut session, "reserve-a", "disabled");
+    session.wait_for("the stopped plugin's strip is back and the bar's is not", |session| {
+        fills_the_output_less(session, "stops", 0.0, f64::from(BAR))
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn two_plugins_reserving_on_one_edge_add_up_and_each_gives_back_only_its_own() {
+    let reservers = [("reserve-a", "    left 48\n"), ("reserve-b", "    left 20\n")];
+    let (_prefix, mut session, live) = session_with_reservers(&reservers);
+    let mut client = open(&mut session, "sum", (400, 300));
+    client.maximize(0);
+    session.wait_for("the window leaves both plugins' strips: 48 and 20 pixels", |session| {
+        fills_the_output_less(session, "sum", 68.0, 0.0)
+    });
+    save_over(
+        &session.home().config().join("config.kdl"),
+        &reserver_config(&reservers, &live, &["reserve-a"]),
+    );
+    wait_plugin_state(&mut session, "reserve-a", "disabled");
+    session.wait_for(
+        "the first plugin stopped: only the second's 20 pixels are left",
+        |session| fills_the_output_less(session, "sum", 20.0, 0.0),
+    );
+    save_over(
+        &session.home().config().join("config.kdl"),
+        &reserver_config(&reservers, &live, &["reserve-a", "reserve-b"]),
+    );
+    wait_plugin_state(&mut session, "reserve-b", "disabled");
+    session.wait_for("both stopped: the window fills the output", |session| {
+        fills_the_output_less(session, "sum", 0.0, 0.0)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]

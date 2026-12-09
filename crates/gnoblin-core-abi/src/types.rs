@@ -941,7 +941,7 @@ abi_structs! {
         pub height: u32,
     }
 
-    /// The insets layer surfaces reserve along the edges of an output.
+    /// The insets reserved along the edges of an output, by layer surfaces and by plugins together.
     pub struct GnoblinWmInsets {
         /// Reserved above the work area.
         pub top: i32,
@@ -985,7 +985,7 @@ abi_structs! {
         pub id: u64,
         /// The whole monitor rectangle.
         pub rect: GnoblinWmRect,
-        /// What layer surfaces reserved along its edges.
+        /// What is reserved along its edges, by layer surfaces and by plugins together.
         pub reserved_insets: GnoblinWmInsets,
     }
 
@@ -1105,7 +1105,7 @@ abi_structs! {
         pub output_removed: unsafe extern "C" fn(user: *mut c_void, id: u64, standing: *const GnoblinWmStanding, sink: *const GnoblinWmSink) -> i32,
         /// An output's rectangle changed.
         pub output_moved: unsafe extern "C" fn(user: *mut c_void, id: u64, rect: *const GnoblinWmRect, sink: *const GnoblinWmSink) -> i32,
-        /// The insets layer surfaces reserve on an output changed.
+        /// The insets reserved on an output changed.
         pub reserve: unsafe extern "C" fn(user: *mut c_void, id: u64, reserved: *const GnoblinWmInsets, sink: *const GnoblinWmSink) -> i32,
     }
 
