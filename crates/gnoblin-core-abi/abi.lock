@@ -699,7 +699,7 @@ field | GnoblinHitQuery.reserved | u32 @4 +4 | 1.0
 field | GnoblinHitQuery.x | f64 @8 +8 | 1.0
 field | GnoblinHitQuery.y | f64 @16 +8 | 1.0
 
-struct | GnoblinFrameInfo | size 80 align 8 extensible | 1.0
+struct | GnoblinFrameInfo | size 88 align 8 extensible | 1.0
 
 field | GnoblinFrameInfo.size | u32 @0 +4 | 1.0
 field | GnoblinFrameInfo.phase | u32 @4 +4 | 1.0
@@ -712,6 +712,22 @@ field | GnoblinFrameInfo.interval_ns | u64 @56 +8 | 1.0
 field | GnoblinFrameInfo.draw_ns | u64 @64 +8 | 1.0
 field | GnoblinFrameInfo.missed | u32 @72 +4 | 1.0
 field | GnoblinFrameInfo.reserved | u32 @76 +4 | 1.0
+field | GnoblinFrameInfo.writer | *const GnoblinFrameWriter @80 +8 | 1.0
+
+struct | GnoblinFrameRect | size 32 align 8 fixed | 1.0
+
+field | GnoblinFrameRect.x | f64 @0 +8 | 1.0
+field | GnoblinFrameRect.y | f64 @8 +8 | 1.0
+field | GnoblinFrameRect.width | f64 @16 +8 | 1.0
+field | GnoblinFrameRect.height | f64 @24 +8 | 1.0
+
+struct | GnoblinFrameWriter | size 32 align 8 extensible | 1.0
+
+field | GnoblinFrameWriter.size | u32 @0 +4 | 1.0
+field | GnoblinFrameWriter.reserved | u32 @4 +4 | 1.0
+field | GnoblinFrameWriter.writer | *mut c_void @8 +8 | 1.0
+field | GnoblinFrameWriter.set_mesh | unsafe extern "C" fn(writer: *mut c_void, node: GnoblinNode, values: *const f64, n: usize) -> i32 @16 +8 | 1.0
+field | GnoblinFrameWriter.rect | unsafe extern "C" fn(writer: *mut c_void, node: GnoblinNode, out: *mut GnoblinFrameRect) -> i32 @24 +8 | 1.0
 
 struct | GnoblinProtocolArg | size 48 align 8 fixed | 1.0
 
