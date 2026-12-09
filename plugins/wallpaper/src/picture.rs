@@ -1,8 +1,8 @@
 //! The picture of one output: the colour, with the image over it as the mode says, at the output's size in pixels. Pure, so every
 //! mode is a unit test.
 
-use image::RgbaImage;
 use image::imageops::{self, FilterType};
+use image::{GenericImageView, Rgba};
 
 use crate::config::{Mode, Rgb};
 
@@ -32,7 +32,13 @@ pub(crate) fn pixel_size(width: f64, height: f64, scale: f64) -> (u32, u32) {
 
 /// The premultiplied RGBA8 rows of a `width` x `height` picture: `colour`, with `image` (if any) over it as `mode` says. The
 /// result is opaque.
-pub(crate) fn compose(image: Option<&RgbaImage>, mode: Mode, colour: Rgb, width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn compose<I: GenericImageView<Pixel = Rgba<u8>>>(
+    image: Option<&I>,
+    mode: Mode,
+    colour: Rgb,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
     let mut rows = Vec::with_capacity(width as usize * height as usize * 4);
     for _ in 0..u64::from(width) * u64::from(height) {
         rows.extend_from_slice(&[colour[0], colour[1], colour[2], 255]);
@@ -93,7 +99,7 @@ pub(crate) fn compose(image: Option<&RgbaImage>, mode: Mode, colour: Rgb, width:
 
 /// Draws `image` over `rows` (a `width` x `height` opaque picture) with its top-left corner at `x`, `y`, which may be outside it:
 /// what falls outside is cut off.
-fn blit(rows: &mut [u8], width: u32, height: u32, image: &RgbaImage, x: i64, y: i64) {
+fn blit<I: GenericImageView<Pixel = Rgba<u8>>>(rows: &mut [u8], width: u32, height: u32, image: &I, x: i64, y: i64) {
     let (iw, ih) = (i64::from(image.width()), i64::from(image.height()));
     let (left, top) = (x.max(0), y.max(0));
     let (right, bottom) = ((x + iw).min(i64::from(width)), (y + ih).min(i64::from(height)));
@@ -112,7 +118,7 @@ fn blit(rows: &mut [u8], width: u32, height: u32, image: &RgbaImage, x: i64, y: 
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
 
@@ -136,7 +142,7 @@ mod tests {
 
     #[test]
     fn no_image_is_the_colour_everywhere_and_opaque() {
-        let rows = compose(None, Mode::Fill, GREY, 4, 3);
+        let rows = compose::<RgbaImage>(None, Mode::Fill, GREY, 4, 3);
         assert_eq!(rows.len(), 4 * 3 * 4);
         assert!(rows.chunks(4).all(|pixel| pixel == [10, 20, 30, 255]));
     }
