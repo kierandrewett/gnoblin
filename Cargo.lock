@@ -2357,6 +2357,8 @@ dependencies = [
  "futures-lite",
  "gnoblin-log",
  "pipewire",
+ "rustix 1.1.6",
+ "tempfile",
  "zbus",
 ]
 

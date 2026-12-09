@@ -16,6 +16,11 @@ zbus.workspace = true
 futures-lite.workspace = true
 # Every lost connection and every refused emit is logged once.
 gnoblin-log = { path = "../gnoblin-log" }
+# Knowing when PipeWire's socket appears: an inotify watch on the runtime directory, polled, so a session without a daemon sleeps.
+rustix = { workspace = true, features = ["event", "fs"] }
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
