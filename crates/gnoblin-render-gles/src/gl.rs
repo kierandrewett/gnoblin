@@ -28,6 +28,7 @@
 use std::borrow::BorrowMut as _;
 use std::fmt;
 use std::num::NonZeroU32;
+use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use glow::HasContext;
@@ -1162,7 +1163,8 @@ impl GlContext {
             .map_err(context_lost)
     }
 
-    /// Copies `src` of `from` into `dst` of `to`, a texture the caller owns, and waits for the copy.
+    /// Queues a copy of `src` of `from` into `dst` of `to`, a texture the caller owns. The caller waits for it
+    /// ([`Self::wait`]) or fences it ([`Self::native_fence`]) before another process reads `to`.
     ///
     /// `src` is in the pixels of `from` as an output is described, top-left first. `dst` is in the rows of
     /// `to` as GL counts them: row 0 is the first row of the texture's storage, which for a client's dmabuf is its
@@ -1173,7 +1175,7 @@ impl GlContext {
     ///
     /// [`RenderError::Unavailable`] when `to` cannot be a framebuffer's colour attachment, and
     /// [`RenderError::Failed`] when the context is lost.
-    pub(crate) fn blit_into(
+    pub(crate) fn queue_blit_into(
         &mut self,
         from: &Framebuffer,
         to: Texture,
@@ -1202,13 +1204,36 @@ impl GlContext {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 Ok(())
             })
-            .map_err(context_lost)??;
-        // The consumer of a client's buffer may read it as soon as it hears `ready`.
-        self.wait();
-        Ok(())
+            .map_err(context_lost)?
     }
 
-    /// Copies `src` of `from` into `dst` of the target `to`, like [`Self::blit_into`] but into a target of this
+    /// A sync file that signals once every command issued so far is complete: an `EGL_ANDROID_native_fence_sync` fence,
+    /// which another process can wait on. A driver that makes no native fence has the commands waited for here instead,
+    /// and the answer is `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when the context is lost.
+    pub(crate) fn native_fence(&mut self) -> Result<Option<OwnedFd>, RenderError> {
+        // A fence that cannot be made at all has had the commands finished by `fence`.
+        let Ok(fence) = self.fence().map_err(context_lost)? else {
+            return Ok(None);
+        };
+        match fence.is_native().then(|| fence.export()) {
+            Some(Ok(file)) => Ok(Some(file)),
+            Some(Err(error)) => {
+                log::debug!(area = "render", %error, "a native fence could not be exported; the copy was waited for");
+                self.wait();
+                Ok(None)
+            }
+            None => {
+                self.wait();
+                Ok(None)
+            }
+        }
+    }
+
+    /// Copies `src` of `from` into `dst` of the target `to`, like [`Self::queue_blit_into`] but into a target of this
     /// renderer's own and without waiting: the next pass that samples `to` is ordered after the copy by the driver.
     ///
     /// # Errors
@@ -1790,7 +1815,7 @@ unsafe fn scratch_over(
     Ok(framebuffer)
 }
 
-/// The blit of [`GlContext::blit_into`] and [`GlContext::blit_between`], between the framebuffers already bound: `src` of
+/// The blit of [`GlContext::queue_blit_into`] and [`GlContext::blit_between`], between the framebuffers already bound: `src` of
 /// the source, whose rows count from the bottom, into `dst` of the destination, in GL's row order, flipped when `reverse`.
 ///
 /// # Safety

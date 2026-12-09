@@ -152,7 +152,10 @@ impl Devkit {
             match devkit_link::receive(&self.link, &mut buffer) {
                 Ok(Some(received)) => {
                     match ToDevkit::decode(&buffer[..received.length]).expect("a message the link knows") {
-                        ToDevkit::Hello => self.send(&ToSession::Hello { formats: Vec::new() }),
+                        ToDevkit::Hello => self.send(&ToSession::Hello {
+                            formats: Vec::new(),
+                            waits_on_fence: false,
+                        }),
                         ToDevkit::Frame(frame) => {
                             let file = std::fs::File::from(received.fd.expect("a frame carries its memory file"));
                             let Buffer::Memory { stride } = frame.buffer else {

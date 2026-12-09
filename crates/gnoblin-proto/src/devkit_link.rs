@@ -12,7 +12,9 @@
 //! ([`Buffer::Memory`]) when the session draws in software or the devkit imports no GPU buffer. The devkit shows the
 //! frame and answers [`ToSession::Shown`] (or [`ToSession::Refused`] for a GPU buffer it could not import), and only then
 //! is the output's next frame sent: the session draws at the rate the devkit shows frames, and nothing while the devkit
-//! shows none.
+//! shows none. A devkit that says in its hello that it waits on fences may get a GPU frame before the session's copy
+//! into it is complete: such a frame is `fenced` and carries a second descriptor, a sync file that signals when the copy
+//! is done, which the devkit waits on before it reads the buffer. Every other GPU frame is complete when it is sent.
 //!
 //! A compositor that takes the link says [`ToDevkit::Hello`] first (again when the guardian starts it again), and the
 //! devkit answers with [`ToSession::Hello`], the GPU buffer formats it imports, and its keymap; then input:
@@ -71,6 +73,10 @@ pub enum Buffer {
         offset: u32,
         /// The bytes from one row to the next.
         stride: u32,
+        /// Whether a sync file comes beside the dmabuf, as the frame's second descriptor, that signals once the session's
+        /// copy into the buffer is complete: the devkit waits on it before it reads the buffer. Sent only to a devkit that
+        /// said it waits on fences ([`ToSession::Hello`]); an unfenced buffer is complete when the frame is sent.
+        fenced: bool,
     },
     /// A memory file whose bytes are the rows, red, green, blue and alpha, from offset zero.
     Memory {
@@ -119,11 +125,13 @@ pub enum TouchPhase {
 /// What the devkit sends the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToSession {
-    /// The link is up: the GPU buffer formats the devkit imports, as DRM fourcc and modifier pairs. None: frames come in
-    /// memory files.
+    /// The link is up: the GPU buffer formats the devkit imports, as DRM fourcc and modifier pairs (none: frames come in
+    /// memory files), and whether it waits on a GPU frame's fence before reading it ([`Buffer::Gpu`]'s `fenced`).
     Hello {
         /// The pairs.
         formats: Vec<(u32, u64)>,
+        /// Whether the devkit waits on fences. A hello that does not say reads as `false`.
+        waits_on_fence: bool,
     },
     /// The frame `sequence` of output `connector` is shown: its buffer is the session's again, and the output's next
     /// frame may come.
@@ -332,12 +340,14 @@ impl ToDevkit {
                         modifier,
                         offset,
                         stride,
+                        fenced,
                     } => {
                         out.u8(GPU);
                         out.u32(fourcc);
                         out.u64(modifier);
                         out.u32(offset);
                         out.u32(stride);
+                        out.u8(u8::from(fenced));
                     }
                     Buffer::Memory { stride } => {
                         out.u8(MEMORY);
@@ -381,6 +391,7 @@ impl ToDevkit {
                         modifier: input.u64()?,
                         offset: input.u32()?,
                         stride: input.u32()?,
+                        fenced: input.bool()?,
                     },
                     MEMORY => Buffer::Memory { stride: input.u32()? },
                     _ => return Err(DecodeError::Malformed),
@@ -414,7 +425,10 @@ impl ToSession {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Writer::default();
         match self {
-            Self::Hello { formats } => {
+            Self::Hello {
+                formats,
+                waits_on_fence,
+            } => {
                 out.u8(kind::HELLO);
                 let formats = &formats[..formats.len().min(MAX_FORMATS)];
                 out.u32(u32::try_from(formats.len()).unwrap_or(0));
@@ -422,6 +436,7 @@ impl ToSession {
                     out.u32(*fourcc);
                     out.u64(*modifier);
                 }
+                out.u8(u8::from(*waits_on_fence));
             }
             Self::Shown { connector, sequence } | Self::Refused { connector, sequence } => {
                 out.u8(if matches!(self, Self::Shown { .. }) {
@@ -500,7 +515,12 @@ impl ToSession {
                 for _ in 0..count {
                     formats.push((input.u32()?, input.u64()?));
                 }
-                Self::Hello { formats }
+                // A devkit from before fences says nothing more.
+                let waits_on_fence = !input.0.is_empty() && input.bool()?;
+                Self::Hello {
+                    formats,
+                    waits_on_fence,
+                }
             }
             kind::SHOWN => Self::Shown {
                 connector: input.text()?,
@@ -558,11 +578,22 @@ impl ToSession {
 ///
 /// The error of `sendmsg(2)`; `WriteZero` for a message the kernel took only part of.
 pub fn send(socket: impl AsFd, message: &[u8], fd: Option<BorrowedFd<'_>>) -> io::Result<()> {
-    let descriptors: Vec<BorrowedFd<'_>> = fd.into_iter().collect();
-    let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(1))];
+    match fd {
+        Some(fd) => send_with(socket, message, &[fd]),
+        None => send_with(socket, message, &[]),
+    }
+}
+
+/// [`send`] with up to two descriptors beside the message, in order: a fenced GPU frame's dmabuf and its sync file.
+///
+/// # Errors
+///
+/// As [`send`], and an error for more than two descriptors.
+pub fn send_with(socket: impl AsFd, message: &[u8], descriptors: &[BorrowedFd<'_>]) -> io::Result<()> {
+    let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(2))];
     let mut ancillary = SendAncillaryBuffer::new(&mut space);
-    if !descriptors.is_empty() && !ancillary.push(SendAncillaryMessage::ScmRights(&descriptors)) {
-        return Err(io::Error::other("the descriptor did not fit its control buffer"));
+    if !descriptors.is_empty() && !ancillary.push(SendAncillaryMessage::ScmRights(descriptors)) {
+        return Err(io::Error::other("the descriptors did not fit their control buffer"));
     }
     let sent = sendmsg(socket, &[IoSlice::new(message)], &mut ancillary, SendFlags::NOSIGNAL)?;
     if sent == message.len() {
@@ -575,13 +606,15 @@ pub fn send(socket: impl AsFd, message: &[u8], fd: Option<BorrowedFd<'_>>) -> io
     }
 }
 
-/// One received message: its bytes (in the caller's buffer) and the descriptor that came with it.
+/// One received message: its bytes (in the caller's buffer) and the descriptors that came with it.
 #[derive(Debug)]
 pub struct Received {
     /// How many bytes of the buffer the message filled.
     pub length: usize,
     /// The descriptor beside it, close-on-exec.
     pub fd: Option<OwnedFd>,
+    /// The second descriptor beside it, close-on-exec: the sync file of a fenced GPU frame ([`Buffer::Gpu`]).
+    pub fence: Option<OwnedFd>,
 }
 
 /// Receives the next message into `buffer`. `Ok(None)` is the end of the link: the other side closed it. A message
@@ -591,7 +624,7 @@ pub struct Received {
 ///
 /// The error of `recvmsg(2)` (`WouldBlock` on a non-blocking socket with nothing waiting), or `InvalidData`.
 pub fn receive(socket: impl AsFd, buffer: &mut [u8; MAX_MESSAGE]) -> io::Result<Option<Received>> {
-    let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(1))];
+    let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(2))];
     let mut ancillary = RecvAncillaryBuffer::new(&mut space);
     let received = recvmsg(
         socket,
@@ -600,12 +633,15 @@ pub fn receive(socket: impl AsFd, buffer: &mut [u8; MAX_MESSAGE]) -> io::Result<
         RecvFlags::CMSG_CLOEXEC,
     )?;
     let mut fd: Option<OwnedFd> = None;
+    let mut fence: Option<OwnedFd> = None;
     for message in ancillary.drain() {
         if let RecvAncillaryMessage::ScmRights(descriptors) = message {
             for descriptor in descriptors {
-                // A second descriptor is not part of the contract: it closes as it drops.
+                // A third descriptor is not part of the contract: it closes as it drops.
                 if fd.is_none() {
                     fd = Some(descriptor);
+                } else if fence.is_none() {
+                    fence = Some(descriptor);
                 }
             }
         }
@@ -622,6 +658,7 @@ pub fn receive(socket: impl AsFd, buffer: &mut [u8; MAX_MESSAGE]) -> io::Result<
     Ok(Some(Received {
         length: received.bytes,
         fd,
+        fence,
     }))
 }
 
@@ -642,6 +679,7 @@ mod tests {
                     modifier: 0x0100_0000_0000_0001,
                     offset: 0,
                     stride: 5120,
+                    fenced: true,
                 },
                 damage: vec![[0, 0, 10, 20], [-5, 3, 100, 1]],
             }),
@@ -661,8 +699,12 @@ mod tests {
         let inputs = [
             ToSession::Hello {
                 formats: vec![(1, 0), (2, u64::MAX)],
+                waits_on_fence: true,
             },
-            ToSession::Hello { formats: Vec::new() },
+            ToSession::Hello {
+                formats: Vec::new(),
+                waits_on_fence: false,
+            },
             ToSession::Shown {
                 connector: output.clone(),
                 sequence: 3,
@@ -758,6 +800,34 @@ mod tests {
         assert!(
             receive(&session, &mut buffer).expect("read").is_none(),
             "the end of the link"
+        );
+    }
+
+    #[test]
+    fn a_fenced_frame_carries_its_sync_file_as_the_second_descriptor() {
+        let (session, devkit) = pair().expect("a pair");
+        let (dmabuf, _a) = std::os::unix::net::UnixStream::pair().expect("a stand-in dmabuf");
+        let (fence, _b) = std::os::unix::net::UnixStream::pair().expect("a stand-in sync file");
+        send_with(&session, &ToDevkit::Hello.encode(), &[dmabuf.as_fd(), fence.as_fd()]).expect("sent");
+        let mut buffer = [0u8; MAX_MESSAGE];
+        let received = receive(&devkit, &mut buffer).expect("read").expect("a message");
+        assert!(received.fd.is_some() && received.fence.is_some(), "{received:?}");
+    }
+
+    #[test]
+    fn a_hello_that_says_nothing_of_fences_does_not_wait_on_them() {
+        let mut bytes = ToSession::Hello {
+            formats: vec![(1, 0)],
+            waits_on_fence: true,
+        }
+        .encode();
+        bytes.pop();
+        assert_eq!(
+            ToSession::decode(&bytes),
+            Ok(ToSession::Hello {
+                formats: vec![(1, 0)],
+                waits_on_fence: false,
+            })
         );
     }
 }
