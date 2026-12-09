@@ -1,8 +1,10 @@
 //! Where the frame path calls the plugins' per-frame hooks (`hook_frame`), and the frame timing they are told.
 //!
 //! Before an output's frame is composed ([`State::plugin_frame_before`], from `Host::frame`) the hooks of the output run with the
-//! last presented frame's timing ([`State::last_frame_timing`]), and one that asks for the next frame has the output damaged and
-//! the loop woken once this frame is drawn ([`State::plugin_frame_drawn`]), so a per-frame animation keeps the output drawing.
+//! last presented frame's timing ([`State::last_frame_timing`]), and one that asks for the next frame has what it animates
+//! damaged (`Composer::damage_for_frame_hook`: the nodes a mesh bends, or the whole output
+//! when it bends none) and the loop woken once this frame is drawn ([`State::plugin_frame_drawn`]), so a per-frame animation
+//! keeps the output drawing without repainting what does not move.
 //! After the frame reaches the screen the hooks run with this frame's [`FrameTiming`], from [`State::frame_presented`]: its
 //! sequence, presentation time, the interval since the frame before, the draw time, the refresh period and whether a frame was
 //! missed. The timing is the compositor's one measurement of presented frames (`frame_timing.rs`), the same the screen node's
@@ -52,8 +54,8 @@ impl State {
             missed: last.is_some_and(|timing| timing.missed),
         };
         if self.plugin_hooks.frame(&info) {
-            // Drawn now, whatever else changed; the draw's end wakes the loop for the next frame.
-            self.composer.damage_output(output);
+            // The next frame is drawn, whatever else changed; the draw's end wakes the loop for it.
+            self.composer.damage_for_frame_hook(output);
             self.plugin_frame_redraws.insert(output);
         }
     }
@@ -61,7 +63,7 @@ impl State {
     /// The frame of `output` was drawn: a next frame a hook asked for is due.
     pub(crate) fn plugin_frame_drawn(&mut self, output: OutputId) {
         if self.plugin_frame_redraws.remove(&output) {
-            self.composer.damage_output(output);
+            self.composer.damage_for_frame_hook(output);
             if let Some(waker) = &self.redraw_waker {
                 waker();
             }

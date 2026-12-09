@@ -1816,6 +1816,23 @@ impl Scene {
         true
     }
 
+    /// Where the nodes a mesh bends draw on the output plane: each node that carries a mesh and every node under it, their
+    /// projected bounds with the room the mesh moves them by. `None` when one of them cannot be placed (a corner lies
+    /// behind the eye).
+    #[must_use]
+    pub fn bent_areas(&self) -> Option<Vec<Rect>> {
+        let mut areas = Vec::new();
+        for (id, node) in &self.nodes {
+            if node.mesh.is_none() {
+                continue;
+            }
+            for member in self.subtree_ids(*id) {
+                areas.push(self.absolute_bounds(member)?);
+            }
+        }
+        Some(areas)
+    }
+
     /// Every declared output.
     #[must_use]
     pub fn outputs(&self) -> &BTreeMap<OutputId, Rect> {

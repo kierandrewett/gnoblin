@@ -1150,6 +1150,36 @@ fn a_commit_of_new_content_or_unknown_damage_damages_the_whole_window() {
 }
 
 #[test]
+fn a_frame_hook_has_what_a_mesh_bends_damaged_and_the_whole_output_when_nothing_is_bent() {
+    let (mut composer, output) = still_screen();
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    damage_of(&mut composer, output);
+    // Nothing is bent: the hook animates nothing the scene can place, so its frame repaints the output.
+    composer.damage_for_frame_hook(output);
+    assert_eq!(damage_of(&mut composer, output), Some(vec![Rect::new(0, 0, 800, 600)]));
+    // A wobbling window: the frame repaints what the mesh bends, as far as it moves it, and no more.
+    let node = composer.window_node(window).expect("the window's node");
+    let mut offsets = vec![[0.0_f32; 2]; 4];
+    offsets[3] = [6.0, 4.0];
+    let mesh = gnoblin_render::Mesh::new(1, 1, offsets).expect("a mesh");
+    composer.with_scene(|scene| scene.set_mesh(node, Some(mesh)).expect("the window's mesh"));
+    damage_of(&mut composer, output);
+    composer.damage_for_frame_hook(output);
+    let rects = damage_of(&mut composer, output).expect("the bent window is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(20, 30, 46, 54).is_inside(*rect)),
+        "the window and the reach of its mesh: {rects:?}"
+    );
+    assert!(
+        rects.iter().all(|rect| rect.width < 800 / 2),
+        "the rest of the output is not repainted: {rects:?}"
+    );
+}
+
+#[test]
 fn a_second_output_damages_its_own_coordinates() {
     let mut composer = stock_composer();
     let first = OutputId::new(0);

@@ -1020,6 +1020,24 @@ impl Composer {
         self.scene.damage_output(output);
     }
 
+    /// Damages what a frame hook that asked for the next frame of `output` animates, so that frame is drawn: the nodes a
+    /// mesh bends, where they draw ([`Scene::bent_areas`]), when one of them is on the output. The hook's own writes damage
+    /// what they change when they land; this keeps frames coming between them. A hook that bends nothing on the output
+    /// animates nothing the scene can place, and has the whole output damaged.
+    pub fn damage_for_frame_hook(&mut self, output: OutputId) {
+        let Some(shown) = self.scene.outputs().get(&output).copied() else {
+            return;
+        };
+        match self.scene.bent_areas() {
+            Some(areas) if areas.iter().any(|area| area.intersection(shown).is_some()) => {
+                for area in areas {
+                    self.scene.damage_rect(area);
+                }
+            }
+            _ => self.scene.damage_output(output),
+        }
+    }
+
     /// Sets where the cursor is drawn, in global layout coordinates, or hides it with
     /// `None`. The old and new rectangles are damaged when they differ. `redraw` damages
     /// them even when the rectangle did not move, for a change of shape, which paints the
