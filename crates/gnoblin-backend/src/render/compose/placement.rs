@@ -31,8 +31,12 @@ use super::*;
 ///
 /// The plugins place a new window in a chain: the layout writes its first spot, then the window frame and the rules write theirs
 /// after the transactions before them have been answered, one transaction in flight at a time, so each link costs a compositor frame
-/// and a turn of the plugin host. Four links took 140 to 160 ms in a debug build on a four-core box, so the wait is twice that: long
-/// enough that the chain finishes on a loaded host, and short enough that a window nobody places appears within a third of a second.
+/// and a turn of the plugin host. In a release build on a four-core machine the chain takes 15 to 50 ms and the first frame comes
+/// a few milliseconds after it, but a machine that stalls a thread for 100 ms or more stretches it: of 120 release runs one in
+/// twelve took over 100 ms from the first buffer to the first frame, and the slowest 240 ms. A debug build takes 140 to 160 ms. A
+/// window that outwaits the cap appears where the tree has it, before the plugins' last write, so the wait is set above those
+/// stalls: long enough that the chain finishes on a loaded host, and short enough that a window nobody places appears within a
+/// third of a second. A host that never has an idle turn costs each new window the whole wait.
 pub const PLACEMENT_HOLD_MS: u64 = 300;
 
 /// How many of a window's first drawn frames are logged, with where each shows the window.
