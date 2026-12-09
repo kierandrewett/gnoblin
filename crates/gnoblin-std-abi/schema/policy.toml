@@ -466,6 +466,23 @@ type = "object:layout_rect"
 since = "0.2.0"
 optional = true
 
+# Answers where a move may put a window: the plugin's `window_state.move_limit`. It runs inside the pointer's or the key's step, so it keeps
+# to arithmetic and short reads.
+[[callback]]
+name = "move_limit"
+since = "0.2.0"
+returns = "object:layout_rect"
+
+# The id of the window that moves.
+[[callback.param]]
+name = "client"
+type = "string"
+
+# The content rectangle the move would give the window: the window's size at the place the pointer or the key takes it to.
+[[callback.param]]
+name = "rect"
+type = "object:layout_rect"
+
 # The stock answers to the requests of windows: maximise, fullscreen, minimise, activate, raise, lower and close, and the pointer drags that a
 # `move` or `resize` request starts. A listener (`add_listener`) hears each request first, a window's own listeners before the listeners of every
 # window, in the order they were added. Nothing answers before `start`.
@@ -518,13 +535,15 @@ type = "bool"
 since = "0.2.0"
 default = true
 
-# Whether a dragged window's frame is held inside the work area (true), or only a strip of it must stay on screen (false). One value for
-# the session.
+# Where a move may put a window, as a plugin says. Every move the library makes (a move binding's drag, a drag that a request started, and the
+# keyboard mode's arrow keys) asks it with the rectangle the move would write, before it writes it, and writes the rectangle the function
+# answers. With none set, a window goes wherever the pointer or the keys take it. One function for the session: the bundled `safe-areas` plugin
+# sets it to keep windows inside the room it publishes. A function that throws, or answers a rectangle that is not finite, is reported and the
+# move goes where it would have gone.
 [[object.property]]
-name = "constrain_drag_to_work_area"
-type = "bool"
+name = "move_limit"
+type = "callback:move_limit"
 since = "0.2.0"
-default = true
 
 # What a double click on a titlebar does. One value for the session.
 [[object.property]]
@@ -1123,9 +1142,9 @@ optional = true
 name = "uninstall"
 since = "0.2.0"
 
-# Drags the window under the pointer with it. The window's frame is held inside the work area as `window_state.constrain_drag_to_work_area`
-# says, the rectangle it floats at is remembered, and a drop on a screen edge snaps the window there when `window_state.edge_tiling` is on. A
-# window that is fullscreen or maximised declines.
+# Drags the window under the pointer with it, wherever the pointer takes it: nothing in the library holds the window inside the work area
+# (a plugin can, with `window_state.move_limit`). The rectangle it floats at is remembered, and a drop on a screen edge snaps the window there
+# when `window_state.edge_tiling` is on. A window that is fullscreen or maximised declines.
 [[object]]
 name = "move_binding"
 since = "0.2.0"

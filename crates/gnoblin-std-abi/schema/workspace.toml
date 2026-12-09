@@ -513,7 +513,7 @@ type = "object:layout_rect"
 since = "0.2.0"
 optional = true
 
-# What a layout tiles in on the output: its rectangle less the room the plugin's bars take.
+# What a layout tiles in on the output: the rectangle a plugin published as its screen's `area`, else the output.
 [[object.property]]
 name = "area"
 type = "object:layout_rect"
@@ -533,7 +533,7 @@ type = "object:layout_rect"
 since = "0.2.0"
 optional = true
 
-# The work area of that output.
+# The area of that output: what windows are laid out in on it.
 [[object.property]]
 name = "area"
 type = "object:layout_rect"
@@ -1738,8 +1738,8 @@ optional = true
 name = "output"
 type = "uint"
 
-# The area windows are laid out in on the primary output: its rectangle less the room the plugin's bars take. None while the tree has no
-# output yet.
+# The area windows are laid out in on the primary output: the rectangle a plugin published as its screen's `area`, else the output. None while
+# the tree has no output yet.
 [[object.property]]
 name = "area"
 type = "object:layout_rect"
@@ -1854,8 +1854,9 @@ returns = "object:output_desk"
 name = "output"
 type = "uint"
 
-# The room the plugin's bars take from the top and the bottom of `output`: every workspace is laid out in what is left. It is
-# taken on top of the strips the output's layer surfaces reserve (the screen node's `reserved`), each counted once.
+# The room the plugin's bars take from the top and the bottom of `output`, written to the screen's `bar_insets`. A fact like the strips the
+# output's layer surfaces reserve (the screen's `reserved`): nothing takes it off the room windows have. A plugin that works out the output's
+# `area` (the bundled `safe-areas`) reads it.
 [[object.method]]
 name = "set_insets"
 since = "0.2.0"
@@ -2088,7 +2089,7 @@ name = "floating"
 type = "bool"
 since = "0.2.0"
 
-# The rectangle the window floats at, which the library keeps so a refit to another work area moves it too, or none while it keeps none.
+# The rectangle the window floats at, which the library keeps so a window that returns to it comes back where it was, or none while it keeps none.
 # Writing none forgets it. The same value as `ClientState.floating_bounds` of the window.
 [[augment.property]]
 name = "floating_bounds"
@@ -2125,8 +2126,8 @@ since = "0.2.0"
 readonly = true
 optional = true
 
-# What a layout tiles in on the output: the output less the room the plugin's bars take. None for an output the library has no rectangle
-# of.
+# What a layout tiles in on the output: the rectangle a plugin published as the screen's `area`, else the output. None for an output the library
+# has no rectangle of.
 [[augment.property]]
 name = "area"
 type = "object:layout_rect"

@@ -59,8 +59,6 @@ pub(crate) struct WmSettings {
     pub(crate) focus: focus::Settings,
     /// `window_state.edge_tiling`: a move drag dropped at a screen edge tiles the window.
     pub(crate) edge_tiling: bool,
-    /// `window_state.constrain_drag_to_work_area`: a dragged frame stays inside the work area, else only a strip of it on screen.
-    pub(crate) constrain_drag: bool,
     /// `window_state.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click`: `titlebar_action` values.
     pub(crate) double_click: u32,
     pub(crate) middle_click: u32,
@@ -73,7 +71,6 @@ impl Default for WmSettings {
         WmSettings {
             focus: focus::Settings::default(),
             edge_tiling: true,
-            constrain_drag: true,
             double_click: TITLEBAR_TOGGLE_MAXIMIZE,
             middle_click: TITLEBAR_LOWER,
             right_click: TITLEBAR_MENU,
@@ -84,6 +81,54 @@ impl Default for WmSettings {
 /// The settings in force.
 pub(crate) fn wm_settings(ctx: gnoblin_core_abi::GnoblinCtx) -> WmSettings {
     crate::object::record::look(ctx, |st| Ok(st.wm)).unwrap_or_default()
+}
+
+/// The rectangle a move may put `client` at: what the plugin that set `window_state.move_limit` answers for `rect` (the content
+/// rectangle the move would write), else `rect`. A limit that throws, or answers a rectangle that is not finite, is reported and
+/// ignored: a move is never lost to a plugin's mistake. Nothing in the library holds a window inside anything by itself.
+///
+/// The limit is read from the generations that share the library's state, so the plugin that limits moves need not be the one whose
+/// drag or keys make them. Call it outside any borrow of the library's state: the limit may ask the library about the window.
+pub(crate) fn limit_move(
+    ctx: gnoblin_core_abi::GnoblinCtx,
+    client: u64,
+    rect: gnoblin_core::host::Rect,
+) -> gnoblin_core::host::Rect {
+    let Ok(Some(model)) = crate::generation::model_of(ctx) else {
+        return rect;
+    };
+    for generation in crate::generation::sharing(&model) {
+        let Some(rt) = generation.runtime() else {
+            continue;
+        };
+        let Some(limit) = requests::move_limit(&rt) else {
+            continue;
+        };
+        let answer = limit
+            .call(
+                0,
+                &[gnoblin_object::Val::Text(client.to_string()), stack::rect_val(&rect)],
+            )
+            .and_then(|answer| stack::rect_in(&answer));
+        return match answer {
+            Ok(limited)
+                if [limited.x, limited.y, limited.width, limited.height]
+                    .iter()
+                    .all(|n| n.is_finite()) =>
+            {
+                limited
+            }
+            Ok(_) => {
+                rt.warn("a move limit answered a rectangle that is not finite");
+                rect
+            }
+            Err(fail) => {
+                rt.warn(&format!("a move limit threw: {}", fail.message));
+                rect
+            }
+        };
+    }
+    rect
 }
 
 /// Implements the classes of the policy.

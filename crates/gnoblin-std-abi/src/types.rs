@@ -416,13 +416,13 @@ abi_consts! {
     pub const STD_DRAG_CANCEL: u32 = 4;
     /// `GnoblinStdDragEvent.flags`: `local_x` and `local_y` hold the press in the window's own coordinates.
     pub const STD_DRAG_HAS_LOCAL: u32 = 1;
-    /// `GnoblinStdDragEvent.flags`: `work_area` holds the rectangle windows are kept inside.
+    /// `GnoblinStdDragEvent.flags`: `work_area` holds the room of the output the press was on.
     pub const STD_DRAG_HAS_WORK_AREA: u32 = 2;
     /// `GnoblinStdDragEvent.flags`: `window_state.edge_tiling` is on.
     pub const STD_DRAG_EDGE_TILING: u32 = 4;
-    /// `GnoblinStdDragEvent.constraint`: the window stays inside the work area.
+    /// `drag_clamp`'s `constraint`: the window stays inside the area.
     pub const STD_CONSTRAINT_WORK_AREA: u32 = 0;
-    /// `GnoblinStdDragEvent.constraint`: the window may leave the work area but a strip of it stays reachable.
+    /// `drag_clamp`'s `constraint`: the window may leave the area but a strip of it stays reachable.
     pub const STD_CONSTRAINT_MINIMUM_STRIP: u32 = 1;
 
     /// `GnoblinStdGestureEvent.phase`: the gesture began (or, for a directed binding, went the right way): the binding is asked to
@@ -606,8 +606,8 @@ abi_structs! {
         pub workspace: GnoblinStdWorkspace,
         /// With `STD_OUTPUT_HAS_RECT`: the output's rectangle in the compositor's logical pixels.
         pub rect: GnoblinStdRect,
-        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: its rectangle less the strips its layer
-        /// surfaces reserve (the screen node's `reserved`) and the room the plugin's bars take (`output_set_insets`).
+        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: the rectangle a plugin published as the screen's
+        /// `area`, else the output's rectangle.
         pub area: GnoblinStdRect,
     }
 
@@ -1067,7 +1067,7 @@ abi_structs! {
         pub phase: u32,
         /// `STD_DRAG_*` flags.
         pub flags: u32,
-        /// `STD_CONSTRAINT_*`: how far a dragged window may leave the work area (`window_state.constrain_drag_to_work_area`).
+        /// Always 0: the library holds no dragged window inside an area. `STD_CONSTRAINT_*` are what `drag_clamp` takes.
         pub constraint: u32,
         /// The chord's button number (1 left, 2 middle, 3 right).
         pub button: i64,

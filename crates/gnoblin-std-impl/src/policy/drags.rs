@@ -114,7 +114,7 @@ pub(super) fn node_of(client: &gnoblin_core::Client) -> Option<u64> {
     client.id().ok()?.parse().ok()
 }
 
-/// The rectangle windows are kept inside while `client` is dragged: the work area of the output it is on, or the first screen's.
+/// The area a drag's drop snaps in (the edge tiling): the work area of the output the window is on, or the first screen's.
 pub(super) fn work_area(ctx: GnoblinCtx, client: Option<u64>) -> Option<Rect> {
     look(ctx, |st| {
         Ok(client
@@ -137,7 +137,7 @@ fn step_of(rt: &Runtime, event: &BindingEvent) -> DragCtx {
         y: position.y - event.dy.unwrap_or(0.0),
     };
     let rect = client.map(|client| nodes::rect_of(&rt.g, client));
-    let (constraint, edge_tiling) = super::requests::drag_rules(rt);
+    let edge_tiling = super::requests::edge_tiling(rt);
     DragCtx {
         client,
         position,
@@ -154,7 +154,6 @@ fn step_of(rt: &Runtime, event: &BindingEvent) -> DragCtx {
             }),
         button: i64::try_from(event.button.unwrap_or(0)).unwrap_or(0),
         work_area: work_area(rt.ctx, client),
-        constraint,
         edge_tiling,
     }
 }
