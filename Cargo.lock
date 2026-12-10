@@ -510,15 +510,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dlib"
-version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
-dependencies = [
- "libloading",
-]
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1842,6 +1833,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -1915,6 +1907,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -1935,6 +1928,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -1968,6 +1962,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -1988,6 +1983,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -2006,6 +2002,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -2038,6 +2035,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -2080,6 +2078,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -2091,6 +2090,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -2121,6 +2121,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "softbuffer",
 ]
 
 [[package]]
@@ -4828,12 +4829,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
-name = "scoped-tls"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
-
-[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5102,9 +5097,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
 dependencies = [
  "bytemuck",
- "fastrand",
+ "drm",
  "js-sys",
- "memmap2",
  "ndk",
  "objc2",
  "objc2-core-foundation",
@@ -5116,9 +5110,6 @@ dependencies = [
  "rustix 1.1.6",
  "tracing",
  "wasm-bindgen",
- "wayland-backend",
- "wayland-client",
- "wayland-sys",
  "web-sys",
  "windows-sys 0.61.2",
 ]
@@ -5686,7 +5677,6 @@ dependencies = [
  "cc",
  "downcast-rs",
  "rustix 1.1.6",
- "scoped-tls",
  "smallvec",
  "wayland-sys",
 ]
@@ -5788,9 +5778,6 @@ version = "0.31.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
 dependencies = [
- "dlib",
- "log",
- "once_cell",
  "pkg-config",
 ]
 
