@@ -127,6 +127,9 @@ The [bundled plugins](/plugins#bundled-plugins) give every window these controls
 | `Alt+F8`                    | Resizes the focused window with the arrow keys               | `window-menu`   |
 | `Super+Shift+H`             | Brings back the last-opened minimised window, focused        | `window-state`  |
 
+With none of these plugins running, no drag and no request from the window itself moves or resizes it: the window stays
+where it is and keeps its size.
+
 A maximised or snapped window that you drag away gets back the size it had before.
 
 ### Move and resize with the keyboard

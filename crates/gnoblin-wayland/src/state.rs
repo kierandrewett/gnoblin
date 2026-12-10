@@ -697,8 +697,6 @@ pub struct State {
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
-    /// The window an interactive move or resize is dragging, while the gesture lasts (`crate::interactive`).
-    pub(crate) dragged: Option<WindowId>,
 
     /// The plugins' synchronous hooks and protocols (`crate::plugin_hooks`): the one place plugin code runs on this thread.
     pub(crate) plugin_hooks: crate::PluginHooks,
@@ -1077,7 +1075,6 @@ impl State {
             frame_timing: BTreeMap::new(),
             renderers: HashMap::new(),
             touch_points: HashMap::new(),
-            dragged: None,
             plugin_hooks: crate::PluginHooks::new(),
             plugin_globals: HashMap::new(),
             input_filtered: false,
@@ -1905,11 +1902,7 @@ impl State {
     /// surface under it hears nothing.
     pub(crate) fn refresh_pointer_focus(&mut self) {
         // A gesture's grab holds the pointer's lock while it moves the window, and the pointer is not the client's then.
-        if !self.pointer_placed
-            || self.dragged.is_some()
-            || self.pointer.is_grabbed()
-            || self.active_modal().is_some()
-            || self.pointer_dragging()
+        if !self.pointer_placed || self.pointer.is_grabbed() || self.active_modal().is_some() || self.pointer_dragging()
         {
             return;
         }
@@ -2812,7 +2805,7 @@ impl State {
         let extent = (tree.size.w > 0 && tree.size.h > 0)
             .then(|| Rect::new(tree.loc.x, tree.loc.y, tree.size.w as u32, tree.size.h as u32));
         self.composer.set_window_hit_extent(window, extent);
-        if self.composer.holder_attached() || self.dragged == Some(window) || !has_buffer(surface) {
+        if self.composer.holder_attached() || !has_buffer(surface) {
             return;
         }
         let size = geometry
@@ -3068,20 +3061,18 @@ impl State {
         self.window_of(surface)
     }
 
-    /// Routes a client's window request to the plugin as an event on the window's node, and
-    /// returns true, when the plugin host holds the tree and the session is not locked: the plugin is
-    /// the policy authority, so the window manager does not act on the request. Otherwise
-    /// returns false and the request takes its usual path. A `move` or `resize` asked for while the client's press
-    /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
-    /// ([`State::pointer_dragging`]), and carries where that press went down: a client asks for a move only once the
-    /// pointer has left its drag threshold (GTK's is 8 px), and a drag started from where the pointer is then would
-    /// leave the window that far behind it for the whole drag.
-    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
+    /// Routes a client's window request to the plugin as an event on the window's node, when the plugin host holds the
+    /// tree and the session is not locked: the plugin is the policy authority. Without a plugin nothing answers the
+    /// request. A `move` or `resize` asked for while the client's press holds the pointer starts the plugin's drag of the
+    /// window, which the frames then treat as a drag ([`State::pointer_dragging`]), and carries where that press went
+    /// down: a client asks for a move only once the pointer has left its drag threshold (GTK's is 8 px), and a drag
+    /// started from where the pointer is then would leave the window that far behind it for the whole drag.
+    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) {
         let Some(node) = self
             .window_of(surface)
             .and_then(|window| self.plugin_decides_for(window))
         else {
-            return false;
+            return;
         };
         let press = matches!(request, TreeRequest::Move | TreeRequest::Resize)
             .then(|| self.pointer.grab_start_data())
@@ -3094,7 +3085,6 @@ impl State {
             }
             None => self.tree.event(node, request),
         }
-        true
     }
 
     /// The window's node, when the plugin decides for the window ([`State::decider`]). `None` when the provider acts
@@ -4094,7 +4084,6 @@ impl State {
     /// nothing. A pointer a press, a grab or a drag holds keeps what it holds.
     fn refresh_plugin_hover(&mut self) {
         if !self.pointer_placed
-            || self.dragged.is_some()
             || self.pointer.is_grabbed()
             || self.pointer_captured()
             || self.pointer_grabbed()
@@ -5236,7 +5225,6 @@ impl Host for State {
                 // A button serial is the one an application names in
                 // `xdg_activation_token.set_serial`, so it has to be remembered.
                 self.activation.remember_serial(u32::from(serial));
-                let dragging = self.dragged.is_some();
                 pointer.button(
                     self,
                     &ButtonEvent {
@@ -5250,9 +5238,8 @@ impl Host for State {
                         },
                     },
                 );
-                // A move or resize ends with the last button released. The window moved under a pointer that no client
-                // held, so the pointer is given the surface it is over now. So is a pointer a grab let go of.
-                if (dragging && self.dragged.is_none()) || released_grab {
+                // A pointer a grab let go of is given the surface it is over now.
+                if released_grab {
                     self.move_pointer(self.pointer_position, time);
                 }
                 // A press or release is a group of its own, and a client that bound `wl_pointer` at version 5 or

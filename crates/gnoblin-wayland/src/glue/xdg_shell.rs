@@ -33,7 +33,6 @@ use smithay::wayland::shell::xdg::{
 };
 
 use crate::State;
-use crate::interactive::{DragKind, Edges};
 use crate::observation::{MenuAnchor, MenuSource};
 use crate::state::xdg_geometry;
 use crate::tree_frame::TreeRequest;
@@ -135,32 +134,26 @@ impl XdgShellHandler for State {
         self.toplevel_request(&surface, WindowRequest::Minimise(true));
     }
 
-    fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
         if self.client_drag_holds_pointer("move") {
             return;
         }
-        // With a plugin the drag is the plugin's; without one the compositor runs it.
-        if !self.request_to_plugin(surface.wl_surface(), TreeRequest::Move) {
-            self.begin_interactive(&surface, &seat, serial, DragKind::Move);
-        }
+        // The drag is the plugin's. With no plugin nothing answers the request, so the window does not move.
+        self.request_to_plugin(surface.wl_surface(), TreeRequest::Move);
     }
 
     fn resize_request(
         &mut self,
         surface: ToplevelSurface,
-        seat: wl_seat::WlSeat,
-        serial: Serial,
-        edges: xdg_toplevel::ResizeEdge,
+        _seat: wl_seat::WlSeat,
+        _serial: Serial,
+        _edges: xdg_toplevel::ResizeEdge,
     ) {
         if self.client_drag_holds_pointer("resize") {
             return;
         }
-        if self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize) {
-            return;
-        }
-        if let Some(edges) = Edges::of(edges) {
-            self.begin_interactive(&surface, &seat, serial, DragKind::Resize(edges));
-        }
+        // The resize is the plugin's. With no plugin nothing answers the request, so the window keeps its size.
+        self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize);
     }
 
     fn ack_configure(&mut self, surface: WlSurface, configure: Configure) {
