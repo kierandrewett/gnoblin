@@ -453,7 +453,7 @@ fn path_without_xwayland(root: &std::path::Path) -> String {
         {
             let name = entry.file_name();
             let link = directory.join(&name);
-            if name != "Xwayland" && !link.exists() {
+            if name != "Xwayland" && std::fs::symlink_metadata(&link).is_err() {
                 std::os::unix::fs::symlink(entry.path(), link).expect("a link");
             }
         }
