@@ -77,6 +77,7 @@ use gnoblin_secret::SecretText;
 use gnoblin_types::{NodeId, Rect};
 
 use crate::effect::{EffectError, Effects, MAX_SHADERS, MAX_SINGLE, MAX_STACKED, Pass};
+use crate::mesh::Mesh;
 use crate::scene::{Band, NodeSpec, Scene, SceneError};
 use crate::scene_ids::Actor;
 
@@ -1004,6 +1005,23 @@ pub fn compositor_set(
         key: key.to_owned(),
         value,
     }))
+}
+
+/// The check a frame hook's write of a node's `mesh` meets, for the frame about to be composed: the checks a
+/// transaction's `set` of `mesh` meets, against the scene as that frame has it. The node exists (`unknown-node`), its
+/// class has a `mesh` (`unknown-member`) that is not read-only (`read-only`), the list is within [`MAX_LIST`]
+/// (`too-large`), every number is finite (`not-finite`) and the list is a mesh the scene draws (`bad-value`).
+///
+/// Returns the mesh, or `None` for the empty list, which draws the node flat.
+///
+/// # Errors
+///
+/// Returns the refusal's code.
+pub fn frame_mesh(scene: &Scene, classes: &dyn ClassInfo, node: NodeId, values: &[f64]) -> Result<Option<Mesh>, Code> {
+    check_writable(scene, classes, node, "mesh", &BTreeSet::new())?;
+    size_within(values.len(), MAX_LIST)?;
+    values.iter().try_for_each(|value| finite(*value))?;
+    Mesh::from_list(values).map_err(|_| Code::BadValue)
 }
 
 /// Set the keyboard focus of a seat node to a window node, or clear it with null. The target

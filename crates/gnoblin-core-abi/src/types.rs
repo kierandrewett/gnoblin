@@ -106,9 +106,10 @@ abi_callbacks! {
     /// `out`, or `HIT_NOTHING` for "nothing takes the pointer here".
     pub type GnoblinHitTestFn = unsafe extern "C" fn(user: *mut c_void, query: *const GnoblinHitQuery, out: *mut GnoblinNode) -> i32;
     /// A per-frame hook (`hook_frame`). Runs on the compositor thread before the compositor composes a frame of an output
-    /// (`FRAME_BEFORE_COMPOSE`) and after the frame was presented (`FRAME_PRESENTED`). `frame` is valid until the hook returns. Returns
-    /// `FRAME_REDRAW` from `FRAME_BEFORE_COMPOSE` to have the output draw its next frame even when nothing on it changed, zero
-    /// otherwise.
+    /// (`FRAME_BEFORE_COMPOSE`) and after the frame was presented (`FRAME_PRESENTED`). `frame` is valid until the hook returns; before a
+    /// compose its `writer` sets node values for the frame. Returns `FRAME_REDRAW` from `FRAME_BEFORE_COMPOSE` to have the output draw
+    /// its next frame even when nothing on it changed, zero otherwise, or `E_PANIC` when the SDK trampoline caught a panic (what the
+    /// hook wrote through `writer` in the call is dropped).
     pub type GnoblinFrameHookFn = unsafe extern "C" fn(user: *mut c_void, frame: *const GnoblinFrameInfo) -> i32;
     /// A message of a protocol the plugin serves (`protocol_serve`): a client bound the global, sent a request, or one of the
     /// protocol's objects was destroyed. Runs on the compositor thread inside the dispatch of the client's messages. `message` is valid
@@ -1538,6 +1539,48 @@ abi_structs! {
         pub missed: u32,
         /// Zero.
         pub reserved: u32,
+        /// `FRAME_BEFORE_COMPOSE`: where the hook reads nodes and sets their values for the frame about to be composed, valid
+        /// until the hook returns. Null with `FRAME_PRESENTED`. A core built before the field hands a shorter struct (its `size`
+        /// stops before it): its hooks write nothing.
+        pub writer: *const GnoblinFrameWriter,
+    }
+
+    /// A node's place as the frame about to be composed draws it (`GnoblinFrameWriter.rect`): its `x`, `y`, `width` and `height`,
+    /// in logical pixels.
+    pub struct GnoblinFrameRect {
+        /// The node's `x`.
+        pub x: f64,
+        /// The node's `y`.
+        pub y: f64,
+        /// The node's `width`.
+        pub width: f64,
+        /// The node's `height`.
+        pub height: f64,
+    }
+
+    /// Where a frame hook reads nodes and sets their values for the frame about to be composed (`GnoblinFrameInfo.writer`), on the
+    /// compositor thread, valid only during the hook call that received it.
+    ///
+    /// A value set here is the compositor's, not the tree's: the frame composed next draws it, and so does each frame of the same
+    /// output whose hooks set it again; the first frame of that output whose hooks do not set it draws the tree's value again. It
+    /// never reaches the tree, so the plugin's tree keeps the value a transaction last set. The checks are a transaction's
+    /// `set`'s, made at once; the values are applied when every hook of the output has returned, and those of a hook that
+    /// returned `E_PANIC` are dropped.
+    pub struct GnoblinFrameWriter {
+        /// Size of this struct.
+        pub size: u32,
+        /// Zero.
+        pub reserved: u32,
+        /// The core's own pointer, passed back to each function.
+        pub writer: *mut c_void,
+        /// Sets `node`'s `mesh` for the frame: `n` doubles at `values`, the property's list (`[columns, rows, dx, dy, ...]`); none
+        /// (`n` zero) draws the node flat. A later call for the same node in the frame wins. `E_OK`; `E_NO_SUCH_NODE` for a node the
+        /// compositor does not hold, `E_NO_SUCH_MEMBER` for a class with no `mesh`, `E_REFUSED` for a read-only one or past 4096
+        /// calls in one frame, `E_ERR` for a list that is not a mesh; the last error says why, and the call changed nothing.
+        pub set_mesh: unsafe extern "C" fn(writer: *mut c_void, node: GnoblinNode, values: *const f64, n: usize) -> i32,
+        /// Writes `node`'s place as the frame about to be composed draws it (after this frame's transactions, part way through a
+        /// timed move or resize) to `out`. `E_OK`, or `E_NO_SUCH_NODE` for a node the compositor does not hold.
+        pub rect: unsafe extern "C" fn(writer: *mut c_void, node: GnoblinNode, out: *mut GnoblinFrameRect) -> i32,
     }
 
     /// One argument of a protocol message (`GnoblinProtocolMessage.args`, `protocol_send`). Which fields mean something depends on

@@ -24,8 +24,8 @@ Each call is timed, and one longer than its budget is logged as a warning with t
 per hook, with the count of overruns since the last line. A hook that panics is caught: an input filter's event goes on
 unchanged by it and without what it injected.
 
-On the compositor's thread a hook may log, post work to the plugin thread (`g.host().poster()`) and use its
-`ProtocolSender`. Every other call of the plugin API fails there.
+On the compositor's thread a hook may log, post work to the plugin thread (`g.host().poster()`), use its
+`ProtocolSender` and use a frame's `FrameWriter`. Every other call of the plugin API fails there.
 
 ## Input filters
 
@@ -94,6 +94,35 @@ of input filters.
 
 Before a compose the timing is the last presented frame's and `time_ns` is now. Returning `true` before a compose draws
 the output's next frame even when nothing on it changed, which keeps a per-frame animation running.
+
+### Set a mesh for the frame
+
+Before a compose, `frame.writer` is `Some(FrameWriter)`; after a presentation it is `None`. The writer works on the
+frame about to be composed:
+
+| `FrameWriter`          | Does                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `rect(node)`           | the node's `x`, `y`, `width` and `height` as this frame draws them                      |
+| `set_mesh(node, list)` | sets the node's `mesh` for this frame: `[columns, rows, dx, dy, ...]`, or `[]` for flat |
+
+`rect` includes the transactions this frame applies and the point an animated move or resize has reached. Your tree has
+them a frame later.
+
+`set_mesh` is checked as a transaction's `set` of `mesh` is, and fails with the reason. The frame draws the mesh with
+no frame of lag, and without a transaction, a reply or a turn of the plugin thread.
+
+A mesh set here is the compositor's, not the tree's:
+
+- The frame composed next draws it, and so does each later frame of the output whose hooks set it again.
+- The first frame of the output whose hooks do not set it draws the tree's `mesh` again.
+- Your tree keeps the `mesh` a transaction last set, as it keeps the target of an animated write.
+
+So set the mesh in every frame of the animation and stop when it ends. Nothing is left behind when your plugin stops or
+reloads. A hook that panics loses what it set in that call.
+
+The writer sets `mesh` only. A node's other visual values, such as its opacity, scale and place, animate in the
+compositor from one write with a duration ([Animations](/guides/animations)), and a node's place also moves where the
+pointer finds it.
 
 ## Plugin protocols
 

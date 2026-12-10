@@ -199,7 +199,9 @@ change, not a patch.
   `plugin_protocols.rs` and `plugin_frames.rs`); nothing can stop one that hangs or crashes, which hangs or crashes the
   compositor. Each call is timed and one over its budget (1 ms for input and hit tests, 2 ms for frames and protocols) is
   logged with the plugin's name. A hook's removal waits for its running call, so its generation's retirement removes it
-  cleanly. Every other callback runs on the one plugin host thread, where a slow or hung plugin cannot stall a frame. A
+  cleanly. A frame hook may set a node's `mesh` for the frame about to be composed (`gnoblin-backend`'s
+  `frame_values`): a value of the compositor's, checked as a transaction's `set`, never published to the tree, and gone
+  in the first frame its hook does not set it. Every other callback runs on the one plugin host thread, where a slow or hung plugin cannot stall a frame. A
   callback there that overruns its budget (2 s) counts a strike against its own plugin: three strikes within 30 s degrade
   it, and it is retired and restarted after 1 s, 2 s and then 4 s, or at the next config save, while a third degradation
   within 30 s marks it failed. A callback that never returns still stops every plugin, because they share the thread.

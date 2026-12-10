@@ -6160,3 +6160,261 @@ fn the_map_fade_of_a_held_window_starts_when_the_hold_ends() {
     assert_eq!(opacity, Some(1.0), "and runs its course");
     assert!(!composer.window_placing(window));
 }
+
+/// The schema of the frame-value tests: a `buffer` has a `mesh` anyone may set, a `lock` a read-only one and a `seat` none.
+struct MeshSchema;
+
+impl ClassInfo for MeshSchema {
+    fn has_class(&self, class: &str) -> bool {
+        matches!(class, "node" | "buffer" | "lock" | "seat")
+    }
+
+    fn property(&self, class: &str, key: &str) -> Option<gnoblin_render::transaction::PropertyInfo> {
+        (key == "mesh" && class != "seat").then_some(gnoblin_render::transaction::PropertyInfo {
+            kind: gnoblin_render::transaction::ValueType::ListDouble,
+            readonly: class == "lock",
+            animated: false,
+        })
+    }
+
+    fn has_method(&self, _class: &str, _method: &str) -> bool {
+        false
+    }
+}
+
+/// A composer that checks writes against [`MeshSchema`], with one output and a drawn `buffer` node on it.
+fn meshed_screen() -> (Composer, OutputId, NodeId) {
+    let mut composer = Composer::with_tree(Arc::new(MeshSchema));
+    let output = OutputId::new(0);
+    composer.set_output(output, Rect::new(0, 0, 800, 600));
+    let canvas = NodeId::new(2);
+    add_canvas(
+        &mut composer,
+        canvas,
+        None,
+        Rect::new(100, 100, 40, 30),
+        Some(fill_list(40.0, 30.0, 77)),
+    );
+    // The first frame, which draws the canvas, is not these tests' subject.
+    composer.begin_frame();
+    composer.compose(output, &mut OutputFrame::new());
+    composer.end_frame();
+    (composer, output, canvas)
+}
+
+/// A one-cell mesh that moves every corner `dx` to the right.
+fn shifted(dx: f64) -> Vec<f64> {
+    vec![1.0, 1.0, dx, 0.0, dx, 0.0, dx, 0.0, dx, 0.0]
+}
+
+/// One frame of `output` whose frame hooks run `hooks` with the frame's writer: the mesh each surface layer it draws
+/// carries, or `None` when the frame draws nothing.
+fn frame_with(
+    composer: &mut Composer,
+    output: OutputId,
+    hooks: impl FnOnce(&mut FrameWriter<'_>),
+) -> Option<Vec<Option<Mesh>>> {
+    composer.begin_frame();
+    hooks(&mut composer.frame_writer());
+    composer.apply_frame_values(output);
+    let mut frame = OutputFrame::new();
+    let changed = composer.compose(output, &mut frame);
+    composer.end_frame();
+    changed.then(|| {
+        frame
+            .layers()
+            .iter()
+            .filter_map(|layer| match layer {
+                Layer::Surface(surface) => Some(surface.effects.mesh().cloned()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// The scene's own mesh of `node`.
+fn scene_mesh(composer: &mut Composer, node: NodeId) -> Option<Mesh> {
+    composer.with_scene(|scene| scene.mesh(node).cloned())
+}
+
+/// A mesh a frame hook sets is drawn in the frame it is set for, not the next one, and it is the compositor's: no change
+/// is published for the tree.
+#[test]
+fn a_mesh_a_frame_hook_sets_is_drawn_in_the_same_frame() {
+    let (mut composer, output, canvas) = meshed_screen();
+    composer.take_tree_changes();
+    let drawn = frame_with(&mut composer, output, |writer| {
+        writer.set_mesh(canvas, &shifted(5.0)).expect("the canvas takes a mesh");
+    });
+    let drawn = drawn.expect("the frame the mesh is set for is drawn");
+    assert!(
+        matches!(drawn.as_slice(), [Some(_)]),
+        "the canvas's layer is bent in that frame: {drawn:?}"
+    );
+    assert!(
+        !composer
+            .take_tree_changes()
+            .iter()
+            .any(|change| matches!(change, TreeChange::Set { key, .. } if key == "mesh")),
+        "a frame value is not published"
+    );
+}
+
+/// Nothing a hook set outlives the frames it sets it in: the first frame that does not set it draws the tree's value, and a
+/// value set the same each frame draws nothing new.
+#[test]
+fn a_frame_value_lasts_while_the_hooks_set_it() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let set = |writer: &mut FrameWriter<'_>| writer.set_mesh(canvas, &shifted(5.0)).expect("the mesh");
+    assert!(frame_with(&mut composer, output, set).is_some());
+    assert_eq!(
+        frame_with(&mut composer, output, set),
+        None,
+        "the same value again changes nothing on screen, so a steady hook draws no frame"
+    );
+    assert!(scene_mesh(&mut composer, canvas).is_some());
+    let drawn = frame_with(&mut composer, output, |_| {}).expect("the end of a frame value is drawn");
+    assert_eq!(
+        drawn,
+        vec![None],
+        "the first frame without the value draws the tree's: flat"
+    );
+    assert_eq!(scene_mesh(&mut composer, canvas), None);
+    assert_eq!(
+        frame_with(&mut composer, output, |_| {}),
+        None,
+        "and nothing is left to draw"
+    );
+}
+
+/// A mesh the tree sets while a frame value shows is the node's value once the frame value ends.
+#[test]
+fn a_mesh_the_tree_sets_meanwhile_shows_when_the_frame_value_ends() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let set = |writer: &mut FrameWriter<'_>| writer.set_mesh(canvas, &shifted(5.0)).expect("the mesh");
+    frame_with(&mut composer, output, set);
+    let tree = Mesh::from_list(&shifted(9.0)).expect("a mesh").expect("not flat");
+    // As a transaction of this iteration does, before the frame.
+    composer.with_scene(|scene| scene.set_mesh(canvas, Some(tree.clone())).expect("the tree's mesh"));
+    frame_with(&mut composer, output, set);
+    assert_eq!(
+        scene_mesh(&mut composer, canvas),
+        Mesh::from_list(&shifted(5.0)).expect("a mesh"),
+        "the hook's value is drawn while it sets it"
+    );
+    frame_with(&mut composer, output, |_| {});
+    assert_eq!(
+        scene_mesh(&mut composer, canvas),
+        Some(tree),
+        "then the tree's own value, not the one before it"
+    );
+}
+
+/// The writer refuses what a transaction's `set` of `mesh` is refused, and a refused write changes nothing.
+#[test]
+fn the_frame_writer_refuses_what_a_transaction_is_refused() {
+    use gnoblin_render::transaction::Code;
+    let (mut composer, output, canvas) = meshed_screen();
+    let (lock, seat) = (NodeId::new(3), NodeId::new(4));
+    composer.with_scene(|scene| {
+        for (node, class) in [(lock, "lock"), (seat, "seat")] {
+            scene
+                .insert(node, NodeSpec::new(Rect::new(0, 0, 10, 10)))
+                .expect("a node");
+            scene.set_class(node, Some(class.to_owned())).expect("its class");
+        }
+    });
+    let drawn = frame_with(&mut composer, output, |writer| {
+        assert_eq!(writer.set_mesh(NodeId::new(99), &shifted(5.0)), Err(Code::UnknownNode));
+        assert_eq!(writer.set_mesh(seat, &shifted(5.0)), Err(Code::UnknownMember));
+        assert_eq!(writer.set_mesh(lock, &shifted(5.0)), Err(Code::ReadOnly));
+        assert_eq!(writer.set_mesh(canvas, &[1.0, 1.0, 5.0]), Err(Code::BadValue));
+        assert_eq!(writer.set_mesh(canvas, &shifted(f64::NAN)), Err(Code::NotFinite));
+        assert_eq!(writer.set_mesh(canvas, &shifted(1e9)), Err(Code::BadValue));
+        assert_eq!(writer.set_mesh(canvas, &vec![0.0; 5000]), Err(Code::TooLarge));
+        assert_eq!(writer.rect(NodeId::new(99)), None);
+    });
+    assert!(
+        drawn.unwrap_or_default().iter().all(Option::is_none),
+        "no refused write reached the frame"
+    );
+    assert_eq!(scene_mesh(&mut composer, canvas), None);
+}
+
+/// A mesh a frame hook sets is what the hook's next frame repaints, as a mesh the tree sets is: the frame value is in the scene
+/// until it ends, so `damage_for_frame_hook` finds the bent node and repaints it, not the output.
+#[test]
+fn a_frame_hooks_next_frame_repaints_the_mesh_it_set_and_not_the_output() {
+    let (mut composer, output, canvas) = meshed_screen();
+    composer.begin_frame();
+    composer
+        .frame_writer()
+        .set_mesh(canvas, &shifted(6.0))
+        .expect("the mesh");
+    composer.apply_frame_values(output);
+    composer.compose(output, &mut OutputFrame::new());
+    composer.damage_for_frame_hook(output);
+    composer.end_frame();
+    let rects = damage_of(&mut composer, output).expect("the hook's next frame is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(100, 100, 46, 30).is_inside(*rect)),
+        "the canvas and the reach of its frame's mesh: {rects:?}"
+    );
+    assert!(
+        rects.iter().all(|rect| rect.width < 800 / 2),
+        "the rest of the output is not repainted: {rects:?}"
+    );
+}
+
+/// The writes of a hook that panicked are forgotten; the hooks' later writes stand.
+#[test]
+fn the_writes_of_a_hook_that_panicked_are_forgotten() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let drawn = frame_with(&mut composer, output, |writer| {
+        let mark = writer.mark();
+        writer.set_mesh(canvas, &shifted(5.0)).expect("the mesh");
+        writer.forget_since(mark);
+    });
+    assert_eq!(drawn, None);
+    assert_eq!(scene_mesh(&mut composer, canvas), None);
+}
+
+/// The writer reads a node's place as the frame draws it: after what the iteration changed.
+#[test]
+fn the_frame_writer_reads_where_a_node_is_in_this_frame() {
+    let (mut composer, output, canvas) = meshed_screen();
+    composer.with_scene(|scene| {
+        scene
+            .set_property(canvas, VisualProperty::OffsetX, PropertyValue::Number(30.0))
+            .expect("x");
+    });
+    frame_with(&mut composer, output, |writer| {
+        assert_eq!(writer.rect(canvas), Some([130.0, 100.0, 40.0, 30.0]));
+    });
+}
+
+/// A value a hook of one output sets on a node another output shows is drawn there in the next iteration.
+#[test]
+fn a_frame_value_on_another_output_is_drawn_in_the_next_iteration() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let other = OutputId::new(1);
+    composer.set_output(other, Rect::new(800, 0, 800, 600));
+    composer.begin_frame();
+    composer.frame_asked(other);
+    composer.end_frame();
+    composer.begin_frame();
+    composer
+        .frame_writer()
+        .set_mesh(canvas, &shifted(5.0))
+        .expect("the mesh");
+    // The hooks of the second output, on which the canvas is not, set it.
+    assert!(
+        composer.apply_frame_values(other),
+        "the damage on the canvas's output waits for the next iteration, which the caller wakes the loop for"
+    );
+    composer.end_frame();
+    assert!(
+        damage_of(&mut composer, output).is_some(),
+        "the canvas's output draws it next"
+    );
+}

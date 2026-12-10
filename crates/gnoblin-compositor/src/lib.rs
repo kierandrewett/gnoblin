@@ -106,11 +106,11 @@ pub mod plugin_hooks {
         DeviceCaps, DeviceInfo, DeviceKind, InputEvent, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample,
         TabletAxes, TabletEvent, TouchPhase,
     };
-    pub use gnoblin_types::{DeviceId, OutputId, Point, PointF};
+    pub use gnoblin_types::{DeviceId, NodeId, OutputId, Point, PointF};
     pub use gnoblin_wayland::{
-        AxisSource, FilterContext, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg,
-        InputFilter, OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, ScrollAxis,
-        ScrollFrame, Verdict,
+        AxisSource, FilterContext, FrameHook, FrameInfo, FramePhase, FrameRefusal, FrameWriter, Hit, HitTester,
+        HookOwner, HookedInput, InArg, InputFilter, OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler,
+        ProtocolMessage, ScrollAxis, ScrollFrame, Verdict,
     };
 }
 mod renderer;

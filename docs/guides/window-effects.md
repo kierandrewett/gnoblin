@@ -125,7 +125,7 @@ window with a shader is drawn without it. A property that no renderer draws is s
 
 A window's `mesh` bends it: wobbly windows, a page curl, a ripple. The mesh is a grid of cells over the window, and an
 offset in logical pixels for each corner point of the grid. The window's content, titlebar, popups, shadow and border
-bend with it as one sheet. Write a new mesh each frame to animate it.
+bend with it as one sheet. To animate it, set it in a [frame hook](#animate-a-mesh-each-frame).
 
 The bundled `wobbly` plugin bends a window while a pointer button drags it, and when it resizes or opens. A window moved with
 no pointer button held (a keyboard move, a snap, a slide to another workspace, a window placed as it opens) does not wobble.
@@ -169,11 +169,49 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 - An offset is at most 16384 pixels either way. A list of the wrong shape is refused with `bad-value`.
 - A list holds at most 4096 numbers, so a mesh has at most about 44 x 44 cells. 8 x 8 is smooth for a wobble.
 - A point outside the window, such as a shadow's edge, moves as the nearest point of the window's edge.
-- Write a new list each frame to animate it. Where the window was and is bent is redrawn.
+- Where the window was and is bent is redrawn when the mesh changes.
 - GLES and Vulkan draw a mesh. The software renderer draws the window flat and its `skipped` list names
   `mesh: unsupported-by-renderer`. A blur filter's picture is drawn unbent. A program's glass bends with the window
   but reads what is behind the window where it rests.
 - A mesh on a window in 3D bends it on its plane.
+
+### Animate a mesh each frame
+
+A frame hook runs on the compositor's thread just before each frame is composed. Its `frame.writer` sets a window's
+`mesh` for that frame, so the bend is drawn in the frame it is computed for, with no transaction. This plugin sways the
+bottom edge of every window open when it starts:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::hooks::FrameInfo;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let windows: Vec<_> = g.host().windows()?.iter().map(|window| window.id()).collect();
+    g.host().frame_hook(None, move |frame: &FrameInfo<'_>| {
+        // Only a frame about to be composed has a writer.
+        let Some(writer) = frame.writer else {
+            return false;
+        };
+        let dx = 20.0 * (frame.time_ns as f64 / 1e9).sin();
+        // One cell: the top corners stay, the bottom ones move by dx.
+        let mesh = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, dx, 0.0, dx, 0.0];
+        for &window in &windows {
+            // A window that closed refuses the write; the others still sway.
+            let _ = writer.set_mesh(window, &mesh);
+        }
+        // Draw the next frame too.
+        true
+    })?;
+    Ok(())
+}
+```
+
+- `writer.rect(window)` is the window's place and size as the same frame draws them, so a bend can follow a move
+  that frame makes.
+- A mesh set this way lasts while the hook sets it each frame. In the first frame it is not set, the window shows the
+  `mesh` your tree holds, flat by default. Your tree never holds the frame's mesh.
+- The bundled `wobbly` plugin works this way. [Hooks](/reference/hooks#set-a-mesh-for-the-frame) has the rules.
 
 ## Draw in perspective
 

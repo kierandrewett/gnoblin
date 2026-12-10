@@ -163,8 +163,11 @@ pub use linger::MAX_LINGER_MS;
 pub use screen_switches::ScreenSwitches;
 
 mod bend;
+mod frame_values;
 mod views;
 use bend::LayerSpace;
+use frame_values::FrameValues;
+pub use frame_values::FrameWriter;
 pub use views::Landing;
 use views::{VIEW_DEPTH, ViewPicture};
 
@@ -721,6 +724,8 @@ pub struct Composer {
     frame_parts: BTreeMap<NodeId, FramePart>,
     /// The scale each output composes at, which a buffer on it is asked to render at so its text and strokes are sharp.
     output_scales: BTreeMap<OutputId, Scale>,
+    /// What the frame hooks write for the frame about to be composed: see [`frame_values`].
+    frame_values: FrameValues,
 }
 
 impl Default for Composer {
@@ -810,6 +815,7 @@ impl Composer {
             canvases: BTreeMap::new(),
             frame_parts: BTreeMap::new(),
             output_scales: BTreeMap::new(),
+            frame_values: FrameValues::default(),
         }
     }
 
@@ -862,6 +868,7 @@ impl Composer {
 
     /// Removes an output, its damage and its screen node.
     pub fn remove_output(&mut self, output: OutputId) {
+        self.end_frame_values(output);
         self.scene.remove_output(output);
         self.output_scales.remove(&output);
         if let Some(node) = self.screens.remove(&output) {
@@ -1240,6 +1247,11 @@ impl Composer {
         if let Some(mut damage) = self.damage.take() {
             damage.outputs.retain(|entry| !asked.contains(&entry.output));
             self.carried = damage;
+        }
+        let later = self.take_frame_value_later();
+        if !later.is_empty() {
+            self.carried
+                .absorb(later, self.scene.outputs(), self.scene.damage_rect_limit());
         }
     }
 

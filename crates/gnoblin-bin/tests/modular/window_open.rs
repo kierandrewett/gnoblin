@@ -125,6 +125,7 @@ impl Opening {
                     "the window's node was made",
                     "hold ended",
                     "a frame draws",
+                    "a frame bends",
                 ]
                 .iter()
                 .any(|word| line.text.contains(word))
@@ -166,6 +167,16 @@ impl Opening {
                     _ => None,
                 }
             })
+            .collect()
+    }
+
+    /// How far each frame that bent the window while it opened bent it: the farthest any point of its mesh moved. A frame hook's
+    /// mesh is the compositor's and never reaches the tree, so the frames are where the bend is read.
+    fn bends(&self) -> Vec<f64> {
+        self.lines
+            .iter()
+            .filter(|line| line.text.contains("a frame bends"))
+            .filter_map(|line| line.text.split("bend=").nth(1)?.split_whitespace().next()?.parse().ok())
             .collect()
     }
 
@@ -295,10 +306,10 @@ fn a_window_opens_in_its_place_while_another_wobbles_and_fades() {
 #[test]
 fn a_new_window_is_not_flung_to_its_place() {
     let (_prefix, mut session) = start("wobbly true\n", |launch| launch);
-    let watcher = Watcher::attach(&session.ipc());
     let _client = open(&mut session, "opened", (400, 300));
     std::thread::sleep(Duration::from_millis(800));
-    let bends = watcher.bends("opened");
+    let opening = Opening::of(&session.log(), 0);
+    let bends = opening.bends();
     assert!(
         !bends.is_empty(),
         "wobbly opened the window, which bends it\n{}",
@@ -307,8 +318,8 @@ fn a_new_window_is_not_flung_to_its_place() {
     let far = bends.iter().fold(0.0_f64, |far, bend| far.max(*bend));
     assert!(
         far <= OPENING_BEND,
-        "a corner of the new window was bent {far} pixels, more than the opening wobble bends it: {bends:?}\n{:?}",
-        watcher.places("opened")
+        "a corner of the new window was bent {far} pixels, more than the opening wobble bends it: {bends:?}\n{}",
+        opening.text()
     );
 }
 
