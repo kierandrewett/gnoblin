@@ -334,6 +334,8 @@ impl Std {
             if notices.is_empty() && !had_graveyard {
                 break;
             }
+            // A generation that began to keep the windows' `Client`s while the state was borrowed takes them before it is told anything.
+            crate::object::client::sync(self);
             for notice in notices {
                 self.deliver(&notice);
                 crate::workspace_objects::announce(self, &notice);

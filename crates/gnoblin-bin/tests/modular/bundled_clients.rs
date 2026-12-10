@@ -123,3 +123,32 @@ fn a_gone_dialogs_window_leaves_no_pool_open() {
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// A window that closes is told to the plugins that hold its workspace. The library names the window in each of those signals by the
+/// core's `Client`, which the core hands out only while the window is open, so a plugin that first held an object that tells of windows
+/// after the window opened was not told: the library logged that it dropped the signal. The window-rules plugin reads the workspace of
+/// each window that opens, and is such a plugin.
+#[test]
+fn a_closed_windows_workspace_signals_are_not_dropped() {
+    let (_prefix, mut session) = bundled_session();
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.open_window_without_buffer("leaving", "leaving");
+    mapper.draw_configured(0, (200, 150));
+    session.wait_for("the window is in the tree", |session| has_window(session, "leaving"));
+    drop(mapper);
+    session.wait_for("the window is gone", |session| !has_window(session, "leaving"));
+    // Another window opens and closes after it: the library's turn for the first close has run by then.
+    let mut second = Mapper::connect(&session.wayland());
+    second.open_window_without_buffer("after", "after");
+    second.draw_configured(0, (200, 150));
+    session.wait_for("the second window is in the tree", |session| {
+        has_window(session, "after")
+    });
+    drop(second);
+    session.wait_for("the second window is gone", |session| !has_window(session, "after"));
+    let log = session.log_text();
+    assert!(
+        !log.contains("was not told"),
+        "the library dropped a signal that names a closed window:\n{log}"
+    );
+}

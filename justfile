@@ -33,11 +33,12 @@ clippy:
 # `--all-targets` builds every example as a test harness, so the polkit service's D-Bus tests, which run the
 # `fake_polkit_helper` example as a program, have it built as one first. The program-language session tests
 # (`modular/program_languages.rs`) are skipped here: they need the SDKs, which need maturin and Node 24, and the distribution
-# containers of the CI matrix have neither. `just program-languages` runs them.
+# containers of the CI matrix have neither. `just program-languages` runs them. `--no-fail-fast` runs every test binary
+# when one fails, so a failure early in the workspace does not hide the result of the binaries after it.
 test:
     cargo xtask stage
     cargo build -p gnoblin-service-polkit --example fake_polkit_helper
-    cargo test --workspace --all-targets -- --skip program_languages::
+    cargo test --workspace --all-targets --no-fail-fast -- --skip program_languages::
 
 # The tests that start a private `pipewire` daemon and read the frames a stream carries: the export crate's own
 # failure-mode tests and the compositor-side capture end-to-end tests. `just test` runs them too; this recipe is the
@@ -108,8 +109,8 @@ golden-check:
 # The program-language sessions are skipped here, as in `test`; `just program-languages` runs them.
 modular:
     cargo xtask stage
-    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_plugin --test native_plugin_failures --test native_plugin_verbs --test native_plugin_spelling --test std_providers --test plugin_prefix --test reload_session --test startup --test roles -- --skip program_languages::
-    cargo test --locked -p gnoblin-core-impl -p gnoblin-plugin-host -p gnoblin-std-impl
+    cargo test --locked --no-fail-fast -p gnoblin-bin --test modular --test abi_upgrade --test native_plugin --test native_plugin_failures --test native_plugin_verbs --test native_plugin_spelling --test std_providers --test plugin_prefix --test reload_session --test startup --test roles -- --skip program_languages::
+    cargo test --locked --no-fail-fast -p gnoblin-core-impl -p gnoblin-plugin-host -p gnoblin-std-impl
     cargo test --locked -p gnoblinctl
 
 # The program-language sessions (`modular/program_languages.rs`): Python, JavaScript and TypeScript plugins on the staged

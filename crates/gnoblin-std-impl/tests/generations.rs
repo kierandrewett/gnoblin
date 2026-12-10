@@ -48,6 +48,8 @@ fn last_error() -> String {
 /// A session of the core over a desktop with one window, and the std library's table. The generations are the test's.
 struct Session {
     std: &'static GnoblinStdApi,
+    /// The compositor the core attaches to.
+    comp: FakeCompositor,
     _lock: MutexGuard<'static, ()>,
 }
 
@@ -58,7 +60,7 @@ impl Session {
         let comp = FakeCompositor::new();
         comp.add_desktop(1000.0, 800.0);
         comp.add_window(WINDOW, "win1", "foot");
-        host::set_tree_link_provider(Box::new(Provider(comp)));
+        host::set_tree_link_provider(Box::new(Provider(comp.clone())));
         let mut table: *const GnoblinStdApi = std::ptr::null();
         // SAFETY: `table` is a live local the library writes.
         let code = unsafe { gnoblin_std_impl::gnoblin_std_get_api(ABI_MAJOR, ABI_MINOR, &raw mut table) };
@@ -66,6 +68,7 @@ impl Session {
         Session {
             // SAFETY: the library's table is static.
             std: unsafe { &*table },
+            comp,
             _lock: lock,
         }
     }
@@ -106,6 +109,12 @@ impl Session {
         let code = unsafe { (self.std.client_workspace)(ctx, WINDOW, &raw mut workspace) };
         assert_eq!(code, abi::E_OK, "{}", last_error());
         workspace
+    }
+
+    /// One turn of the core on `ctx`: what is posted runs and the compositor's changes are heard.
+    fn dispatch(&self, ctx: GnoblinCtx) {
+        // SAFETY: the core's table is static and `dispatch` takes plain values.
+        unsafe { (host::api().dispatch)(ctx, 0) };
     }
 
     /// The code `stats` answers for `ctx`.
@@ -432,5 +441,79 @@ fn two_plugins_see_the_same_window_id_and_the_same_workspace_membership() {
     );
     host::close_generation(two);
     host::close_generation(one);
+    host::close_generation(host_ctx);
+}
+
+/// A plugin over the plugin host's model that makes a workspace after a window opened is still told, on that workspace, when the window
+/// closes: the signal names the window's `Client`, which the core hands out only while the window is open, so the plugin's generation
+/// has to have looked the window up before it closed. The plugin's own workspace is the first object of the plugin that tells of windows.
+#[test]
+fn a_plugin_that_made_its_workspace_after_a_window_opened_hears_the_window_leave_it() {
+    let session = Session::new();
+    let host_ctx = host::open_generation("host").expect("the host's generation opens");
+    assert_eq!(
+        gnoblin_std_impl::gnoblin_std_init(host_ctx),
+        abi::E_OK,
+        "{}",
+        last_error()
+    );
+    session.open_desktop(host_ctx);
+    let plugin = host::open_generation("plugin").expect("a plugin opens");
+    session.open_desktop(plugin);
+
+    // The workspace takes the window while the plugin holds no object that tells of windows, so the plugin is told nothing of the window
+    // coming. Its first such object, the workspace it reads from the list, comes after the window is open.
+    session.workspace(host_ctx, "mine");
+    session.dispatch(host_ctx);
+    let std = session.objects(plugin, "gnoblin.std");
+    let core = session.objects(plugin, "gnoblin.model");
+    let list_class = std.class("workspaces").expect("the list class");
+    let list = std.create(list_class, &[]).expect("the list of workspaces");
+    let items = std
+        .member(list_class, abi::MEMBER_PROPERTY, "list")
+        .and_then(|member| std.get(list, member))
+        .expect("the workspaces in the list");
+    let Some(Val::Object {
+        class: workspace_class,
+        obj: workspace,
+    }) = items.list().expect("a list").first().cloned()
+    else {
+        panic!("the list holds the workspace: {items:?}");
+    };
+
+    let heard = std::rc::Rc::new(std::cell::Cell::new(None));
+    let told = std::rc::Rc::clone(&heard);
+    let left = std
+        .member(workspace_class, abi::MEMBER_SIGNAL, "client_removed")
+        .expect("`workspace.client_removed`");
+    std.listen(workspace, left, move |_, args| {
+        let Some(Val::Foreign { obj, .. }) = args.first() else {
+            panic!("the client that left is the core's object: {args:?}");
+        };
+        let id = core
+            .class_of(*obj)
+            .and_then(|class| core.member(class, abi::MEMBER_PROPERTY, "id"))
+            .and_then(|member| core.get(*obj, member))
+            .expect("the closed window's client can be read");
+        told.set(Some((*obj, id.text().expect("the id is text").to_owned())));
+        core.release(*obj).unwrap();
+        Ok(Val::None)
+    })
+    .expect("the plugin listens");
+
+    session.comp.destroy(WINDOW);
+    for _ in 0..4 {
+        session.dispatch(host_ctx);
+    }
+    let (client, id) = heard
+        .take()
+        .expect("the workspace told its plugin that the window left");
+    assert_eq!(id, WINDOW.to_string());
+    let core = session.objects(plugin, "gnoblin.model");
+    assert!(
+        core.class_of(client).is_err(),
+        "once the turn was over the library let go of the plugin's `Client` of the closed window"
+    );
+    host::close_generation(plugin);
     host::close_generation(host_ctx);
 }
