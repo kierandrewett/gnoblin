@@ -222,10 +222,10 @@ pub mod screen {
         RENDERER_DRIVER = "renderer_driver";
         /// What the driver says of its version.
         RENDERER_DRIVER_INFO = "renderer_driver_info";
-        /// The strips the output's layer surfaces reserve: top, right, bottom, left.
+        /// The strips taken off the output's edges, whoever reserves them: top, right, bottom, left.
         RESERVED = "reserved";
-        /// The room the plugin's own bars take from the top and the bottom: top, bottom.
-        BAR_INSETS = "bar_insets";
+        /// The strips the plugins' own bars take, added up by the std library: top, right, bottom, left.
+        RESERVE = "reserve";
         /// The rectangle windows are placed in, which a plugin writes: x, y, width, height, or none for the whole output.
         AREA = "area";
     }

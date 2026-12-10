@@ -73,6 +73,7 @@ member | core.output.workspace | property object:workspace ro,optional | 0.2.0
 member | desks.areas | method (client?:object:gnoblin.model.client) -> object:client_areas | 0.2.0
 member | desks.output | method (output:uint) -> object:output_desk | 0.2.0
 member | desks.outputs | property object:output_policy rw | 0.2.0
+member | desks.reserve | method (output:uint, top:uint, right:uint, bottom:uint, left:uint) | 0.2.0
 member | desks.restore_client | method (workspace:object:workspace, client:object:gnoblin.model.client, arrived:bool) -> bool | 0.2.0
 member | desks.restore_snap | method (client:object:gnoblin.model.client, zone:enum:snap_zone, floating:object:layout_rect) | 0.2.0
 member | desks.set_insets | method (output:uint, top:double, bottom:double) | 0.2.0

@@ -38,11 +38,12 @@ use gnoblin_devkit::launch;
 use gnoblin_devkit::stats::{self, CompositorFrames, CpuMeter, FrameHistory, PanelMemory, PanelState, RendererReport};
 use gnoblin_devkit::status::{PluginState, SessionStatus};
 
-/// How often the shown overlay is drawn again when nothing else repaints the window.
-pub const REFRESH: Duration = Duration::from_millis(250);
-
 /// How often the CPU and memory are read while the overlay is shown.
 const CPU_PERIOD: Duration = Duration::from_secs(1);
+
+/// How often the shown overlay is drawn again when nothing else repaints the window: what it shows without a new frame
+/// changes no more often (the CPU and memory readings, ages in whole seconds), and every pass draws the whole window.
+pub const REFRESH: Duration = CPU_PERIOD;
 
 /// How often the compositor is looked for again among the session's processes.
 const TREE_PERIOD: Duration = Duration::from_secs(5);

@@ -99,8 +99,30 @@ impl Composer {
         ))
     }
 
+    /// The strips the plugins' own bars took from `output`'s edges, as the std library wrote them on its screen node
+    /// (`reserve`), in whole pixels. Nothing written, the empty list and an output with no screen node reserve nothing.
+    #[must_use]
+    pub fn screen_reserve(&self, output: OutputId) -> Insets {
+        let Some(node) = self.screens.get(&output).copied() else {
+            return Insets::ZERO;
+        };
+        let Some(TreeValue::ListDouble(numbers)) = self.scene.value(node, member::screen::RESERVE) else {
+            return Insets::ZERO;
+        };
+        // Saturating casts: a value past the integer range reserves as much as an inset can.
+        match numbers.as_slice() {
+            [top, right, bottom, left] => Insets::new(
+                top.round() as i32,
+                right.round() as i32,
+                bottom.round() as i32,
+                left.round() as i32,
+            ),
+            _ => Insets::ZERO,
+        }
+    }
+
     /// Gives every output back to the compositor: writes each screen's `powered`, `black_out`, `colour_matrix`, `area` and
-    /// `bar_insets` the plugin wrote back to their defaults. Published like any other change, so the next plugin starts from
+    /// `reserve` the plugin wrote back to their defaults. Published like any other change, so the next plugin starts from
     /// screens nobody switched, and a session is never left dark, or tinted, or with its windows kept out of a corner, by a
     /// plugin that is gone.
     pub fn release_screen_switches(&mut self) {
@@ -115,7 +137,7 @@ impl Composer {
             for (key, unset) in [
                 (member::screen::COLOUR_MATRIX, Vec::new()),
                 (member::screen::AREA, Vec::new()),
-                (member::screen::BAR_INSETS, vec![0.0, 0.0]),
+                (member::screen::RESERVE, Vec::new()),
             ] {
                 if matches!(self.scene.value(node, key), Some(TreeValue::ListDouble(numbers)) if *numbers != unset) {
                     self.write(node, key, TreeValue::ListDouble(unset));

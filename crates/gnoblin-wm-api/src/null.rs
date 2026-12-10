@@ -40,7 +40,7 @@ impl NullWm {
     }
 
     /// Where a window belongs on `output` for its state: the monitor when fullscreen or maximised (nothing is taken off it for
-    /// what layer surfaces reserve) and the rectangle it already has otherwise.
+    /// what is reserved) and the rectangle it already has otherwise.
     fn fitted(window: &Window, output: &OutputRecord) -> Rect {
         if window.state.fullscreen || window.state.maximised {
             output.rect

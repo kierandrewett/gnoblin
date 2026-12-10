@@ -10,8 +10,10 @@
 //! ([`SessionWorker::detach`]) and hands it the next one ([`SessionWorker::attach`]), and a session whose connection
 //! breaks leaves it waiting for the next.
 
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -20,9 +22,12 @@ use gnoblin_client::wire::PluginRow;
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput, screenshot_path};
 use gnoblin_devkit::status::{SessionStatus, StatusWatch};
 
-/// How long one turn waits for a command before it looks at the session again: what an output change made with
-/// `gnoblinctl` takes to reach the window at most, and the thread's only wake-up while nothing happens.
-const TURN: Duration = Duration::from_millis(50);
+/// The longest one wait lasts when nothing is due: the thread sleeps until the session sends something or the window
+/// sends a command ([`Wake`]), so this only bounds a wait the kernel would otherwise cut itself.
+const IDLE_WAIT: Duration = Duration::from_secs(3600);
+
+/// How long one wait lasts at most on a link with no descriptor to wait on, which then has to be looked at again.
+const NO_FD_TURN: Duration = Duration::from_millis(50);
 
 /// How long the plugin list is read again after a switch, waiting for the session to apply it: as long as the window
 /// waits before it fails the switch.
@@ -98,7 +103,35 @@ const DETACH_PATIENCE: Duration = Duration::from_secs(10);
 pub struct SessionWorker {
     commands: Option<Sender<SessionCommand>>,
     links: Option<Sender<LinkChange>>,
+    wake: Wake,
     thread: Option<JoinHandle<()>>,
+}
+
+/// An eventfd the window writes after it queues a command or a link change, so the session thread, which waits on it
+/// and the session's socket together, wakes for that and for nothing else.
+#[derive(Clone)]
+struct Wake(Arc<OwnedFd>);
+
+impl Wake {
+    fn new() -> std::io::Result<Self> {
+        let fd = rustix::event::eventfd(
+            0,
+            rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
+        )?;
+        Ok(Self(Arc::new(fd)))
+    }
+
+    /// Makes the descriptor readable until [`Wake::clear`].
+    fn ring(&self) {
+        // A counter at its maximum is already readable, which is all a failed write could mean.
+        let _ = rustix::io::write(&*self.0, &1u64.to_ne_bytes());
+    }
+
+    /// Makes the descriptor quiet again.
+    fn clear(&self) {
+        let mut count = [0u8; 8];
+        let _ = rustix::io::read(&*self.0, &mut count);
+    }
 }
 
 impl SessionWorker {
@@ -106,6 +139,8 @@ impl SessionWorker {
     pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>) -> std::io::Result<Self> {
         let (commands, received) = std::sync::mpsc::channel();
         let (links, changes) = std::sync::mpsc::channel();
+        let wake = Wake::new()?;
+        let waits_on = wake.clone();
         let thread = std::thread::Builder::new()
             .name("devkit-session".to_owned())
             .spawn(move || {
@@ -119,11 +154,12 @@ impl SessionWorker {
                     status: StatusWatch::default(),
                     status_shown: false,
                 };
-                state.run(&received, &changes);
+                state.run(&received, &changes, &waits_on);
             })?;
         Ok(Self {
             commands: Some(commands),
             links: Some(links),
+            wake,
             thread: Some(thread),
         })
     }
@@ -135,22 +171,31 @@ impl SessionWorker {
         self.links
             .as_ref()
             .is_some_and(|links| links.send(LinkChange::Detach(ack)).is_ok())
-            && done.recv_timeout(DETACH_PATIENCE).is_ok()
+            && {
+                self.wake.ring();
+                done.recv_timeout(DETACH_PATIENCE).is_ok()
+            }
     }
 
     /// Makes the thread serve the session `link` is connected to: its outputs and plugin list start over. Commands
     /// queued for the session it let go of are dropped.
     pub fn attach(&self, link: DevkitLink) -> bool {
-        self.links
+        let sent = self
+            .links
             .as_ref()
-            .is_some_and(|links| links.send(LinkChange::Attach(Box::new(link))).is_ok())
+            .is_some_and(|links| links.send(LinkChange::Attach(Box::new(link))).is_ok());
+        self.wake.ring();
+        sent
     }
 
     /// Queues `command`; answers whether the thread still runs.
     pub fn send(&self, command: SessionCommand) -> bool {
-        self.commands
+        let sent = self
+            .commands
             .as_ref()
-            .is_some_and(|commands| commands.send(command).is_ok())
+            .is_some_and(|commands| commands.send(command).is_ok());
+        self.wake.ring();
+        sent
     }
 }
 
@@ -159,6 +204,7 @@ impl Drop for SessionWorker {
         // Every sender gone ends the thread's loop.
         self.commands = None;
         self.links = None;
+        self.wake.ring();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -186,9 +232,9 @@ enum Served {
 }
 
 impl SessionThread {
-    fn run(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>) {
+    fn run(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>, wake: &Wake) {
         loop {
-            match self.serve(commands, links) {
+            match self.serve(commands, links, wake) {
                 Served::Quit => return,
                 Served::Detached(ack) => {
                     if let Some(ack) = ack {
@@ -222,7 +268,8 @@ impl SessionThread {
     }
 
     /// Serves the session until the window is gone, asks to let go, or the session ends.
-    fn serve(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>) -> Served {
+    /// Between turns it sleeps until the session sends something, the window rings `wake`, or a read is due.
+    fn serve(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>, wake: &Wake) -> Served {
         self.reconcile();
         self.refresh_plugins();
         loop {
@@ -236,16 +283,16 @@ impl SessionThread {
                 }
                 Err(_) => {}
             }
-            match commands.recv_timeout(TURN) {
-                Ok(command) => {
-                    self.handle(command);
-                    while let Ok(command) = commands.try_recv() {
-                        self.handle(command);
-                    }
+            loop {
+                match commands.try_recv() {
+                    Ok(command) => self.handle(command),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return Served::Quit,
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Served::Quit,
             }
+            self.watch_plugins();
+            self.watch_status();
+            // Last before the wait: the requests above may have queued changes, which the socket would not signal.
             match self.link.pump() {
                 Ok(true) => self.reconcile(),
                 Ok(false) => {}
@@ -254,8 +301,17 @@ impl SessionThread {
                     return Served::Detached(None);
                 }
             }
-            self.watch_plugins();
-            self.watch_status();
+            let now = Instant::now();
+            let plugins_due = self.plugin_watch.map(|_| self.next_plugin_poll);
+            let status_due = self.status_shown.then(|| self.status.due().unwrap_or(now));
+            let wait = next_wait(now, plugins_due, status_due);
+            let session = self.link.fd();
+            let wait = if session.is_some() { wait } else { wait.min(NO_FD_TURN) };
+            let mut fds = vec![wake.0.as_fd()];
+            fds.extend(session);
+            // A failed wait (a descriptor gone) is seen by the next pump or channel read.
+            let _ = gnoblin_client::wait_readable(&fds, wait);
+            wake.clear();
         }
     }
 
@@ -397,5 +453,56 @@ impl SessionThread {
         if self.updates.send(update).is_ok() {
             self.ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
+    }
+}
+
+/// How long the thread may sleep at `now`: until the plugin list or the overlay's status is next due to be read (when
+/// they are watched), else until the session or the window has something.
+fn next_wait(now: Instant, plugins_due: Option<Instant>, status_due: Option<Instant>) -> Duration {
+    [plugins_due, status_due]
+        .into_iter()
+        .flatten()
+        .map(|due| due.saturating_duration_since(now))
+        .min()
+        .unwrap_or(IDLE_WAIT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{IDLE_WAIT, Wake, next_wait};
+
+    #[test]
+    fn nothing_watched_sleeps_until_woken() {
+        assert_eq!(next_wait(Instant::now(), None, None), IDLE_WAIT);
+    }
+
+    #[test]
+    fn the_wait_ends_when_the_first_read_is_due() {
+        let now = Instant::now();
+        let plugins = now + Duration::from_millis(250);
+        let status = now + Duration::from_secs(1);
+        assert_eq!(next_wait(now, Some(plugins), Some(status)), Duration::from_millis(250));
+        assert_eq!(next_wait(now, None, Some(status)), Duration::from_secs(1));
+        assert_eq!(
+            next_wait(now, Some(now - Duration::from_millis(5)), None),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn a_rung_wake_ends_the_wait_once() {
+        use std::os::fd::AsFd;
+        let wake = Wake::new().expect("an eventfd");
+        let quiet = |wake: &Wake| !gnoblin_client::wait_readable(&[wake.0.as_fd()], Duration::ZERO).expect("poll");
+        assert!(quiet(&wake));
+        wake.ring();
+        wake.ring();
+        let began = Instant::now();
+        assert!(gnoblin_client::wait_readable(&[wake.0.as_fd()], Duration::from_secs(5)).expect("poll"));
+        assert!(began.elapsed() < Duration::from_secs(1));
+        wake.clear();
+        assert!(quiet(&wake));
     }
 }

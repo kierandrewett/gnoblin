@@ -37,13 +37,14 @@ can be placed or dragged anywhere.
 
 Gnoblin publishes the facts a plugin needs to decide:
 
-- The output's tree node has `reserved`: the strips that layer-shell exclusive zones reserve, as waybar sets them, summed
-  over the monitor's bars as top, right, bottom and left, in pixels.
-- It has `bar_insets`: the room a plugin gives its own bars with `desks.set_insets`, as top and bottom.
+- The output's tree node has `reserved`: what is reserved along the monitor's edges, as top, right, bottom and left, in
+  pixels. Every reserver adds to it the same way: a layer-shell bar through its exclusive zone, as waybar sets it, and a
+  plugin's own bar through `desks.reserve`. Two bars on one edge add up, and a strip goes back when its bar goes or its
+  plugin stops.
 - It has `area`, which a plugin writes to say which part of the monitor windows use: x, y, width and height. Empty means
   the whole monitor.
 
-The bundled `safe-areas` plugin works the area out from the first two and keeps windows inside it. See
+The bundled `safe-areas` plugin works the area out from `reserved` and keeps windows inside it. See
 [Safe areas](/guides/safe-areas).
 
 ## Set a monitor in config.kdl

@@ -7,11 +7,7 @@ monitor windows may use, and keeps windows inside it. It is off until `config.kd
 ```kdl
 // ~/.config/gnoblin/config.kdl
 safe-areas {
-    // Take off the strips that layer-shell bars reserve.
-    layer-shell true
-    // Take off the room that plugins reserve for their own bars.
-    bar-insets true
-    // Room to keep free on top of that, in logical pixels.
+    // Room to keep free on top of what bars reserve, in logical pixels.
     margin top=0 right=0 bottom=0 left=0
     // The ways a window is kept inside the area.
     keep-inside {
@@ -24,7 +20,7 @@ safe-areas {
     // Every key above, for one monitor, by connector name.
     output "DP-1" {
         margin top=8
-        layer-shell false
+        keep-inside false
     }
 }
 ```
@@ -36,15 +32,13 @@ logged with its file and line, and keeps its default.
 
 | Setting         | Accepted values                               | Default |
 | --------------- | --------------------------------------------- | ------- |
-| `layer-shell`   | `true`, `false`                               | `true`  |
-| `bar-insets`    | `true`, `false`                               | `true`  |
 | `margin`        | `top`, `right`, `bottom`, `left` in pixels    | all `0` |
 | `keep-inside`   | `true`, `false`, or a block of the keys below | all on  |
-| `output "NAME"` | a block of the four settings above            | none    |
+| `output "NAME"` | a block of the two settings above             | none    |
 
-- `layer-shell` takes off the strips that the layer surfaces of a monitor reserve with an exclusive zone, as a bar does.
-  With `false`, a bar covers the windows under it.
-- `bar-insets` takes off the room that a plugin gives its own bars with `desks.set_insets`.
+The area always has the strips that bars reserve taken off, so no setting turns them on or off. A bar that is a
+layer-shell client reserves its exclusive zone, and a plugin's own bar reserves with `desks.reserve`.
+
 - `margin` keeps more room free on each side. A side you leave out is `0`, and a side takes a number of 0 or more.
 - `keep-inside true` and `keep-inside false` switch every way below on or off together.
 - An `output` block overrides the settings it writes for the monitor with that connector name. The other settings keep
@@ -69,8 +63,7 @@ fullscreen window covers the whole monitor.
 
 ## What the area changes
 
-The area is the monitor less the layer-shell strips, the room of the plugins' own bars and the margin, and at least one
-pixel is left. These read it:
+The area is the monitor less what bars reserve along its edges and the margin, and at least one pixel is left. These read it:
 
 - New windows are placed in it, and a new window's first size is bounded by it.
 - A maximised window fills it, and a window snapped to a half or a quarter tiles to that part of it.
@@ -83,12 +76,12 @@ the whole monitor and no window is held inside it.
 
 ## For plugin authors
 
-The plugin is made of three facts of a monitor's tree node and one function:
+The plugin is made of two facts of a monitor's tree node and one function:
 
 - `area` is what the plugin writes for each monitor: x, y, width and height. Empty is the whole monitor. Another plugin
   can write it instead of this one.
-- `reserved` is the strips of the monitor's layer surfaces: top, right, bottom and left, summed.
-- `bar_insets` is the room of a plugin's own bars: top and bottom. `desks.set_insets` writes it.
+- `reserved` is what is reserved along the monitor's edges: top, right, bottom and left, summed over every layer surface
+  and every plugin's bars. A plugin reserves with `desks.reserve`, and gives its strips back when it stops.
 - The `move_limit` function of [WindowState](/reference/std/window-state) is where the plugin limits a move as it
   happens. It is told whether the move is a `drag` or a `keyboard` move.
 

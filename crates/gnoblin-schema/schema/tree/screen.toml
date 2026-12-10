@@ -390,10 +390,11 @@ since = "0.2.0"
 default = ""
 readonly = true
 
-# The strips the output's layer surfaces reserve (their exclusive zones, or the `reserve` a plugin gave a surface it places), summed
-# per edge, in pixels: top, right, bottom, left. Read-only. A fact, like the output's rectangle: nothing in Gnoblin takes it off the room
-# windows have. A plugin that keeps windows clear of bars (the bundled `safe-areas`) reads it, works out the output's `area` and writes
-# that.
+# The strips taken off the output's edges, summed per edge, in pixels: top, right, bottom, left. Read-only. It is the one fact of what
+# is reserved, whoever reserves: the exclusive zones of the output's layer surfaces (or the `reserve` a plugin gave a surface it
+# places) and what the plugins' own bars reserve with `desks.reserve`. A strip goes back the moment its reserver goes. A fact, like the
+# output's rectangle: nothing in Gnoblin takes it off the room windows have. A plugin that keeps windows clear of bars (the bundled
+# `safe-areas`) reads it, works out the output's `area` and writes that.
 [[object.property]]
 name = "reserved"
 type = "list<double>"
@@ -401,14 +402,16 @@ since = "0.2.0"
 default = [0.0, 0.0, 0.0, 0.0]
 readonly = true
 
-# The room the plugin's own bars take from the top and the bottom of the output, in pixels: top, bottom. A fact like `reserved`: the std
-# library's `desks.set_insets` writes it, and nothing takes it off the room windows have either. A list of another length, or a number
-# that is not finite or is below 0, is refused `bad-value`. The compositor writes it back to 0 when the plugin host lets go of the tree.
+# The strips the plugins' own bars take from the output, added up per edge, in pixels: top, right, bottom, left. The std library's
+# `desks.reserve` writes it: it keeps what each plugin reserved apart, writes their sum, and takes a plugin's share away when that
+# plugin stops. The compositor adds it to the strips of the layer surfaces and publishes the total as `reserved`, which is what a
+# plugin reads. Empty (the default) reserves nothing; any other length, a fraction or a negative number is refused `bad-value`, as for
+# a surface's `reserve`. The compositor writes it empty again when the plugin host lets go of the tree.
 [[object.property]]
-name = "bar_insets"
+name = "reserve"
 type = "list<double>"
 since = "0.2.0"
-default = [0.0, 0.0]
+default = []
 
 # The rectangle windows are placed, maximised, snapped and laid out in on this output, in the compositor's logical pixels: x, y, width,
 # height. A plugin that decides which part of the output is safe to put windows in (the bundled `safe-areas`) writes it. Empty (the

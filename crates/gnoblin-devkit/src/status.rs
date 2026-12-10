@@ -209,6 +209,12 @@ pub struct StatusWatch {
 }
 
 impl StatusWatch {
+    /// When the next read is due; `None` for at once.
+    #[must_use]
+    pub fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
     /// Stops reading until the next [`StatusWatch::poll`]: the overlay is hidden.
     pub fn pause(&mut self) {
         self.due = None;

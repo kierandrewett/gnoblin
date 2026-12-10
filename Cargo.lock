@@ -1681,6 +1681,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-fixture-plugin-reserve"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-fixture-plugin-settings"
 version = "0.2.0-alpha.0"
 dependencies = [

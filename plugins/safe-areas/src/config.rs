@@ -4,10 +4,10 @@
 use gnoblin::config::{Block, Node, Problem};
 
 /// Every key of the block.
-pub(crate) const KEYS: &[&str] = &["layer-shell", "bar-insets", "margin", "keep-inside", "output"];
+pub(crate) const KEYS: &[&str] = &["margin", "keep-inside", "output"];
 
 /// The keys an `output` block may override.
-const OUTPUT_KEYS: &[&str] = &["layer-shell", "bar-insets", "margin", "keep-inside"];
+const OUTPUT_KEYS: &[&str] = &["margin", "keep-inside"];
 
 /// The keys of a `keep-inside` block.
 pub(crate) const KEEP_KEYS: &[&str] = &["drag", "keyboard", "new-windows", "area-change", "output-removed"];
@@ -70,10 +70,6 @@ impl Keep {
 /// What the plugin does on one output.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rules {
-    /// `layer-shell`: the strips layer surfaces reserve are taken off the output.
-    pub(crate) layer_shell: bool,
-    /// `bar-insets`: the room plugins reserve for their own bars is taken off the output.
-    pub(crate) bar_insets: bool,
     /// `margin`: extra room kept free.
     pub(crate) margin: Margin,
     /// `keep-inside`.
@@ -83,8 +79,6 @@ pub(crate) struct Rules {
 impl Default for Rules {
     fn default() -> Rules {
         Rules {
-            layer_shell: true,
-            bar_insets: true,
             margin: Margin::ZERO,
             keep: Keep::default(),
         }
@@ -116,8 +110,6 @@ impl KeepOverrides {
 /// The keys a block (the section, or an `output` block) wrote: each one it leaves out keeps the value outside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Overrides {
-    layer_shell: Option<bool>,
-    bar_insets: Option<bool>,
     margin: Option<Margin>,
     keep: KeepOverrides,
 }
@@ -125,8 +117,6 @@ struct Overrides {
 impl Overrides {
     fn applied_to(&self, rules: Rules) -> Rules {
         Rules {
-            layer_shell: self.layer_shell.unwrap_or(rules.layer_shell),
-            bar_insets: self.bar_insets.unwrap_or(rules.bar_insets),
             margin: self.margin.unwrap_or(rules.margin),
             keep: self.keep.applied_to(rules.keep),
         }
@@ -198,11 +188,7 @@ fn flag<'n>(
 
 /// The keys, read through `get`; each mistake goes to `problems` and leaves its key unset.
 fn overrides<'n>(get: impl Fn(&str) -> Result<Option<&'n Node>, Problem>, problems: &mut Vec<Problem>) -> Overrides {
-    let mut found = Overrides {
-        layer_shell: flag(&get, "layer-shell", problems),
-        bar_insets: flag(&get, "bar-insets", problems),
-        ..Overrides::default()
-    };
+    let mut found = Overrides::default();
     match get("margin") {
         Ok(Some(node)) => match margin(node) {
             Ok(margin) => found.margin = Some(margin),
@@ -291,7 +277,9 @@ mod tests {
 
     /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
     fn read_text(text: &str) -> (Settings, Vec<String>) {
-        let dir = std::env::temp_dir().join(format!("safe-areas-{}-{}", std::process::id(), text.len()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("safe-areas-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("the file");
@@ -315,7 +303,6 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         let rules = settings.rules_for("DP-1");
         assert_eq!(rules, Rules::default());
-        assert!(rules.layer_shell && rules.bar_insets);
         assert_eq!(rules.margin, Margin::ZERO);
         assert_eq!(rules.keep, Keep::all(true));
     }
@@ -324,8 +311,6 @@ mod tests {
     fn every_key_is_read() {
         let (settings, problems) = read_text(
             r#"safe-areas {
-    layer-shell false
-    bar-insets false
     margin top=4 left=2
     keep-inside {
         drag false
@@ -341,8 +326,6 @@ mod tests {
         assert_eq!(
             settings.rules_for("DP-1"),
             Rules {
-                layer_shell: false,
-                bar_insets: false,
                 margin: Margin {
                     top: 4.0,
                     right: 0.0,
@@ -396,15 +379,12 @@ mod tests {
     fn an_output_overrides_only_what_it_writes_and_every_key_can_be_overridden() {
         let (settings, problems) = read_text(
             r#"safe-areas {
-    layer-shell false
     margin top=4 left=2
     keep-inside {
         drag false
     }
     output "DP-1" {
         margin top=8
-        layer-shell true
-        bar-insets false
         keep-inside {
             drag true
             keyboard false
@@ -415,7 +395,7 @@ mod tests {
         );
         assert!(problems.is_empty(), "{problems:?}");
         let other = settings.rules_for("HDMI-A-1");
-        assert!(!other.layer_shell && other.bar_insets && !other.keep.drag && other.keep.keyboard);
+        assert!(!other.keep.drag && other.keep.keyboard);
         assert_eq!(
             other.margin,
             Margin {
@@ -426,7 +406,6 @@ mod tests {
             }
         );
         let first = settings.rules_for("DP-1");
-        assert!(first.layer_shell && !first.bar_insets);
         assert_eq!(
             first.margin,
             Margin {
@@ -443,8 +422,6 @@ mod tests {
     fn a_mistake_is_reported_with_its_place_and_leaves_its_key_at_the_default() {
         let (settings, problems) = read_text(
             r#"safe-areas {
-    layer-shell "yes"
-    bar-insets 3
     margin top=-3
     gap 4
     keep-inside {
@@ -458,16 +435,8 @@ mod tests {
 "#,
         );
         assert_eq!(settings.rules_for("DP-1"), Rules::default());
-        assert_eq!(problems.len(), 7, "{problems:?}");
-        for needle in [
-            "layer-shell",
-            "bar-insets",
-            "margin top",
-            "`gap`",
-            "`drag`",
-            "`speed`",
-            "connector",
-        ] {
+        assert_eq!(problems.len(), 5, "{problems:?}");
+        for needle in ["margin top", "`gap`", "`drag`", "`speed`", "connector"] {
             assert!(
                 problems.iter().any(|problem| problem.contains(needle)),
                 "{needle}: {problems:?}"
@@ -488,7 +457,13 @@ mod tests {
 
     #[test]
     fn a_key_the_block_does_not_have_is_an_unknown_one() {
-        for key in ["keep-windows-inside false", "visible 100"] {
+        // `layer-shell` and `bar-insets` once chose which reservations count; every reservation counts now.
+        for key in [
+            "keep-windows-inside false",
+            "visible 100",
+            "layer-shell false",
+            "bar-insets false",
+        ] {
             let (_, problems) = read_text(&format!("safe-areas {{\n    {key}\n}}\n"));
             assert_eq!(problems.len(), 1, "{key}: {problems:?}");
         }

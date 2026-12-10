@@ -6,13 +6,20 @@
 //! grant, so the session shows the same way locked or not.
 //!
 //! [`DisplayLink`] reads the link on a thread of its own. A frame in a GPU buffer is kept as its dmabuf, one in a memory
-//! file is read into bytes there, and either waits as its output's newest frame until the window takes it
-//! ([`DisplayHandle::take`]) and answers it ([`DisplayHandle::shown`]); only then does the session send that output's next
-//! frame, so it draws at the rate the window shows frames. A compositor that takes the link says hello, and is answered
-//! with the GPU formats the window imports ([`DisplayHandle::set_formats`]) and the host keyboard's keymap and modifiers.
+//! file is mapped (or read into bytes, see [`FrameBytes`]), and either waits as its output's newest frame until the
+//! window takes it ([`DisplayHandle::take`]) and answers it ([`DisplayHandle::shown`]); only then does the session send
+//! that output's next frame, so it draws at the rate the window shows frames. A compositor that takes the link says
+//! hello, and is answered with the GPU formats the window imports ([`DisplayHandle::set_formats`]) and the host
+//! keyboard's keymap and modifiers.
+//!
+//! The session writes each output's frames into one memory file for as long as the output keeps its size, and sends a
+//! new descriptor of it with every frame. A file the session sealed against shrinking and growing is mapped once and
+//! the mapping kept for the frames after it, so a frame costs no copy before the window uploads it; a file without
+//! those seals could be cut short under a mapping (a read past its end kills the reader), so its rows are read.
 
 use std::collections::BTreeMap;
 use std::io;
+use std::ops::Deref;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::fs::FileExt as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,7 +47,7 @@ pub struct GpuFrame {
     pub fourcc: u32,
 }
 
-/// A frame read from a memory file: red, green, blue and alpha bytes.
+/// A frame from a memory file: red, green, blue and alpha bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryFrame {
     /// The width, in pixels.
@@ -50,7 +57,48 @@ pub struct MemoryFrame {
     /// The bytes from one row to the next.
     pub stride: u32,
     /// The rows, `stride * height` bytes.
-    pub data: Vec<u8>,
+    pub data: FrameBytes,
+}
+
+/// A memory frame's rows: the session's memory file mapped, or read into bytes of the window's own.
+///
+/// Mapped rows are the session's file itself. The session writes an output's next frame into it only once the window
+/// answered this one ([`DisplayHandle::shown`]), so the rows hold this frame until then; they are not to be read after.
+#[derive(Clone)]
+pub enum FrameBytes {
+    /// The first `.1` bytes of the session's memory file, mapped.
+    Mapped(Arc<mapped::Mapping>, usize),
+    /// Read into an allocation of the window's.
+    Read(Vec<u8>),
+}
+
+impl Deref for FrameBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Mapped(mapping, length) => &mapping.bytes()[..*length],
+            Self::Read(bytes) => bytes,
+        }
+    }
+}
+
+impl PartialEq for FrameBytes {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for FrameBytes {}
+
+impl std::fmt::Debug for FrameBytes {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = match self {
+            Self::Mapped(..) => "Mapped",
+            Self::Read(_) => "Read",
+        };
+        formatter.debug_struct(kind).field("length", &self.len()).finish()
+    }
 }
 
 /// How a frame's pixels arrived.
@@ -84,6 +132,8 @@ struct Shared {
     hello: Mutex<Hello>,
     /// Memory frames the window is done with, whose allocations the next frames reuse.
     spare: Mutex<Vec<Vec<u8>>>,
+    /// Each output's sealed memory file, mapped, by connector.
+    mapped: Mutex<BTreeMap<String, Arc<mapped::Mapping>>>,
     /// A compositor said hello and was answered.
     greeted: AtomicBool,
     /// The link ended.
@@ -194,8 +244,11 @@ impl DisplayHandle {
         );
     }
 
-    /// Gives back the bytes of a memory frame the window is done with, for the next frame to reuse.
-    pub fn recycle(&self, data: Vec<u8>) {
+    /// Gives back the bytes of a memory frame the window is done with: read bytes are kept for the next frame to reuse.
+    pub fn recycle(&self, data: FrameBytes) {
+        let FrameBytes::Read(data) = data else {
+            return;
+        };
         let mut spare = locked(&self.shared.spare);
         if spare.len() < 4 {
             spare.push(data);
@@ -283,7 +336,14 @@ fn send_hello(handle: &DisplayHandle) {
             hello.modifiers,
         )
     };
-    handle.send(&ToSession::Hello { formats }, None);
+    // The reader waits on a fenced GPU frame's sync file before the window sees the frame ([`copy_done`]).
+    handle.send(
+        &ToSession::Hello {
+            formats,
+            waits_on_fence: true,
+        },
+        None,
+    );
     handle.shared.greeted.store(true, Ordering::Relaxed);
     if let Some(keymap) = keymap {
         send_keymap(handle, &keymap);
@@ -397,24 +457,39 @@ fn read(handle: &DisplayHandle) {
                         modifier,
                         offset,
                         stride,
-                    } => Pixels::Gpu(GpuFrame {
-                        fd,
-                        width: frame.width,
-                        height: frame.height,
-                        stride,
-                        offset,
-                        modifier,
-                        fourcc,
-                    }),
-                    Buffer::Memory { stride } => match read_memory(handle, &fd, frame.width, frame.height, stride) {
-                        Ok(memory) => Pixels::Memory(memory),
-                        Err(error) => {
-                            crate::log::warn!("a frame of {} could not be read: {error}", frame.connector);
+                        fenced,
+                    } => {
+                        // The session's copy into the buffer may still run: the window reads it once the copy is done.
+                        if fenced && !copy_done(received.fence.as_ref(), FENCE_PATIENCE) {
+                            crate::log::warn!(
+                                "a frame of {} was skipped: its copy did not complete in time",
+                                frame.connector
+                            );
                             // The session waits for an answer: the frame counts as shown, and the next one comes.
                             handle.shown(&frame.connector, frame.sequence);
                             continue;
                         }
-                    },
+                        Pixels::Gpu(GpuFrame {
+                            fd,
+                            width: frame.width,
+                            height: frame.height,
+                            stride,
+                            offset,
+                            modifier,
+                            fourcc,
+                        })
+                    }
+                    Buffer::Memory { stride } => {
+                        match read_memory(handle, &frame.connector, &fd, frame.width, frame.height, stride) {
+                            Ok(memory) => Pixels::Memory(memory),
+                            Err(error) => {
+                                crate::log::warn!("a frame of {} could not be read: {error}", frame.connector);
+                                // The session waits for an answer: the frame counts as shown, and the next one comes.
+                                handle.shown(&frame.connector, frame.sequence);
+                                continue;
+                            }
+                        }
+                    }
                 };
                 *locked(&handle.shared.counts)
                     .entry(frame.connector.clone())
@@ -442,8 +517,37 @@ fn read(handle: &DisplayHandle) {
     }
 }
 
-/// The rows of a memory frame, read into a spare allocation when there is one.
-fn read_memory(handle: &DisplayHandle, fd: &OwnedFd, width: u32, height: u32, stride: u32) -> io::Result<MemoryFrame> {
+/// How long the reader waits for the session's copy into a fenced GPU frame before it skips the frame.
+const FENCE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether the session's copy into a fenced frame's buffer is done: `fence`, the frame's sync file, signals within
+/// `patience` (a signalled sync file polls readable). A fenced frame that came without one is taken as not done.
+fn copy_done(fence: Option<&OwnedFd>, patience: std::time::Duration) -> bool {
+    let Some(fence) = fence else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match gnoblin_client::wait_readable(&[fence.as_fd()], left) {
+            Ok(true) => return true,
+            // A signal cut the wait short; the deadline still holds.
+            Ok(false) if !left.is_zero() => {}
+            Ok(false) | Err(_) => return false,
+        }
+    }
+}
+
+/// The rows of a memory frame of output `connector`: the output's mapping of the file when the session sealed it
+/// ([`mapped_file`]), else read into a spare allocation when there is one.
+fn read_memory(
+    handle: &DisplayHandle,
+    connector: &str,
+    fd: &OwnedFd,
+    width: u32,
+    height: u32,
+    stride: u32,
+) -> io::Result<MemoryFrame> {
     let row = u64::from(width) * 4;
     if row == 0 || height == 0 || u64::from(stride) < row {
         return Err(io::Error::other(
@@ -451,15 +555,118 @@ fn read_memory(handle: &DisplayHandle, fd: &OwnedFd, width: u32, height: u32, st
         ));
     }
     let length = usize::try_from(u64::from(stride) * u64::from(height)).map_err(io::Error::other)?;
-    let mut data = locked(&handle.shared.spare).pop().unwrap_or_default();
-    data.resize(length, 0);
-    std::fs::File::from(fd.try_clone()?).read_exact_at(&mut data, 0)?;
+    let data = match mapped_file(handle, connector, fd, length)? {
+        Some(mapping) => FrameBytes::Mapped(mapping, length),
+        None => {
+            let mut data = locked(&handle.shared.spare).pop().unwrap_or_default();
+            data.resize(length, 0);
+            std::fs::File::from(fd.try_clone()?).read_exact_at(&mut data, 0)?;
+            FrameBytes::Read(data)
+        }
+    };
     Ok(MemoryFrame {
         width,
         height,
         stride,
         data,
     })
+}
+
+/// Output `connector`'s mapping of the memory file `fd`, whose frame is `length` bytes, when the session sealed the file
+/// against shrinking and growing: the mapping kept from the frame before when the file is the same (its inode), else a
+/// new one. [`None`] for a file without both seals, which is read instead.
+fn mapped_file(
+    handle: &DisplayHandle,
+    connector: &str,
+    fd: &OwnedFd,
+    length: usize,
+) -> io::Result<Option<Arc<Mapping>>> {
+    let sealed = rustix::fs::fcntl_get_seals(fd)
+        .is_ok_and(|seals| seals.contains(rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW));
+    let mut kept = locked(&handle.shared.mapped);
+    if !sealed {
+        kept.remove(connector);
+        return Ok(None);
+    }
+    let stat = rustix::fs::fstat(fd)?;
+    let size = usize::try_from(stat.st_size).map_err(io::Error::other)?;
+    if size < length {
+        return Err(io::Error::other("a frame longer than its memory file"));
+    }
+    let file = (stat.st_dev, stat.st_ino);
+    if let Some(mapping) = kept.get(connector)
+        && mapping.file() == (file, size)
+    {
+        return Ok(Some(Arc::clone(mapping)));
+    }
+    let mapping = Arc::new(Mapping::new(fd, size, file)?);
+    kept.insert(connector.to_owned(), Arc::clone(&mapping));
+    Ok(Some(mapping))
+}
+
+pub use mapped::Mapping;
+
+/// The one place the display maps memory: `mmap` and the bytes it answers are `unsafe`.
+mod mapped {
+    #![allow(unsafe_code)]
+
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::fd::AsFd;
+    use std::ptr::NonNull;
+
+    /// A sealed memory file of the session's, mapped whole and read-only.
+    pub struct Mapping {
+        address: NonNull<c_void>,
+        length: usize,
+        /// The file's device and inode.
+        file: (u64, u64),
+    }
+
+    // SAFETY: the mapping is read-only and owned by this value alone; reading it from any thread is reading memory.
+    unsafe impl Send for Mapping {}
+    // SAFETY: as above; nothing is written through it.
+    unsafe impl Sync for Mapping {}
+
+    impl Mapping {
+        /// Maps the first `length` bytes of `fd`, the file `file` (device and inode), which is sealed against shrinking
+        /// and at least `length` bytes long.
+        pub(super) fn new(fd: impl AsFd, length: usize, file: (u64, u64)) -> io::Result<Self> {
+            // SAFETY: a new shared read-only mapping, no longer than the file, which its seal keeps from shrinking, so
+            // every byte of it stays backed by the file.
+            let address = unsafe {
+                rustix::mm::mmap(
+                    std::ptr::null_mut(),
+                    length,
+                    rustix::mm::ProtFlags::READ,
+                    rustix::mm::MapFlags::SHARED,
+                    fd,
+                    0,
+                )
+            }?;
+            let address = NonNull::new(address).ok_or_else(|| io::Error::other("mmap answered a null address"))?;
+            Ok(Self { address, length, file })
+        }
+
+        /// The file mapped (device and inode) and the bytes mapped.
+        pub(super) fn file(&self) -> ((u64, u64), usize) {
+            (self.file, self.length)
+        }
+
+        /// The mapped bytes.
+        #[must_use]
+        pub fn bytes(&self) -> &[u8] {
+            // SAFETY: `address` is a live mapping of `length` readable bytes until `drop`, which needs `&mut self`.
+            unsafe { std::slice::from_raw_parts(self.address.as_ptr().cast::<u8>(), self.length) }
+        }
+    }
+
+    impl Drop for Mapping {
+        fn drop(&mut self) {
+            // SAFETY: the mapping `new` made, given up once; no slice of it outlives `self`.
+            let _ = unsafe { rustix::mm::munmap(self.address.as_ptr(), self.length) };
+        }
+    }
 }
 
 #[cfg(test)]
@@ -508,11 +715,83 @@ mod tests {
         assert_eq!(
             session.next(),
             ToSession::Hello {
-                formats: vec![(0x3432_5258, 0)]
+                formats: vec![(0x3432_5258, 0)],
+                waits_on_fence: true,
             }
         );
         assert_eq!(session.next(), ToSession::Keymap { size: 15 });
         assert!(handle.is_ready());
+    }
+
+    /// A fenced GPU frame of output HEADLESS-1, with a stand-in buffer and `fence` as its sync file (a socket, which polls
+    /// readable once its peer writes, as a sync file does once signalled).
+    fn send_fenced(session: &Session, sequence: u64, fence: std::os::fd::BorrowedFd<'_>) {
+        let buffer = rustix::fs::memfd_create(c"buffer", rustix::fs::MemfdFlags::CLOEXEC).expect("a buffer");
+        let frame = devkit_link::Frame {
+            connector: "HEADLESS-1".to_owned(),
+            sequence,
+            width: 2,
+            height: 1,
+            buffer: Buffer::Gpu {
+                fourcc: 0x3432_5258,
+                modifier: 0,
+                offset: 0,
+                stride: 8,
+                fenced: true,
+            },
+            damage: Vec::new(),
+        };
+        devkit_link::send_with(&session.0, &ToDevkit::Frame(frame).encode(), &[buffer.as_fd(), fence]).expect("sent");
+    }
+
+    #[test]
+    fn a_fenced_frame_reaches_the_window_once_its_fence_signals() {
+        let (devkit, session) = devkit_link::pair().expect("a pair");
+        let link = DisplayLink::new(devkit).expect("a link");
+        let handle = link.handle();
+        let session = Session(session);
+        let (fence, signal) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        send_fenced(&session, 4, fence.as_fd());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(handle.take("HEADLESS-1").is_none(), "no frame before its copy is done");
+        std::io::Write::write_all(&mut &signal, b"x").expect("signalled");
+        let taken = wait_for(|| handle.take("HEADLESS-1"));
+        assert_eq!(taken.sequence, 4);
+        assert!(matches!(taken.pixels, Pixels::Gpu(_)));
+    }
+
+    #[test]
+    fn a_fenced_frame_whose_fence_never_signals_is_skipped_and_answered() {
+        let (devkit, session) = devkit_link::pair().expect("a pair");
+        let link = DisplayLink::new(devkit).expect("a link");
+        let handle = link.handle();
+        let session = Session(session);
+        let (fence, _signal) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        send_fenced(&session, 5, fence.as_fd());
+        assert_eq!(
+            session.next(),
+            ToSession::Shown {
+                connector: "HEADLESS-1".to_owned(),
+                sequence: 5
+            },
+            "the session gets its buffer back after the patience"
+        );
+        assert!(handle.take("HEADLESS-1").is_none());
+    }
+
+    #[test]
+    fn the_wait_on_a_fence_ends_when_it_signals_or_the_patience_does() {
+        let (fence, signal) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let began = std::time::Instant::now();
+        let fence = OwnedFd::from(fence);
+        assert!(!copy_done(Some(&fence), std::time::Duration::from_millis(50)));
+        assert!(began.elapsed() >= std::time::Duration::from_millis(50));
+        assert!(
+            !copy_done(None, std::time::Duration::from_secs(5)),
+            "a fenced frame without its sync file"
+        );
+        std::io::Write::write_all(&mut &signal, b"x").expect("signalled");
+        assert!(copy_done(Some(&fence), std::time::Duration::from_secs(5)));
     }
 
     #[test]
@@ -538,7 +817,11 @@ mod tests {
         let Pixels::Memory(memory) = taken.pixels else {
             panic!("a memory frame")
         };
-        assert_eq!(memory.data, [1, 2, 3, 255, 4, 5, 6, 255]);
+        assert_eq!(*memory.data, [1, 2, 3, 255, 4, 5, 6, 255]);
+        assert!(
+            matches!(memory.data, FrameBytes::Read(_)),
+            "a file the session did not seal is read, not mapped"
+        );
         assert_eq!(handle.frames("HEADLESS-1"), 1);
         handle.shown("HEADLESS-1", 9);
         assert_eq!(
@@ -550,5 +833,53 @@ mod tests {
         );
         drop(session);
         wait_for(|| handle.ended().then_some(()));
+    }
+
+    #[test]
+    fn a_sealed_memory_file_is_mapped_once_and_shows_each_frame_written_into_it() {
+        let (devkit, session) = devkit_link::pair().expect("a pair");
+        let link = DisplayLink::new(devkit).expect("a link");
+        let handle = link.handle();
+        let session = Session(session);
+        let flags = rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING;
+        let file = std::fs::File::from(rustix::fs::memfd_create(c"frame", flags).expect("a memory file"));
+        file.set_len(8).expect("sized");
+        rustix::fs::fcntl_add_seals(&file, rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW)
+            .expect("sealed");
+        let mut kept = None;
+        for (sequence, pixels) in [(1, [1, 2, 3, 255, 4, 5, 6, 255]), (2, [7, 8, 9, 255, 10, 11, 12, 255])] {
+            file.write_all_at(&pixels, 0).expect("written");
+            let frame = devkit_link::Frame {
+                connector: "HEADLESS-1".to_owned(),
+                sequence,
+                width: 2,
+                height: 1,
+                buffer: Buffer::Memory { stride: 8 },
+                damage: Vec::new(),
+            };
+            session.send(&ToDevkit::Frame(frame), Some(file.as_fd()));
+            let Pixels::Memory(memory) = wait_for(|| handle.take("HEADLESS-1")).pixels else {
+                panic!("a memory frame")
+            };
+            assert_eq!(*memory.data, pixels, "frame {sequence} as the session wrote it");
+            let FrameBytes::Mapped(mapping, _) = memory.data else {
+                panic!("a sealed file is mapped, not read")
+            };
+            if let Some(first) = &kept {
+                assert!(
+                    Arc::ptr_eq(first, &mapping),
+                    "the next frame in the file reuses the mapping"
+                );
+            }
+            kept = Some(mapping);
+            handle.shown("HEADLESS-1", sequence);
+            assert_eq!(
+                session.next(),
+                ToSession::Shown {
+                    connector: "HEADLESS-1".to_owned(),
+                    sequence
+                }
+            );
+        }
     }
 }

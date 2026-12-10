@@ -416,6 +416,18 @@ impl Insets {
         self.top == 0 && self.right == 0 && self.bottom == 0 && self.left == 0
     }
 
+    /// The space of two reservations on the same output, edge by edge. It saturates, so reservers that ask for more than an
+    /// integer holds still add up to the most an inset can be.
+    #[must_use]
+    pub const fn saturating_add(self, other: Self) -> Self {
+        Self::new(
+            self.top.saturating_add(other.top),
+            self.right.saturating_add(other.right),
+            self.bottom.saturating_add(other.bottom),
+            self.left.saturating_add(other.left),
+        )
+    }
+
     /// The rectangle left after reserving this space on every edge.
     ///
     /// A reservation larger than the rectangle empties it rather than
