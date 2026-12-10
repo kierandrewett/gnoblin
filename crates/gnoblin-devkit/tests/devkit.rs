@@ -647,12 +647,18 @@ fn a_term_signal_stops_the_session_and_removes_its_directory() {
     // The rest of what it says is read and dropped, so its writes do not fail on a closed pipe.
     std::thread::spawn(move || lines.for_each(drop));
     let directory = directory.unwrap_or_else(|| panic!("the stand-in started no session:\n{said}"));
-    let running = processes_in(&directory);
-    assert!(
+    // The session directory is made before the guardian has started every role, so the processes are read until both run.
+    let both = |running: &[String]| {
         running.iter().any(|process| process.contains("--role compositor"))
-            && running.iter().any(|process| process.contains("--role services")),
-        "the session runs: {running:#?}"
-    );
+            && running.iter().any(|process| process.contains("--role services"))
+    };
+    let deadline = Instant::now() + PATIENCE;
+    let mut running = processes_in(&directory);
+    while !both(&running) && Instant::now() < deadline {
+        std::thread::sleep(POLL);
+        running = processes_in(&directory);
+    }
+    assert!(both(&running), "the session runs: {running:#?}");
 
     let pid = rustix::process::Pid::from_raw(i32::try_from(child.id()).expect("a pid")).expect("a pid");
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).expect("TERM is sent");
