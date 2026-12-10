@@ -608,9 +608,7 @@ impl Processes {
         if let Some(cwd) = &options.cwd {
             command.current_dir(cwd);
         }
-        if let Some(inherit) = &options.inherit {
-            inherit::apply(&mut command, inherit);
-        }
+        inherit::apply(&mut command, options.inherit.as_ref());
         let mut child = command.spawn().map_err(|error| {
             let code = if error.kind() == std::io::ErrorKind::NotFound {
                 ProcessCode::NotFound

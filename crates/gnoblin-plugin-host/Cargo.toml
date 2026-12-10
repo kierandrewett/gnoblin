@@ -29,6 +29,8 @@ thiserror.workspace = true
 # system has them), and signals to a spawned process group. The file watcher behind hot reload is inotify through it
 # (`dirwatch`: `fs` for the inotify calls, `event` for `poll` and the wake descriptor).
 rustix = { workspace = true, features = ["event", "fs"] }
+# The `close_range` system call (a program's descriptor table is cleaned before it starts; rustix has no binding for it).
+libc = "0.2"
 # The options of a spawn cross the module boundary as JSON, and the build step reads cargo's artifact messages.
 serde.workspace = true
 serde_json.workspace = true

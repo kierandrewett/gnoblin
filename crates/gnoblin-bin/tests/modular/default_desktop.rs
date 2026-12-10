@@ -453,7 +453,7 @@ fn path_without_xwayland(root: &std::path::Path) -> String {
         {
             let name = entry.file_name();
             let link = directory.join(&name);
-            if name != "Xwayland" && !link.exists() {
+            if name != "Xwayland" && std::fs::symlink_metadata(&link).is_err() {
                 std::os::unix::fs::symlink(entry.path(), link).expect("a link");
             }
         }
@@ -461,16 +461,23 @@ fn path_without_xwayland(root: &std::path::Path) -> String {
     directory.display().to_string()
 }
 
+/// The session's `PATH` when an `Xwayland` is on it, else none.
+fn path_with_xwayland() -> Option<String> {
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
+    std::env::split_paths(&path)
+        .any(|dir| dir.join("Xwayland").is_file())
+        .then_some(path)
+}
+
 /// With an Xwayland on `PATH` that runs, an autostart entry waits for the session's X server and is given its `DISPLAY`, not the
 /// host's.
 #[test]
 fn with_xwayland_an_autostart_entry_gets_the_session_display() {
-    let (mut session, display, _) = autostart_display(|_| {
-        format!(
-            "/home/node/xwl-e2efix/root/usr/bin:{}",
-            std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned())
-        )
-    });
+    let Some(path) = path_with_xwayland() else {
+        eprintln!("skipping: no `Xwayland` is on PATH, so there is no session X server to wait for (install xwayland)");
+        return;
+    };
+    let (mut session, display, _) = autostart_display(|_| path);
     let number = display.strip_prefix(':').and_then(|number| number.parse::<u32>().ok());
     assert!(
         number.is_some() && display != ":4242",
