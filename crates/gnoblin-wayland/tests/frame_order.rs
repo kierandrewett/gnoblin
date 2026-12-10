@@ -241,14 +241,29 @@ fn start_with(plugin: Plugin, hooks: TreeHooks) -> (Session, Plugin, Arc<Gate>) 
     (Session::start_on_backend(Box::new(backend), hooks), plugin, gate)
 }
 
-/// Takes the tree, turns the motion off, and maps a window: the client and the window's node, settled.
+/// Takes the tree, turns the motion off, and maps a window: the client and the window's node, settled. Settled means the
+/// frame that first shows the window has been drawn and its turn of the loop is over, so no frame is left for the loop
+/// to draw before the one a test is about.
 fn map(session: &session::Handle, plugin: &Plugin) -> (Client, session::Window, gnoblin_types::NodeId) {
     plugin.attach();
     let seat = plugin.wait_seat_node();
     plugin.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
     let mut client = Client::connect(session.socket());
-    let window = client.map_window("org.example.order", "Order");
+    let window = client.create_window("org.example.order", "Order");
+    // The window is held out of the picture until the plugin has placed it, which the stand-in does in a thread of its
+    // own once it has heard of the window. The frame that lets the window go and draws it can therefore still be
+    // ahead of the loop when the window's node and the client's round trips have been seen. A gate armed then is spent
+    // on that frame, which holds the loop before it has applied the write the test is about, and the test waits for
+    // that write while the loop waits for the test: the hold ends unsignalled. A held window is answered no frame
+    // callback, so the callback asked for with its first buffer is answered by the frame that lets it go. The loop
+    // reads a round trip after that in a later turn than the frame's, so the frame has been drawn when it returns.
+    let shown: Answers = Arc::default();
+    window.surface.frame(&client.qh, Arc::clone(&shown));
+    client.attach_buffer(&window.surface, 200, 150);
     let node = plugin.wait_window_node();
+    receive_until(&mut client, "the frame callback of the window's first frame", |_| {
+        shown.load(Ordering::SeqCst) > 0
+    });
     client.roundtrip();
     (client, window, node)
 }
