@@ -119,7 +119,7 @@ impl State {
                 ..ClientRec::default()
             },
         );
-        crate::object::client::client_arrived(self.ctx, id);
+        crate::object::client::window_arrived(self.ctx, id);
     }
 
     /// A window the library did not know came into the tree: the listeners hear it, and the window gets a workspace.
@@ -170,7 +170,7 @@ impl State {
         self.notify_one(abi::STD_EVENT_REMOVED, id, root);
         self.rec.remove(&id);
         self.slide_rest.remove(&id);
-        crate::object::client::forget_client(self.ctx, id);
+        crate::object::client::window_closed(self.ctx, id);
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
     }
 
