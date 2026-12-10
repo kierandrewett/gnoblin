@@ -1984,8 +1984,10 @@ impl State {
     pub(crate) fn window_closed(&mut self, window: WindowId) {
         let effects = self.with_seat(|wm, seat| wm.close(window, seat));
         if self.composer.holder_attached() {
+            // A closed window cannot keep the keyboard: the seat's focus follows the record, which is cleared here.
+            // Which window gets focus next is the plugin's choice.
             if self.focus == Some(window) {
-                self.focus = None;
+                self.move_focus(None);
             }
         } else {
             self.apply(effects);
