@@ -1984,8 +1984,8 @@ impl State {
     pub(crate) fn window_closed(&mut self, window: WindowId) {
         let effects = self.with_seat(|wm, seat| wm.close(window, seat));
         if self.composer.holder_attached() {
-            // The plugin normally moves focus when it hears the client go, but that signal can be missed. A surface
-            // that keeps keyboard focus keeps its buffers and icon pool alive, so release the focus here as well.
+            // A closed window cannot keep the keyboard: the seat's focus follows the record, which is cleared here.
+            // Which window gets focus next is the plugin's choice.
             if self.focus == Some(window) {
                 self.move_focus(None);
             }
