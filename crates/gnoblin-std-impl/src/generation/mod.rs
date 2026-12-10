@@ -268,6 +268,11 @@ pub(crate) fn sharing(std: &Std) -> Vec<Rc<GenerationRecord>> {
 pub(crate) fn hold(ctx: GnoblinCtx, kind: Kind, key: u64, obj: Obj) {
     if let Ok(generation) = of(ctx) {
         generation.objects.insert(kind, key, obj);
+        // What tells of windows (a workspace, a collection of clients) is told with the `Client` of each, which the core hands out only
+        // while the window is open: the generation keeps them from now on.
+        if matches!(kind, Kind::Workspace | Kind::Collection) {
+            crate::object::client::track(ctx);
+        }
     }
 }
 

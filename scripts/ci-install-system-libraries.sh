@@ -129,6 +129,13 @@ case "$manager" in
             "${as_root[@]}" rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
         fi
         "${as_root[@]}" apt-get update
+        # Some hosted Ubuntu 26.04 runners have fetched no package list at all here (#691). Say which sources the update
+        # read, so the next such run shows why.
+        if ! compgen -G '/var/lib/apt/lists/*_Packages*' >/dev/null; then
+            echo "ci-install-system-libraries: apt-get update fetched no package list; the sources it read:" >&2
+            ls -l /etc/apt/sources.list /etc/apt/sources.list.d/ >&2 || true
+            grep -rhE '^(deb |URIs:|Suites:|Enabled:)' /etc/apt/sources.list /etc/apt/sources.list.d/ >&2 || true
+        fi
         "${as_root[@]}" apt-get install -y --no-install-recommends "${packages[@]}"
         ;;
     dnf)

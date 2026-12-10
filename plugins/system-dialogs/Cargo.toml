@@ -25,11 +25,13 @@ epaint_default_fonts = "0.37"
 iced_core = "0.14"
 # The font set iced draws text with, to add the monospace face to.
 iced_graphics = { version = "0.14", default-features = false }
-# `wayland`: softbuffer, which iced's tiny-skia renderer depends on, builds only with a window-system backend; the plugin never
-# opens a window, and the backend loads its library with dlopen only when one is made.
-iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "fira-sans", "wayland"] }
+iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "fira-sans"] }
 iced_runtime = "0.14"
 iced_widget = { version = "0.14", default-features = false }
+# softbuffer, which iced's tiny-skia renderer depends on, builds only with a window-system backend. The plugin never opens a window,
+# so it names the KMS backend, which links nothing: the `wayland` one would turn on `wayland-backend`'s `client_system` for every
+# crate of a `--workspace` build and put the tests' Wayland clients on libwayland (see the workspace's `exclude`).
+softbuffer = { version = "0.4", default-features = false, features = ["kms"] }
 
 [dev-dependencies]
 gnoblin-types = { path = "../../crates/gnoblin-types" }

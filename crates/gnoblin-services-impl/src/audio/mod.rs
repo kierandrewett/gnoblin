@@ -7,7 +7,7 @@
 //! stream ([`tell`]).
 //!
 //! A write (a volume, a mute, a default) goes to the client's thread as an [`AudioCommand`]. A volume or a mute reads as written from the
-//! call on: the write is kept over the client's readings ([`WriteOverlay`]) until PipeWire has taken it, so a reading the client publishes in between
+//! call on: the write is kept over the client's readings ([`WriteOverlay`]) until PipeWire has taken it and reported the node's `Props` (PipeWire before 1.4.10, such as 1.4.2 in Debian 13, reports none after a write, so the write then stays until the next report), so a reading the client publishes in between
 //! does not flick it back. `set_default` hands the plugin a core `operation` (`gnoblin_core::private::operation_begin`) that the client
 //! settles once PipeWire has taken the write.
 
@@ -172,6 +172,10 @@ struct VolumeWrite {
     serial: u64,
     volumes: Option<Volumes>,
     muted: Option<bool>,
+    /// PipeWire reported the node's `Props` since the write was sent.
+    reported: bool,
+    /// The core answered the sync after the write.
+    synced: bool,
 }
 
 /// The client's last reading and the writes kept over it.
@@ -182,6 +186,38 @@ struct WriteOverlay {
 }
 
 impl WriteOverlay {
+    /// The core answered the sync after the write numbered `serial` of node `id`: true when that dropped the write.
+    fn confirm(&mut self, id: u32, serial: u64) -> bool {
+        let Some(written) = self.written.get_mut(&id).filter(|written| written.serial <= serial) else {
+            return false;
+        };
+        if written.reported {
+            self.written.remove(&id);
+            true
+        } else {
+            written.synced = true;
+            false
+        }
+    }
+
+    /// PipeWire reported the `Props` of node `id`.
+    fn reported(&mut self, id: u32) {
+        if let Some(written) = self.written.get_mut(&id) {
+            if written.synced {
+                self.written.remove(&id);
+            } else {
+                written.reported = true;
+            }
+        }
+    }
+
+    /// Records the write numbered `serial` as sent to PipeWire.
+    fn sent(&mut self, id: u32, serial: u64) {
+        if let Some(written) = self.written.get_mut(&id).filter(|written| written.serial == serial) {
+            written.reported = false;
+        }
+    }
+
     /// The client's reading with the writes it has not confirmed.
     fn applied(&self) -> Reading {
         let mut reading = self.raw.clone();
@@ -246,6 +282,8 @@ fn keep_write(id: u32, volumes: Option<Volumes>, muted: Option<bool>) -> u64 {
     let serial = writes.serial;
     let written = writes.written.entry(id).or_default();
     written.serial = serial;
+    written.reported = false;
+    written.synced = false;
     if volumes.is_some() {
         written.volumes = volumes;
     }
@@ -256,13 +294,24 @@ fn keep_write(id: u32, volumes: Option<Volumes>, muted: Option<bool>) -> u64 {
     serial
 }
 
-/// PipeWire took the writes of node `id` up to `serial`: the node reads what the client reads, unless a later write waits.
+/// The client sent the write numbered `serial` of node `id` to PipeWire: a `Props` reported before this is not its effect.
+pub(crate) fn write_sent(id: u32, serial: u64) {
+    writes().sent(id, serial);
+}
+
+/// PipeWire took the writes of node `id` up to `serial`: the node reads what the client reads once it has reported its `Props` since the
+/// write, unless a later write waits. PipeWire before 1.4.10 (1.4.2 in Debian 13) reports nothing after a write; the write then stays until the next report.
 pub(crate) fn confirm_write(id: u32, serial: u64) {
     let mut writes = writes();
-    if writes.written.get(&id).is_some_and(|written| written.serial <= serial) {
-        writes.written.remove(&id);
+    if writes.confirm(id, serial) {
         AUDIO.publish(writes.applied());
     }
+}
+
+/// PipeWire reported the `Props` of node `id`: a write the core already answered is over, and one it has not answered has been taken.
+/// The client publishes the reading after this.
+pub(crate) fn props_reported(id: u32) {
+    writes().reported(id);
 }
 
 /// What a generation's objects are: the service, and the handle of each device and stream it was given or told of, which the library
@@ -780,6 +829,7 @@ mod tests {
                 serial: 1,
                 volumes: Some(Volumes::All(0.25)),
                 muted: Some(true),
+                ..VolumeWrite::default()
             },
         );
         let applied = writes.applied();
@@ -792,6 +842,7 @@ mod tests {
                 serial: 2,
                 volumes: Some(Volumes::Each(vec![1.0, 0.0])),
                 muted: None,
+                ..VolumeWrite::default()
             },
         );
         let applied = writes.applied();
@@ -801,6 +852,53 @@ mod tests {
             !applied.devices[&7].muted,
             "a write that leaves the mute keeps the client's"
         );
+    }
+
+    #[test]
+    fn a_write_stays_until_the_node_reports_its_props_after_the_write() {
+        let mut raw = Reading::without(Reason::None);
+        raw.devices.insert(7, device(1.0, 2));
+        let mut writes = WriteOverlay {
+            raw,
+            written: BTreeMap::new(),
+            serial: 0,
+        };
+        let write = |serial, volume| VolumeWrite {
+            serial,
+            volumes: Some(Volumes::All(volume)),
+            ..VolumeWrite::default()
+        };
+        writes.written.insert(7, write(1, 0.25));
+        // The core answers and PipeWire reported nothing since the write: the write stays.
+        assert!(!writes.confirm(7, 1));
+        assert_eq!(writes.applied().devices[&7].volume, 0.25);
+        // The next report of the node's Props ends it.
+        writes.reported(7);
+        assert!(writes.written.is_empty());
+        assert_eq!(writes.applied().devices[&7].volume, 1.0);
+
+        // A report before the answer (the usual order) lets the answer drop the write.
+        writes.written.insert(7, write(2, 0.5));
+        writes.sent(7, 2);
+        writes.reported(7);
+        assert_eq!(
+            writes.applied().devices[&7].volume,
+            0.5,
+            "the report alone keeps it until the answer"
+        );
+        assert!(writes.confirm(7, 2));
+        assert!(writes.written.is_empty());
+
+        // A later write replaces a kept one and starts over: the older answer and report do not end it.
+        writes.written.insert(7, write(3, 0.25));
+        assert!(!writes.confirm(7, 3));
+        writes.written.insert(7, write(4, 0.75));
+        writes.sent(7, 4);
+        assert!(
+            !writes.confirm(7, 3),
+            "an answer to an older write leaves the newer one"
+        );
+        assert_eq!(writes.applied().devices[&7].volume, 0.75);
     }
 
     #[test]
