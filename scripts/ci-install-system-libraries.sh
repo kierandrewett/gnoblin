@@ -128,9 +128,27 @@ case "$manager" in
         if [ "${GITHUB_ACTIONS:-}" = true ]; then
             "${as_root[@]}" rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
         fi
+        # Some hosted Ubuntu runners come with an empty /etc/apt/sources.list.d/ubuntu.sources and no other source (#691):
+        # the update fetches nothing and every package is "Unable to locate". Only on such a runner, with no source
+        # configured at all, the Ubuntu archive of the runner's own release and architecture is written in, as the image
+        # normally has it. A runner with sources whose update fails (a mirror or the network) is left to fail.
+        if [ "${GITHUB_ACTIONS:-}" = true ] && [ -f /etc/os-release ] \
+            && ! grep -rqsE '^(deb |URIs:)' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+            # shellcheck disable=SC1091 # the runner's own file
+            codename=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
+            architecture=$(dpkg --print-architecture)
+            case "$architecture" in
+                amd64 | i386) archive=http://archive.ubuntu.com/ubuntu security=http://security.ubuntu.com/ubuntu ;;
+                *) archive=http://ports.ubuntu.com/ubuntu-ports security=http://ports.ubuntu.com/ubuntu-ports ;;
+            esac
+            if [ -n "$codename" ]; then
+                echo "ci-install-system-libraries: the runner lists no apt source; adding the Ubuntu archive for $codename ($architecture)" >&2
+                printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates %s-backports\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: %s\nSuites: %s-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+                    "$archive" "$codename" "$codename" "$codename" "$security" "$codename" \
+                    | "${as_root[@]}" tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null
+            fi
+        fi
         "${as_root[@]}" apt-get update
-        # Some hosted Ubuntu 26.04 runners have fetched no package list at all here (#691). Say which sources the update
-        # read, so the next such run shows why.
         if ! compgen -G '/var/lib/apt/lists/*_Packages*' >/dev/null; then
             echo "ci-install-system-libraries: apt-get update fetched no package list; the sources it read:" >&2
             ls -l /etc/apt/sources.list /etc/apt/sources.list.d/ >&2 || true
