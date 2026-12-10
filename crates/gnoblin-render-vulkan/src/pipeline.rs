@@ -317,6 +317,7 @@ impl Pipelines {
             render_pass,
             cache: self.cache,
             cache_file: self.cache_file.clone(),
+            cache_identity: self.context.cache_identity,
             built: Arc::clone(&self.built),
         }
     }
@@ -508,6 +509,8 @@ pub(super) struct GraphicsContext {
     cache: vk::PipelineCache,
     /// Where the cache is written, when it is kept between runs.
     cache_file: Option<PathBuf>,
+    /// What the blob in the file must say it is for.
+    cache_identity: CacheIdentity,
     /// How many pipelines have been built: the shipped ones and the plugin's.
     built: Arc<AtomicU64>,
 }
@@ -1431,15 +1434,38 @@ fn crc32(bytes: &[u8]) -> u32 {
     })
 }
 
+/// Whether `blob` starts with the header of the specification, version one, and says it is of the device `identity` names.
+/// Reading a file refuses a blob that fails this, and writing one refuses it too, so no run writes a file the next run
+/// would delete.
+fn check_blob(blob: &[u8], identity: &CacheIdentity) -> Result<(), &'static str> {
+    if blob.len() < BLOB_HEADER {
+        return Err("the driver's blob is shorter than the header the specification gives it");
+    }
+    let blob_word = |from: usize| u32::from_le_bytes([blob[from], blob[from + 1], blob[from + 2], blob[from + 3]]);
+    if blob_word(4) != 1 {
+        return Err("the driver's blob has no header of version one");
+    }
+    if blob_word(8) != identity.vendor || blob_word(12) != identity.device || blob[16..32] != identity.uuid {
+        return Err("it was made by another device or driver");
+    }
+    Ok(())
+}
+
 /// The file for a driver's blob: our header, then the blob.
-pub(super) fn encode_cache(blob: &[u8]) -> Vec<u8> {
+///
+/// # Errors
+///
+/// Why the blob is not kept: [`decode_cache`] would refuse it. A driver can return less than the header it wrote: Mesa's
+/// lavapipe 26.2.4 to 26.2.6 reports 20 bytes of the 32 of an empty cache's.
+pub(super) fn encode_cache(blob: &[u8], identity: &CacheIdentity) -> Result<Vec<u8>, &'static str> {
+    check_blob(blob, identity)?;
     let mut file = Vec::with_capacity(CACHE_HEADER + blob.len());
     file.extend_from_slice(&CACHE_MAGIC);
     file.extend_from_slice(&CACHE_VERSION.to_le_bytes());
     file.extend_from_slice(&(blob.len() as u64).to_le_bytes());
     file.extend_from_slice(&crc32(blob).to_le_bytes());
     file.extend_from_slice(blob);
-    file
+    Ok(file)
 }
 
 /// The driver's blob in a cache file, when the file is ours, whole, intact and of this device.
@@ -1469,13 +1495,7 @@ pub(super) fn decode_cache<'a>(file: &'a [u8], identity: &CacheIdentity) -> Resu
     if crc32(blob) != word(16) {
         return Err("its checksum does not match");
     }
-    let blob_word = |from: usize| u32::from_le_bytes([blob[from], blob[from + 1], blob[from + 2], blob[from + 3]]);
-    if blob.len() < BLOB_HEADER || blob_word(4) != 1 {
-        return Err("the driver's blob has no header of version one");
-    }
-    if blob_word(8) != identity.vendor || blob_word(12) != identity.device || blob[16..32] != identity.uuid {
-        return Err("it was made by another device or driver");
-    }
+    check_blob(blob, identity)?;
     Ok(blob)
 }
 
@@ -1500,18 +1520,20 @@ fn load_cache(path: &Path, identity: &CacheIdentity) -> Option<Vec<u8>> {
     }
 }
 
-/// Writes `blob` to `path` through a temporary file and a rename, so a reader never sees half a file.
-fn save_cache_file(path: &Path, blob: &[u8]) -> std::io::Result<()> {
+/// Writes `blob` to `path` through a temporary file and a rename, so a reader never sees half a file. A blob that
+/// [`decode_cache`] would refuse is not written.
+pub(super) fn save_cache_file(path: &Path, blob: &[u8], identity: &CacheIdentity) -> std::io::Result<()> {
     if blob.len() + CACHE_HEADER > MAX_CACHE_BYTES {
         return Err(std::io::Error::other("the cache is larger than the cache file may be"));
     }
+    let file = encode_cache(blob, identity).map_err(std::io::Error::other)?;
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory)?;
     }
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(format!(".{}.tmp", std::process::id()));
     let temporary = PathBuf::from(temporary);
-    let written = std::fs::write(&temporary, encode_cache(blob)).and_then(|()| std::fs::rename(&temporary, path));
+    let written = std::fs::write(&temporary, file).and_then(|()| std::fs::rename(&temporary, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }
@@ -1530,7 +1552,7 @@ impl GraphicsContext {
         let Ok(blob) = (unsafe { self.device.get_pipeline_cache_data(self.cache) }) else {
             return;
         };
-        if let Err(error) = save_cache_file(path, &blob) {
+        if let Err(error) = save_cache_file(path, &blob, &self.cache_identity) {
             log::warn!(area = "render", path = %path.display(), %error, "the pipeline cache could not be written");
         }
     }
