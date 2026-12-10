@@ -31,7 +31,7 @@ use gnoblin_std_abi::{
 };
 
 use crate::error::Fail;
-use crate::floating::{Inset, grow, shrink};
+use crate::floating::{Inset, shrink};
 use crate::nodes;
 use crate::state::{ClientRec, NodeId, State};
 
@@ -81,12 +81,6 @@ pub(crate) fn tile_rect(zone: u32, area: &Rect) -> Option<Rect> {
         STD_SNAP_BOTTOM_RIGHT => part(right, bottom),
         _ => None,
     }
-}
-
-/// The rectangle `rect` becomes as a frame inside `area`: the frame (the content with `inset` round it) shrunk to fit and moved the
-/// least distance that puts all of it inside, then the content inside that.
-pub(crate) fn fit_content(rect: &Rect, inset: &Inset, area: &Rect) -> Rect {
-    shrink(&crate::fit::fit_into(&grow(rect, inset), area), inset)
 }
 
 /// The refusal of a value of a client's state that is not a number it can hold.
@@ -562,15 +556,6 @@ mod tests {
         for (zone, wanted) in zones {
             assert_eq!(tile_rect(zone, &area), Some(wanted), "zone {zone}");
         }
-    }
-
-    #[test]
-    fn a_frame_stays_inside_the_area() {
-        let inset = inset(30.0, 2.0, 2.0, 2.0);
-        let area = Rect::new(0.0, 0.0, 1000.0, 800.0);
-        let content = fit_content(&Rect::new(-50.0, -50.0, 300.0, 200.0), &inset, &area);
-        assert_eq!(grow(&content, &inset).x, 0.0);
-        assert_eq!(grow(&content, &inset).y, 0.0);
     }
 
     #[test]

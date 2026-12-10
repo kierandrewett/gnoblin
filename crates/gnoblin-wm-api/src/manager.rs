@@ -29,11 +29,6 @@ pub trait WindowManager: std::fmt::Debug {
     /// Every connected output, in the order they arrived.
     fn outputs(&self) -> Box<dyn Iterator<Item = &OutputRecord> + '_>;
 
-    /// The work area of an output.
-    fn work_area(&self, id: OutputId) -> Option<Rect> {
-        self.output(id).map(OutputRecord::work_area)
-    }
-
     /// Whether the window would be drawn: it is on an output and not minimised.
     fn is_visible(&self, id: WindowId) -> bool {
         self.window(id)
@@ -116,6 +111,6 @@ pub trait WindowManager: std::fmt::Debug {
     /// An output's rectangle changed.
     fn output_moved(&mut self, id: OutputId, rect: Rect) -> Vec<WmEffect>;
 
-    /// The insets layer surfaces reserve on an output changed.
+    /// The insets reserved on an output, by layer surfaces and by plugins together, changed.
     fn reserve(&mut self, id: OutputId, reserved: Insets) -> Vec<WmEffect>;
 }

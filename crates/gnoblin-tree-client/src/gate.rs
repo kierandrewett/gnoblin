@@ -167,6 +167,7 @@ fn describe_op(index: usize, op: &TxOp, mirror: &TreeMirror) -> String {
         ),
         TxOp::Destroy { node } => format!("op {index}: destroy node {node} ({})", class_of(*node)),
         TxOp::Call { node, method, .. } => format!("op {index}: call {method} on node {node} ({})", class_of(*node)),
+        TxOp::Placed { node } => format!("op {index}: placed on node {node} ({})", class_of(*node)),
     }
 }
 
@@ -217,7 +218,9 @@ fn partition_refused(failed_op: i64, ops: Vec<SentOp>) -> RefusedOps {
             }
         };
         let on_unmade = match &op {
-            TxOp::Set { node, .. } | TxOp::Destroy { node } | TxOp::Call { node, .. } => unmade.contains(node),
+            TxOp::Set { node, .. } | TxOp::Destroy { node } | TxOp::Call { node, .. } | TxOp::Placed { node } => {
+                unmade.contains(node)
+            }
             TxOp::Insert { node, parent, .. } => unmade.contains(node) || unmade.contains(parent),
             TxOp::New { .. } => false,
         };
@@ -393,7 +396,7 @@ impl TxGate {
             match op {
                 TxOp::Set { node, key, .. } => tick.forget_write(*node, key),
                 TxOp::Call { token, .. } => effects.fail_call(*token, &reply.code),
-                TxOp::New { .. } | TxOp::Insert { .. } | TxOp::Destroy { .. } => {}
+                TxOp::New { .. } | TxOp::Insert { .. } | TxOp::Destroy { .. } | TxOp::Placed { .. } => {}
             }
         }
         for (method, token) in secret {
@@ -558,7 +561,10 @@ impl TxGate {
                         made.push(*id);
                         true
                     }
-                    TxOp::Set { node, .. } | TxOp::Destroy { node } | TxOp::Call { node, .. } => present(node, &made),
+                    TxOp::Set { node, .. }
+                    | TxOp::Destroy { node }
+                    | TxOp::Call { node, .. }
+                    | TxOp::Placed { node } => present(node, &made),
                     TxOp::Insert { node, parent, .. } => present(node, &made) && present(parent, &made),
                 };
                 match op {
@@ -990,5 +996,33 @@ mod tests {
         assert_eq!(effects.failed_calls.len(), 1);
         assert_eq!(effects.failed_calls[0].0, 7);
         assert!(effects.failed_calls[0].1.contains("bad-value"));
+    }
+
+    #[test]
+    fn a_placed_op_rides_after_the_writes_before_it_once_and_goes_again_when_the_transaction_is_refused_stale() {
+        let (mut gate, mut tick, mut mirror) = (TxGate::new(), TxBuilder::new(), mirror());
+        let mut effects = GateEffects::default();
+        tick.set(&mirror, 4, "x", MirrorValue::Double(1.0), None, None).unwrap();
+        tick.placed(&mirror, 4).unwrap();
+        tick.placed(&mirror, 4).unwrap();
+        let tx = gate
+            .next_transaction(&mirror, &mut tick, &mut effects)
+            .expect("the write and the word go");
+        assert!(
+            matches!(tx.ops.as_slice(), [TxOp::Set { .. }, TxOp::Placed { node: 4 }]),
+            "said once, after the write: {:?}",
+            tx.ops
+        );
+        mirror.advance_serial(tx.serial);
+        let refusal = reply(mirror.serial(), false, 0, "stale-base");
+        gate.handle_reply(&mut mirror, &mut tick, &refusal, &mut effects);
+        let again = gate
+            .next_transaction(&mirror, &mut tick, &mut effects)
+            .expect("both go again");
+        assert!(
+            matches!(again.ops.as_slice(), [TxOp::Set { .. }, TxOp::Placed { node: 4 }]),
+            "{:?}",
+            again.ops
+        );
     }
 }

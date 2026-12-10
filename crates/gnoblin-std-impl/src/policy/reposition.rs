@@ -13,10 +13,7 @@ use gnoblin_core::host::{NodeId, Rect};
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
-use super::drags::work_area;
 use super::stack::{self, alive, rect_val};
-use crate::bindings::steps::clamp_axis;
-use crate::floating::{grow, shrink};
 use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
@@ -81,11 +78,6 @@ fn started(rt: &Runtime) -> bool {
 /// The mode that runs.
 fn current(rt: &Runtime) -> Option<RepositionGrab> {
     rt.policy.borrow().reposition.current
-}
-
-/// `window_state.constrain_drag_to_work_area` as the rule's constraint.
-fn constraint(rt: &Runtime) -> u32 {
-    super::requests::drag_rules(rt).0
 }
 
 /// Makes the node that holds the keyboard while the mode runs: 1x1 at the top of the tree, secure when the window is. The windows that
@@ -192,42 +184,22 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
     Ok(true)
 }
 
-/// One arrow key of the running mode: the window moves, or grows or shrinks, by `dx` and `dy`.
+/// One arrow key of the running mode: the window moves, or grows or shrinks, by `dx` and `dy`. A move goes where the plugin that limits
+/// moves (`window_state.move_limit`) lets it, and with none, where the keys say; nothing here keeps the window inside an area.
 fn step(rt: &Runtime, grab: &GrabPart, dx: f64, dy: f64) {
-    let Some(area) = work_area(rt.ctx, Some(grab.client)) else {
-        return;
-    };
     let at = nodes::rect_of(&rt.g, grab.client);
-    let inset = look(rt.ctx, |st| Ok(st.inset_of(grab.client))).unwrap_or_default();
     if grab.mode == MODE_MOVE {
-        // The frame is what stays inside the area: the window's frame lies round the content.
-        let rule = constraint(rt);
-        let frame = grow(&at, &inset);
-        let kept = Rect::new(
-            clamp_axis(frame.x + dx, frame.width, area.x, area.width, rule),
-            clamp_axis(frame.y + dy, frame.height, area.y, area.height, rule),
-            frame.width,
-            frame.height,
-        );
-        let content = shrink(&kept, &inset);
+        let moved = Rect::new(at.x + dx, at.y + dy, at.width, at.height);
         nodes::write_rect(
             &rt.g,
             grab.client,
-            &Rect::new(content.x, content.y, at.width, at.height),
+            &super::limit_move(rt.ctx, grab.client, "keyboard", moved),
         );
     } else {
-        // The frame's far edges are what reach the area's.
-        let widest = area.x + area.width - at.x - inset.right;
-        let tallest = area.y + area.height - at.y - inset.bottom;
         nodes::write_rect(
             &rt.g,
             grab.client,
-            &Rect::new(
-                at.x,
-                at.y,
-                MIN_WIDTH.max((at.width + dx).min(widest)),
-                MIN_HEIGHT.max((at.height + dy).min(tallest)),
-            ),
+            &Rect::new(at.x, at.y, MIN_WIDTH.max(at.width + dx), MIN_HEIGHT.max(at.height + dy)),
         );
     }
 }

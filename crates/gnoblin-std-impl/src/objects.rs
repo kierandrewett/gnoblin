@@ -1,6 +1,6 @@
 //! What a plugin that keeps its own objects asks of the desk, beyond the objects themselves: the facts about an output, the room the
-//! plugin's bars take from it, a workspace stretched over several outputs, the areas a window is in, and the window a reload gives
-//! back to its workspace.
+//! plugin's bars reserve along its edges (which the screen publishes with every other reservation), a workspace stretched over
+//! several outputs, the areas a window is in, and the window a reload gives back to its workspace.
 //!
 //! The TypeScript library reads these from its own desk table (`host/desks.ts`, `work_area.ts`, `displays.ts`); with the library's
 //! desks behind its workspaces, a plugin reaches them here.
@@ -15,7 +15,9 @@ use gnoblin_std_abi::{
 
 use crate::desks::output_rect;
 use crate::error::{Fail, Res};
+use crate::nodes;
 use crate::plugin_state::Snap;
+use crate::reservations::{MOST, Sides};
 use crate::state::{NodeId, State};
 use crate::table::{call, fill_out, mutate, read, read_ext};
 
@@ -64,20 +66,58 @@ impl State {
         }
     }
 
-    /// The room the plugin's bars take from the top and the bottom of `output` changed: every workspace is laid out in what is left.
-    pub(crate) fn set_insets(&mut self, output: NodeId, top: f64, bottom: f64) {
-        let before = self.insets.get(&output).copied().unwrap_or((0.0, 0.0));
-        if before == (top, bottom) {
-            return;
+    /// The room `owner`'s bars reserve along the edges of `output` (top, right, bottom, left) is now `sides`. The library writes what
+    /// every plugin reserved there, added up, to the screen node (`reserve`); the compositor adds the layer surfaces' strips and
+    /// publishes the total as `reserved`. Nothing is taken off the output for it here: a plugin that works out the output's `area` (the
+    /// bundled `safe-areas`) hears the change as any property's.
+    pub(crate) fn set_reserve(&mut self, output: NodeId, owner: GnoblinCtx, sides: Sides) {
+        self.reserves.set(output, owner, sides);
+        self.publish_reserve(output);
+    }
+
+    /// The generation `owner` retires: every strip its bars reserved goes back to the outputs.
+    pub(crate) fn drop_reserves_of(&mut self, owner: GnoblinCtx) {
+        for output in self.reserves.drop_owner(owner) {
+            self.publish_reserve(output);
         }
-        if (top, bottom) == (0.0, 0.0) {
-            self.insets.remove(&output);
+    }
+
+    /// Writes the sum of what the plugins reserved on `output` to its screen node: nothing reserved is the empty list.
+    fn publish_reserve(&self, output: NodeId) {
+        let total = self.reserves.total(output);
+        let sides: Vec<f64> = if total == [0; 4] {
+            Vec::new()
         } else {
-            self.insets.insert(output, (top, bottom));
+            total.iter().map(|side| f64::from(*side)).collect()
+        };
+        nodes::write_list(&self.g, output, "reserve", &sides);
+    }
+
+    /// The reservation `set_insets` stands for: `top` and `bottom` rounded to whole pixels, nothing at the left and the right.
+    pub(crate) fn inset_sides(top: f64, bottom: f64) -> Result<Sides, Fail> {
+        if !(top.is_finite() && bottom.is_finite() && top >= 0.0 && bottom >= 0.0) {
+            return Err(Fail::type_error(
+                "the room bars take must be two finite numbers of at least 0",
+            ));
         }
-        for ws in self.ws.values_mut() {
-            ws.invalidate();
-        }
+        let whole = |side: f64| side.round().min(f64::from(MOST)) as u64;
+        Self::reserve_sides(whole(top), 0, whole(bottom), 0)
+    }
+
+    /// The sides of a reservation a plugin asked for, each at most what an inset holds.
+    pub(crate) fn reserve_sides(top: u64, right: u64, bottom: u64, left: u64) -> Result<Sides, Fail> {
+        let side = |name: &str, value: u64| {
+            u32::try_from(value)
+                .ok()
+                .filter(|side| *side <= MOST)
+                .ok_or_else(|| Fail::type_error(format!("the room taken at the {name} is more than {MOST} pixels")))
+        };
+        Ok([
+            side("top", top)?,
+            side("right", right)?,
+            side("bottom", bottom)?,
+            side("left", left)?,
+        ])
     }
 
     /// The output a client is on and the room it may be laid out in (for client 0, the primary output's).
@@ -131,23 +171,40 @@ pub(crate) unsafe extern "C" fn output_info(
     })
 }
 
+pub(crate) unsafe extern "C" fn output_reserve(
+    ctx: GnoblinCtx,
+    output: GnoblinNode,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    left: u32,
+) -> i32 {
+    call("output_reserve", || {
+        let sides = State::reserve_sides(top.into(), right.into(), bottom.into(), left.into())?;
+        reserve_on(ctx, output, sides)
+    })
+}
+
+/// `output_reserve` for the plugins that were built when the room a bar takes was a top and a bottom: the same reservation, with the
+/// left and the right at 0.
 pub(crate) unsafe extern "C" fn output_set_insets(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32 {
     call("output_set_insets", || {
-        if !(top.is_finite() && bottom.is_finite() && top >= 0.0 && bottom >= 0.0) {
-            return Err(Fail::type_error(
-                "the room bars take must be two finite numbers of at least 0",
+        let sides = State::inset_sides(top, bottom)?;
+        reserve_on(ctx, output, sides)
+    })
+}
+
+/// Makes `sides` the room `ctx`'s bars reserve on `output`.
+fn reserve_on(ctx: GnoblinCtx, output: GnoblinNode, sides: Sides) -> Res<i32> {
+    mutate(ctx, |st| {
+        if !st.tracks_output(output) {
+            return Err(Fail::new(
+                abi::E_NO_SUCH_NODE,
+                format!("node {output} is not an output"),
             ));
         }
-        mutate(ctx, |st| {
-            if !st.tracks_output(output) {
-                return Err(Fail::new(
-                    abi::E_NO_SUCH_NODE,
-                    format!("node {output} is not an output"),
-                ));
-            }
-            st.set_insets(output, top, bottom);
-            Ok(abi::E_OK)
-        })
+        st.set_reserve(output, ctx, sides);
+        Ok(abi::E_OK)
     })
 }
 

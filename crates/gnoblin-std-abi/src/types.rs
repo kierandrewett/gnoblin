@@ -416,13 +416,13 @@ abi_consts! {
     pub const STD_DRAG_CANCEL: u32 = 4;
     /// `GnoblinStdDragEvent.flags`: `local_x` and `local_y` hold the press in the window's own coordinates.
     pub const STD_DRAG_HAS_LOCAL: u32 = 1;
-    /// `GnoblinStdDragEvent.flags`: `work_area` holds the rectangle windows are kept inside.
+    /// `GnoblinStdDragEvent.flags`: `work_area` holds the room of the output the press was on.
     pub const STD_DRAG_HAS_WORK_AREA: u32 = 2;
     /// `GnoblinStdDragEvent.flags`: `window_state.edge_tiling` is on.
     pub const STD_DRAG_EDGE_TILING: u32 = 4;
-    /// `GnoblinStdDragEvent.constraint`: the window stays inside the work area.
+    /// `drag_clamp`'s `constraint`: the window stays inside the area.
     pub const STD_CONSTRAINT_WORK_AREA: u32 = 0;
-    /// `GnoblinStdDragEvent.constraint`: the window may leave the work area but a strip of it stays reachable.
+    /// `drag_clamp`'s `constraint`: the window may leave the area but a strip of it stays reachable.
     pub const STD_CONSTRAINT_MINIMUM_STRIP: u32 = 1;
 
     /// `GnoblinStdGestureEvent.phase`: the gesture began (or, for a directed binding, went the right way): the binding is asked to
@@ -606,8 +606,8 @@ abi_structs! {
         pub workspace: GnoblinStdWorkspace,
         /// With `STD_OUTPUT_HAS_RECT`: the output's rectangle in the compositor's logical pixels.
         pub rect: GnoblinStdRect,
-        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: its rectangle less the strips its layer
-        /// surfaces reserve (the screen node's `reserved`) and the room the plugin's bars take (`output_set_insets`).
+        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: the rectangle a plugin published as the screen's
+        /// `area`, else the output's rectangle.
         pub area: GnoblinStdRect,
     }
 
@@ -1067,7 +1067,7 @@ abi_structs! {
         pub phase: u32,
         /// `STD_DRAG_*` flags.
         pub flags: u32,
-        /// `STD_CONSTRAINT_*`: how far a dragged window may leave the work area (`window_state.constrain_drag_to_work_area`).
+        /// Always 0: the library holds no dragged window inside an area. `STD_CONSTRAINT_*` are what `drag_clamp` takes.
         pub constraint: u32,
         /// The chord's button number (1 left, 2 middle, 3 right).
         pub button: i64,
@@ -1631,8 +1631,9 @@ abi_structs! {
         /// Fills `out` with what the desk knows about an output: whether it can show a workspace, which one it shows, its rectangle and
         /// the area a layout tiles in on it. `E_NO_SUCH_NODE` for a node that is not an output the library tracks.
         pub output_info: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, out: *mut GnoblinStdOutputInfo) -> i32,
-        /// Sets the room the plugin's own bars take from the top and the bottom of an output. A layout tiles in what is left, so
-        /// every workspace computes again when it changes. `E_NO_SUCH_NODE` for a node that is not an output the library tracks.
+        /// Reserves the room the plugin's own bars take from the top and the bottom of an output, as `output_reserve` does with the
+        /// left and the right at 0 and the two numbers rounded to whole pixels. `E_NO_SUCH_NODE` for a node that is not an output the
+        /// library tracks.
         pub output_set_insets: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32,
         /// Makes the desk of the span's lead show one workspace over its members (the desks of the other members show nothing of
         /// their own), or ends the lead's span. Asking for the span that holds changes nothing.
@@ -1731,6 +1732,12 @@ abi_structs! {
         /// anything else runs; without it the first turn does the same. It never attaches the library or makes it the desktop: nothing
         /// happens for a generation that never opened the library or is not a desktop, or when the desktop has begun already.
         pub begin_desktop: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
+
+        /// Reserves the strips the calling plugin's own bars take along the edges of an output, in whole pixels, replacing what this
+        /// plugin reserved on it before (all four 0 gives the room back). What the plugins reserve adds up with what the output's layer
+        /// surfaces reserve, and the total is the screen's `reserved`. A plugin's share goes when the plugin stops. `E_NO_SUCH_NODE`
+        /// for a node that is not an output the library tracks; a side above `i32::MAX` is refused.
+        pub output_reserve: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: u32, right: u32, bottom: u32, left: u32) -> i32,
 
         /// ABI 1.1 (test builds only): milliseconds since the library was first asked for its table.
         #[cfg(feature = "next-minor")]

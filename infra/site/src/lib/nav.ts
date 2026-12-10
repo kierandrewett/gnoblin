@@ -48,6 +48,7 @@ export const NAV: NavSection[] = [
             { label: "Shortcuts", slug: "guides/shortcuts" },
             { label: "Workspaces", slug: "guides/workspaces" },
             { label: "Window management", slug: "guides/window-management" },
+            { label: "Safe areas", slug: "guides/safe-areas" },
             { label: "Window menu", slug: "guides/window-menu" },
             { label: "Window switcher and overview", slug: "guides/window-switcher" },
             { label: "X11 apps", slug: "guides/x11-apps" },

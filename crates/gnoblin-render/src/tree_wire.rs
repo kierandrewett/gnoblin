@@ -160,6 +160,7 @@ fn tree_op(mut op: op::Properties, shaders: &dyn ShaderCheck) -> Result<TreeOp, 
             index: usize::try_from(op.index).ok(),
         },
         "destroy" => TreeOp::Destroy { node },
+        "placed" => TreeOp::Placed { node },
         "input" => TreeOp::Input {
             node,
             seat: NodeId::new(op.seat),

@@ -65,7 +65,8 @@ Move and Resize use the keyboard, as do `Alt+F7` (move) and `Alt+F8` (resize) on
 
 - The arrow keys move the window by 16 pixels, or grow and shrink it for Resize, never below 120 by 80.
 - Return, Enter or Space keeps the new place, and Escape puts the window back.
-- The window stays inside the work area. The mode ends when the window closes or the session locks.
+- With the [safe-areas](/guides/safe-areas) plugin, the window stays inside the work area. The mode ends when the window
+  closes or the session locks.
 - It does not start for a window that is fullscreen, maximised, tiled or not showing. A snapped window is unsnapped first.
 
 The `window-menu` plugin starts the keyboard modes with the menu. A plugin of your own starts the library's modes with

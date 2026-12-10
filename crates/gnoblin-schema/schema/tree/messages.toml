@@ -311,7 +311,9 @@ name = "op"
 since = "0.2.0"
 record = true
 
-# `set`, `insert`, `destroy`, `call` or `new`.
+# `set`, `insert`, `destroy`, `call`, `new`, `input` (owner only) or `placed` (owner only). A `placed` names a window `node`: the
+# plugin host has made every write it will make for the window in reaction to its arrival. The compositor keeps a new window out
+# of the picture until it hears this, or a short wait runs out.
 [[object.property]]
 name = "kind"
 type = "string"

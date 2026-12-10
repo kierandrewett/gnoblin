@@ -238,6 +238,9 @@ pub struct Node {
     effects: Effects,
     kind: NodeKind,
     visible: bool,
+    /// Whether the compositor keeps the node and its subtree out of the picture and out of hits for now, whatever `visible`
+    /// says. It is not a tree value: the plugin neither reads nor writes it.
+    held: bool,
     clip: bool,
     input: bool,
     /// A rectangle beyond `bounds` the node also takes hits over, in its local plane.
@@ -306,10 +309,10 @@ impl Node {
         self.kind
     }
 
-    /// Whether the node and its subtree are drawn and hit.
+    /// Whether the node and its subtree are drawn and hit: the node is `visible` and the compositor does not hold it.
     #[must_use]
     pub const fn visible(&self) -> bool {
-        self.visible
+        self.visible && !self.held
     }
 
     /// Whether child hits are clipped to this node's rectangle.
@@ -703,6 +706,7 @@ impl Scene {
             mesh: None,
             behind: false,
             framed: true,
+            held: false,
             band: Band::Normal,
             owner: actor,
             parented_by: spec.parent.map(|_| actor),
@@ -1035,6 +1039,16 @@ impl Scene {
             return Err(SceneError::UnknownNode(id));
         }
         self.change(id, |node| node.visible = visible);
+        Ok(())
+    }
+
+    /// Holds a node and its subtree out of the picture and out of hits, or lets it back, without changing its `visible`. The
+    /// compositor holds a window's node while it waits for the plugin to place it. Where the subtree was, or is, is damaged.
+    pub fn set_held(&mut self, id: NodeId, held: bool) -> Result<(), SceneError> {
+        if !self.nodes.contains_key(&id) {
+            return Err(SceneError::UnknownNode(id));
+        }
+        self.change(id, |node| node.held = held);
         Ok(())
     }
 
@@ -1981,7 +1995,7 @@ impl Scene {
                 let Some(node) = self.nodes.get(child) else {
                     continue;
                 };
-                if !node.visible || node.transform.opacity <= 0.0 {
+                if !node.visible() || node.transform.opacity <= 0.0 {
                     continue;
                 }
                 let world = frame.mul(&node.local_matrix());
@@ -2242,7 +2256,7 @@ impl Scene {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        if !node.visible {
+        if !node.visible() {
             return;
         }
         let world = frame.mul(&node.local_matrix());
@@ -2667,6 +2681,47 @@ mod tests {
     }
 
     #[test]
+    fn a_held_node_and_its_subtree_are_neither_drawn_nor_hit_and_its_visible_is_untouched() {
+        let mut scene = scene_with_output();
+        let parent = NodeId::new(1);
+        let child = NodeId::new(2);
+        scene
+            .insert(parent, NodeSpec::new(rect(0, 0, 200, 200)))
+            .expect("parent");
+        let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+        spec.parent = Some(parent);
+        scene.insert(child, spec).expect("child");
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 200, 200)),
+            "the new node's damage is taken"
+        );
+        scene.set_held(parent, true).expect("held");
+        assert!(
+            !scene.drawn(parent) && !scene.drawn(child),
+            "a held node's subtree is not drawn"
+        );
+        assert_eq!(scene.hit_test(PointF::new(50.0, 50.0)), None, "nor hit");
+        assert_eq!(
+            scene.subtree_extent(parent),
+            Some(rect(0, 0, 200, 200)),
+            "the node's own extent is what it would show"
+        );
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 200, 200)),
+            "holding a node damages where it was"
+        );
+        scene.set_visible(parent, true).expect("shown");
+        assert!(!scene.drawn(parent), "a node the plugin shows is still held");
+        scene.set_held(parent, false).expect("let go");
+        assert!(scene.drawn(child), "let go, the subtree is drawn");
+        assert_eq!(scene.hit_test(PointF::new(50.0, 50.0)).map(|hit| hit.node), Some(child));
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 200, 200)),
+            "and damages where it appears"
+        );
+    }
+
+    #[test]
     fn a_reorder_damages_every_sibling_whose_paint_order_changed() {
         let mut scene = scene_with_output();
         let parent = NodeId::new(1);
@@ -2971,6 +3026,7 @@ mod tests {
                 mesh: None,
                 behind: false,
                 framed: true,
+                held: false,
                 band: Band::Normal,
                 owner: Actor::Compositor,
                 parented_by: None,
@@ -2998,6 +3054,7 @@ mod tests {
                 mesh: None,
                 behind: false,
                 framed: true,
+                held: false,
                 band: Band::Normal,
                 owner: Actor::Compositor,
                 parented_by: Some(Actor::Compositor),

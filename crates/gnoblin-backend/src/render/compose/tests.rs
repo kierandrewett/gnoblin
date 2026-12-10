@@ -4979,6 +4979,12 @@ fn a_plugin_that_leaves_the_builtin_motion_on_still_gets_the_fade_in() {
         0.0,
         "a window starts transparent and fades in"
     );
+    assert!(
+        composer.tracks.is_empty(),
+        "a plugin holds the tree, so the window waits for its place and the fade starts when it is placed"
+    );
+    let node = composer.window_node(window).expect("the window has a node");
+    composer.release_placed(&[node]);
     assert!(!composer.tracks.is_empty());
 }
 
@@ -6076,4 +6082,81 @@ fn a_perspective_camera_node_places_its_children_in_perspective() {
             .expect("the projection")
     });
     assert!(composer.model(card, output).is_none());
+}
+
+/// A composer with a window that has content and a picture, made while a plugin host `holds` the tree. The window fades in when `fades`.
+fn window_made_while(holds: bool, fades: bool) -> (Composer, OutputId, WindowId, NodeId) {
+    let (mut composer, output) = screen();
+    composer.set_reduced_motion(!fades);
+    composer.with_scene(|scene| scene.set_holder_attached(holds));
+    composer.follow_placement();
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    let node = composer.window_node(window).expect("the window has a node");
+    (composer, output, window, node)
+}
+
+#[test]
+fn a_window_made_while_a_plugin_holds_the_tree_is_held_out_of_the_picture_and_out_of_hits_until_it_is_placed() {
+    let (mut composer, output, window, node) = window_made_while(true, false);
+    assert!(composer.window_placing(window));
+    assert_eq!(surfaces_drawn(&mut composer, output), 0, "a held window is not drawn");
+    assert!(
+        composer.window_at(PointF::new(30.0, 40.0), &|_| true).is_none(),
+        "and takes no pointer"
+    );
+    composer.release_placed(&[node]);
+    assert!(!composer.window_placing(window));
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        1,
+        "placed, it is drawn in the next frame"
+    );
+    assert!(composer.window_at(PointF::new(30.0, 40.0), &|_| true).is_some());
+}
+
+#[test]
+fn a_window_made_with_no_plugin_holding_the_tree_is_drawn_at_once() {
+    let (mut composer, output, window, _) = window_made_while(false, false);
+    assert!(!composer.window_placing(window));
+    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+}
+
+#[test]
+fn a_held_window_appears_when_the_wait_for_the_plugin_runs_out() {
+    let (mut composer, output, window, _) = window_made_while(true, false);
+    composer.advance_motion(u32::try_from(PLACEMENT_HOLD_MS - 1).expect("a short wait"));
+    assert!(
+        composer.window_placing(window),
+        "one millisecond before the end it is still held"
+    );
+    assert_eq!(composer.next_placing_end_ms(), Some(1));
+    composer.advance_motion(1);
+    assert!(!composer.window_placing(window));
+    assert_eq!(composer.next_placing_end_ms(), None);
+    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+}
+
+#[test]
+fn a_held_window_appears_when_the_plugin_host_lets_go_of_the_tree() {
+    let (mut composer, output, window, _) = window_made_while(true, false);
+    composer.with_scene(|scene| scene.set_holder_attached(false));
+    composer.follow_placement();
+    assert!(!composer.window_placing(window));
+    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+}
+
+#[test]
+fn the_map_fade_of_a_held_window_starts_when_the_hold_ends() {
+    let (mut composer, _output, window, node) = window_made_while(true, true);
+    composer.advance_motion(100);
+    composer.release_placed(&[node]);
+    let opacity = composer.with_scene(|scene| scene.transform(node).map(|t| t.opacity));
+    assert_eq!(opacity, Some(0.0), "the fade begins from transparent at the release");
+    composer.advance_motion(MOTION_MS + 16);
+    let opacity = composer.with_scene(|scene| scene.transform(node).map(|t| t.opacity));
+    assert_eq!(opacity, Some(1.0), "and runs its course");
+    assert!(!composer.window_placing(window));
 }

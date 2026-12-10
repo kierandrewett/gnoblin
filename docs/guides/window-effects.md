@@ -127,6 +127,9 @@ A window's `mesh` bends it: wobbly windows, a page curl, a ripple. The mesh is a
 offset in logical pixels for each corner point of the grid. The window's content, titlebar, popups, shadow and border
 bend with it as one sheet. Write a new mesh each frame to animate it.
 
+The bundled `wobbly` plugin bends a window while a pointer button drags it, and when it resizes or opens. A window moved with
+no pointer button held (a keyboard move, a snap, a slide to another workspace, a window placed as it opens) does not wobble.
+
 This plugin bends the focused window's bottom edge 40 pixels to the right, and straightens it on `Super+B`:
 
 ```rust
@@ -158,9 +161,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-| `mesh`                         | Means                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `[]`                           | No mesh: the window is a plain rectangle (the default).                                   |
+| `mesh`                         | Means                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `[]`                           | No mesh: the window is a plain rectangle (the default).                                             |
 | `[columns, rows, dx, dy, ...]` | 1 to 64 cells a side, then `(columns + 1) x (rows + 1)` offset pairs, row by row from the top-left. |
 
 - An offset is at most 16384 pixels either way. A list of the wrong shape is refused with `bad-value`.

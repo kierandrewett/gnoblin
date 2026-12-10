@@ -2,15 +2,17 @@
 //! holds the tree.
 //!
 //! The record is plain data: for each window its kind, parent, output, rectangle and the three state flags; for each
-//! output its rectangle and the insets layer surfaces reserved. The policy is a handful of pure decisions over it:
+//! output its rectangle and the insets reserved on it. The policy is a handful of pure decisions over it:
 //!
 //! - a new window cascades from (32, 32) by 32 px per visible window on its output
 //!   (`cascade_position`), or is centred over its parent;
-//! - maximise fills the work area, fullscreen covers the output, and leaving either returns the floating rectangle;
+//! - maximise and fullscreen fill the output, and leaving either returns the floating rectangle; nothing is taken off the
+//!   output for the insets reserved, and no request or output change moves a floating window to keep it
+//!   inside anything;
 //! - minimise hides the window and hands focus on; closing the focused window does the same;
 //! - activating a window focuses it and, when asked, raises it. A raised window stays under every fullscreen one;
-//! - an output's arrival, loss, move or reservation re-fits the windows on it, and a window never points at an
-//!   output that is gone.
+//! - an output's arrival, loss or move re-fits the windows that fill it, and a window never points at an output that is
+//!   gone.
 //!
 //! A decision never touches a Smithay type. It returns [`WmEffect`]s the caller applies, and reads the paint order and
 //! the focus through [`Standing`], so the one record of both stays the scene's and the keyboard's. While a plugin holds
@@ -148,7 +150,7 @@ impl WindowManager for Fallback {
                     .output
                     .filter(|output| self.output(*output).is_some())
                     .unwrap_or(home);
-                let area = self.work_area(output).unwrap_or(Rect::EMPTY);
+                let area = self.rect_of(output).unwrap_or(Rect::EMPTY);
                 let offset = |parent: u32, own: u32| i32::try_from(parent.saturating_sub(own) / 2).unwrap_or(0);
                 let (x, y) = (
                     parent
@@ -163,7 +165,7 @@ impl WindowManager for Fallback {
                 (output, Rect::new(x, y, size.width, size.height).clamp_inside(area))
             }
             None => {
-                let area = self.work_area(home).unwrap_or(Rect::EMPTY);
+                let area = self.rect_of(home).unwrap_or(Rect::EMPTY);
                 let visible = self
                     .windows
                     .values()
@@ -258,13 +260,13 @@ impl WindowManager for Fallback {
         restack.into_iter().collect()
     }
 
-    /// Maximises a window to the work area of its output, or returns it to its floating rectangle. Refused, with no
-    /// effect, for a fullscreen window and for a window on no output; unchanged when it already is as asked.
+    /// Maximises a window to its output, or returns it to its floating rectangle. Refused, with no effect, for a fullscreen
+    /// window and for a window on no output; unchanged when it already is as asked.
     fn set_maximised(&mut self, id: WindowId, on: bool) -> Vec<WmEffect> {
         let Some(window) = self.windows.get(&id) else {
             return Vec::new();
         };
-        let Some(area) = window.output.and_then(|output| self.work_area(output)) else {
+        let Some(area) = window.output.and_then(|output| self.rect_of(output)) else {
             return Vec::new();
         };
         if window.state.fullscreen || window.state.maximised == on {
@@ -278,7 +280,7 @@ impl WindowManager for Fallback {
             window.restore = window.geometry;
             window.geometry = area;
         } else {
-            window.geometry = window.restore.clamp_inside(area);
+            window.geometry = window.restore;
         }
         vec![Self::configured(window)]
     }
@@ -337,20 +339,22 @@ impl WindowManager for Fallback {
         effects
     }
 
-    /// Moves and resizes a floating window, as a control request asks. The rectangle is kept inside the work area.
+    /// Moves and resizes a floating window, as a control request asks. The rectangle is exactly the one asked for (at least a
+    /// pixel each way).
     ///
     /// # Errors
-    /// [`WmRefusal::Gone`] for a window that is not open, [`WmRefusal::NotFloating`] for a maximised or fullscreen one.
+    /// [`WmRefusal::Gone`] for a window that is not open or is on no output, [`WmRefusal::NotFloating`] for a maximised or
+    /// fullscreen one.
     fn move_resize(&mut self, id: WindowId, wanted: Rect) -> Result<Vec<WmEffect>, WmRefusal> {
         let window = self.windows.get(&id).ok_or(WmRefusal::Gone)?;
         if window.state.maximised || window.state.fullscreen {
             return Err(WmRefusal::NotFloating);
         }
-        let Some(area) = window.output.and_then(|output| self.work_area(output)) else {
+        if window.output.is_none() {
             return Err(WmRefusal::Gone);
-        };
+        }
         let window = self.windows.get_mut(&id).ok_or(WmRefusal::Gone)?;
-        let fitted = wanted.at_least_one().clamp_inside(area);
+        let fitted = wanted.at_least_one();
         if fitted == window.geometry {
             return Ok(Vec::new());
         }
@@ -443,10 +447,23 @@ impl WindowManager for Fallback {
             .map(|other| other.id)
             .collect();
         let mut effects = Vec::new();
+        let outputs = self.outputs.clone();
         for member in family {
             if let Some(window) = self.windows.get_mut(&member) {
+                // The window keeps its place on the monitor: it moves by the distance between the two monitors' corners.
+                let from = window
+                    .output
+                    .and_then(|old| outputs.iter().find(|candidate| candidate.id == old))
+                    .map(|old| old.rect);
+                if let Some(from) = from {
+                    let (dx, dy) = (
+                        output.rect.x.saturating_sub(from.x),
+                        output.rect.y.saturating_sub(from.y),
+                    );
+                    window.geometry = window.geometry.translate(dx, dy);
+                    window.restore = window.restore.translate(dx, dy);
+                }
                 window.output = Some(target);
-                window.restore = window.restore.clamp_inside(output.work_area());
                 window.geometry = Self::fitted(window, &output);
                 effects.push(Self::configured(window));
             }
@@ -515,19 +532,22 @@ impl WindowManager for Fallback {
         self.refit(&output)
     }
 
-    /// The insets layer surfaces reserve on an output changed: maximised windows follow the new work area.
+    /// The insets reserved on an output changed: a fact the record keeps. No window is fitted to it.
     fn reserve(&mut self, id: OutputId, reserved: Insets) -> Vec<WmEffect> {
-        let Some(output) = self.outputs.iter_mut().find(|output| output.id == id) else {
-            return Vec::new();
-        };
-        output.reserved = reserved;
-        let output = *output;
-        self.refit(&output)
+        if let Some(output) = self.outputs.iter_mut().find(|output| output.id == id) {
+            output.reserved = reserved;
+        }
+        Vec::new()
     }
 }
 
 impl Fallback {
-    /// Re-fits every window on `output` to its rectangles, reporting the ones that moved.
+    /// The rectangle of an output, which is where a new window is placed and what a maximised window fills.
+    fn rect_of(&self, id: OutputId) -> Option<Rect> {
+        self.output(id).map(|output| output.rect)
+    }
+
+    /// Fits the windows on `output` that fill it (maximised and fullscreen ones), reporting the ones that moved.
     fn refit(&mut self, output: &OutputRecord) -> Vec<WmEffect> {
         let mut effects = Vec::new();
         for window in self
@@ -535,7 +555,6 @@ impl Fallback {
             .values_mut()
             .filter(|window| window.output == Some(output.id))
         {
-            window.restore = window.restore.clamp_inside(output.work_area());
             let fitted = Self::fitted(window, output);
             if fitted != window.geometry {
                 window.geometry = fitted;
@@ -545,12 +564,11 @@ impl Fallback {
         effects
     }
 
-    /// Moves the windows `which` selects onto `output` and re-fits them there.
+    /// Moves the windows `which` selects onto `output` and fits the ones that fill it.
     fn rehome(&mut self, which: impl Fn(&Window) -> bool, output: &OutputRecord) -> Vec<WmEffect> {
         let mut effects = Vec::new();
         for window in self.windows.values_mut().filter(|window| which(window)) {
             window.output = Some(output.id);
-            window.restore = window.restore.clamp_inside(output.work_area());
             window.geometry = Self::fitted(window, output);
             effects.push(WmEffect::Visible {
                 window: window.id,
@@ -561,24 +579,23 @@ impl Fallback {
         effects
     }
 
-    /// Where a window belongs on `output` for its state.
+    /// Where a window belongs on `output` for its state: the monitor when fullscreen or maximised, and the rectangle it
+    /// already has otherwise. Nothing is taken off the monitor for what is reserved, and no floating window is
+    /// moved to keep it inside.
     fn fitted(window: &Window, output: &OutputRecord) -> Rect {
-        if window.state.fullscreen {
+        if window.state.fullscreen || window.state.maximised {
             output.rect
-        } else if window.state.maximised {
-            output.work_area()
         } else {
-            window.geometry.clamp_inside(output.work_area())
+            window.geometry
         }
     }
 
-    /// Where a window that just left fullscreen belongs: the work area when it is maximised, else its floating
-    /// rectangle.
+    /// Where a window that just left fullscreen belongs: the monitor when it is maximised, else its floating rectangle.
     fn resting_place(window: &Window, output: &OutputRecord) -> Rect {
         if window.state.maximised {
-            output.work_area()
+            output.rect
         } else {
-            window.restore.clamp_inside(output.work_area())
+            window.restore
         }
     }
 
@@ -1080,7 +1097,7 @@ mod tests {
     }
 
     #[test]
-    fn an_output_move_reclamps_floating_windows() {
+    fn an_output_move_leaves_floating_windows_where_they_are() {
         let mut desk = Desk::new();
         desk.open(1);
         desk.fallback
@@ -1090,10 +1107,10 @@ mod tests {
         let effects = desk.fallback.output_moved(OutputId::new(0), smaller);
         assert_eq!(
             configured(&effects, id(1)),
-            Some(Rect::new(680, 320, 600, 400)),
-            "moved as little as possible to stay on the smaller output"
+            None,
+            "nothing keeps a floating window on the output"
         );
-        assert!(desk.fallback.output_moved(OutputId::new(0), smaller).is_empty());
+        assert_eq!(desk.geometry(1), Some(Rect::new(1600, 900, 600, 400)));
     }
 
     // State requests are applied directly.
@@ -1118,7 +1135,6 @@ mod tests {
         desk.open(1);
         let floating = desk.geometry(1).expect("open");
         desk.fallback.reserve(OutputId::new(0), Insets::new(32, 0, 0, 0));
-        let area = Rect::new(0, 32, 1920, 1048);
 
         let effects = desk.fullscreen(1, true);
         assert_eq!(
@@ -1134,8 +1150,8 @@ mod tests {
         let effects = desk.fullscreen(1, false);
         assert_eq!(
             configured(&effects, id(1)),
-            Some(area),
-            "a maximised window comes back maximised"
+            Some(MONITOR),
+            "a maximised window comes back maximised, over the whole monitor"
         );
     }
 
@@ -1151,43 +1167,42 @@ mod tests {
         );
     }
 
-    // Failure mode 9: a maximised window drifts from its zone when a panel appears.
+    // A panel that appears or goes takes nothing off the output and moves no window.
     #[test]
-    fn reserved_space_reapplies_to_maximised_windows() {
+    fn reserved_space_is_recorded_and_leaves_maximised_windows_filling_the_output() {
         let mut desk = Desk::new();
         desk.open(1);
         desk.fallback.set_maximised(id(1), true);
         let top = Insets::new(32, 0, 0, 0);
-        let effects = desk.fallback.reserve(OutputId::new(0), top);
-        assert_eq!(configured(&effects, id(1)), Some(Rect::new(0, 32, 1920, 1048)));
         assert!(desk.fallback.reserve(OutputId::new(0), top).is_empty());
-        let effects = desk.fallback.reserve(OutputId::new(0), Insets::ZERO);
+        assert_eq!(desk.geometry(1), Some(MONITOR));
         assert_eq!(
-            configured(&effects, id(1)),
-            Some(MONITOR),
-            "a panel that goes gives the space back"
+            desk.fallback.output(OutputId::new(0)).map(|output| output.reserved),
+            Some(top),
+            "the record keeps the fact"
         );
+        assert!(desk.fallback.reserve(OutputId::new(0), Insets::ZERO).is_empty());
+        assert_eq!(desk.geometry(1), Some(MONITOR));
     }
 
     #[test]
-    fn an_oversized_reservation_still_leaves_a_one_pixel_work_area() {
+    fn an_oversized_reservation_leaves_the_output_whole() {
         let mut desk = Desk::new();
+        desk.open(1);
+        desk.fallback.set_maximised(id(1), true);
         desk.fallback.reserve(OutputId::new(0), Insets::uniform(5000));
-        assert_eq!(
-            desk.fallback.work_area(OutputId::new(0)).map(Rect::size),
-            Some(Size::new(1, 1))
-        );
+        assert_eq!(desk.geometry(1).map(Rect::size), Some(MONITOR.size()));
     }
 
     #[test]
-    fn a_control_move_is_kept_inside_the_work_area_and_refused_for_a_maximised_window() {
+    fn a_control_move_is_exact_and_refused_for_a_maximised_window() {
         let mut desk = Desk::new();
         desk.open(1);
         let effects = desk
             .fallback
             .move_resize(id(1), Rect::new(1800, 1000, 600, 400))
             .expect("a floating window moves");
-        assert_eq!(configured(&effects, id(1)), Some(Rect::new(1320, 680, 600, 400)));
+        assert_eq!(configured(&effects, id(1)), Some(Rect::new(1800, 1000, 600, 400)));
         assert_eq!(
             desk.fallback.move_resize(id(9), Rect::new(0, 0, 1, 1)),
             Err(WmRefusal::Gone)
@@ -1200,7 +1215,7 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_is_exact_where_a_control_move_is_clamped_and_refused_for_a_maximised_window() {
+    fn a_placement_is_exact_and_refused_for_a_maximised_window() {
         let mut desk = Desk::new();
         desk.open(1);
         let effects = desk

@@ -47,6 +47,8 @@ mod output_profiles;
 mod plugin_hooks;
 mod program_languages;
 mod program_plugins;
+mod safe_areas;
+mod safe_areas_outputs;
 mod services_audio;
 mod services_battery;
 mod services_media;
@@ -60,6 +62,7 @@ mod two_outputs;
 mod visual_bell;
 mod window_fades;
 mod window_frames;
+mod window_open;
 mod window_rules;
 mod xdnd;
 

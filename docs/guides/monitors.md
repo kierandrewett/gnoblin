@@ -31,15 +31,21 @@ NESTED-1  1280x800@60  scale 1.50  supersample 2.00
 
 ### The work area
 
-A bar or panel that reserves space at an edge of a monitor (a layer-shell exclusive zone, as waybar sets) takes that strip
-out of the monitor's work area:
+The work area is the part of a monitor that new windows, maximised and snapped windows and the layouts use. With no plugin
+deciding otherwise it is the whole monitor: a bar or panel that reserves space at an edge takes nothing off it, and a window
+can be placed or dragged anywhere.
 
-- The output's tree node publishes the strips as `reserved`: top, right, bottom and left, in pixels, summed over the
-  monitor's bars.
-- New windows, maximised and snapped windows, and dragged windows stay inside the work area with their whole frame,
-  titlebar included.
-- The room a plugin gives its own bars with `desks.set_insets` is taken as well, below a reserved strip at the top and
-  above one at the bottom.
+Gnoblin publishes the facts a plugin needs to decide:
+
+- The output's tree node has `reserved`: what is reserved along the monitor's edges, as top, right, bottom and left, in
+  pixels. Every reserver adds to it the same way: a layer-shell bar through its exclusive zone, as waybar sets it, and a
+  plugin's own bar through `desks.reserve`. Two bars on one edge add up, and a strip goes back when its bar goes or its
+  plugin stops.
+- It has `area`, which a plugin writes to say which part of the monitor windows use: x, y, width and height. Empty means
+  the whole monitor.
+
+The bundled `safe-areas` plugin works the area out from `reserved` and keeps windows inside it. See
+[Safe areas](/guides/safe-areas).
 
 ## Set a monitor in config.kdl
 

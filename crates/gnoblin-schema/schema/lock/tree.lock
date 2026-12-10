@@ -231,6 +231,7 @@ member | op.x | property double rw | 0.2.0
 member | op.y | property double rw | 0.2.0
 member | screen.apply | method (text:string) | 0.2.0
 member | screen.apply_together | method (text:string) | 0.2.0
+member | screen.area | property list<double> rw | 0.2.0
 member | screen.band | property string rw | 0.2.0
 member | screen.black_out | property bool rw | 0.2.0
 member | screen.camera | property object:node rw | 0.2.0
@@ -287,6 +288,7 @@ member | screen.renderer_device | property string ro | 0.2.0
 member | screen.renderer_driver | property string ro | 0.2.0
 member | screen.renderer_driver_info | property string ro | 0.2.0
 member | screen.renderer_kind | property string ro | 0.2.0
+member | screen.reserve | property list<double> rw | 0.2.0
 member | screen.reserved | property list<double> ro | 0.2.0
 member | screen.rotation | property list<double> rw,animated | 0.2.0
 member | screen.scale | property list<double> rw,animated | 0.2.0

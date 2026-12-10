@@ -6,6 +6,7 @@
 //! configure.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -49,7 +50,7 @@ impl ClassInfo for WindowTable {
             ("node" | "window" | "view" | "surface" | "buffer", "x" | "y" | "width" | "height")
             | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,
-            ("surface", "reserve") | ("screen", "colour_matrix") => ValueType::ListDouble,
+            ("surface" | "screen", "reserve") | ("screen", "colour_matrix") => ValueType::ListDouble,
             ("seat", "desktop_workspaces") => ValueType::ListText,
             ("node" | "window" | "view" | "buffer", "input_mode")
             | ("node" | "window" | "view" | "surface" | "buffer", "band")
@@ -87,6 +88,23 @@ impl Plugin {
         let queue = TreeQueue::default();
         let batches: Arc<Mutex<Vec<TreeBatch>>> = Arc::default();
         let serial = Arc::new(AtomicU64::new(0));
+        // A plugin host says a new window is placed once it has made its writes for it, and the compositor holds the window out of
+        // the picture until then. The stand-in has nothing to write, so it says so at once, as a host with nothing to place does.
+        let (ready, heard) = mpsc::channel::<NodeId>();
+        {
+            let queue = queue.clone();
+            let serial = Arc::clone(&serial);
+            thread::spawn(move || {
+                for node in heard {
+                    queue.submit(
+                        serial.load(Ordering::SeqCst),
+                        TreeTransaction::new(vec![TreeOp::Placed { node }]),
+                        || true,
+                        |_, _| {},
+                    );
+                }
+            });
+        }
         let hooks = TreeHooks {
             queue: queue.clone(),
             classes: Arc::new(WindowTable),
@@ -95,6 +113,12 @@ impl Plugin {
                 let serial = Arc::clone(&serial);
                 Arc::new(move |batch| {
                     serial.store(batch.serial, Ordering::SeqCst);
+                    for event in &batch.events {
+                        if matches!(event.event, TreeFrameInput::Ready) {
+                            // The thread is gone only when the session is.
+                            let _ = ready.send(event.node);
+                        }
+                    }
                     batches.lock().expect("the batch lock is not poisoned").push(batch);
                 })
             },
