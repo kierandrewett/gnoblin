@@ -773,7 +773,14 @@ fn the_worker_writes_the_pipeline_cache_after_sixteen_builds_and_counts_them() {
     let (many, _) = many_sources(40);
     settle(&mut vulkan, &many, Scale::IDENTITY);
     assert!(vulkan.stats().pipelines_built > shipped + 15);
-    let written = std::fs::read(&file).expect("the worker wrote the cache after sixteen builds");
-    assert_eq!(&written[..4], b"GNVC");
+    if driver_returns_a_whole_header(&vulkan.device.context.device) {
+        let written = std::fs::read(&file).expect("the worker wrote the cache after sixteen builds");
+        assert_eq!(&written[..4], b"GNVC");
+    } else {
+        println!(
+            "note: this driver's pipeline cache data is shorter than its header, so the worker has no file to write"
+        );
+        assert!(!file.exists(), "a blob that is not a whole header is not written");
+    }
     clean(&vulkan);
 }
