@@ -91,12 +91,22 @@ pub trait DmabufPresenter: Send {
     /// [`PresentRefusal`] naming why there is no buffer.
     fn allocate(&mut self, device: Option<u64>, size: Size, formats: &[Format]) -> Result<Dmabuf, PresentRefusal>;
 
-    /// Draws the frame `renderer` last drew into `buffer`, the cursor included.
+    /// Draws the frame `renderer` last drew into `buffer`, the cursor included, and returns when the buffer is complete.
     ///
     /// # Errors
     ///
     /// [`PresentRefusal`] naming why the buffer was not written.
     fn fill(&mut self, renderer: &mut AnyRenderer, buffer: &Dmabuf) -> Result<(), PresentRefusal>;
+
+    /// [`DmabufPresenter::fill`] for a reader that waits on a fence: the answer is a sync file that signals once the
+    /// buffer is complete, or `None` when it is complete already. Unless a presenter can fence, it fills and waits.
+    ///
+    /// # Errors
+    ///
+    /// As [`DmabufPresenter::fill`].
+    fn fill_fenced(&mut self, renderer: &mut AnyRenderer, buffer: &Dmabuf) -> Result<Option<OwnedFd>, PresentRefusal> {
+        self.fill(renderer, buffer).map(|()| None)
+    }
 }
 
 /// The production presenter: GBM on the host's render node, and the renderer's own copy.
@@ -163,18 +173,24 @@ impl DmabufPresenter for GbmPresenter {
     }
 
     fn fill(&mut self, renderer: &mut AnyRenderer, buffer: &Dmabuf) -> Result<(), PresentRefusal> {
-        let size = buffer.size();
-        let region = Rect::new(0, 0, size.w.unsigned_abs(), size.h.unsigned_abs());
         renderer
-            .copy_frame_into_dmabuf(
-                buffer,
-                DmabufCopy {
-                    region,
-                    from: Point::ZERO,
-                },
-                true,
-            )
+            .copy_frame_into_dmabuf(buffer, whole(buffer), true)
             .map_err(PresentRefusal::Fill)
+    }
+
+    fn fill_fenced(&mut self, renderer: &mut AnyRenderer, buffer: &Dmabuf) -> Result<Option<OwnedFd>, PresentRefusal> {
+        renderer
+            .copy_frame_into_dmabuf_fenced(buffer, whole(buffer), true)
+            .map_err(PresentRefusal::Fill)
+    }
+}
+
+/// The copy of the whole frame into the whole of `buffer`.
+fn whole(buffer: &Dmabuf) -> DmabufCopy {
+    let size = buffer.size();
+    DmabufCopy {
+        region: Rect::new(0, 0, size.w.unsigned_abs(), size.h.unsigned_abs()),
+        from: Point::ZERO,
     }
 }
 

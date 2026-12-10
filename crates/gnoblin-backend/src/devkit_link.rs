@@ -10,7 +10,12 @@
 //! - **Frames.** A GPU renderer copies the frame into a dmabuf allocated on its own render node in a format the devkit
 //!   said it imports ([`AnyRenderer::copy_frame_into_dmabuf`], through [`GbmPresenter`]); the software renderer, a devkit
 //!   that imports none, or a buffer the devkit refused once, send the frame as RGBA bytes in a memory file
-//!   ([`AnyRenderer::capture`]). Each output keeps one buffer of each kind, sized to its frame.
+//!   ([`AnyRenderer::capture`]). Each output keeps one buffer of each kind, sized to its frame; the memory file's size is
+//!   sealed (it can neither shrink nor grow), so the devkit may map it once for every frame it carries.
+//! - **Fences.** A devkit that says in its hello that it waits on fences gets a GPU frame as soon as the copy into it is
+//!   queued, with a sync file that signals when the copy is complete ([`DmabufPresenter::fill_fenced`]): the session does
+//!   not stall on the GPU for each frame. Any other devkit, and a driver that makes no native fence, gets the buffer once
+//!   the copy is complete, with no sync file.
 //! - **Pacing.** An output has at most one frame on the link: until the devkit answers it shown, [`DevkitLink::awaiting`]
 //!   holds the next one back, and the host keeps the output's damage meanwhile. The session draws at the devkit's rate and
 //!   draws nothing while the devkit shows nothing.
@@ -29,10 +34,13 @@
 //!    output and removes the devkit's devices: `tests::the_end_of_the_link_releases_every_output`.
 //! 4. **Input for an output the session does not have.** It is dropped, never attributed to another output:
 //!    `tests::input_for_an_unknown_output_is_dropped`.
+//! 5. **A devkit reads a GPU buffer before the copy into it is complete.** A frame goes before its copy completes only
+//!    to a devkit that said it waits on fences, and then with the sync file:
+//!    `tests::a_devkit_that_waits_on_fences_gets_the_sync_file_and_any_other_a_complete_buffer`.
 
 use std::collections::HashMap;
 use std::io;
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,6 +85,8 @@ pub struct DevkitLink {
     readable: Arc<AtomicBool>,
     /// The formats the devkit imports, once it said hello.
     formats: Option<Vec<Format>>,
+    /// Whether the devkit said it waits on a GPU frame's fence before reading the buffer.
+    waits_on_fence: bool,
     outputs: HashMap<OutputId, LinkOutput>,
     presenter: Box<dyn DmabufPresenter>,
     sequence: u64,
@@ -108,6 +118,7 @@ impl DevkitLink {
             socket,
             readable: Arc::new(AtomicBool::new(true)),
             formats: None,
+            waits_on_fence: false,
             outputs: HashMap::new(),
             presenter: Box::new(GbmPresenter::default()),
             sequence: 0,
@@ -236,8 +247,12 @@ impl DevkitLink {
             Point::new(x.floor() as i32, y.floor() as i32)
         };
         match message {
-            ToSession::Hello { formats } => {
+            ToSession::Hello {
+                formats,
+                waits_on_fence,
+            } => {
                 let first = self.formats.is_none();
+                self.waits_on_fence = waits_on_fence;
                 self.formats = Some(
                     formats
                         .into_iter()
@@ -349,12 +364,12 @@ impl DevkitLink {
             .collect();
         let gpu = match &formats {
             Some(formats) if !link.gpu_refused && !formats.is_empty() => {
-                gpu_frame(&mut *self.presenter, link, renderer, formats, size)
+                gpu_frame(&mut *self.presenter, link, renderer, formats, size, self.waits_on_fence)
             }
             _ => None,
         };
         let sent = match gpu {
-            Some((dmabuf, buffer)) => {
+            Some((dmabuf, buffer, fence)) => {
                 let size = dmabuf.size();
                 let frame = Frame {
                     connector: output.connector.clone(),
@@ -364,10 +379,11 @@ impl DevkitLink {
                     buffer,
                     damage,
                 };
-                dmabuf
-                    .handles()
-                    .next()
-                    .map(|fd| devkit_link::send(&self.socket, &ToDevkit::Frame(frame).encode(), Some(fd)))
+                dmabuf.handles().next().map(|fd| {
+                    let descriptors: Vec<BorrowedFd<'_>> =
+                        std::iter::once(fd).chain(fence.as_ref().map(AsFd::as_fd)).collect();
+                    devkit_link::send_with(&self.socket, &ToDevkit::Frame(frame).encode(), &descriptors)
+                })
             }
             None => match memory_frame(link, renderer) {
                 Ok((width, height, stride)) => link.memory.as_ref().map(|(file, _)| {
@@ -404,15 +420,18 @@ impl DevkitLink {
     }
 }
 
-/// The output's dmabuf filled with the frame, and how it is laid out; [`None`] when no buffer could be allocated or
-/// filled (the frame then goes in memory).
+/// The output's dmabuf filled with the frame, how it is laid out, and the sync file that signals when the copy into it is
+/// complete; [`None`] when no buffer could be allocated or filled (the frame then goes in memory). Only a devkit that
+/// `waits_on_fence` may get a buffer whose copy is still running, with its sync file; for any other the copy is complete
+/// when this returns.
 fn gpu_frame(
     presenter: &mut dyn DmabufPresenter,
     link: &mut LinkOutput,
     renderer: &mut AnyRenderer,
     wanted: &[Format],
     size: Size,
-) -> Option<(Dmabuf, Buffer)> {
+    waits_on_fence: bool,
+) -> Option<(Dmabuf, Buffer, Option<OwnedFd>)> {
     if !presenter.can_fill(renderer) {
         return None;
     }
@@ -442,19 +461,28 @@ fn gpu_frame(
         }
     }
     let dmabuf = link.gpu.clone()?;
-    if let Err(error) = presenter.fill(renderer, &dmabuf) {
-        log::warn!(area = "devkit", %error, "a frame could not be copied into its GPU buffer, so frames go in memory");
-        link.gpu_refused = true;
-        link.gpu = None;
-        return None;
-    }
+    let filled = if waits_on_fence {
+        presenter.fill_fenced(renderer, &dmabuf)
+    } else {
+        presenter.fill(renderer, &dmabuf).map(|()| None)
+    };
+    let fence = match filled {
+        Ok(fence) => fence,
+        Err(error) => {
+            log::warn!(area = "devkit", %error, "a frame could not be copied into its GPU buffer, so frames go in memory");
+            link.gpu_refused = true;
+            link.gpu = None;
+            return None;
+        }
+    };
     let buffer = Buffer::Gpu {
         fourcc: dmabuf.format().code as u32,
         modifier: u64::from(dmabuf.format().modifier),
         offset: dmabuf.offsets().next().unwrap_or(0),
         stride: dmabuf.strides().next().unwrap_or(0),
+        fenced: fence.is_some(),
     };
-    Some((dmabuf, buffer))
+    Some((dmabuf, buffer, fence))
 }
 
 /// Reads the frame back into the output's memory file: its width, height and stride.
@@ -468,11 +496,18 @@ fn memory_frame(link: &mut LinkOutput, renderer: &mut AnyRenderer) -> Result<(u3
         None => true,
     };
     if fresh {
-        let fd = rustix::fs::memfd_create(c"gnoblin-devkit-frame", rustix::fs::MemfdFlags::CLOEXEC)
-            .map_err(|error| format!("no memory file for a frame: {error}"))?;
+        let fd = rustix::fs::memfd_create(
+            c"gnoblin-devkit-frame",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .map_err(|error| format!("no memory file for a frame: {error}"))?;
         let file = std::fs::File::from(fd);
         file.set_len(length)
             .map_err(|error| format!("the frame's memory file cannot be sized: {error}"))?;
+        // Its size is sealed, so the devkit may map it once and keep the mapping: a file that cannot shrink cannot fault a
+        // reader of a page past its end.
+        rustix::fs::fcntl_add_seals(&file, rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW)
+            .map_err(|error| format!("the frame's memory file cannot be sealed: {error}"))?;
         link.memory = Some((file, length));
     }
     if let Some((file, _)) = &link.memory {
@@ -495,8 +530,11 @@ fn read_keymap(fd: OwnedFd, size: u32) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nested::PresentRefusal;
     use gnoblin_output::DisplayMode;
     use gnoblin_types::Scale;
+    use smithay::backend::allocator::dmabuf::DmabufFlags;
+    use std::sync::Mutex;
 
     /// The test output's frame, in pixels.
     const SIZE: Size = Size::new(64, 48);
@@ -520,15 +558,68 @@ mod tests {
         }
 
         fn frames(&self) -> Vec<Frame> {
+            self.received().into_iter().map(|(frame, _, _)| frame).collect()
+        }
+
+        /// The frames waiting on the link, each with whether a descriptor came beside it and whether a second one (the
+        /// sync file) did.
+        fn received(&self) -> Vec<(Frame, bool, bool)> {
             rustix::io::ioctl_fionbio(&self.socket, true).expect("non-blocking");
             let mut buffer = [0u8; MAX_MESSAGE];
             let mut frames = Vec::new();
             while let Ok(Some(received)) = devkit_link::receive(&self.socket, &mut buffer) {
                 if let Ok(ToDevkit::Frame(frame)) = ToDevkit::decode(&buffer[..received.length]) {
-                    frames.push(frame);
+                    frames.push((frame, received.fd.is_some(), received.fence.is_some()));
                 }
             }
             frames
+        }
+    }
+
+    /// A presenter with no GPU behind it: a buffer is a memory file, a fill writes nothing, and a fenced fill answers a
+    /// memory file in place of the sync file. It records each fill, `true` for a fenced one.
+    struct StandIn {
+        fills: Arc<Mutex<Vec<bool>>>,
+    }
+
+    impl DmabufPresenter for StandIn {
+        fn can_fill(&self, _renderer: &mut AnyRenderer) -> bool {
+            true
+        }
+
+        fn allocate(&mut self, _device: Option<u64>, size: Size, formats: &[Format]) -> Result<Dmabuf, PresentRefusal> {
+            let format = formats
+                .first()
+                .ok_or_else(|| PresentRefusal::Allocation("no format".to_owned()))?;
+            let plane = rustix::fs::memfd_create(c"plane", rustix::fs::MemfdFlags::CLOEXEC)
+                .map_err(|error| PresentRefusal::Allocation(error.to_string()))?;
+            let side = |value: u32| i32::try_from(value).unwrap_or(0);
+            let mut builder = Dmabuf::builder(
+                (side(size.width), side(size.height)),
+                format.code,
+                format.modifier,
+                DmabufFlags::empty(),
+            );
+            assert!(builder.add_plane(plane, 0, size.width * 4));
+            builder
+                .build()
+                .ok_or_else(|| PresentRefusal::Allocation("a buffer needs a plane".to_owned()))
+        }
+
+        fn fill(&mut self, _renderer: &mut AnyRenderer, _buffer: &Dmabuf) -> Result<(), PresentRefusal> {
+            self.fills.lock().expect("the fills").push(false);
+            Ok(())
+        }
+
+        fn fill_fenced(
+            &mut self,
+            _renderer: &mut AnyRenderer,
+            _buffer: &Dmabuf,
+        ) -> Result<Option<OwnedFd>, PresentRefusal> {
+            self.fills.lock().expect("the fills").push(true);
+            let fence =
+                rustix::fs::memfd_create(c"fence", rustix::fs::MemfdFlags::CLOEXEC).expect("a stand-in sync file");
+            Ok(Some(fence))
         }
     }
 
@@ -552,7 +643,10 @@ mod tests {
     fn a_frame_waits_for_the_last_one_to_be_shown() {
         let (mut link, devkit) = linked();
         let outputs = [output(1, "HEADLESS-1")];
-        devkit.send(ToSession::Hello { formats: Vec::new() });
+        devkit.send(ToSession::Hello {
+            formats: Vec::new(),
+            waits_on_fence: false,
+        });
         pump(&mut link, &outputs);
         let mut renderer = renderer();
         assert!(
@@ -578,11 +672,42 @@ mod tests {
     }
 
     #[test]
+    fn a_memory_frame_comes_in_a_file_whose_size_is_sealed() {
+        // The devkit maps the file once and reads every later frame through that mapping, which is safe only while the
+        // file can neither shrink under it nor be swapped for one of another size.
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        devkit.send(ToSession::Hello {
+            formats: Vec::new(),
+            waits_on_fence: false,
+        });
+        pump(&mut link, &outputs);
+        let mut renderer = renderer();
+        assert!(link.present(&outputs[0], &mut renderer, SIZE, &[]));
+        let mut buffer = [0u8; MAX_MESSAGE];
+        // The link's own hello comes first and carries no file.
+        let file = loop {
+            let received = devkit_link::receive(&devkit.socket, &mut buffer)
+                .expect("received")
+                .expect("a message");
+            if let Ok(ToDevkit::Frame(_)) = ToDevkit::decode(&buffer[..received.length]) {
+                break received.fd.expect("the frame's memory file");
+            }
+        };
+        let seals = rustix::fs::fcntl_get_seals(&file).expect("its seals");
+        assert!(
+            seals.contains(rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW),
+            "{seals:?}"
+        );
+    }
+
+    #[test]
     fn a_refused_gpu_buffer_moves_the_output_to_memory() {
         let (mut link, devkit) = linked();
         let outputs = [output(1, "HEADLESS-1")];
         devkit.send(ToSession::Hello {
             formats: vec![(Fourcc::Xrgb8888 as u32, 0)],
+            waits_on_fence: false,
         });
         pump(&mut link, &outputs);
         let mut renderer = renderer();
@@ -600,10 +725,51 @@ mod tests {
     }
 
     #[test]
+    fn a_devkit_that_waits_on_fences_gets_the_sync_file_and_any_other_a_complete_buffer() {
+        // The stand-in fills nothing on a GPU, but the link chooses a GPU buffer only for a renderer that writes into one:
+        // Vulkan does, on a software driver too.
+        let Ok(mut renderer) = AnyRenderer::new(crate::render::renderer::RendererKind::Vulkan, SIZE) else {
+            println!("skipping: this machine cannot create the Vulkan renderer");
+            return;
+        };
+        for waits_on_fence in [true, false] {
+            let (link, devkit) = linked();
+            let fills = Arc::new(Mutex::new(Vec::new()));
+            let mut link = link.with_presenter(Box::new(StandIn {
+                fills: Arc::clone(&fills),
+            }));
+            let outputs = [output(1, "HEADLESS-1")];
+            devkit.send(ToSession::Hello {
+                formats: vec![(Fourcc::Xrgb8888 as u32, 0)],
+                waits_on_fence,
+            });
+            pump(&mut link, &outputs);
+            assert!(link.present(&outputs[0], &mut renderer, SIZE, &[]));
+            let frames = devkit.received();
+            assert_eq!(frames.len(), 1, "{frames:?}");
+            let (frame, buffer, fence) = &frames[0];
+            assert!(
+                matches!(frame.buffer, Buffer::Gpu { fenced, .. } if fenced == waits_on_fence),
+                "a fenced frame only to a devkit that waits on fences: {frame:?}"
+            );
+            assert!(*buffer, "the dmabuf comes beside the frame");
+            assert_eq!(*fence, waits_on_fence, "the sync file comes beside a fenced frame only");
+            assert_eq!(
+                *fills.lock().expect("the fills"),
+                vec![waits_on_fence],
+                "a devkit that does not wait gets a buffer whose copy is complete"
+            );
+        }
+    }
+
+    #[test]
     fn the_end_of_the_link_releases_every_output() {
         let (mut link, devkit) = linked();
         let outputs = [output(1, "HEADLESS-1")];
-        devkit.send(ToSession::Hello { formats: Vec::new() });
+        devkit.send(ToSession::Hello {
+            formats: Vec::new(),
+            waits_on_fence: false,
+        });
         let added = pump(&mut link, &outputs);
         assert_eq!(
             added
@@ -637,7 +803,10 @@ mod tests {
     fn input_for_an_unknown_output_is_dropped() {
         let (mut link, devkit) = linked();
         let outputs = [output(4, "HEADLESS-1")];
-        devkit.send(ToSession::Hello { formats: Vec::new() });
+        devkit.send(ToSession::Hello {
+            formats: Vec::new(),
+            waits_on_fence: false,
+        });
         pump(&mut link, &outputs);
         devkit.send(ToSession::Motion {
             connector: "HEADLESS-9".to_owned(),

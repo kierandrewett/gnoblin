@@ -71,6 +71,11 @@ impl ColourPictures {
         self.drawn.push(key.surface);
     }
 
+    /// Keeps the picture of `surface` through the frame being painted, which shows its layer without reading it.
+    pub(crate) fn shown(&mut self, surface: u64) {
+        self.drawn.push(surface);
+    }
+
     /// Ends a painted frame: gives back the pictures of the surfaces it did not draw and the transient ones.
     pub(crate) fn frame_painted(&mut self, device: &mut GlContext) {
         let drawn = std::mem::take(&mut self.drawn);
