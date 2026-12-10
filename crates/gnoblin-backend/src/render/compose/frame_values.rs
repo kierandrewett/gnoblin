@@ -171,6 +171,7 @@ impl Composer {
             }
             false
         });
+        self.note_first_bends();
         self.take_frame_value_damage(output)
     }
 

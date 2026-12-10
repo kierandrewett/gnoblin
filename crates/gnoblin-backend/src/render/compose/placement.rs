@@ -156,6 +156,22 @@ impl Composer {
         log::debug!(area = "window", %window, %node, ?at, why, "the window's hold ended");
     }
 
+    /// Logs how far the mesh bends each new window in the frames that open it, after the frame hooks have set this frame's values: the
+    /// farthest any point of the mesh moves. A frame value never reaches the tree, so this is where a reader sees the bend.
+    pub(super) fn note_first_bends(&self) {
+        for window in self.first_frames.keys() {
+            let Some(node) = self.windows.get(window).and_then(|entry| entry.node) else {
+                continue;
+            };
+            let Some(mesh) = self.scene.mesh(node) else {
+                continue;
+            };
+            let reach = mesh.reach();
+            let bend = reach.left.max(reach.top).max(reach.right).max(reach.bottom);
+            log::debug!(area = "window", %window, %node, bend, "a frame bends the window");
+        }
+    }
+
     /// Logs where each of the first frames that draw a new window shows it: `dirty` are the nodes that changed since the last frame.
     pub(super) fn note_first_draws(&mut self, dirty: &BTreeSet<NodeId>) {
         self.first_frames.retain(|window, _| self.windows.contains_key(window));

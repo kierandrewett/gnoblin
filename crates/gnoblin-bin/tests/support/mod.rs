@@ -308,8 +308,6 @@ pub fn unlock_as_a_lock_screen(ipc: &Path, password: &str) {
 pub struct Watcher {
     windows: Arc<Mutex<BTreeMap<u64, Window>>>,
     history: Arc<Mutex<Vec<(String, f64, f64)>>>,
-    /// Each `mesh` a window was given, as the node and the farthest any corner point is bent.
-    bends: Arc<Mutex<Vec<(u64, f64)>>>,
     stream: UnixStream,
 }
 
@@ -325,12 +323,10 @@ impl Watcher {
                 .collect(),
         ));
         let history: Arc<Mutex<Vec<(String, f64, f64)>>> = Arc::default();
-        let bends: Arc<Mutex<Vec<(u64, f64)>>> = Arc::default();
-        let (mut reader, held, kept, bent) = (
+        let (mut reader, held, kept) = (
             stream.try_clone().expect("a second handle"),
             Arc::clone(&windows),
             Arc::clone(&history),
-            Arc::clone(&bends),
         );
         std::thread::Builder::new()
             .name("scene-watcher".to_owned())
@@ -373,10 +369,6 @@ impl Watcher {
                                         }
                                         "width" => window.width = change.value_double,
                                         "height" => window.height = change.value_double,
-                                        "mesh" => bent.lock().expect("the mesh history").push((
-                                            change.node,
-                                            change.value_list.iter().fold(0.0, |far, point| far.max(point.abs())),
-                                        )),
                                         _ => {}
                                     }
                                 }
@@ -408,7 +400,6 @@ impl Watcher {
         Self {
             windows,
             history,
-            bends,
             stream,
         }
     }
@@ -431,26 +422,6 @@ impl Watcher {
             .iter()
             .filter(|(held, ..)| held == app_id)
             .map(|(_, x, y)| (*x, *y))
-            .collect()
-    }
-
-    /// The farthest any point of the window's mesh was bent, for each mesh the compositor has published for the window with
-    /// `app_id`, in order.
-    pub fn bends(&self, app_id: &str) -> Vec<f64> {
-        let ids: Vec<u64> = self
-            .windows
-            .lock()
-            .expect("the window table")
-            .values()
-            .filter(|window| window.app_id == app_id)
-            .map(|window| window.id)
-            .collect();
-        self.bends
-            .lock()
-            .expect("the mesh history")
-            .iter()
-            .filter(|(node, _)| ids.contains(node))
-            .map(|(_, far)| *far)
             .collect()
     }
 }
