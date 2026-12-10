@@ -10,19 +10,25 @@
 //! the texture is never touched from another thread.
 //!
 //! A frame in a GPU buffer (a dmabuf the session drew into) is not uploaded: it is imported through EGL ([`crate::egl`])
-//! as a texture of its own and copied into the output's texture on the GPU with one `glBlitFramebuffer`, then given
-//! up. The copy is submitted (`glFlush`) before the window answers the frame, so the session's next frame into the
-//! buffer waits for the copy (implicit sync), and the output's texture never shows a buffer being redrawn.
+//! as a texture of its own and copied into the output's texture on the GPU with one `glBlitFramebuffer`. The copy is
+//! submitted (`glFlush`) before the window answers the frame, so the session's next frame into the buffer waits for the
+//! copy (implicit sync), and the output's texture never shows a buffer being redrawn.
+//!
+//! The session draws each output's frames into one buffer for as long as the output keeps its size, and sends a new
+//! descriptor of it with every frame. The import, its texture and the copy's framebuffers are kept for that buffer
+//! ([`BufferKey`] tells it from another), so a frame costs a rebind of the image (which tells GL the session drew into
+//! it) and the copy, not a new import, texture and framebuffers each time.
 #![allow(unsafe_code)]
 
 use std::borrow::Cow;
+use std::io;
 use std::sync::Arc;
 
 use eframe::egui;
 use eframe::glow::{self, HasContext as _, PixelUnpackData};
 use gnoblin_devkit::display::{GpuFrame, MemoryFrame};
 
-use crate::egl::Egl;
+use crate::egl::{Egl, Image};
 
 /// Where the texture's red, green, blue and alpha are read from: the colours as they are, and an opaque alpha.
 const SWIZZLE: [u32; 4] = [glow::RED, glow::GREEN, glow::BLUE, glow::ONE];
@@ -35,6 +41,52 @@ pub struct OutputTexture {
     id: egui::TextureId,
     /// The size the texture was allocated at.
     shape: Option<(u32, u32)>,
+    /// The GPU buffer the last GPU frame came in, imported.
+    imported: Option<Imported>,
+    /// The copy's framebuffers: the imported buffer is read through the first, the texture drawn through the second.
+    framebuffers: Option<(glow::Framebuffer, glow::Framebuffer)>,
+}
+
+/// What tells one of the session's GPU buffers from another: the dmabuf's inode (the kernel gives each dmabuf an inode
+/// of its own, which every descriptor of it shares) and the layout it is imported with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferKey {
+    device: u64,
+    inode: u64,
+    width: u32,
+    height: u32,
+    stride: u32,
+    offset: u32,
+    modifier: u64,
+    fourcc: u32,
+}
+
+impl BufferKey {
+    /// The buffer `frame` came in.
+    ///
+    /// # Errors
+    ///
+    /// When its descriptor cannot be looked at (`fstat`).
+    pub fn of(frame: &GpuFrame) -> io::Result<Self> {
+        let stat = rustix::fs::fstat(&frame.fd)?;
+        Ok(Self {
+            device: stat.st_dev,
+            inode: stat.st_ino,
+            width: frame.width,
+            height: frame.height,
+            stride: frame.stride,
+            offset: frame.offset,
+            modifier: frame.modifier,
+            fourcc: frame.fourcc,
+        })
+    }
+}
+
+/// A GPU buffer the window imported, and the texture made of it.
+struct Imported {
+    buffer: BufferKey,
+    image: Image,
+    texture: glow::Texture,
 }
 
 impl OutputTexture {
@@ -70,6 +122,8 @@ impl OutputTexture {
             texture,
             id,
             shape: None,
+            imported: None,
+            framebuffers: None,
         })
     }
 
@@ -141,32 +195,45 @@ impl OutputTexture {
         }
     }
 
-    /// Copies `frame`, a GPU buffer, into the texture on the GPU: imported through `egl` as a texture of its own and
-    /// blitted, then given up; the copy is submitted when this returns. A frame of another size allocates the texture
-    /// again.
+    /// Copies `frame`, a GPU buffer, into the texture on the GPU, and submits the copy before it returns. The buffer is
+    /// imported through `egl` when it is not the one the last GPU frame came in, and kept for the frames after it. A
+    /// frame of another size allocates the texture again.
     ///
     /// # Errors
     ///
-    /// When the driver does not import the buffer or GL makes no texture or framebuffer for the copy. The texture keeps
-    /// the picture before it.
+    /// When the buffer's descriptor cannot be looked at, the driver does not import the buffer, or GL makes no texture
+    /// or framebuffer for the copy. The texture keeps the picture before it.
     pub fn import(&mut self, egl: &Egl, frame: &GpuFrame) -> Result<(), String> {
         let (Ok(width), Ok(height)) = (i32::try_from(frame.width), i32::try_from(frame.height)) else {
             return Err("the frame's size does not fit GL".to_owned());
         };
-        // SAFETY: as in `new`. The imported texture and both framebuffers are made, used and deleted here; the
-        // framebuffer bindings egui's painter had are put back.
+        let buffer =
+            BufferKey::of(frame).map_err(|error| format!("the frame's buffer cannot be looked at: {error}"))?;
+        // SAFETY: as in `new`. The imported texture is made here and kept with its image until `release`; the
+        // framebuffers are made once; the framebuffer bindings egui's painter had are put back.
         unsafe {
             let gl = Arc::clone(&self.gl);
-            let imported = gl
-                .create_texture()
-                .map_err(|error| format!("no texture to import into: {error}"))?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(imported));
-            let bound = egl.bind_to_texture(frame);
-            if let Err(reason) = bound {
-                gl.bind_texture(glow::TEXTURE_2D, None);
-                gl.delete_texture(imported);
-                return Err(reason);
-            }
+            let (read, draw) = self.framebuffers()?;
+            let source = match self.imported.take() {
+                Some(imported) if imported.buffer == buffer => imported,
+                stale => {
+                    if let Some(stale) = stale {
+                        gl.delete_texture(stale.texture);
+                        egl.release(stale.image);
+                    }
+                    let image = egl.import(frame)?;
+                    match gl.create_texture() {
+                        Ok(texture) => Imported { buffer, image, texture },
+                        Err(error) => {
+                            egl.release(image);
+                            return Err(format!("no texture to import into: {error}"));
+                        }
+                    }
+                }
+            };
+            // Bound to its image again: the session drew this frame into the buffer outside GL.
+            gl.bind_texture(glow::TEXTURE_2D, Some(source.texture));
+            egl.bind(&source.image);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
             self.shape(frame.width, frame.height);
             gl.bind_texture(glow::TEXTURE_2D, None);
@@ -178,47 +245,75 @@ impl OutputTexture {
                 framebuffer(glow::READ_FRAMEBUFFER_BINDING),
                 framebuffer(glow::DRAW_FRAMEBUFFER_BINDING),
             );
-            let copied = (|| {
-                let read = gl.create_framebuffer()?;
-                let draw = gl.create_framebuffer()?;
-                gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(read));
-                gl.framebuffer_texture_2d(
-                    glow::READ_FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(imported),
-                    0,
-                );
-                gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw));
-                gl.framebuffer_texture_2d(
-                    glow::DRAW_FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(self.texture),
-                    0,
-                );
-                gl.blit_framebuffer(
-                    0,
-                    0,
-                    width,
-                    height,
-                    0,
-                    0,
-                    width,
-                    height,
-                    glow::COLOR_BUFFER_BIT,
-                    glow::NEAREST,
-                );
-                gl.bind_framebuffer(glow::READ_FRAMEBUFFER, was_read);
-                gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, was_draw);
-                gl.delete_framebuffer(read);
-                gl.delete_framebuffer(draw);
-                Ok::<(), String>(())
-            })();
-            gl.delete_texture(imported);
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(read));
+            gl.framebuffer_texture_2d(
+                glow::READ_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(source.texture),
+                0,
+            );
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw));
+            gl.framebuffer_texture_2d(
+                glow::DRAW_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(self.texture),
+                0,
+            );
+            gl.blit_framebuffer(
+                0,
+                0,
+                width,
+                height,
+                0,
+                0,
+                width,
+                height,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, was_read);
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, was_draw);
+            self.imported = Some(source);
             // The copy reaches the GPU's queue before the buffer goes back to the session.
             gl.flush();
-            copied.map_err(|error| format!("no framebuffer for the copy: {error}"))
+        }
+        Ok(())
+    }
+
+    /// The copy's framebuffers, made the first time.
+    ///
+    /// # Safety
+    ///
+    /// As in `new`: the window's GL context is current on this thread.
+    unsafe fn framebuffers(&mut self) -> Result<(glow::Framebuffer, glow::Framebuffer), String> {
+        if let Some(both) = self.framebuffers {
+            return Ok(both);
+        }
+        let none = |error: String| format!("no framebuffer for the copy: {error}");
+        // SAFETY: as the caller promises.
+        unsafe {
+            let read = self.gl.create_framebuffer().map_err(none)?;
+            let draw = match self.gl.create_framebuffer() {
+                Ok(draw) => draw,
+                Err(error) => {
+                    self.gl.delete_framebuffer(read);
+                    return Err(none(error));
+                }
+            };
+            self.framebuffers = Some((read, draw));
+            Ok((read, draw))
+        }
+    }
+
+    /// Gives up the GPU buffer the last GPU frame came in, once the session draws no more frames into it: the output's
+    /// frames come in memory, the output is gone, or its session is stopped.
+    pub fn release(&mut self, egl: &Egl) {
+        if let Some(imported) = self.imported.take() {
+            // SAFETY: as in `new`; the texture was made by `import` on this context and is no longer used.
+            unsafe { self.gl.delete_texture(imported.texture) };
+            egl.release(imported.image);
         }
     }
 }
@@ -291,5 +386,36 @@ mod tests {
         let rows = unpack(1, 2, 6, &[1, 2, 3, 4, 0, 0, 5, 6, 7, 8]).expect("the frame's rows");
         assert_eq!(rows.length, 1);
         assert_eq!(rows.bytes.as_ref(), [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn a_buffer_is_known_again_by_any_descriptor_of_it_and_with_the_same_layout() {
+        // Memory files stand in for dmabufs: each has an inode of its own too, which its descriptors share.
+        let buffer = |name| {
+            std::fs::File::from(rustix::fs::memfd_create(name, rustix::fs::MemfdFlags::CLOEXEC).expect("a memory file"))
+        };
+        let frame = |file: &std::fs::File, stride: u32| GpuFrame {
+            fd: file.try_clone().expect("another descriptor").into(),
+            width: 1920,
+            height: 1080,
+            stride,
+            offset: 0,
+            modifier: 0,
+            fourcc: u32::from_le_bytes(*b"XR24"),
+        };
+        let key = |frame: &GpuFrame| BufferKey::of(frame).expect("the descriptor is looked at");
+        let (first, second) = (buffer(c"first"), buffer(c"second"));
+        let sent = key(&frame(&first, 7680));
+        assert_eq!(
+            key(&frame(&first, 7680)),
+            sent,
+            "the next frame in the buffer comes with a descriptor of its own and is not imported again"
+        );
+        assert_ne!(key(&frame(&second, 7680)), sent, "another buffer is imported");
+        assert_ne!(
+            key(&frame(&first, 8192)),
+            sent,
+            "the same buffer laid out another way is imported again"
+        );
     }
 }

@@ -15,10 +15,10 @@ use std::os::fd::AsRawFd as _;
 use gnoblin_devkit::display::GpuFrame;
 
 type Display = *mut c_void;
-type Image = *mut c_void;
+type RawImage = *mut c_void;
 
 const EGL_NO_DISPLAY: Display = std::ptr::null_mut();
-const EGL_NO_IMAGE: Image = std::ptr::null_mut();
+const EGL_NO_IMAGE: RawImage = std::ptr::null_mut();
 const EGL_EXTENSIONS: i32 = 0x3055;
 const EGL_NONE: i32 = 0x3038;
 const EGL_WIDTH: i32 = 0x3057;
@@ -66,9 +66,9 @@ pub fn import_attributes(frame: &GpuFrame) -> Vec<i32> {
 /// The EGL entry points the import needs, for the display of the context current when they were loaded.
 pub struct Egl {
     display: Display,
-    create_image: unsafe extern "C" fn(Display, *mut c_void, u32, *mut c_void, *const i32) -> Image,
-    destroy_image: unsafe extern "C" fn(Display, Image) -> u32,
-    image_target_texture: unsafe extern "C" fn(u32, Image),
+    create_image: unsafe extern "C" fn(Display, *mut c_void, u32, *mut c_void, *const i32) -> RawImage,
+    destroy_image: unsafe extern "C" fn(Display, RawImage) -> u32,
+    image_target_texture: unsafe extern "C" fn(u32, RawImage),
     query_modifiers: unsafe extern "C" fn(Display, i32, i32, *mut u64, *mut u32, *mut i32) -> u32,
     // Declared last, so it is dropped after the functions above that point into it.
     _library: libloading::Library,
@@ -141,10 +141,10 @@ impl Egl {
             (
                 std::mem::transmute::<
                     *mut c_void,
-                    unsafe extern "C" fn(Display, *mut c_void, u32, *mut c_void, *const i32) -> Image,
+                    unsafe extern "C" fn(Display, *mut c_void, u32, *mut c_void, *const i32) -> RawImage,
                 >(create),
-                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Display, Image) -> u32>(destroy),
-                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32, Image)>(target),
+                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Display, RawImage) -> u32>(destroy),
+                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32, RawImage)>(target),
                 std::mem::transmute::<
                     *mut c_void,
                     unsafe extern "C" fn(Display, i32, i32, *mut u64, *mut u32, *mut i32) -> u32,
@@ -215,13 +215,12 @@ impl Egl {
         formats
     }
 
-    /// Imports `frame` and makes it the storage of the texture bound to `GL_TEXTURE_2D`, then gives the image up: the
-    /// texture keeps the buffer while it exists.
+    /// Imports `frame`'s buffer as an image, which stays the buffer's until [`Egl::release`] gives it up.
     ///
     /// # Errors
     ///
     /// When the driver does not import the buffer.
-    pub fn bind_to_texture(&self, frame: &GpuFrame) -> Result<(), String> {
+    pub fn import(&self, frame: &GpuFrame) -> Result<Image, String> {
         let attributes = import_attributes(frame);
         // SAFETY: the display is the one the loading context is on, which the window keeps current on this thread; the
         // attribute list is EGL_NONE-terminated and its fd is open for the call.
@@ -237,14 +236,30 @@ impl Egl {
         if image == EGL_NO_IMAGE {
             return Err("the driver did not import the session's GPU buffer".to_owned());
         }
-        // SAFETY: a texture is bound to GL_TEXTURE_2D by the caller, and `image` is a live image of this display.
+        Ok(Image(image))
+    }
+
+    /// Makes `image` the storage of the texture bound to `GL_TEXTURE_2D`. Called again for each frame the session drew
+    /// into the buffer: GL is told the buffer's contents changed outside it only when a texture is bound to its image
+    /// (`GL_OES_EGL_image`), which costs no new import.
+    pub fn bind(&self, image: &Image) {
+        // SAFETY: the caller binds a texture to GL_TEXTURE_2D on the current context, and `image` is a live image of
+        // this display (only `release` ends it, and it takes the image).
+        unsafe { (self.image_target_texture)(GL_TEXTURE_2D, image.0) }
+    }
+
+    /// Gives `image` up; a texture bound to it keeps the buffer while the texture exists.
+    pub fn release(&self, image: Image) {
+        // SAFETY: `image` is a live image of this display, made by `import`, and is given up once.
         unsafe {
-            (self.image_target_texture)(GL_TEXTURE_2D, image);
-            (self.destroy_image)(self.display, image);
+            (self.destroy_image)(self.display, image.0);
         }
-        Ok(())
     }
 }
+
+/// A GPU buffer the window imported ([`Egl::import`]), until [`Egl::release`] gives it up.
+#[derive(Debug)]
+pub struct Image(RawImage);
 
 #[cfg(test)]
 mod tests {
