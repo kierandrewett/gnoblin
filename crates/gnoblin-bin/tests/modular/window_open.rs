@@ -84,6 +84,11 @@ fn start_with_rules(more: &str, extra: &str, launch: impl FnOnce(Launch) -> Laun
     session.wait_log("the last bundled plugin runs", |line| {
         line.contains("the plugin media-keys runs from ")
     });
+    // Wobbly is enabled by `extra` and is not one of the bundled set the line above waits for: a window opened before it runs
+    // is placed without it once the hold for the plugin host runs out.
+    if extra.contains("wobbly true") {
+        session.wait_log("wobbly runs", |line| line.contains("the plugin wobbly runs from "));
+    }
     (prefix, session)
 }
 
