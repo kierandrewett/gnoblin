@@ -178,6 +178,43 @@ fn an_autostart_entry_runs_once_per_session_and_a_save_does_not_start_it_again()
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// The descriptors of the process at `proc` (`/proc/<pid>`), as `(number, target)`, once they have settled.
+///
+/// A program read just after its `exec` is still being loaded: the dynamic loader opens a library (`libc.so.6`) as
+/// descriptor 3 and closes it again, and a read can catch it, or catch its number with the file already gone. What the
+/// program inherited stays open, so the list is read until two reads agree and every entry still resolves.
+fn settled_descriptors(proc: &std::path::Path) -> Vec<(u32, String)> {
+    let read = || -> Vec<(u32, Option<String>)> {
+        let mut descriptors: Vec<_> = std::fs::read_dir(proc.join("fd"))
+            .expect("the probe's descriptors")
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let number = entry.file_name().to_str()?.parse().ok()?;
+                let target = std::fs::read_link(entry.path())
+                    .ok()
+                    .map(|target| target.display().to_string());
+                Some((number, target))
+            })
+            .collect();
+        descriptors.sort();
+        descriptors
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut last = read();
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let now = read();
+        let resolved = now.iter().all(|(_, target)| target.is_some());
+        if (resolved && now == last) || std::time::Instant::now() > deadline {
+            return now
+                .into_iter()
+                .map(|(number, target)| (number, target.unwrap_or_else(|| "?".to_owned())))
+                .collect();
+        }
+        last = now;
+    }
+}
+
 /// An autostart program is an ordinary application of the session: it gets the session's display, not the display of whatever
 /// started the session, and only its standard streams: no report pipe, no privileged connection and no variable that names one.
 #[test]
@@ -212,16 +249,7 @@ fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_sessio
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
         })
         .collect();
-    let mut descriptors: Vec<(u32, String)> = std::fs::read_dir(proc.join("fd"))
-        .expect("the probe's descriptors")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let number = entry.file_name().to_str()?.parse().ok()?;
-            let target = std::fs::read_link(entry.path()).map_or_else(|_| "?".to_owned(), |t| t.display().to_string());
-            Some((number, target))
-        })
-        .collect();
-    descriptors.sort();
+    let descriptors = settled_descriptors(&proc);
     // The probe is stopped here so a failed assertion below leaves nothing running.
     let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
 
