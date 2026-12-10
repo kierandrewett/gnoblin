@@ -7,7 +7,7 @@
 //! stream ([`tell`]).
 //!
 //! A write (a volume, a mute, a default) goes to the client's thread as an [`AudioCommand`]. A volume or a mute reads as written from the
-//! call on: the write is kept over the client's readings ([`WriteOverlay`]) until PipeWire has taken it and reported the node's `Props` (PipeWire 1.4 reports none after a write, so the write then stays until the next report), so a reading the client publishes in between
+//! call on: the write is kept over the client's readings ([`WriteOverlay`]) until PipeWire has taken it and reported the node's `Props` (PipeWire before 1.4.10, such as 1.4.2 in Debian 13, reports none after a write, so the write then stays until the next report), so a reading the client publishes in between
 //! does not flick it back. `set_default` hands the plugin a core `operation` (`gnoblin_core::private::operation_begin`) that the client
 //! settles once PipeWire has taken the write.
 
@@ -300,7 +300,7 @@ pub(crate) fn write_sent(id: u32, serial: u64) {
 }
 
 /// PipeWire took the writes of node `id` up to `serial`: the node reads what the client reads once it has reported its `Props` since the
-/// write, unless a later write waits. PipeWire 1.4 reports nothing after a write; the write then stays until the next report.
+/// write, unless a later write waits. PipeWire before 1.4.10 (1.4.2 in Debian 13) reports nothing after a write; the write then stays until the next report.
 pub(crate) fn confirm_write(id: u32, serial: u64) {
     let mut writes = writes();
     if writes.confirm(id, serial) {
