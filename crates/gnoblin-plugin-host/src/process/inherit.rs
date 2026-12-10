@@ -43,16 +43,42 @@ impl PartialEq for Inherit {
     }
 }
 
+/// The most descriptors the fallback marks one by one. A soft limit above this is cut to it, so a huge limit does not make every spawn
+/// on an old kernel walk millions of numbers. Descriptors at or above the cap keep their flags on such a kernel.
+const FALLBACK_DESCRIPTOR_CAP: libc::rlim_t = 65_536;
+
+/// The number the fallback marks descriptors below: the soft `RLIMIT_NOFILE`, capped. Read in the parent, before the spawn, so the child
+/// calls no `getrlimit`.
+fn descriptor_end() -> libc::c_int {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `getrlimit` writes into `limit`, a valid `rlimit` this function exclusively borrows.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return FALLBACK_DESCRIPTOR_CAP as libc::c_int;
+    }
+    limit.rlim_cur.min(FALLBACK_DESCRIPTOR_CAP) as libc::c_int
+}
+
 /// Makes `command`'s program start with a clean descriptor table, and inherit `inherit` when one is given.
 pub(super) fn apply(command: &mut Command, inherit: Option<&Inherit>) {
     let inherit = inherit.cloned();
-    // SAFETY: the closure runs in the child between `fork` and `exec` and calls only `syscall(close_range)`, `dup2` and `fcntl`, which
-    // are async-signal-safe system calls; it allocates nothing and takes no lock.
+    let end = descriptor_end();
+    // SAFETY: the closure runs in the child between `fork` and `exec` and calls only `syscall(close_range)`, `fcntl`, `dup2` and `fcntl`,
+    // which are async-signal-safe system calls; it allocates nothing and takes no lock.
     unsafe {
         command.pre_exec(move || {
-            // SAFETY: `close_range` only sets the close-on-exec flag of descriptors 3 and up in this child; it closes none, so no
-            // descriptor is invalidated. Its result is ignored: on a kernel without it the descriptors keep their flags and the spawn goes on.
-            libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC);
+            // SAFETY: `close_range` and `fcntl(F_SETFD)` only set the close-on-exec flag of descriptors 3 and up in this child; neither
+            // closes one, so no descriptor is invalidated. A failure of either is not an error of the spawn: a descriptor without the flag
+            // stays open in the program, and that is the only effect.
+            if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) != 0 {
+                // No close_range (a kernel before 5.11, or one that refuses the flag): mark each descriptor below `end`. EBADF, a number
+                // that is not open, is expected and ignored.
+                for fd in 3..end {
+                    libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                }
+            }
             if let Some(inherit) = &inherit {
                 let fd = &inherit.fd;
                 let number = inherit.number;
