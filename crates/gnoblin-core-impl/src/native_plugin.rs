@@ -286,8 +286,9 @@ impl Arrival {
                     self.handle.unwatch(&above);
                 }
             }
-            // Looked at after the watch is armed, so a directory made in between is not missed.
-            if nearest(&dir) == Some(ancestor.as_path()) {
+            // Looked at after the watch is armed, so a directory made in between is not missed. A `dir` made before the watch was
+            // armed is not reported by it, so once `dir` exists the path is followed again.
+            if !dir.is_dir() && nearest(&dir) == Some(ancestor.as_path()) {
                 return;
             }
         }
