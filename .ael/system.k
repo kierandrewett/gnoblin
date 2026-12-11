@@ -98,7 +98,7 @@ ael.Component("capture_policy") {
         ael.Use(ref.component("session_lock")) { purpose = "Asks the lock's embargo answer at every frame." }
         ael.Use(ref.component("types")) { purpose = "Describes capture formats and sources with shared sizes and ids." }
     ]
-    preserves = [ref.invariant("capture_embargo_is_asked_every_frame")]
+    preserves = [ref.invariant("capture_embargo_is_asked_every_frame"), ref.invariant("secure_layers_never_captured")]
 }
 
 ael.Component("authority") {
@@ -229,7 +229,8 @@ ael.Component("core_sdk") {
         ael.Forbid(ref.component("provider_wire")) { per = [ref.constraint("sdk_isolation")] }
         ael.Forbid(ref.component("tree_client")) { per = [ref.constraint("sdk_isolation")] }
     ]
-    preserves = [ref.invariant("one_core_per_process")]
+    preserves = [ref.invariant("one_core_per_process"), ref.invariant("bridge_frames_are_bounded")]
+    consumes = [ref.interface("program_bridge")]
 }
 
 ael.Component("core_impl") {
@@ -255,7 +256,8 @@ ael.Component("core_impl") {
         ael.Use(ref.component("testkits")) { purpose = "The test-driver feature (never shipped; dist-check rejects its export) drives plugins against the fake compositor." }
         ael.Use(ref.component("tree_client")) { purpose = "Mirrors the tree for in-process plugins and applies their transactions." }
     ]
-    preserves = [ref.invariant("no_rust_type_crosses_the_abi")]
+    preserves = [ref.invariant("no_rust_type_crosses_the_abi"), ref.invariant("bridge_frames_are_bounded"), ref.invariant("a_program_fails_alone"), ref.invariant("programs_get_no_compositor_thread_hooks")]
+    implements = [ref.interface("program_bridge")]
 }
 
 ael.Component("plugin_host") {
@@ -829,7 +831,7 @@ ael.Component("wayland_engine") {
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call"), ref.invariant("globals_are_decided_per_client"), ref.invariant("client_buffers_are_bounded"), ref.invariant("clients_hold_only_their_share")]
+    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call"), ref.invariant("globals_are_decided_per_client"), ref.invariant("client_buffers_are_bounded"), ref.invariant("clients_hold_only_their_share"), ref.invariant("secure_layers_never_captured")]
 }
 
 ael.Component("xwayland") {
@@ -1297,6 +1299,7 @@ ael.Component("compat_core") {
         ael.Forbid(ref.component("compat_x11_adapter")) { per = [ref.constraint("compat_isolation")] }
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("compat_isolation")] }
     ]
+    preserves = [ref.invariant("compat_refusals_come_first"), ref.invariant("compat_portal_mode_only_reads"), ref.invariant("compat_off_mode_refuses_all")]
 }
 
 ael.Component("compat_host") {
