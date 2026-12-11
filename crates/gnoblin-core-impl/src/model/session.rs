@@ -25,7 +25,7 @@ use super::glue::{self, PerGeneration};
 use super::listener::{self, Registered};
 use super::operation;
 use crate::catalog;
-use crate::events::{PluginEvent, SignalDelivery};
+use crate::events::{OwnerNotice, PluginEvent, SignalDelivery};
 use crate::session as host_session;
 use crate::stage;
 use crate::values::OwnedValue;
@@ -414,16 +414,33 @@ fn hook(cx: &Cx<'_>) -> Res<()> {
     glue::hear(
         ctx,
         "session signals",
-        move |event| matches!(event, PluginEvent::Signal(delivery) if classes.contains(&Some(delivery.class))),
-        move |event| {
-            if let PluginEvent::Signal(delivery) = event {
+        move |event| match event {
+            PluginEvent::Signal(delivery) => classes.contains(&Some(delivery.class)),
+            PluginEvent::Owner(OwnerNotice::Lost(_)) => true,
+            _ => false,
+        },
+        move |event| match event {
+            PluginEvent::Signal(delivery) => {
                 let delivery = delivery.clone();
                 let _ = crate::object::run_in(ctx, service, |cx| tell(cx, &delivery));
             }
+            PluginEvent::Owner(OwnerNotice::Lost(_)) => {
+                let _ = crate::object::run_in(ctx, service, |cx| connection_lost(cx));
+            }
+            _ => {}
         },
     )?;
     let _ = host_session::with(|session| session.verbs().map(|_| ()));
     Ok(())
+}
+
+/// The owner connection ended: the compositor dropped every delay it carried, so none is alive, and none is released again.
+fn connection_lost(cx: &Cx<'_>) {
+    let delays = SESSION.with(|session| session.with(cx.ctx(), |table| std::mem::take(&mut table.delays)));
+    for (delay, _) in delays {
+        let _ = cx.with_state::<SleepDelay, _>(delay, |state| state.alive = false);
+        cx.later_on(delay, move |cx| cx.unhold(delay));
+    }
 }
 
 /// Adds or removes a listener of the session or of the runtime.

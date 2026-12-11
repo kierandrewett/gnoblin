@@ -692,6 +692,29 @@ fn ending_the_generation_releases_every_sleep_delay() {
 }
 
 #[test]
+fn a_lost_connection_ends_every_sleep_delay() {
+    let rig = Rig::new();
+    let session = rig.service("session");
+    let delay = rig.object(rig.call(session, "delay_sleep", &[Val::Text("lock".to_owned())]));
+    // The compositor recorded the delay long before the connection ends: its call is answered, so only the loss can end it.
+    let token = rig.owner.calls("delay_sleep").last().expect("a call").token;
+    verbs::answered(token, Ok(None));
+    rig.settle();
+    assert!(rig.flag(delay, "alive"));
+    verbs::owner_lost("the compositor went away");
+    rig.settle();
+    assert!(
+        !rig.flag(delay, "alive"),
+        "the compositor dropped the delay with the connection"
+    );
+    rig.call(delay, "release", &[]);
+    assert!(
+        holders(&rig, "undelay_sleep").is_empty(),
+        "a delay the connection took with it is not released again"
+    );
+}
+
+#[test]
 fn version_is_the_build_identity_with_unknown_for_what_the_build_lacks() {
     let rig = Rig::new();
     let gnoblin = rig.service("gnoblin");
