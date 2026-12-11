@@ -71,6 +71,12 @@ const PLUGINS: [&str; 2] = ["pointer-drags", "window-state"];
 /// The block name of the harness's plugin in `config.kdl`, and its file as Cargo builds it.
 const HARNESS_PLUGIN: (&str, &str) = ("wlcs-harness", "libwlcs_harness.so");
 
+/// The headless backend's one output, and the mode the session gives it. wlcs places some windows so that their popups fall
+/// below 768 pixels and probes them with the pointer; real input stays on the outputs, so the output is tall enough to hold
+/// them.
+const OUTPUT: &str = "HEADLESS-1";
+const OUTPUT_MODE: &str = "1280x1024";
+
 /// The Wayland socket the compositor makes in `$XDG_RUNTIME_DIR` (`gnoblin_wayland::DEFAULT_SOCKET_NAME`).
 const WAYLAND_SOCKET: &str = "gnoblin-wayland.sock";
 
@@ -346,6 +352,7 @@ fn config(blocks: &[(&str, PathBuf)]) -> String {
          appearance {\n    reduced-motion true\n}\n\
          window-management {\n    check-alive-timeout 0\n}\n",
     );
+    let _ = writeln!(text, "output \"{OUTPUT}\" {{\n    mode \"{OUTPUT_MODE}\"\n}}");
     for name in gnoblin_kdl::BUNDLED {
         if !blocks.iter().any(|(block, _)| block == name) {
             let _ = writeln!(text, "{name} false");

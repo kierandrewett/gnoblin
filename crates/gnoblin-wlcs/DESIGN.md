@@ -8,13 +8,14 @@ tests the window management a session ships with, and nothing in the compositor 
 
 The harness writes the session's `config.kdl` into a private home (runtime directory, configuration, state, `$HOME`):
 
-| Block or setting                     | Why                                                                       |
-| ------------------------------------ | ------------------------------------------------------------------------- |
-| `pointer-drags`, `window-state`      | Place, focus and drag windows, and answer move and resize requests        |
-| `wlcs-harness` (`plugin/`)           | Places a window where a test asks; tells the harness the plugins answered |
-| every other bundled plugin `false`   | The suite tests protocols, not the rest of the desktop                    |
-| `appearance { reduced-motion true }` | A window is where it is drawn from its first frame                        |
-| `check-alive-timeout 0`              | The suite's clients answer pings only when a test dispatches them         |
+| Block or setting                           | Why                                                                                       |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `pointer-drags`, `window-state`            | Place, focus and drag windows, and answer move and resize requests                        |
+| `wlcs-harness` (`plugin/`)                 | Places a window where a test asks; tells the harness the plugins answered                 |
+| every other bundled plugin `false`         | The suite tests protocols, not the rest of the desktop                                    |
+| `appearance { reduced-motion true }`       | A window is where it is drawn from its first frame                                        |
+| `check-alive-timeout 0`                    | The suite's clients answer pings only when a test dispatches them                         |
+| `output "HEADLESS-1" { mode "1280x1024" }` | wlcs probes popups below 768 pixels with the pointer, and real input stays on the outputs |
 
 `scripts/wlcs.sh` builds what the session runs (`cargo xtask stage`, then `gnoblin-bin` and `gnoblin-wlcs-plugin`) and
 names the directory in `GNOBLIN_WLCS_BUILD_DIR`. The test plugin serves `wlcs_harness_v1` (`protocol/wlcs-harness.xml`);
