@@ -14,6 +14,7 @@ ael.Component("foundation") {
     title = "Foundation"
     statement = "Shared primitives, contracts and pure policy that every role may link; no mechanism, Smithay, Wayland, GPU or D-Bus."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("foundation_purity")] }
         ael.Forbid(ref.component("std_library")) { per = [ref.constraint("std_below_core")] }
         ael.Forbid(ref.component("services_library")) { per = [ref.constraint("services_beside_std")] }
@@ -105,6 +106,9 @@ ael.Component("kdl_reader") {
     uses = [
         ael.Use(ref.component("input_policy")) { purpose = "Parses key chords with the input policy's chord grammar." }
     ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("plugin_helpers") {
@@ -114,6 +118,9 @@ ael.Component("plugin_helpers") {
     uses = [
         ael.Use(ref.component("sdk_facade")) { purpose = "Reads config nodes and client facts through the gnoblin SDK." }
     ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("log") {
@@ -121,6 +128,7 @@ ael.Component("log") {
     title = "Logging facade"
     statement = "gnoblin-log: the macros every crate logs through and the sinks only a binary may enable."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("foundation")) { per = [ref.constraint("log_isolation")] }
         ael.Forbid(ref.component("secret")) { per = [ref.constraint("log_isolation")] }
         ael.Forbid(ref.component("kdl_reader")) { per = [ref.constraint("log_isolation")] }
@@ -140,6 +148,9 @@ ael.Component("secret") {
     title = "Secret values"
     statement = "gnoblin-secret: the type that keeps secrets in wiped buffers and out of logs, errors and traces."
     preserves = [ref.invariant("secrets_never_logged")]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -150,6 +161,7 @@ ael.Component("core_library") {
     title = "Core library"
     statement = "libgnoblin-core.so.1 and the part of the plugin SDK that belongs to it: the C ABI, the safe wrappers, the plugin host and the ABI implementation."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("std_library")) { per = [ref.constraint("std_below_core")] }
         ael.Forbid(ref.component("services_library")) { per = [ref.constraint("services_beside_std")] }
     ]
@@ -272,6 +284,7 @@ ael.Component("std_library") {
     title = "Std library"
     statement = "libgnoblin-std.so.1 and its SDK: the desktop object model (windows, outputs, workspaces, layouts, bindings, animation, style) above the core."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("services_library")) { per = [ref.constraint("services_beside_std")] }
     ]
 }
@@ -390,6 +403,7 @@ ael.Component("services_library") {
     title = "Services library"
     statement = "libgnoblin-services.so.1 and its SDK: battery, audio, privacy indicator, media players and notifications, beside std on the core alone."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("std_library")) { per = [ref.constraint("services_beside_std")] }
     ]
 }
@@ -464,6 +478,7 @@ ael.Component("sdk_facade") {
         ael.Use(ref.component("std_sdk")) { purpose = "Re-exports the std SDK as gnoblin::std." }
     ]
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("foundation")) { per = [ref.constraint("sdk_isolation")] }
         ael.Forbid(ref.component("log")) { per = [ref.constraint("sdk_isolation")] }
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("sdk_isolation")] }
@@ -488,6 +503,7 @@ ael.Component("sdkgen") {
         ael.Use(ref.component("std_abi")) { purpose = "Reads the std ABI's declarations." }
     ]
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("types")) { per = [ref.constraint("sdkgen_isolation")] }
         ael.Forbid(ref.component("config")) { per = [ref.constraint("sdkgen_isolation")] }
         ael.Forbid(ref.component("ipc")) { per = [ref.constraint("sdkgen_isolation")] }
@@ -516,6 +532,7 @@ ael.Component("language_bindings") {
         ael.Use(ref.component("sdkgen")) { purpose = "Renders the pyo3 and N-API classes in build.rs." }
     ]
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("core_impl")) { per = [ref.constraint("impl_sealed")] }
         ael.Forbid(ref.component("std_impl")) { per = [ref.constraint("impl_sealed")] }
         ael.Forbid(ref.component("services_impl")) { per = [ref.constraint("impl_sealed")] }
@@ -530,6 +547,7 @@ ael.Component("compositor") {
     title = "Compositor"
     statement = "The composition root, the mechanism layer and the Wayland protocol tier, all linked into libgnoblin-core.so.1."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("std_library")) { per = [ref.constraint("std_below_core")] }
         ael.Forbid(ref.component("services_library")) { per = [ref.constraint("services_beside_std")] }
         ael.Forbid(ref.component("core_impl")) { per = [ref.constraint("impl_sealed")] }
@@ -852,6 +870,9 @@ ael.Component("protocol_testkit") {
         ael.Use(ref.component("types")) { purpose = "Passes shared primitives." }
         ael.Use(ref.component("wayland_engine")) { purpose = "Runs the real Wayland engine for each test session." }
     ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -872,6 +893,7 @@ ael.Component("launcher") {
         ael.Use(ref.component("services_role")) { purpose = "Runs the services role." }
     ]
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("binary_roots")] }
         ael.Forbid(ref.component("core_impl")) { per = [ref.constraint("binary_roots")] }
         ael.Forbid(ref.component("plugin_host")) { per = [ref.constraint("binary_roots")] }
@@ -894,6 +916,9 @@ ael.Component("guardian") {
         ael.Use(ref.component("log")) { purpose = "Logs supervision events." }
         ael.Use(ref.component("types")) { purpose = "Passes shared primitives." }
     ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("polkit_auth") {
@@ -905,18 +930,25 @@ ael.Component("polkit_auth") {
         ael.Use(ref.component("secret")) { purpose = "Holds the typed password as SecretText." }
     ]
     preserves = [ref.invariant("secrets_never_logged")]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("lock_auth") {
     runtime = "in_process_rust_crate"
     title = "Lock authentication"
     statement = "gnoblin-lock-auth: the PAM check that unlocks a locked session."
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("desktop_services") {
     title = "Services role"
     statement = "The services role process: D-Bus agents (polkit, keyring, location, privacy, ScreenSaver, idle, notifications) that are IPC clients of the compositor."
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("client_side_isolation")] }
         ael.Forbid(ref.component("std_library")) { per = [ref.constraint("std_below_core")] }
         ael.Forbid(ref.component("services_library")) { per = [ref.constraint("services_beside_std")] }
@@ -943,6 +975,7 @@ ael.Component("services_role") {
         ael.Use(ref.component("service_core")) { purpose = "Registers agents in the slot registry." }
         ael.Use(ref.component("types")) { purpose = "Passes shared primitives." }
     ]
+    preserves = [ref.invariant("settings_come_from_the_accepted_document"), ref.invariant("keyring_off_takes_nothing")]
 }
 
 ael.Component("service_core") {
@@ -978,6 +1011,7 @@ ael.Component("notification_agent") {
         ael.Forbid(ref.component("privacy_agent")) { per = [ref.constraint("agent_isolation")] }
         ael.Forbid(ref.component("keyring")) { per = [ref.constraint("agent_isolation")] }
     ]
+    preserves = [ref.invariant("settings_come_from_the_accepted_document"), ref.invariant("notifications_name_waits_for_a_plugin"), ref.invariant("notifications_on_respects_another_owner"), ref.invariant("notifications_off_serves_nothing"), ref.invariant("notifications_survive_a_reload")]
 }
 
 ael.Component("privacy_agent") {
@@ -1107,6 +1141,9 @@ ael.Component("keyring_pam") {
 ael.Component("portal") {
     title = "Portal"
     statement = "The xdg-desktop-portal backend, the dialog models and the seam to whatever draws the dialogs."
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("portal_backend") {
@@ -1154,6 +1191,9 @@ ael.Component("dialog_models") {
 ael.Component("compat") {
     title = "Compatibility adapters"
     statement = "Adapters for GTK, Qt, X11 and the D-Bus interfaces applications expect, wired into a process by one host."
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("compat_core") {
@@ -1282,6 +1322,7 @@ ael.Component("ctl") {
         ael.Use(ref.component("schema")) { purpose = "Generates verb and object tables from the schema in build.rs." }
     ]
     forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("core_impl")) { per = [ref.constraint("impl_sealed")] }
         ael.Forbid(ref.component("std_impl")) { per = [ref.constraint("impl_sealed")] }
         ael.Forbid(ref.component("services_impl")) { per = [ref.constraint("impl_sealed")] }
@@ -1293,6 +1334,7 @@ ael.Component("devkit") {
     title = "Developer viewer"
     statement = "gnoblin-devkit: a separate Cargo workspace that starts a headless session and shows each of its outputs in a window."
     uses = [
+        ael.Use(ref.component("ui_libraries")) { purpose = "Shows each output of the headless session in an eframe and egui window." }
         ael.Use(ref.component("config")) { purpose = "Counts configuration problems the way gnoblinctl config validate does." }
         ael.Use(ref.component("desktop_policy")) { purpose = "Reads the plugin lookup's config variable and the object model." }
         ael.Use(ref.component("ipc")) { purpose = "Talks to the headless session over the IPC client." }
@@ -1329,6 +1371,9 @@ ael.Component("testkits") {
         ael.Use(ref.component("tree_client")) { purpose = "Serves the tree link the fake compositor answers." }
         ael.Use(ref.component("types")) { purpose = "Passes shared primitives." }
     ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 ael.Component("wlcs_harness") {
@@ -1341,6 +1386,9 @@ ael.Component("wlcs_harness") {
         ael.Use(ref.component("types")) { purpose = "Passes shared primitives." }
         ael.Use(ref.component("wayland_engine")) { purpose = "Runs the real Wayland server for each conformance test." }
     ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
+    ]
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1352,6 +1400,7 @@ ael.Component("bundled_plugins") {
     title = "Bundled plugins"
     statement = "plugins/<name>: the default desktop, one plugin crate each, built on the gnoblin SDK plus a few pure crates such as gnoblin-input."
     uses = [
+        ael.Use(ref.component("ui_libraries")) { purpose = "system-dialogs draws the portal, keyring and polkit dialogs with iced into buffers it hands the compositor." }
         ael.Use(ref.component("dialog_models")) { purpose = "system-dialogs draws the portal, keyring and polkit dialog models it receives." }
         ael.Use(ref.component("input_policy")) { purpose = "touchpad-gestures runs the gesture router of the input policy." }
         ael.Use(ref.component("plugin_helpers")) { purpose = "blur and window-rules read match nodes from their config blocks." }
@@ -1378,6 +1427,9 @@ ael.Component("xtask") {
         ael.Use(ref.component("sdkgen")) { purpose = "Renders headers, bindings and reference data." }
         ael.Use(ref.component("services_abi")) { purpose = "Checks the services ABI against its abi.lock." }
         ael.Use(ref.component("std_abi")) { purpose = "Checks the std ABI against its abi.lock." }
+    ]
+    forbids = [
+        ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
     ]
 }
 
