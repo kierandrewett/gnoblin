@@ -40,9 +40,9 @@ ael.Invariant("service_reads_never_wait") {
 ael.Invariant("sizes_are_whole_pixels") {
     category = "consistency"
     title = "Sizes are whole pixels"
-    statement = "The tree client rounds every width or height write to the nearest whole pixel and a negative one to 0, std rounds each edge of a layout rectangle, and the validator refuses a fraction."
-    description = "A plugin works in doubles, so no setter rounds for itself; rounding each edge keeps two windows that meet meeting. Positions and non-finite numbers go as written."
-    scope = [ref.component("tree_client"), ref.component("std_impl"), ref.component("scene")]
+    statement = "The tree client rounds every width or height write to the nearest whole pixel and a negative one to 0, and std rounds each edge of a layout rectangle."
+    description = "A plugin works in doubles, so no setter rounds for itself; rounding each edge keeps two windows that meet meeting. Positions and non-finite numbers go as written. The validator also refuses a fractional or negative size with bad-value (whole_size in crates/gnoblin-render/src/transaction.rs), but no test drives that refusal."
+    scope = [ref.component("tree_client"), ref.component("std_impl")]
 }
 
 impl.Bind(ref.invariant("snapshot_then_diffs")) {

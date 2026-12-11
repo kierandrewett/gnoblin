@@ -635,7 +635,7 @@ ael.Component("scene") {
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
     ]
     implements = [ref.interface("tree_transaction")]
-    preserves = [ref.invariant("secrets_never_logged"), ref.invariant("sizes_are_whole_pixels")]
+    preserves = [ref.invariant("secrets_never_logged")]
 }
 
 ael.Component("render_frame") {
@@ -658,19 +658,13 @@ ael.Component("render_frame") {
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
     ]
+    preserves = [ref.invariant("renderers_draw_the_shared_goldens")]
 }
 
 ael.Component("renderers") {
     parent = ref.component("compositor")
-    runtime = "in_process_rust_crate"
     title = "Renderers"
-    statement = "The GLES, Vulkan (ash) and Pixman software renderers, each drawing one frame description and chosen at run time."
-    uses = [
-        ael.Use(ref.component("log")) { purpose = "Logs renderer setup and GPU resets." }
-        ael.Use(ref.component("render_frame")) { purpose = "Draws the renderer-neutral frame." }
-        ael.Use(ref.component("scene")) { purpose = "Applies scene effects when drawing." }
-        ael.Use(ref.component("types")) { purpose = "Names shared geometry and scales." }
-    ]
+    statement = "The GLES, Vulkan and software renderers: each draws the same renderer-neutral frame, and the backend chooses one at run time."
     forbids = [
         ael.Forbid(ref.component("input_eis")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
@@ -678,6 +672,60 @@ ael.Component("renderers") {
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
+    ]
+}
+
+ael.Component("renderer_gles") {
+    parent = ref.component("renderers")
+    runtime = "in_process_rust_crate"
+    title = "GLES renderer"
+    statement = "gnoblin-render-gles: draws a frame on Smithay's GLES renderer with glow and returns an Image; also the DRM backend's GLES scan-out path."
+    preserves = [ref.invariant("renderers_draw_the_shared_goldens"), ref.invariant("undrawn_effects_are_reported")]
+    uses = [
+        ael.Use(ref.component("log")) { purpose = "Logs GLES context setup and GPU resets." }
+        ael.Use(ref.component("render_frame")) { purpose = "Draws the renderer-neutral frame and its shared shaders." }
+        ael.Use(ref.component("scene")) { purpose = "Applies the scene's effects when drawing." }
+        ael.Use(ref.component("types")) { purpose = "Names shared geometry and scales." }
+        ael.Use(ref.component("renderer_software")) { purpose = "Test only: the parity tests (cfg(test) modules, a dev-dependency) compare GLES readbacks with the software renderer's." }
+    ]
+    forbids = [
+        ael.Forbid(ref.component("renderer_vulkan")) { per = [ref.constraint("engine_isolation")] }
+    ]
+}
+
+ael.Component("renderer_vulkan") {
+    parent = ref.component("renderers")
+    runtime = "in_process_rust_crate"
+    title = "Vulkan renderer"
+    statement = "gnoblin-render-vulkan: draws a frame through ash into an offscreen image and reads it back as an Image."
+    preserves = [ref.invariant("renderers_draw_the_shared_goldens"), ref.invariant("undrawn_effects_are_reported")]
+    uses = [
+        ael.Use(ref.component("log")) { purpose = "Logs Vulkan device setup." }
+        ael.Use(ref.component("render_frame")) { purpose = "Draws the renderer-neutral frame and its shared shaders." }
+        ael.Use(ref.component("scene")) { purpose = "Applies the scene's effects, blur included, when drawing." }
+        ael.Use(ref.component("types")) { purpose = "Names shared geometry and scales." }
+        ael.Use(ref.component("renderer_software")) { purpose = "Test only: the parity tests (a cfg(test) module, a dev-dependency) compare Vulkan readbacks with the software renderer's." }
+    ]
+    forbids = [
+        ael.Forbid(ref.component("renderer_gles")) { per = [ref.constraint("engine_isolation")] }
+    ]
+}
+
+ael.Component("renderer_software") {
+    parent = ref.component("renderers")
+    runtime = "in_process_rust_crate"
+    title = "Software renderer"
+    statement = "gnoblin-render-software: draws a frame with Smithay's Pixman renderer into an offscreen buffer; the reference the GPU renderers' parity tests compare with."
+    preserves = [ref.invariant("renderers_draw_the_shared_goldens"), ref.invariant("undrawn_effects_are_reported")]
+    uses = [
+        ael.Use(ref.component("log")) { purpose = "Logs renderer setup." }
+        ael.Use(ref.component("render_frame")) { purpose = "Draws the renderer-neutral frame and composes its layers." }
+        ael.Use(ref.component("scene")) { purpose = "Applies the scene's effects when rasterising." }
+        ael.Use(ref.component("types")) { purpose = "Names shared geometry and scales." }
+    ]
+    forbids = [
+        ael.Forbid(ref.component("renderer_gles")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("renderer_vulkan")) { per = [ref.constraint("engine_isolation")] }
     ]
 }
 
@@ -692,7 +740,9 @@ ael.Component("backend") {
         ael.Use(ref.component("ipc")) { purpose = "Frames the devkit link messages with gnoblin-proto." }
         ael.Use(ref.component("log")) { purpose = "Logs backend events." }
         ael.Use(ref.component("render_frame")) { purpose = "Builds each output's renderer-neutral frame." }
-        ael.Use(ref.component("renderers")) { purpose = "Constructs the GLES, Vulkan or software renderer a backend draws with." }
+        ael.Use(ref.component("renderer_gles")) { purpose = "gnoblin-backend-drm draws and scans out through the GLES renderer." }
+        ael.Use(ref.component("renderer_software")) { purpose = "An offscreen output may draw with the software renderer (render/renderer.rs)." }
+        ael.Use(ref.component("renderer_vulkan")) { purpose = "gnoblin-backend-drm draws and scans out through the Vulkan renderer." }
         ael.Use(ref.component("scene")) { purpose = "Composes each frame from the scene graph's paint order and damage." }
         ael.Use(ref.component("testkits")) { purpose = "Test only: the DRM conformance module (cfg(test), a dev-dependency) measures its column of the backend status table." }
         ael.Use(ref.component("types")) { purpose = "Passes outputs, devices, rectangles and scales." }
@@ -705,7 +755,7 @@ ael.Component("backend") {
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("frame_values_never_reach_the_tree")]
+    preserves = [ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("undrawn_effects_are_reported")]
 }
 
 ael.Component("input_policy") {
@@ -1590,8 +1640,14 @@ impl.Bind(ref.component("scene")) {
 impl.Bind(ref.component("render_frame")) {
     owns = [impl.glob("crates/gnoblin-render-frame/**")]
 }
-impl.Bind(ref.component("renderers")) {
-    owns = [impl.glob("crates/gnoblin-render-gles/**"), impl.glob("crates/gnoblin-render-vulkan/**"), impl.glob("crates/gnoblin-render-software/**")]
+impl.Bind(ref.component("renderer_gles")) {
+    owns = [impl.glob("crates/gnoblin-render-gles/**")]
+}
+impl.Bind(ref.component("renderer_vulkan")) {
+    owns = [impl.glob("crates/gnoblin-render-vulkan/**")]
+}
+impl.Bind(ref.component("renderer_software")) {
+    owns = [impl.glob("crates/gnoblin-render-software/**")]
 }
 impl.Bind(ref.component("backend")) {
     owns = [impl.glob("crates/gnoblin-backend/**"), impl.glob("crates/gnoblin-backend-drm/**")]
