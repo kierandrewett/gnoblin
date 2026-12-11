@@ -45,6 +45,7 @@ mod native_workspaces;
 mod no_workspaces;
 mod output_profiles;
 mod plugin_hooks;
+mod popups;
 mod program_languages;
 mod program_plugins;
 mod request_drags;
@@ -64,6 +65,7 @@ mod visual_bell;
 mod window_fades;
 mod window_frames;
 mod window_open;
+mod window_remap;
 mod window_rules;
 mod xdnd;
 

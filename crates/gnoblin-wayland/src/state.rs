@@ -251,6 +251,8 @@ pub(crate) struct WindowEntry {
     /// Whether the ask came through an `xdg-decoration` object, whose answer is part of the toplevel's configure. A
     /// KDE object's answer is its own `mode` event and changes nothing in the toplevel's state.
     pub(crate) xdg_decoration: bool,
+    /// The rectangle the window was drawn at when [`State::follow_popup_parents`] last looked, `None` before it first did.
+    pub(crate) popup_parent: Option<Rect>,
 }
 
 impl WindowEntry {
@@ -269,6 +271,7 @@ impl WindowEntry {
             tag: None,
             decoration_asked: None,
             xdg_decoration: false,
+            popup_parent: None,
         }
     }
 }
@@ -1991,6 +1994,21 @@ impl State {
         }
     }
 
+    /// A window its client unmapped cannot keep the keyboard: nobody sees what is typed into it. While its node fades out the
+    /// window stays the focused one, so it takes the keyboard back if it maps again before the node goes and nothing took the
+    /// focus meanwhile ([`State::toplevel_committed`]). A window whose node went is gone to the plugins, as a closed one is: the
+    /// focus is cleared, and which window has it next is the plugin's choice, or the window manager's.
+    fn window_unmapped(&mut self, window: WindowId) {
+        let holds_keyboard = self.keyboard_focus_window() == Some(window);
+        if self.composer.window_node(window).is_some() {
+            if holds_keyboard {
+                self.set_keyboard_focus(None);
+            }
+        } else if holds_keyboard || self.focus == Some(window) {
+            self.move_focus(None);
+        }
+    }
+
     /// Runs a decision of the record with the paint order and the focus it starts from, which the scene and the
     /// keyboard own.
     pub(crate) fn with_seat<R>(&mut self, decide: impl FnOnce(&mut dyn WindowManager, Standing<'_>) -> R) -> R {
@@ -2599,6 +2617,7 @@ impl State {
                 decoration_asked: None,
                 xdg_decoration: false,
                 tag: None,
+                popup_parent: None,
             },
         );
         // The window is placed now and takes focus when it first maps; the activation is decided from
@@ -2752,11 +2771,17 @@ impl State {
             surface.send_configure();
             log::debug!(area = "window", %window, "the initial configure was sent");
         }
+        let unmapped = matches!(mapping_changed, Some((_, false)));
         if let Some((toplevel, mapped)) = mapping_changed {
             self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
             log::debug!(area = "window", %window, "the first buffer was committed");
+            // A window that maps again on the node it kept while it faded out takes back the keyboard it left at the unmap,
+            // unless the focus moved meanwhile. One whose node went is a new window to the plugins, whose focus policy answers it.
+            if self.composer.window_node(window).is_some() {
+                self.focus_window_with_new_surface(window);
+            }
             // Whether a new window takes the focus is the window-manager provider's answer, asked with the default policy
             // (`prevent`: it takes the focus when nothing has it or it is a dialog of the focused window). With no plugin
             // the provider is `NullWm`, which focuses nothing. A plugin that holds the tree decides in its own
@@ -2774,6 +2799,9 @@ impl State {
         // Before the content, so a window's node is created already where its geometry puts it.
         self.follow_window_geometry(window, surface);
         self.sync_content(window, surface);
+        if unmapped {
+            self.window_unmapped(window);
+        }
         self.publish();
         // The commit may have moved a subsurface, resized the surface or mapped it under a pointer that has not moved.
         self.refresh_pointer_focus();
@@ -4046,7 +4074,7 @@ impl State {
                     .composer
                     .landing_at(PointF::new(position.x, position.y), Band::Normal)
                 {
-                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Node(node, local)) => return self.uncovered_node(position, node, local),
                     Some(Landing::Window(..) | Landing::Nowhere) => return None,
                     None => self.below_windows_uncovered(position)?,
                 }
@@ -4056,6 +4084,17 @@ impl State {
             Over::Node(Landing::Node(node, local)) => Some((node, local)),
             Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
         }
+    }
+
+    /// The plugin's node of the `normal` band a ray landed on at a position, with the point in its local space, unless a window's
+    /// popup drawn above it is there: then the pointer is over the popup's client, and no node of the plugin's.
+    fn uncovered_node(
+        &self,
+        position: SmithayPoint<f64, Logical>,
+        node: NodeId,
+        local: PointF,
+    ) -> Option<(NodeId, PointF)> {
+        self.popup_over_node(position, node).is_none().then_some((node, local))
     }
 
     /// What the pointer finds under the windows at a position where nothing of the `normal` band is: nothing, when a
@@ -4383,7 +4422,7 @@ impl State {
                     .composer
                     .landing_at(PointF::new(position.x, position.y), Band::Normal)
                 {
-                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Node(node, local)) => return self.uncovered_node(position, node, local),
                     Some(Landing::Nowhere) => return None,
                     Some(Landing::Window(..)) => {
                         let (window, local) = self.window_pick(position)?;
@@ -4434,12 +4473,10 @@ impl State {
             Some(HookedPick::Node(..) | HookedPick::Nothing) => return None,
             None => {
                 if self.composer.holder_attached()
-                    && self
-                        .composer
-                        .plugin_node_at(PointF::new(position.x, position.y))
-                        .is_some()
+                    && let Some((node, _)) = self.composer.plugin_node_at(PointF::new(position.x, position.y))
                 {
-                    return None;
+                    // A popup drawn above the node covers it.
+                    return self.popup_over_node(position, node);
                 }
                 self.window_pick(position)
             }
@@ -4984,6 +5021,8 @@ impl Host for State {
         if placed || self.observed_workspaces() != self.published_workspaces {
             self.publish();
         }
+        // A window those transactions or the placement moved or resized has its reactive popups placed again.
+        self.follow_popup_parents();
         // Placement may have moved, made or removed what is under a pointer that has not moved (a window the plugin
         // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter.
         self.refresh_pointer_focus();

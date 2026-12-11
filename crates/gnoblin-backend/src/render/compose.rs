@@ -551,6 +551,31 @@ struct WindowNode {
     placing: Option<placement::Placing>,
 }
 
+impl WindowNode {
+    /// Forgets the window's node, which has gone (the client unmapped the window, or it was hidden): what was made under it and
+    /// what was published to it. A node made for the window later starts at the schema's defaults, so everything the window
+    /// holds (its size above all, which a plugin sizes a new window from) is published to that node again.
+    fn forget_node(&mut self) {
+        self.node = None;
+        self.applied_extents = (None, None);
+        self.toplevel = None;
+        self.placing = None;
+        // The nodes under the window's node went with it; the tree is kept to be made again.
+        self.tree.nodes.clear();
+        self.tree.keys.clear();
+        self.published_geometry = None;
+        self.published_state = None;
+        self.published_unresponsive = false;
+        self.published_parent = None;
+        self.published_from_launcher = false;
+        self.published_kind = "normal";
+        self.published_x11 = false;
+        self.published_decoration = (DecorationWanted::Unset, WindowDecoration::Client);
+        self.published_appmenu = (String::new(), String::new());
+        self.published_blur_region = Vec::new();
+    }
+}
+
 /// What an output is, beyond its rectangle: the values the compositor publishes on the output's screen node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenInfo {
@@ -751,10 +776,12 @@ impl Composer {
     fn build(schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
-        // The plugin's root takes the allocator's first id, so it is the same for the session.
+        // The plugin's root takes the allocator's first id, so it is the same for the session. It has no size until the
+        // plugin writes one, as its tree values say (the schema's 0 by 0): a node takes input over its rectangle, so a
+        // placeholder size would take the pointer over a corner of the output where nothing is drawn.
         let root = node_ids.allocate().expect("a fresh allocator has an id for the root");
         scene
-            .insert(root, NodeSpec::new(Rect::new(0, 0, 100, 100)))
+            .insert(root, NodeSpec::new(Rect::new(0, 0, 0, 0)))
             .expect("the root is a fresh node");
         scene.set_root(Some(root)).expect("the root was just inserted");
         // The root is the generic `node` of the tree schema: the plugin's stock classes resolve it by name.
@@ -1435,13 +1462,14 @@ impl Composer {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
+        // A window with no node yet is published once it has one, at the first call after it is made.
+        let Some(node) = entry.node else {
+            return;
+        };
         if entry.published_state == Some(state) {
             return;
         }
         entry.published_state = Some(state);
-        let Some(node) = entry.node else {
-            return;
-        };
         for (index, (key, value)) in [
             member::window::FOCUSED,
             member::window::FULLSCREEN,
@@ -2703,6 +2731,15 @@ impl Composer {
         }
     }
 
+    /// Whether the surface `key` (its protocol id) of an owner's tree is drawn above the plugin's node `node`: a ray at a point
+    /// where both are would meet the surface first, if it took input. A surface the tree has no node for is drawn nowhere.
+    #[must_use]
+    pub fn surface_above_node(&self, owner: TreeOwner, key: u64, node: NodeId) -> bool {
+        self.tree_ref(owner)
+            .and_then(|tree| tree.nodes.get(&key))
+            .is_some_and(|surface| self.scene.hit_before(surface.node, node))
+    }
+
     /// Where a ray at a point on the output plane lands among the nodes drawn in `band` ([`Scene::drawn_band`]), or
     /// `None` when no node of the band takes input there, so the ray goes on to what the frame draws under the band.
     /// The windows are in the `normal` band, so only there does a window take the ray, and it hides the plugin's nodes
@@ -3857,13 +3894,7 @@ impl Composer {
                 self.drop_node(node);
             }
             if let Some(entry) = self.windows.get_mut(&window) {
-                entry.node = None;
-                entry.applied_extents = (None, None);
-                entry.toplevel = None;
-                entry.placing = None;
-                // The nodes under the window's node went with it; the tree is kept to be made again.
-                entry.tree.nodes.clear();
-                entry.tree.keys.clear();
+                entry.forget_node();
             }
             return;
         };

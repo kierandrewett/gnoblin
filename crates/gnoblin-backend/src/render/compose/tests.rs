@@ -943,6 +943,42 @@ fn unmap_and_remap_without_a_picture_keeps_one_entry() {
     assert_eq!(composer.windows.len(), 1, "one entry");
 }
 
+/// gnoblin #726: a window that maps again has what it holds published to the node it is given then: its size, which a plugin sizes
+/// a new window from, and its decoration, which a plugin frames it by. What the compositor had published was recorded per window and
+/// outlived the node it went to, so the new node read as 0 by 0 with a client's decoration.
+#[test]
+fn a_window_that_maps_again_publishes_what_it_holds_to_its_new_node() {
+    let mut composer = Composer::new();
+    composer.set_output(OutputId::new(0), Rect::new(0, 0, 800, 600));
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_decoration(window, DecorationWanted::Server, WindowDecoration::Server);
+    composer.set_window_content(window, Some(content()));
+    let first = composer.window_node(window).expect("the mapped window's node");
+    composer.unmap_window(window);
+    assert_eq!(
+        composer.window_node(window),
+        None,
+        "the unmapped window's node went at once"
+    );
+    composer.set_window_content(window, Some(content()));
+    let again = composer
+        .window_node(window)
+        .expect("the node of the window that mapped again");
+    assert_ne!(again, first, "the window has a new node");
+    let value = |key: &str| composer.scene.value(again, key).cloned();
+    assert_eq!(value(member::node::WIDTH), Some(TreeValue::Double(40.0)));
+    assert_eq!(value(member::node::HEIGHT), Some(TreeValue::Double(50.0)));
+    assert_eq!(
+        value(member::window::DECORATION),
+        Some(TreeValue::Text("server".to_owned()))
+    );
+    assert_eq!(
+        value(member::window::DECORATION_WANTED),
+        Some(TreeValue::Text("server".to_owned()))
+    );
+}
+
 // An unmap that arrives after a destroy must not turn the destroy into a hide: the window
 // still leaves when its fade ends.
 #[test]
@@ -2749,6 +2785,27 @@ fn a_window_above_a_plugin_node_leaves_no_pick() {
     composer.insert_window(window, Rect::new(0, 0, 100, 100));
     composer.set_window_content(window, Some(content()));
     assert!(composer.plugin_node_at(PointF::new(10.0, 20.0)).is_none());
+}
+
+/// gnoblin #727: the plugin's root takes no input until the plugin gives it a size, as its tree values say it has none. A point
+/// where the plugin drew nothing is no node's, so the pointer reaches what is there (a popup that hangs past its window); a root
+/// the plugin sized is picked like any node of its own.
+#[test]
+fn the_root_takes_the_pointer_only_once_the_plugin_sizes_it() {
+    let (mut composer, _) = screen();
+    composer.with_scene(|scene| scene.set_holder_attached(true));
+    let corner = PointF::new(10.0, 20.0);
+    assert_eq!(
+        composer.plugin_node_at(corner),
+        None,
+        "a root nobody sized took the pointer"
+    );
+    let root = composer.with_scene(|scene| scene.root_ids()[0]);
+    composer
+        .with_scene(|scene| scene.set_bounds(root, Rect::new(0, 0, 800, 600)))
+        .expect("the root takes a size");
+    let (node, _) = composer.plugin_node_at(corner).expect("the sized root is picked");
+    assert_eq!(node, root);
 }
 
 /// A node the compositor created that no batch has published yet is not picked (F29): the
