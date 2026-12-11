@@ -368,6 +368,66 @@ fn a_timer_a_reloads_generation_made_while_staged_fires_on_time_while_the_thread
     );
 }
 
+/// The work a post from another thread does on the plugin thread: starts a 50 ms timer.
+struct TimerPost {
+    ctx: abi::GnoblinCtx,
+    added: Mutex<Option<Instant>>,
+    fired: Ran,
+}
+
+unsafe extern "C" fn start_timer(user: *mut c_void) {
+    // SAFETY: the test passes a pointer to a `TimerPost` that outlives the post and the timer.
+    let post = unsafe { &*user.cast::<TimerPost>() };
+    // SAFETY: `timer_add` is a function of the core's table, called here on the plugin thread; `fired` outlives the registration.
+    let reg = unsafe { (api().timer_add)(post.ctx, 50, 0, on_timer, post.fired.user(), None) };
+    assert_ne!(reg, 0, "{}", last_error());
+    *post.added.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+}
+
+#[test]
+fn a_timer_a_post_from_another_thread_starts_fires_on_time_while_the_thread_sleeps() {
+    let _serial = serial();
+    let rig = rig(true);
+    let post = Arc::new(TimerPost {
+        ctx: rig.generation.ctx,
+        added: Mutex::new(None),
+        fired: Ran::default(),
+    });
+    let sent = Arc::clone(&post);
+    let poster = thread::spawn(move || {
+        // Timers are the plugin thread's: another thread is refused one, so it can only post the work that starts one.
+        // SAFETY: `timer_add` is a function of the core's table; it refuses a caller that is not the plugin thread.
+        let refused = unsafe { (api().timer_add)(sent.ctx, 50, 0, on_timer, sent.fired.user(), None) };
+        assert_eq!(refused, 0, "a timer from another thread is refused");
+        // Well into the plugin thread's sleep.
+        thread::sleep(Duration::from_millis(30));
+        // SAFETY: `post` is a function of the core's table, callable from any thread; the test holds the work past its timer.
+        let rc = unsafe { (api().post)(sent.ctx, start_timer, Arc::as_ptr(&sent).cast_mut().cast(), None) };
+        assert_eq!(rc, abi::E_OK);
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while post.fired.count() == 0 && Instant::now() < deadline {
+        rig.dispatch(1000);
+    }
+    poster.join().expect("the poster");
+    let added = post
+        .added
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .expect("the post ran");
+    let fired = post
+        .fired
+        .times()
+        .first()
+        .expect("the timer fired")
+        .saturating_duration_since(added);
+    eprintln!("a 50 ms timer fired {fired:?} after the post started it");
+    assert!(
+        (Duration::from_millis(50)..Duration::from_millis(65)).contains(&fired),
+        "a 50 ms timer fired {fired:?} after the post started it"
+    );
+}
+
 #[test]
 fn a_program_that_ends_while_the_plugin_thread_sleeps_is_reported_at_once() {
     let _serial = serial();
