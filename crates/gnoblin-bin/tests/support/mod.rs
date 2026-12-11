@@ -970,9 +970,23 @@ impl Mapper {
 
     /// Creates a toplevel and maps it with a buffer of `width` by `height`.
     pub fn map_window_sized(&mut self, app_id: &str, title: &str, width: i32, height: i32) {
+        self.map_toplevel(app_id, title, width, height, None);
+    }
+
+    /// Creates a toplevel that is a dialog of window number `parent` (`xdg_toplevel.set_parent` before its first commit) and maps it
+    /// with a buffer of `width` by `height`.
+    pub fn map_dialog(&mut self, app_id: &str, title: &str, width: i32, height: i32, parent: usize) {
+        self.map_toplevel(app_id, title, width, height, Some(parent));
+    }
+
+    /// [`Mapper::map_window_sized`], with the toplevel a dialog of window number `parent` when there is one.
+    fn map_toplevel(&mut self, app_id: &str, title: &str, width: i32, height: i32, parent: Option<usize>) {
         let surface = self.compositor.create_surface(&self.qh, ());
         let xdg = self.wm_base.get_xdg_surface(&surface, &self.qh, ());
         let toplevel = xdg.get_toplevel(&self.qh, ());
+        if let Some(parent) = parent {
+            toplevel.set_parent(Some(&self.windows[parent].2));
+        }
         toplevel.set_app_id(app_id.to_owned());
         toplevel.set_title(title.to_owned());
         let decoration = self.asks.map(|mode| {
@@ -1053,9 +1067,30 @@ impl Mapper {
     /// a new initial configure, then, once that is acknowledged, a buffer of `width` by `height` with the window geometry
     /// the client's windows set.
     pub fn remap_window(&mut self, window: usize, app_id: &str, title: &str, width: i32, height: i32) {
+        self.remap_toplevel(window, app_id, title, width, height, None);
+    }
+
+    /// [`Mapper::remap_window`] for a dialog of window number `parent`, which names its parent again before it maps.
+    pub fn remap_dialog(&mut self, window: usize, app_id: &str, title: &str, width: i32, height: i32, parent: usize) {
+        self.remap_toplevel(window, app_id, title, width, height, Some(parent));
+    }
+
+    /// The body of [`Mapper::remap_window`] and [`Mapper::remap_dialog`].
+    fn remap_toplevel(
+        &mut self,
+        window: usize,
+        app_id: &str,
+        title: &str,
+        width: i32,
+        height: i32,
+        parent: Option<usize>,
+    ) {
         let (surface, _, toplevel) = &self.windows[window];
         toplevel.set_app_id(app_id.to_owned());
         toplevel.set_title(title.to_owned());
+        if let Some(parent) = parent {
+            toplevel.set_parent(Some(&self.windows[parent].2));
+        }
         surface.commit();
         self.roundtrip();
         let buffer = self.buffer(width, height);

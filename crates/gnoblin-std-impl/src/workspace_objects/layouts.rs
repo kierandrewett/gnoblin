@@ -156,8 +156,9 @@ pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassB
             let client = client_of(cx.ctx(), "client_added", &args[1])?;
             let g = gnoblin_core::private::gnoblin_for(cx.ctx()).map_err(|error| Fail::err(error.to_string()))?;
             // What the library knows of the windows, as its own layout pass hands it: the room each frame takes, and whether the plugin
-            // gave the new client floating bounds (the floating layout leaves those alone).
-            let (insets, floated) = look(cx.ctx(), |st| {
+            // gave the new client floating bounds (the floating layout leaves those alone), and where its toplevel floated when it
+            // unmapped, if it mapped again.
+            let (insets, floated, returning) = look(cx.ctx(), |st| {
                 let insets: HashMap<_, _> = context
                     .children
                     .iter()
@@ -169,7 +170,14 @@ pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassB
                     .into_iter()
                     .filter(|one| st.has_floating_bounds(*one))
                     .collect();
-                Ok((insets, floated))
+                let returning: HashMap<_, _> = st
+                    .rec
+                    .get(&client)
+                    .and_then(|rec| rec.returns_to)
+                    .map(|place| (client, place))
+                    .into_iter()
+                    .collect();
+                Ok((insets, floated, returning))
             })?;
             held.layout.client_added(
                 &g,
@@ -178,6 +186,7 @@ pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassB
                 &Known {
                     insets: &insets,
                     floated: &floated,
+                    returning: &returning,
                 },
             );
             Ok(Val::None)

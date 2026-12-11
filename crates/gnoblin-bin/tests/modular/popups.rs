@@ -16,7 +16,13 @@ const POPUP: (i32, i32) = (60, 40);
 
 /// Moves the client's only window so its top left corner is at `to`: the pointer presses inside it, the client asks to move it
 /// with that press, and the pointer goes the distance in steps, still pressed, then lets go.
-fn drag_window(session: &mut Gnoblin, client: &mut Mapper, pointer: &mut Pointer, app: &str, to: (f64, f64)) -> Window {
+pub(super) fn drag_window(
+    session: &mut Gnoblin,
+    client: &mut Mapper,
+    pointer: &mut Pointer,
+    app: &str,
+    to: (f64, f64),
+) -> Window {
     let from = window_of(session, app).expect("the window");
     let grip = (from.x + 20.0, from.y + 20.0);
     pointer.move_to(grip.0 as u32, grip.1 as u32);
