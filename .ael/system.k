@@ -61,6 +61,7 @@ ael.Component("config") {
         ael.Use(ref.component("desktop_policy")) { purpose = "Locates config.kdl with the plugin lookup's environment and config variable." }
         ael.Use(ref.component("kdl_reader")) { purpose = "Converts the KDL tree into the neutral document it validates." }
     ]
+    preserves = [ref.invariant("every_setting_has_an_apply_rule")]
 }
 
 ael.Component("ipc") {
@@ -757,7 +758,7 @@ ael.Component("backend") {
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("undrawn_effects_are_reported")]
+    preserves = [ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("undrawn_effects_are_reported"), ref.invariant("backend_outputs_are_exact")]
 }
 
 ael.Component("input_policy") {
@@ -780,6 +781,7 @@ ael.Component("input_policy") {
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
     ]
+    preserves = [ref.invariant("key_edges_stay_paired")]
 }
 
 ael.Component("input_eis") {
@@ -831,7 +833,7 @@ ael.Component("wayland_engine") {
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call"), ref.invariant("globals_are_decided_per_client"), ref.invariant("client_buffers_are_bounded"), ref.invariant("clients_hold_only_their_share"), ref.invariant("secure_layers_never_captured")]
+    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call"), ref.invariant("globals_are_decided_per_client"), ref.invariant("client_buffers_are_bounded"), ref.invariant("clients_hold_only_their_share"), ref.invariant("secure_layers_never_captured"), ref.invariant("key_edges_stay_paired"), ref.invariant("one_grab_that_ends_with_its_owner")]
 }
 
 ael.Component("xwayland") {
