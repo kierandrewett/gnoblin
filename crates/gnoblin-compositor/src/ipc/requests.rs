@@ -27,7 +27,7 @@
 //!   is the difference the plan draws between a prompt that cannot be drawn and a
 //!   prompt that hangs until its deadline. The one exception is `prompt.secret`: the
 //!   compositor draws that prompt itself (`secret.rs`), so an offer with no claimant is
-//!   held by the built-in dialog, which the broker still gives an identity and a deadline.
+//!   held by the compositor's own dialog, which the broker still gives an identity and a deadline.
 //!
 //! # Failure modes first
 //!
@@ -35,12 +35,12 @@
 //!    deadline.** [`Requests::offer`] refuses with `no-provider` and names the slot, so
 //!    nothing is offered and the host fails at once (`tests/privilege.rs`:
 //!    `an_offer_to_a_slot_with_no_provider_is_refused`). A passphrase prompt is not lost
-//!    this way, because the built-in dialog serves it:
+//!    this way, because the compositor's own dialog serves it:
 //!    `tests::an_unclaimed_prompt_is_opened_in_the_built_in_dialog_and_answered_to_the_host`.
 //! 2. **A provider goes away while it holds a request.** Its claimed requests finish as
 //!    ended, so the host that needed the decision stops waiting:
 //!    `tests::a_departed_provider_still_ends_the_requests_of_slots_with_no_built_in`. A
-//!    `prompt.secret` request is handed to the built-in dialog instead, with the same
+//!    `prompt.secret` request is handed to the compositor's own dialog instead, with the same
 //!    identity and deadline:
 //!    `tests::a_claimant_that_leaves_before_answering_hands_the_prompt_to_the_built_in_dialog`.
 //! 3. **The host that offered a request goes away, and its request hangs.**
@@ -84,7 +84,7 @@ fn builtin_owner() -> OwnerId {
     OwnerId::new(u64::MAX)
 }
 
-/// How long an observer has to refuse a request the built-in dialog is about to draw, in milliseconds. The
+/// How long an observer has to refuse a request the compositor's own dialog is about to draw, in milliseconds. The
 /// compositor owns the request and its deadline; a plugin that does not answer inside this window is skipped.
 pub(crate) const OBSERVE_MS: u64 = 250;
 
@@ -114,9 +114,9 @@ fn observed_subject(offer: &Offer) -> Vec<u8> {
     }
 }
 
-/// Whether the compositor's own dialog serves the slot's requests when no plugin does: the passphrase prompt when
-/// nobody claimed it, and polkit authentication always, because the compositor and not a script verifies the
-/// password.
+/// Whether the compositor's own dialog (drawn by the dialog provider) serves the slot's requests when no plugin
+/// does: the passphrase prompt when nobody claimed it, and polkit authentication always, because the compositor and
+/// not a script verifies the password.
 fn builtin_slot(slot: CapabilitySlot) -> bool {
     matches!(slot, CapabilitySlot::PromptSecret | CapabilitySlot::AuthPolkit)
 }
@@ -191,7 +191,7 @@ struct Offer {
     /// Whether the offer is an observation: the connection it was sent to may refuse the request by policy and
     /// cannot answer it, and the compositor's own dialog serves it unless it is refused.
     observer: bool,
-    /// When a passphrase observation ends and the built-in dialog opens. A portal observation ends with its own
+    /// When a passphrase observation ends and the compositor's own dialog opens. A portal observation ends with its own
     /// broker deadline instead.
     observe_until: Option<Tick>,
 }
@@ -240,7 +240,7 @@ pub(crate) struct Requests {
     configuration: Configuration,
     /// How the compositor's own `portal.ui` offers ended, for the portal service to settle.
     portal_outcomes: Vec<(RequestId, RequestOutcome)>,
-    /// Requests the built-in passphrase dialog has to open, since the last call.
+    /// Requests the compositor's own passphrase dialog has to open, since the last call.
     secret_opened: Vec<RequestId>,
     /// Built-in requests that ended, whoever ended them, so the dialog closes.
     secret_ended: Vec<RequestId>,
@@ -285,7 +285,7 @@ impl Requests {
         })?;
         // The compositor's own dialog serves `auth.polkit`, always, and a `prompt.secret` nobody draws, so the
         // keyring can always be unlocked and a script is never the one that decides a password. Every other slot
-        // with no provider still fails at once. When a plugin observes the built-in dialogs it is shown the request
+        // with no provider still fails at once. When a plugin observes the compositor's own dialogs it is shown the request
         // first, for a short window, before the dialog opens.
         let (provider, builtin, observer) = if slot == CapabilitySlot::AuthPolkit {
             // Only the services role, which claimed the slot, hears polkitd and so offers its requests: any other
@@ -350,7 +350,7 @@ impl Requests {
         self.insert_portal_offer(offer, deadline)
     }
 
-    /// Show a `portal.ui` request to the plugin that observes the built-in dialogs, which the compositor draws itself.
+    /// Show a `portal.ui` request to the plugin that observes the dialogs, which the dialog provider draws.
     /// The observer sees it for no longer than `deadline` and can only refuse it: see [`Requests::offer_portal`] for
     /// how the outcome reaches the portal service, which treats an observer's answer by its own rules.
     pub(crate) fn offer_observed_portal(
@@ -424,7 +424,7 @@ impl Requests {
         }
     }
 
-    /// Where a request the built-in dialog serves goes first: the plugin that observes the dialogs, when there is one
+    /// Where a request the compositor's own dialog serves goes first: the plugin that observes the dialogs, when there is one
     /// and it is not the connection that asked, else the dialog itself. Returns the provider, whether the dialog
     /// holds the request, and whether the provider only observes it.
     fn builtin_route(&self, offered_by: ClientId) -> (ClientId, bool, bool) {
@@ -451,8 +451,8 @@ impl Requests {
                 message: "`secret.derive` is internal: only the session owner's connection may claim it".to_owned(),
             });
         }
-        // `portal.ui` is a plugin's to claim: the services role has no UI to draw, and the built-in
-        // dialog is the default, not a claimant.
+        // `portal.ui` is a plugin's to claim: the services role has no UI to draw, and the dialog provider
+        // is the default, not a claimant.
         if slot == CapabilitySlot::PortalUi && provider != Provider::Plugin {
             return Err(RequestRefusal {
                 code: wire::code::DENIED,
@@ -474,7 +474,7 @@ impl Requests {
         if slot == CapabilitySlot::DialogsObserve && provider != Provider::Plugin {
             return Err(RequestRefusal {
                 code: wire::code::DENIED,
-                message: "`dialogs.observe` is claimed by a plugin, which watches the built-in dialogs".to_owned(),
+                message: "`dialogs.observe` is claimed by a plugin, which watches the dialogs".to_owned(),
             });
         }
         // A claim names who draws or answers. Claiming `none` would clear another holder's claim
@@ -597,7 +597,7 @@ impl Requests {
             let _ = self.broker.abandon(request);
             return Ok(self.drain());
         }
-        // An observer that declines is not looking at the request after all: it is no objection, and the built-in
+        // An observer that declines is not looking at the request after all: it is no objection, and the compositor's own
         // dialog serves it. Refusing is `deny`, which is an answer.
         if self.observed_prompt(request) {
             return self.observer_verdict(owner, request, false);
@@ -634,7 +634,7 @@ impl Requests {
     /// Fail every request at or past its deadline.
     pub(crate) fn tick(&mut self, now: Tick) -> Vec<FrameDelivery> {
         self.advance(now);
-        // A passphrase request whose observer did not settle it in time is the built-in dialog's: a script that is
+        // A passphrase request whose observer did not settle it in time is the compositor's own dialog's: a script that is
         // slow, or wedged, costs the user at most the observation window.
         let overdue: Vec<RequestId> = self
             .offers
@@ -667,7 +667,7 @@ impl Requests {
         self.take_over(request);
     }
 
-    /// Whether `request` is a request an observer is looking at before the built-in dialog opens.
+    /// Whether `request` is a request an observer is looking at before the compositor's own dialog opens.
     fn observed_prompt(&self, request: RequestId) -> bool {
         self.offers
             .get(&request)
@@ -821,7 +821,7 @@ impl Requests {
                         continue;
                     }
                     if offer.observer {
-                        // An observer is shown the request the built-in dialog is about to draw, under its own
+                        // An observer is shown the request the compositor's own dialog is about to draw, under its own
                         // slot name and for no longer than its observation window.
                         let until = offer
                             .observe_until
@@ -903,12 +903,12 @@ impl Requests {
     }
 
     /// Hands a passphrase request that is waiting to be claimed to the compositor's own dialog: it is held by
-    /// the built-in identity from now on, and the dialog is told to open.
+    /// the compositor's own identity from now on, and the dialog is told to open.
     fn take_over(&mut self, request: RequestId) {
         if let Some(offer) = self.offers.get_mut(&request) {
             offer.provider = builtin_client();
             offer.builtin = true;
-            // Whoever was observing has had its say: the built-in dialog serves the request from here on.
+            // Whoever was observing has had its say: the compositor's own dialog serves the request from here on.
             offer.observer = false;
             offer.observe_until = None;
         }
@@ -917,17 +917,17 @@ impl Requests {
         }
     }
 
-    /// The passphrase requests the built-in dialog has to open since the last call, oldest first.
+    /// The passphrase requests the compositor's own dialog has to open since the last call, oldest first.
     pub(crate) fn take_secret_opened(&mut self) -> Vec<RequestId> {
         std::mem::take(&mut self.secret_opened)
     }
 
-    /// The built-in requests that ended since the last call, however they ended, so the dialog can close.
+    /// The compositor-held requests that ended since the last call, however they ended, so the dialog can close.
     pub(crate) fn take_secret_ended(&mut self) -> Vec<RequestId> {
         std::mem::take(&mut self.secret_ended)
     }
 
-    /// What the built-in passphrase dialog shows for `request`, or `None` once it is not a live built-in passphrase
+    /// What the compositor's own passphrase dialog shows for `request`, or `None` once it is not a live compositor-held passphrase
     /// request.
     pub(crate) fn secret_prompt(&self, request: RequestId) -> Option<SecretPrompt> {
         let offer = self
@@ -941,7 +941,7 @@ impl Requests {
         })
     }
 
-    /// Which built-in dialog serves `request`, or `None` once it is not a live built-in request.
+    /// Which of the compositor's own dialogs serves `request`, or `None` once it is not a live compositor-held request.
     pub(crate) fn builtin_kind(&self, request: RequestId) -> Option<BuiltinKind> {
         let offer = self.offers.get(&request).filter(|offer| offer.builtin)?;
         match offer.slot {
@@ -951,8 +951,8 @@ impl Requests {
         }
     }
 
-    /// What the built-in polkit dialog shows and runs for `request`: the agent's payload, or why it could not be
-    /// read. `None` once the request is not a live built-in polkit request.
+    /// What the compositor's own polkit dialog shows and runs for `request`: the agent's payload, or why it could not be
+    /// read. `None` once the request is not a live compositor-held polkit request.
     pub(crate) fn auth_prompt(&self, request: RequestId) -> Option<AuthPrompt> {
         let offer = self
             .offers
@@ -961,7 +961,7 @@ impl Requests {
         Some(AuthRequest::decode(&offer.subject))
     }
 
-    /// The user typed `answer` into the built-in dialog. The host that offered the request reads it, as it
+    /// The user typed `answer` into the compositor's own dialog. The host that offered the request reads it, as it
     /// reads a claimant's. The bytes are wiped here whether or not the request was still live.
     pub(crate) fn answer_builtin(&mut self, request: RequestId, mut answer: Vec<u8>) -> Vec<FrameDelivery> {
         let live = self.offers.get(&request).is_some_and(|offer| offer.builtin);
@@ -977,7 +977,7 @@ impl Requests {
         self.drain()
     }
 
-    /// The user declined the built-in dialog: the request ends with no answer, as a claimant's plain decline does.
+    /// The user declined the compositor's own dialog: the request ends with no answer, as a claimant's plain decline does.
     pub(crate) fn decline_builtin(&mut self, request: RequestId) -> Vec<FrameDelivery> {
         let live = self.offers.get(&request).is_some_and(|offer| offer.builtin);
         if !live || self.broker.decline_with(request, builtin_owner(), None).is_err() {
@@ -1476,7 +1476,7 @@ mod tests {
                 b"keyring",
                 Tick::new(1_000),
             )
-            .expect("the built-in dialog serves an unclaimed prompt");
+            .expect("the compositor's own dialog serves an unclaimed prompt");
         assert!(
             deliveries.is_empty(),
             "the dialog is not a connection, so no offer is written"
@@ -1765,7 +1765,7 @@ mod tests {
         assert_eq!(
             requests.portal_ui_claimant(),
             None,
-            "the built-in dialog is the default"
+            "the dialog provider is the default"
         );
         requests
             .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
@@ -1777,7 +1777,7 @@ mod tests {
         assert_eq!(
             requests.portal_ui_claimant(),
             None,
-            "releasing restores the built-in dialog"
+            "releasing restores the dialog provider"
         );
     }
 

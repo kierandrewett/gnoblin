@@ -60,10 +60,10 @@
 //!    compositor's own dialog instead, `ipc/secret.rs`), and both sides of a request
 //!    always learn its one completion:
 //!    `src/ipc/requests.rs`'s own tests.
-//! 9. **A plugin replaces the built-in portal dialog and its answer is trusted.** The claimant's
+//! 9. **A plugin replaces the portal dialogs and its answer is trusted.** The claimant's
 //!    `allow` settles a request only after the arming window and only if it is exactly `allow`;
 //!    every other outcome (a decline, a bad answer, a deadline, a claimant that left) hands the
-//!    request to the built-in dialog, and a requester that left or a lock ends the offer:
+//!    request to the dialog provider, and a requester that left or a lock ends the offer:
 //!    `tests/portal_provider.rs`.
 
 use std::collections::BTreeMap;
@@ -853,7 +853,8 @@ struct Dispatcher {
     providers: crate::providers::ProviderSlots,
     /// The guardian's report descriptor: each accepted document is reported on it.
     reporter: Arc<Mutex<gnoblin_client::Reporter>>,
-    /// The built-in passphrase dialog: it serves a `prompt.secret` request no plugin claimed.
+    /// The compositor's own passphrase and polkit prompts: they serve a `prompt.secret` request no plugin claimed, and every
+    /// `auth.polkit` request.
     secret: SecretService,
     /// Every connection that reached the socket, keyed by client.
     connections: BTreeMap<ClientId, Connection>,
@@ -996,7 +997,7 @@ impl Dispatcher {
         }
     }
 
-    /// Moves the clocks the request layer and the built-in dialogs read to now.
+    /// Moves the clocks the request layer and the compositor's own dialogs read to now.
     fn advance_clocks(&mut self) {
         let now = self.now();
         self.requests.advance(now);
@@ -1110,7 +1111,7 @@ impl Dispatcher {
         }
     }
 
-    /// `portal.ui`: admit a request for the built-in dialog. A request the session
+    /// `portal.ui`: admit a request for the dialog provider. A request the session
     /// cannot take answers its verdict now; an admitted one answers when it settles.
     fn portal_ui(&mut self, client: ClientId, envelope: &Envelope) {
         let mut request = match wire::read_portal_ui(envelope.payload().unwrap_or(&[])) {
@@ -1161,16 +1162,16 @@ impl Dispatcher {
         }
     }
 
-    /// Offer a `portal.ui` request to the plugin that claimed the slot, in place of the built-in
-    /// dialog, or to the plugin that observes the built-in dialogs, before it. Returns whether it was offered.
+    /// Offer a `portal.ui` request to the plugin that claimed the slot, in place of the dialog
+    /// provider, or to the plugin that observes the dialogs, before it. Returns whether it was offered.
     ///
     /// The claimant draws the dialog and answers. An observer only sees the request for a short window
-    /// ([`OBSERVE_MS`]) and can refuse it; anything else it does leaves the request to the built-in dialog.
+    /// ([`OBSERVE_MS`]) and can refuse it; anything else it does leaves the request to the dialog provider.
     ///
-    /// Nothing is offered, and the built-in dialog serves the request, when no plugin holds either slot,
-    /// the holder is the requester itself or is gone, the session is locked (the built-in
+    /// Nothing is offered, and the dialog provider serves the request, when no plugin holds either slot,
+    /// the holder is the requester itself or is gone, the session is locked (the provider
     /// path refuses it as locked), or the request cannot be routed (an interface the compositor
-    /// does not know, an id already held, a timeout too short to leave the built-in a window).
+    /// does not know, an id already held, a timeout too short to leave the provider a window).
     fn route_to_portal_claimant(
         &mut self,
         client: ClientId,
@@ -1192,7 +1193,7 @@ impl Dispatcher {
             return false;
         };
         // The subject is the app id the relay verified from the bus, the same identity the
-        // built-in dialog shows. The request body never supplies it.
+        // dialog provider shows. The request body never supplies it.
         let subject = request.caller.app_id().as_bytes();
         let deliveries = if observing {
             let deadline = now.saturating_add(window.min(OBSERVE_MS));
@@ -1279,7 +1280,7 @@ impl Dispatcher {
     }
 
     /// Turn how the claimant's `portal.ui` offers ended into the replies their requesters wait
-    /// for, or into the built-in dialog when the claimant could not settle them.
+    /// for, or to the dialog provider when the claimant could not settle them.
     fn settle_portal_offers(&mut self) {
         let outcomes = self.requests.take_portal_outcomes();
         if outcomes.is_empty() {
@@ -3307,7 +3308,7 @@ impl Dispatcher {
         self.apply_secret_actions(actions);
     }
 
-    /// Opens the built-in dialog for the requests the request layer handed to it and closes it for those that
+    /// Opens the compositor's own dialog for the requests the request layer handed to it and closes it for those that
     /// ended, however they ended.
     fn settle_secret_prompts(&mut self) {
         for request in self.requests.take_secret_ended() {
@@ -3337,7 +3338,7 @@ impl Dispatcher {
         }
     }
 
-    /// Finishes the requests the built-in dialogs ended: an answer goes to the host that asked, a decline ends the
+    /// Finishes the requests the compositor's own dialogs ended: an answer goes to the host that asked, a decline ends the
     /// request with no answer. A polkit authentication is answered with the identity polkit's helper authenticated,
     /// and only the dialog that ran the helper can say so.
     fn apply_secret_actions(&mut self, actions: Vec<SecretAction>) {

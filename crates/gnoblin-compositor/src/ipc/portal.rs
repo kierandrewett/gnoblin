@@ -12,7 +12,7 @@
 //!   wire carries no target id, so a connection's cancel names its own requests.
 //! - `portal.key` routes one key to the open dialog and replies with an empty ok.
 //!   Keys the dialog does not use are ignored by the dialog itself.
-//! - Interfaces without a built-in dialog, and the file and app choosers (the
+//! - Interfaces the dialog provider has no dialog for, and the file and app choosers (the
 //!   wire's `Fields` options are not yet mapped to their typed dialogs), settle
 //!   `error(unsupported-ui)`. A session lock settles `error(locked)`.
 //! - A `parent_window` is honoured only when the window it names belongs to the
@@ -85,21 +85,21 @@ pub struct PortalRefusal {
 
 /// How long after a request is offered to a `portal.ui` claimant an `allow` answer is not believed.
 ///
-/// The built-in dialog ignores input for the same 500 ms after it appears, so a click already in
+/// The provider's own dialogs ignore input for the same 500 ms after they appear, so a click already in
 /// progress cannot accept it (one gesture to allow). The compositor cannot see the
 /// claimant's dialog, so it applies the rule to the one thing it can see: an `allow` that arrives
 /// sooner than a person could have read the request settles as a refusal.
 const ARMING_MS: u64 = 500;
 
 /// The wire answer a `portal.ui` claimant gives to allow the request. Anything else it sends is
-/// not understood and the built-in dialog serves the request instead; `deny` refuses it.
+/// not understood and the dialog provider serves the request instead; `deny` refuses it.
 const ANSWER_ALLOW: &[u8] = b"allow";
 
 /// The wire answer a `portal.ui` claimant gives to refuse the request.
 const ANSWER_DENY: &[u8] = b"deny";
 
 /// A request offered to the plugin that claimed `portal.ui`, kept until the claimant settles it or
-/// the compositor falls back to the built-in dialog.
+/// the dialog provider serves it.
 struct ClaimantOffer {
     /// The broker request the claimant was offered.
     offer: RequestId,
@@ -107,7 +107,7 @@ struct ClaimantOffer {
     client: ClientId,
     /// The envelope id the outcome is sent under.
     envelope_id: u64,
-    /// The request as the relay sent it, so the built-in dialog can serve it if the claimant cannot.
+    /// The request as the relay sent it, so the dialog provider can serve it if the claimant cannot.
     request: PortalRequest,
     /// The interface the request asked for.
     interface: Interface,
@@ -115,7 +115,7 @@ struct ClaimantOffer {
     window: Option<WindowId>,
     /// When the claimant was offered the request.
     started: Tick,
-    /// Whether the offer is an observation: the observer can only refuse the request, and the built-in dialog serves
+    /// Whether the offer is an observation: the observer can only refuse the request, and the dialog provider serves
     /// it otherwise.
     observer: bool,
 }
@@ -187,7 +187,7 @@ impl PortalService {
 
     /// Takes the dialog scheme from a committed configuration: `prefer-light` draws
     /// light dialogs, and the default and `prefer-dark` draw dark ones. A configuration
-    /// that names no scheme draws dark, as the stock desktop does.
+    /// that names no scheme draws dark.
     pub fn configure(&mut self, config: &gnoblin_config::Config) {
         let scheme = match config
             .appearance
@@ -246,7 +246,7 @@ impl PortalService {
                     request = envelope_id,
                     interface = %request.interface,
                     ?outcome,
-                    "the built-in dialog admitted a portal request"
+                    "the dialog provider admitted a portal request"
                 );
                 self.owners.push(HeldRequest {
                     request: id,
@@ -264,9 +264,9 @@ impl PortalService {
 
     /// Whether `request` can be offered to a `portal.ui` claimant, and the part of the requester's
     /// patience the claimant gets: the interface is one the compositor knows, the envelope id is
-    /// free, and the request leaves a window for the built-in dialog to serve it afterwards.
+    /// free, and the request leaves a window for the dialog provider to serve it afterwards.
     ///
-    /// The claimant gets half of the requester's timeout. The built-in dialog gets what is left,
+    /// The claimant gets half of the requester's timeout. The dialog provider gets what is left,
     /// so a claimant that never answers costs the requester no more than its own timeout.
     #[must_use]
     pub fn routable(&self, envelope_id: u64, request: &PortalRequest) -> Option<(Interface, u64)> {
@@ -314,7 +314,7 @@ impl PortalService {
 
     /// Record that `request` was offered to the `dialogs.observe` holder as broker request `offer`. The observer
     /// may refuse it ([`PortalService::provider_settled`]); everything else, its silence included, leaves the
-    /// request to the built-in dialog.
+    /// request to the dialog provider.
     pub fn offered_to_observer(
         &mut self,
         client: ClientId,
@@ -330,12 +330,12 @@ impl PortalService {
         }
     }
 
-    /// The claimant's offer `offer` ended as `outcome`: settle the requester, or fall back.
+    /// The claimant's offer `offer` ended as `outcome`: settle the requester, or have the dialog provider serve it.
     ///
     /// Only an exact `allow` or `deny` answer settles it, and an `allow` that comes sooner than
     /// [`ARMING_MS`] after the offer settles as a refusal. Everything else, an answer the
     /// compositor does not understand, a decline, a claimant that left or a deadline that passed,
-    /// hands the request to the built-in dialog, which asks the user with Deny focused. No path
+    /// hands the request to the dialog provider, which asks the user with Deny focused. No path
     /// here turns a failure into consent.
     pub fn provider_settled(&mut self, offer: RequestId, outcome: &RequestOutcome, now: Tick) -> Vec<Reply> {
         let Some(index) = self.routed.iter().position(|routed| routed.offer == offer) else {
@@ -353,7 +353,7 @@ impl PortalService {
         );
         let verdict = match outcome {
             // An observer can refuse a request and nothing else: its `allow` is not consent, and neither is anything
-            // else it says. The built-in dialog asks the person.
+            // else it says. The dialog provider asks the person.
             RequestOutcome::Answered(answer) if routed.observer => {
                 (answer.as_slice() == ANSWER_DENY).then_some(Verdict::Cancelled(CancelReason::User))
             }
@@ -385,12 +385,12 @@ impl PortalService {
                 }
                 vec![outcome_reply(routed.client, routed.envelope_id, verdict)]
             }
-            None => self.fall_back(routed, now),
+            None => self.serve_with_provider(routed, now),
         }
     }
 
-    /// Serve a routed request with the built-in dialog, for the time the requester has left.
-    fn fall_back(&mut self, routed: ClaimantOffer, now: Tick) -> Vec<Reply> {
+    /// Serve a routed request with the dialog provider, for the time the requester has left.
+    fn serve_with_provider(&mut self, routed: ClaimantOffer, now: Tick) -> Vec<Reply> {
         let ClaimantOffer {
             client,
             envelope_id,
@@ -412,13 +412,13 @@ impl PortalService {
             log::debug!(
                 area = "portal",
                 interface = %request.interface,
-                "the dialogs observer let the request through; the built-in dialog serves it"
+                "the dialogs observer let the request through; the dialog provider serves it"
             );
         } else {
             log::warn!(
                 area = "portal",
                 interface = %request.interface,
-                "the portal.ui claimant did not settle the request; the built-in dialog serves it"
+                "the portal.ui claimant did not settle the request; the dialog provider serves it"
             );
         }
         match self.submit(client, envelope_id, &request, now) {
@@ -537,7 +537,7 @@ impl PortalService {
             self.granted.clear();
             // And every window approval: a consent given before the lock is not one for the desktop after it.
             self.windows_allowed.clear();
-            // A request a claimant is drawing a dialog for is refused as the built-in's are.
+            // A request a claimant is drawing a dialog for is refused as the provider's are.
             for routed in std::mem::take(&mut self.routed) {
                 self.abandoned.push(routed.offer);
                 replies.push(outcome_reply(
@@ -726,7 +726,7 @@ impl PortalService {
                 area = "portal",
                 request = owner.envelope_id,
                 ?verdict,
-                "the built-in dialog settled a portal request"
+                "the dialog provider settled a portal request"
             );
             replies.push(outcome_reply(owner.client, owner.envelope_id, verdict));
         }
@@ -1169,7 +1169,8 @@ mod no_ui_tests {
     }
 }
 
-/// The portal service over the built-in dialogs, which are std's UI provider (`gnoblin-std-portal`, a development dependency).
+/// The portal service over the plain test dialogs: a `UiProvider` from `gnoblin-dialog-api`'s `testing` feature, a
+/// development dependency.
 #[cfg(test)]
 mod stock_tests {
     use gnoblin_model::Fields;
@@ -1682,13 +1683,13 @@ mod stock_tests {
         short.timeout_ms = 1;
         assert!(
             service.routable(7, &short).is_none(),
-            "a timeout too short to leave the built-in dialog a window is not routed"
+            "a timeout too short to leave the dialog provider a window is not routed"
         );
         let mut unknown = screenshot();
         unknown.interface = "NotAnInterface".to_owned();
         assert!(
             service.routable(7, &unknown).is_none(),
-            "an interface the compositor does not know is the built-in path's refusal"
+            "an interface the compositor does not know is not routed to a claimant"
         );
     }
 
@@ -1706,7 +1707,7 @@ mod stock_tests {
     #[test]
     fn an_allow_before_the_arming_window_is_a_refusal() {
         // The failure this prevents: a click already in progress, or a script, accepts consent
-        // before a person could have read it. The built-in dialog ignores input for the same time.
+        // before a person could have read it. The provider's dialogs ignore input for the same time.
         let mut service = offered(&screenshot());
         let replies = service.provider_settled(
             RequestId::new(OFFER),
@@ -1730,7 +1731,7 @@ mod stock_tests {
     #[test]
     fn a_deny_is_terminal_and_the_built_in_dialog_never_opens() {
         // The failure this prevents: an explicit refusal from the claimant is treated like a
-        // claimant that failed, so the built-in dialog opens and asks again until the user
+        // claimant that failed, so the dialog provider opens and asks again until the user
         // gives in. `deny` is the claimant's decision and the request ends with it. Only a
         // decline, an answer the compositor cannot read, a missed deadline and a disconnect hand
         // the request on (`a_claimant_that_cannot_answer_hands_the_request_to_the_built_in_dialog`).
@@ -1741,7 +1742,7 @@ mod stock_tests {
             Tick::new(5_000),
         );
         assert_eq!(settled(&replies), ("cancelled".to_owned(), "user".to_owned()));
-        assert!(!service.wants_pump(), "no built-in dialog opens after a deny");
+        assert!(!service.wants_pump(), "no dialog opens after a deny");
         let keys = service.key("enter", false, Tick::new(6_000)).expect("a dialog key");
         assert!(keys.is_empty(), "a key finds no dialog to settle, so none is open");
     }
@@ -1758,7 +1759,7 @@ mod stock_tests {
             Tick::new(ARMING_MS - 1),
         );
         assert_eq!(settled(&replies), ("cancelled".to_owned(), "user".to_owned()));
-        assert!(!service.wants_pump(), "no built-in dialog opens after an early allow");
+        assert!(!service.wants_pump(), "no dialog opens after an early allow");
         let keys = service
             .key("enter", false, Tick::new(ARMING_MS + 1))
             .expect("a dialog key");
@@ -1786,7 +1787,7 @@ mod stock_tests {
     #[test]
     fn an_answer_that_is_neither_allow_nor_deny_is_never_consent() {
         // Anything the compositor does not understand, however close to `allow`, hands the request
-        // to the built-in dialog, which opens with Deny focused. It settles nothing by itself.
+        // to the dialog provider, which opens with Deny focused. It settles nothing by itself.
         for answer in [&b"Allow"[..], b"allow\n", b"yes", b"", b"allowed"] {
             let mut service = offered(&screenshot());
             let replies = service.provider_settled(
@@ -1797,7 +1798,7 @@ mod stock_tests {
             assert!(replies.is_empty(), "{answer:?} settles nothing");
             assert!(
                 service.wants_pump(),
-                "{answer:?}: the built-in dialog opened for the request"
+                "{answer:?}: the provider opened a dialog for the request"
             );
         }
     }
@@ -1815,9 +1816,9 @@ mod stock_tests {
             assert!(replies.is_empty(), "{failure:?} settles nothing by itself");
             assert!(
                 service.wants_pump(),
-                "{failure:?}: the built-in dialog serves the request"
+                "{failure:?}: the dialog provider serves the request"
             );
-            // The built-in dialog never auto-accepts: Enter on the default focus refuses.
+            // The provider's dialog never auto-accepts: Enter on the default focus refuses.
             let replies = service.key("enter", false, Tick::new(16_000)).expect("a dialog key");
             assert_eq!(settled(&replies), ("cancelled".to_owned(), "user".to_owned()));
         }
@@ -1826,7 +1827,7 @@ mod stock_tests {
     #[test]
     fn the_built_in_dialog_gets_only_the_time_the_claimant_left() {
         let mut service = offered(&screenshot());
-        // The claimant held the request for the whole of its window, so the built-in dialog serves
+        // The claimant held the request for the whole of its window, so the dialog provider serves
         // the remaining 15 s and then cancels it as timed out.
         let replies = service.provider_settled(RequestId::new(OFFER), &RequestOutcome::TimedOut, Tick::new(15_000));
         assert!(replies.is_empty());
@@ -1893,7 +1894,7 @@ mod stock_tests {
         assert!(service.routable(7, &screenshot()).is_none(), "the id is held");
         let refused = service
             .submit(ClientId::new(1), 7, &screenshot(), Tick::ZERO)
-            .expect_err("the built-in path refuses it too");
+            .expect_err("the provider path refuses it too");
         assert_eq!(refused.code, wire::code::REQUEST_TAKEN);
     }
 
@@ -1962,7 +1963,7 @@ mod stock_tests {
             assert!(replies.is_empty(), "{answer:?} grants nothing by itself");
             assert!(
                 service.wants_pump(),
-                "{answer:?}: the built-in dialog serves the request"
+                "{answer:?}: the dialog provider serves the request"
             );
             let replies = service
                 .key("enter", false, Tick::new(ARMING_MS * 10 + 1))
@@ -1988,7 +1989,7 @@ mod stock_tests {
             assert!(replies.is_empty(), "{failure:?} settles nothing by itself");
             assert!(
                 service.wants_pump(),
-                "{failure:?}: the built-in dialog serves the request"
+                "{failure:?}: the dialog provider serves the request"
             );
         }
     }

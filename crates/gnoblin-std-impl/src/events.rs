@@ -476,9 +476,9 @@ pub(crate) fn open_model(ctx: GnoblinCtx) -> Res<Rc<Std>> {
     Ok(std)
 }
 
-/// Registers std's desktop policy with the core on the generation that opened std (`providers.rs`). A kind someone already holds
-/// (the compositor process registered std's own for the stock session, or another plugin did) stays with its holder; a failure
-/// is the log's business, because a plugin with no window manager provider still runs.
+/// Registers std's default provider, the configuration observer, with the core on the generation that opened std
+/// (`providers.rs`). A kind someone already holds (the compositor process registered std's own, or another plugin did) stays
+/// with its holder; a failure is the log's business, because a plugin still runs without it.
 fn register_providers(g: &Host, ctx: GnoblinCtx) {
     match crate::providers::register_defaults(gnoblin_core::private::api_of(g), ctx) {
         Ok(done) if done.kept_by_others.is_empty() => {}
