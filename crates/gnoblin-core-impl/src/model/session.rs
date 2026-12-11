@@ -3,12 +3,18 @@
 //! Each verb is one call on the compositor's `session` object, made on the owner connection ([`crate::verbs`]), and returns an
 //! `operation` that settles when the compositor answers: nothing in a turn waits for logind. `lock` and `reload_config` are not methods of
 //! that object, so the connection makes each on a connection of its own. The session's signals (`ready`, `bell`, `reload_requested`,
-//! `lock_state_changed`) and the configuration's (`reloaded`, `reload_failed`, which the plugin host raises) arrive as events of the host's
+//! `lock_state_changed`, and what logind said through the services role: `before_sleep`, `after_sleep`, `lock_requested`,
+//! `unlock_requested`) and the configuration's (`reloaded`, `reload_failed`, which the plugin host raises) arrive as events of the host's
 //! mailbox and are told from the turn after.
 //!
 //! `status` is read from the properties the connection keeps, so it answers at once, as of the last thing the compositor said.
+//!
+//! A sleep delay (`delay_sleep`) is a holder the compositor records for the owner connection, as an idle hold is. Every plugin of the host
+//! shares that connection, so each delay is recorded under a name of its own ([`delay_holder`]); the delays a generation took are given
+//! back when it ends ([`forget`]), and the compositor drops them all if the connection ends.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gnoblin_core_abi::{self as abi, GnoblinCtx};
 use gnoblin_model::Fields;
@@ -43,6 +49,23 @@ struct SessionTable {
     session_listeners: Registered,
     runtime_listeners: Registered,
     last_reload: Option<ReloadedConfig>,
+    /// The live sleep delays: the object and the holder name the compositor records it under.
+    delays: Vec<(Obj, String)>,
+}
+
+/// One sleep delay.
+struct SleepDelay {
+    reason: String,
+    holder: String,
+    alive: bool,
+}
+
+/// Counts the sleep delays of the process, so each one's holder name is its own on the connection the plugins share.
+static NEXT_DELAY: AtomicU64 = AtomicU64::new(1);
+
+/// The name the compositor records a delay for `reason` under: the reason, made unique on the shared connection.
+fn delay_holder(reason: &str) -> String {
+    format!("{reason} ({})", NEXT_DELAY.fetch_add(1, Ordering::Relaxed))
 }
 
 thread_local! {
@@ -95,6 +118,102 @@ fn lock(cx: &Cx<'_>) -> Res<Val> {
         operation::finish(cx, op, Err(("unavailable", &fail.message)));
     }
     cx.handout(op)
+}
+
+/// `delay_sleep`: the compositor records a delay for the owner connection under a holder name of its own.
+fn delay_sleep(cx: &Cx<'_>, reason: &str) -> Res<Val> {
+    if reason.is_empty() {
+        return Err(Fail::type_error(
+            "gnoblin.session.delay_sleep: the reason must be a non-empty string",
+        ));
+    }
+    let (ctx, service) = (cx.ctx(), cx.me());
+    hook(cx)?;
+    let holder = delay_holder(reason);
+    let obj = cx.spawn(
+        "sleep_delay",
+        SleepDelay {
+            reason: reason.to_owned(),
+            holder: holder.clone(),
+            alive: true,
+        },
+    )?;
+    cx.hold(obj)?;
+    let mut args = Fields::new();
+    args.insert("holder".to_owned(), gnoblin_model::Value::Text(holder.clone()));
+    let sent = glue::owner_call(
+        ctx,
+        "session.delay_sleep",
+        "session",
+        "delay_sleep",
+        args,
+        move |outcome| {
+            if let Err(code) = outcome {
+                let _ = crate::object::run_in(ctx, service, |cx| delay_refused(cx, obj, &code));
+            }
+        },
+    );
+    match sent {
+        Ok(()) => SESSION.with(|session| session.with(ctx, |table| table.delays.push((obj, holder)))),
+        Err(fail) => {
+            cx.log(
+                abi::LOG_WARN,
+                &format!("gnoblin.session: the sleep delay {reason:?} was not sent: {fail}"),
+            );
+            let _ = cx.with_state::<SleepDelay, _>(obj, |state| state.alive = false);
+            cx.later_on(obj, move |cx| cx.unhold(obj));
+        }
+    }
+    cx.handout(obj)
+}
+
+/// The compositor refused a delay: the sleep does not wait for it, and `alive` says so.
+fn delay_refused(cx: &Cx<'_>, obj: Obj, code: &str) {
+    let removed = SESSION.with(|session| {
+        session.with(cx.ctx(), |table| {
+            let before = table.delays.len();
+            table.delays.retain(|(held, _)| *held != obj);
+            table.delays.len() != before
+        })
+    });
+    if !removed {
+        return;
+    }
+    let reason = cx
+        .with_state::<SleepDelay, _>(obj, |state| {
+            state.alive = false;
+            state.reason.clone()
+        })
+        .unwrap_or_default();
+    cx.log(
+        abi::LOG_WARN,
+        &format!("gnoblin.session: the compositor refused the sleep delay {reason:?}: {code}"),
+    );
+    cx.later_on(obj, move |cx| cx.unhold(obj));
+}
+
+/// Releases a sleep delay.
+fn release_delay(cx: &Cx<'_>, delay: &mut SleepDelay) {
+    if !delay.alive {
+        return;
+    }
+    delay.alive = false;
+    let obj = cx.me();
+    SESSION.with(|session| session.with(cx.ctx(), |table| table.delays.retain(|(held, _)| *held != obj)));
+    if let Err(fail) = undelay(&delay.holder) {
+        cx.log(
+            abi::LOG_WARN,
+            &format!("gnoblin.session: a sleep delay was not released: {fail}"),
+        );
+    }
+    cx.later_on(obj, move |cx| cx.unhold(obj));
+}
+
+/// Tells the compositor that the delay `holder` is released. Nothing waits for the answer: a release cannot be refused.
+fn undelay(holder: &str) -> Res<()> {
+    let mut args = Fields::new();
+    args.insert("holder".to_owned(), gnoblin_model::Value::Text(holder.to_owned()));
+    glue::owner_fire("session.undelay_sleep", "session", "undelay_sleep", args)
 }
 
 /// `reload_config`.
@@ -216,6 +335,9 @@ fn tell(cx: &Cx<'_>, delivery: &SignalDelivery) {
             "ready" => cx.emit_on(service, "ready", vec![me]),
             "bell" => cx.emit_on(service, "bell", vec![me, Val::Uint(uint(values.first()))]),
             "reload_requested" => cx.emit_on(service, "reload_requested", vec![me, Val::Uint(uint(values.first()))]),
+            "before_sleep" | "after_sleep" | "lock_requested" | "unlock_requested" => {
+                cx.emit_on(service, &name, vec![me])
+            }
             "lock_state_changed" => {
                 let state = match values.first() {
                     Some(OwnedValue::Text(state)) => cx.enum_val("lock_state", state),
@@ -484,6 +606,20 @@ pub(super) fn register(builder: &mut Builder) {
             }
         });
     let _ = builder
+        .class::<SleepDelay>("sleep_delay")
+        .ctor(|_, _| {
+            Err(Fail::refused(
+                gnoblin_object::ErrorCode::Unsupported,
+                "a sleep delay is made with `gnoblin.session.delay_sleep`",
+            ))
+        })
+        .get("reason", |state, _| Ok(Val::Text(state.reason.clone())))
+        .get("alive", |state, _| Ok(Val::Bool(state.alive)))
+        .method("release", |state, cx, _| {
+            release_delay(cx, state);
+            Ok(Val::None)
+        });
+    let _ = builder
         .class::<()>("session")
         .ctor(|cx, _| {
             let me = cx.me();
@@ -498,6 +634,7 @@ pub(super) fn register(builder: &mut Builder) {
         .method("suspend", |_, cx, _| verb(cx, "suspend"))
         .method("hibernate", |_, cx, _| verb(cx, "hibernate"))
         .method("lock", |_, cx, _| lock(cx))
+        .method("delay_sleep", |_, cx, args| delay_sleep(cx, args[0].text()?))
         .method("add_listener", |_, cx, args| listen(cx, false, &args[0], true))
         .method("remove_listener", |_, cx, args| listen(cx, false, &args[0], false));
     let _ = builder
@@ -535,7 +672,12 @@ pub(super) fn register(builder: &mut Builder) {
         .method("remove_listener", |_, cx, args| listen(cx, true, &args[0], false));
 }
 
-/// The generation ended: its table goes.
+/// The generation ended: every sleep delay it took is released, and its table goes.
 pub(super) fn forget(ctx: GnoblinCtx) {
-    SESSION.with(|session| session.take(ctx));
+    let Some(table) = SESSION.with(|session| session.take(ctx)) else {
+        return;
+    };
+    for (_, holder) in table.delays {
+        let _ = undelay(&holder);
+    }
 }

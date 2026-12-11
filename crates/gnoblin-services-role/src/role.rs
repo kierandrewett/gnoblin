@@ -242,12 +242,16 @@ impl Agents {
         match event {
             gnoblin_client::Event::Model(observation) => {
                 // The services role mirrors object state only for the agents that serve
-                // it: the idle object feeds SessionIdle, and every linked agent hears the
-                // change to follow an object of its own (the dconf layer follows `settings`).
+                // it: the idle object feeds SessionIdle, the completion of a relayed sleep
+                // lets ScreenSaver's logind watch release its inhibitor, and every linked agent
+                // hears the change to follow an object of its own (the dconf layer follows `settings`).
                 if let Some(session_idle) = &self.session_idle
                     && let Some(activity) = session_idle.observe(&observation)
                 {
                     session_idle.publish(activity);
+                }
+                if let Some((service, _)) = &self.screensaver {
+                    service.observe_model(&observation);
                 }
                 for agent in &mut self.linked {
                     agent.observe(&observation);

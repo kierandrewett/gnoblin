@@ -27,10 +27,12 @@
 //!
 //! # logind
 //!
-//! [`start`] also follows logind on the system bus, see [`logind`]. On `PrepareForSleep(true)`
-//! the session locks while a sleep delay inhibitor is still held, then the inhibitor is
-//! released; a `Lock` signal for this process's session locks it too. With no system bus or
-//! no logind the service serves without this, and logs that it does.
+//! [`start`] also follows logind on the system bus, see [`logind`]. The service keeps the mechanism: the logind connection and
+//! a sleep delay inhibitor. It decides nothing about locking: it relays `PrepareForSleep` and this session's `Lock` and `Unlock`
+//! to plugins as signals of the compositor's `session` object, and the bundled `idle` plugin decides whether to lock. On
+//! `PrepareForSleep(true)` the inhibitor is released once the compositor says the session may sleep (no plugin's sleep delay
+//! stands and no lock is going up), or when logind's own delay is about to run out. With no system bus or no logind the
+//! service serves without this, and logs that it does.
 //!
 //! # Failure modes first
 //!
@@ -64,14 +66,18 @@
 //! 10. **The compositor refuses a hold** (its cap is reached): the `Inhibit` call fails and
 //!     no inhibit is recorded, so the sender's cookie count is not inflated:
 //!     `tests::a_refused_inhibit_leaves_no_entry`.
-//! 11. **The machine sleeps** with the session unlocked: the lock is requested while the sleep
-//!     delay inhibitor is still held, and the inhibitor is released after it:
-//!     `tests/logind.rs::a_sleep_locks_the_session_while_the_inhibitor_is_still_held`. A
-//!     refused lock still releases it: `tests/logind.rs::a_refused_lock_still_releases_the_sleep_inhibitor`.
-//!     A resume takes the inhibitor again: `tests/logind.rs::a_resume_takes_the_sleep_inhibitor_again_without_locking`.
-//! 12. **logind asks for our session to lock** (`loginctl lock-session`): it locks, and a lock
-//!     for another session does not: `tests/logind.rs::a_session_lock_on_our_own_session_locks_the_session`
-//!     and `tests/logind.rs::a_session_lock_on_another_session_is_ignored`.
+//! 11. **The machine is about to sleep**: the sleep is relayed while the delay inhibitor is held, and the inhibitor is released
+//!     only when the compositor says the session may sleep:
+//!     `tests/logind.rs::a_sleep_is_relayed_and_held_until_the_session_may_sleep`. Nothing answering (no outputs to cover, a
+//!     hung plugin) holds it only until logind's delay is about to run out, and that is logged:
+//!     `tests/logind.rs::an_unanswered_sleep_releases_the_inhibitor_before_loginds_delay_runs_out`. A relay the compositor
+//!     refuses releases it at once: `tests/logind.rs::a_refused_relay_releases_the_inhibitor_at_once`. A resume relays
+//!     `after_sleep` and takes the inhibitor again, once:
+//!     `tests/logind.rs::a_resume_takes_the_inhibitor_again_once_and_relays_it`.
+//! 12. **logind asks for our session to lock or unlock** (`loginctl lock-session`, `unlock-session`): it is relayed and locks
+//!     nothing here, and a request for another session is not relayed:
+//!     `tests/logind.rs::a_lock_or_unlock_of_our_session_is_relayed_and_locks_nothing` and
+//!     `tests/logind.rs::a_lock_for_another_session_is_not_relayed`.
 //! 13. **A GNOME client calls `Lock`, `GetActive`, `GetActiveTime` or `SetActive`** on
 //!     `org.gnome.ScreenSaver`: the call reaches the same lock state as the freedesktop name:
 //!     `tests/screensaver.rs::a_gnome_client_lock_locks_the_compositor`,
@@ -84,6 +90,8 @@
 //! 15. **The lock changes while the GNOME name is served**: `ActiveChanged` is emitted once
 //!     per change on the GNOME path too:
 //!     `tests/screensaver.rs::gnome_active_changed_reaches_a_subscriber_once_per_change`.
+//! 16. **logind restarts, or the system bus connection ends**: the watch starts again and takes a new inhibitor:
+//!     `tests/logind.rs::a_restarted_logind_gets_a_new_inhibitor`.
 //!
 //! # The GNOME name
 //!
@@ -94,13 +102,13 @@
 pub mod logind;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use futures_lite::StreamExt;
 
 use gnoblin_client::SessionLock;
-use gnoblin_model::{Fields, TypeKey, Value};
+use gnoblin_model::{Fields, Observation, OperationId, OperationOutcome, TypeKey, Value};
 use gnoblin_service_core::Host;
 use zbus::fdo;
 use zbus::message::Header;
@@ -145,6 +153,14 @@ pub trait Compositor: Send + Sync {
     fn inhibit(&self, holder: &str) -> Result<(), String>;
     /// Release the hold `holder` names. Releasing a name nothing holds is `Ok`.
     fn uninhibit(&self, holder: &str) -> Result<(), String>;
+    /// Tell plugins that logind said the machine is about to sleep (`starting`) or has woken, as a signal of the
+    /// compositor's `session` object. Returns the call's operation without waiting: for `starting` it finishes once the
+    /// session may sleep (no sleep delay stands and no lock is going up), and its completion reaches
+    /// [`ScreenSaver::observe_model`].
+    fn relay_sleep(&self, starting: bool) -> Result<OperationId, String>;
+    /// Tell plugins that logind asked for this session to be locked (`locking`) or unlocked. `Ok` means the compositor took
+    /// the call; it locks and unlocks nothing itself.
+    fn relay_lock(&self, locking: bool) -> Result<(), String>;
 }
 
 /// The inhibit table: the sender that holds each cookie. The application and reason are
@@ -208,11 +224,21 @@ struct LockTracking {
     published: Option<bool>,
 }
 
+/// The announced sleep the logind watch waits on: the relayed call's operation, and whether its completion was observed.
+#[derive(Default)]
+struct SleepWait {
+    operation: Option<OperationId>,
+    ready: bool,
+}
+
 struct Core {
     compositor: Box<dyn Compositor>,
     inhibitors: Mutex<Inhibitors>,
     locked_since: Mutex<Option<Instant>>,
     lock_state: Mutex<LockTracking>,
+    sleep: Mutex<SleepWait>,
+    /// Signalled when the announced sleep's completion is observed.
+    sleep_ready: Condvar,
 }
 
 impl ScreenSaver {
@@ -236,6 +262,8 @@ impl ScreenSaver {
                     current,
                     published: current,
                 }),
+                sleep: Mutex::new(SleepWait::default()),
+                sleep_ready: Condvar::new(),
             }),
         }
     }
@@ -339,6 +367,69 @@ impl ScreenSaver {
         let mut since = self.inner.locked_since.lock().unwrap_or_else(PoisonError::into_inner);
         since.get_or_insert_with(Instant::now);
         Ok(())
+    }
+
+    /// Relay `PrepareForSleep(true)` and wait until the compositor says the session may sleep, or until `deadline`.
+    /// `Ok(true)` is ready, `Ok(false)` is the deadline first. The wait is registered under its lock before the call goes
+    /// out, and [`ScreenSaver::observe_model`] takes the same lock, so a completion read at once is not missed.
+    ///
+    /// # Errors
+    ///
+    /// The compositor refused the relay, or the connection failed.
+    pub(crate) fn prepare_for_sleep(&self, deadline: Instant) -> Result<bool, String> {
+        let mut wait = self.inner.sleep.lock().unwrap_or_else(PoisonError::into_inner);
+        *wait = SleepWait {
+            operation: Some(self.inner.compositor.relay_sleep(true)?),
+            ready: false,
+        };
+        loop {
+            if wait.ready {
+                return Ok(true);
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                wait.operation = None;
+                return Ok(false);
+            }
+            wait = self
+                .inner
+                .sleep_ready
+                .wait_timeout(wait, deadline - now)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// Relay `PrepareForSleep(false)`: the machine woke, or the sleep did not happen.
+    ///
+    /// # Errors
+    ///
+    /// The compositor refused the relay, or the connection failed.
+    pub(crate) fn resumed(&self) -> Result<(), String> {
+        self.inner.compositor.relay_sleep(false).map(drop)
+    }
+
+    /// Relay logind's `Lock` (`locking`) or `Unlock` for this session.
+    ///
+    /// # Errors
+    ///
+    /// The compositor refused the relay, or the connection failed.
+    pub(crate) fn relay_lock(&self, locking: bool) -> Result<(), String> {
+        self.inner.compositor.relay_lock(locking)
+    }
+
+    /// Fold one change of the compositor's object graph: the completion of the announced sleep's call is what lets the
+    /// logind watch release its inhibitor. Every other change is ignored.
+    pub fn observe_model(&self, observation: &Observation) {
+        let Observation::Finished { operation, .. } = observation else {
+            return;
+        };
+        let mut wait = self.inner.sleep.lock().unwrap_or_else(PoisonError::into_inner);
+        if wait.operation == Some(*operation) {
+            wait.operation = None;
+            wait.ready = true;
+            self.inner.sleep_ready.notify_all();
+        }
     }
 
     /// The folded lock state, or an error when no lock node has been observed.
@@ -627,6 +718,30 @@ impl Compositor for Host {
     fn uninhibit(&self, holder: &str) -> Result<(), String> {
         call_idle(self, "uninhibit", holder)
     }
+
+    fn relay_sleep(&self, starting: bool) -> Result<OperationId, String> {
+        let session = self
+            .session_object()
+            .ok_or_else(|| "the compositor publishes no session object".to_owned())?;
+        let mut arguments = Fields::new();
+        arguments.insert("starting".to_owned(), Value::Bool(starting));
+        self.call(session, "relay_sleep", &arguments)
+            .map_err(|error| error.to_string())
+    }
+
+    fn relay_lock(&self, locking: bool) -> Result<(), String> {
+        let session = self
+            .session_object()
+            .ok_or_else(|| "the compositor publishes no session object".to_owned())?;
+        let mut arguments = Fields::new();
+        arguments.insert("locking".to_owned(), Value::Bool(locking));
+        match self.call_operation_with(session, "relay_lock", &arguments) {
+            Ok(OperationOutcome::Done) => Ok(()),
+            Ok(OperationOutcome::Failed(code)) => Err(format!("the compositor refused relay_lock: {}", code.as_str())),
+            Ok(OperationOutcome::Value(_)) => Err("the compositor answered relay_lock with a value".to_owned()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
 }
 
 /// Call `method` on the compositor's idle object with the hold name `holder`.
@@ -676,18 +791,11 @@ pub fn start(host: &Host) -> Option<(ScreenSaver, Connection)> {
     }
 }
 
-/// Follow logind on the system bus, so the session locks before sleep and on request. The
-/// service serves without it when there is no system bus, or no logind on it.
+/// Follow logind on the system bus, so plugins hear what it says and a sleep waits for them. The service serves without it
+/// when there is no system bus, or no logind on it, and the watch keeps trying.
 fn watch_logind(service: &ScreenSaver) {
-    let system = match block_on(Connection::system()) {
-        Ok(system) => system,
-        Err(error) => {
-            log::info!(area = "services", %error, "no system bus, so no logind lock before sleep");
-            return;
-        }
-    };
-    if let Err(error) = logind::watch(&system, service) {
-        log::warn!(area = "services", %error, "logind is not watched, so the session does not lock before sleep");
+    if let Err(error) = logind::watch(service, || block_on(Connection::system())) {
+        log::warn!(area = "services", %error, "logind is not watched, so plugins do not hear the machine sleep");
     }
 }
 
@@ -729,6 +837,12 @@ mod tests {
         fn uninhibit(&self, holder: &str) -> Result<(), String> {
             self.holds.lock().unwrap().retain(|held| held != holder);
             Ok(())
+        }
+        fn relay_sleep(&self, _starting: bool) -> Result<OperationId, String> {
+            Err("no logind in these tests".to_owned())
+        }
+        fn relay_lock(&self, _locking: bool) -> Result<(), String> {
+            Err("no logind in these tests".to_owned())
         }
     }
 

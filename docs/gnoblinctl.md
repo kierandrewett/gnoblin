@@ -185,11 +185,13 @@ methods that exist are:
   `set_maximized`, `set_fullscreen`, `move`, `resize`, `set_opacity`,
   `set_scale`, `set_offset`, `reset_visuals`, `set_workspace`, `set_output`,
   `request_menu`
-- `session`: `logout`, `poweroff`, `reboot`, `suspend`, `hibernate`
+- `session`: `logout`, `poweroff`, `reboot`, `suspend`, `hibernate`, and the members that carry logind's sleep and lock
+  requests to plugins: `relay_sleep`, `relay_lock`, `delay_sleep` and `undelay_sleep`
 
 `workspace` declares no methods, so it has no `call` verb. The `session` signals
-are `ready`, `bell`, `reload_requested` and `lock_state_changed`. The `window`
-signal `menu_requested` is declared in the same way.
+are `ready`, `bell`, `reload_requested`, `lock_state_changed`, `before_sleep`,
+`after_sleep`, `lock_requested` and `unlock_requested`. The `window` signal
+`menu_requested` is declared in the same way.
 
 `gnoblinctl workspace list` shows the desktop's workspaces, in its order. Each one has:
 

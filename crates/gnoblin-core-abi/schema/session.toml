@@ -301,6 +301,47 @@ type = "enum:lock_state"
 name = "revision"
 type = "uint"
 
+# The machine is about to sleep (logind's `PrepareForSleep`). It waits only for a sleep delay (`delay_sleep`) and for a lock that
+# is going up, and at most for logind's delay.
+[[object.method]]
+name = "on_before_sleep"
+since = "0.2.0"
+
+# The session service.
+[[object.method.param]]
+name = "session"
+type = "object:session"
+
+# The machine has woken, or a sleep that was announced did not happen.
+[[object.method]]
+name = "on_after_sleep"
+since = "0.2.0"
+
+# The session service.
+[[object.method.param]]
+name = "session"
+type = "object:session"
+
+# logind asked for the session to be locked (`loginctl lock-session`). Nothing locks until a plugin calls `lock`.
+[[object.method]]
+name = "on_lock_requested"
+since = "0.2.0"
+
+# The session service.
+[[object.method.param]]
+name = "session"
+type = "object:session"
+
+# logind asked for the session to be unlocked (`loginctl unlock-session`). Only a lock screen's accepted password unlocks it.
+[[object.method]]
+name = "on_unlock_requested"
+since = "0.2.0"
+
+# The session service.
+[[object.method.param]]
+name = "session"
+type = "object:session"
+
 # Observes the configuration reloads of `runtime`. Every method is optional.
 [[object]]
 name = "runtime_listener"
@@ -336,6 +377,33 @@ type = "object:runtime"
 [[object.method.param]]
 name = "failure"
 type = "object:config_reload_failed"
+
+# A delay on the machine's next sleep: while one stands, the machine waits after `before_sleep`, for at most logind's
+# `InhibitDelayMaxSec`. Release it once what had to happen first is under way. A delay serves one sleep; take another after
+# `after_sleep` for the next.
+[[object]]
+name = "sleep_delay"
+since = "0.2.0"
+kind = "handle"
+
+# What the sleep waits for, as `delay_sleep` was given it.
+[[object.property]]
+name = "reason"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# True until the delay is released, or the compositor refused it, or the connection to the compositor ended.
+[[object.property]]
+name = "alive"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Lets the machine sleep. A delay that has ended does nothing.
+[[object.method]]
+name = "release"
+since = "0.2.0"
 
 # `gnoblin.session`: the session's state and its logout, power, suspend and lock operations.
 [[object]]
@@ -393,7 +461,8 @@ name = "reboot"
 since = "0.2.0"
 returns = "object:operation"
 
-# Suspends to RAM after locking the session. Can fail with `denied`, `unsupported`, `busy`, `unavailable` or `timed_out`.
+# Suspends to RAM. A plugin that locks before sleep (the `idle` plugin's `lock-before-sleep`) locks the session first. Can fail with
+# `denied`, `unsupported`, `busy`, `unavailable` or `timed_out`.
 [[object.method]]
 name = "suspend"
 since = "0.2.0"
@@ -422,6 +491,45 @@ returns = "object:operation"
 name = "lock"
 since = "0.2.0"
 returns = "object:operation"
+
+# Delays the machine's next sleep until the delay is released, for at most logind's `InhibitDelayMaxSec`. Take it before the sleep
+# is announced, start what must happen first when `before_sleep` comes, and release it once that is under way. A lock that is going
+# up holds the sleep by itself until every output shows the cover, so a plugin that locks releases its delay once
+# `lock_state_changed` leaves `unlocked`. Every delay a generation took is released when it ends.
+[[object.method]]
+name = "delay_sleep"
+since = "0.2.0"
+returns = "object:sleep_delay"
+raises = ["invalid_argument"]
+example.rust = '''
+use gnoblin::{Gnoblin, LockState};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let session = g.session()?;
+    // The next sleep waits for this plugin.
+    let delay = session.delay_sleep("lock the session")?;
+    session
+        .on_before_sleep(|_, session| {
+            let _ = session.lock();
+        })?
+        .keep();
+    // The lock is under way: it holds the sleep by itself until every output shows the cover.
+    session
+        .on_lock_state_changed(move |_, _, state, _| {
+            if state != LockState::Unlocked {
+                let _ = delay.release();
+            }
+        })?
+        .keep();
+    Ok(())
+}
+'''
+
+# What the sleep waits for, in a few words. It must not be empty.
+[[object.method.param]]
+name = "reason"
+type = "string"
 
 # Attaches a listener; adding the same listener twice has no effect.
 [[object.method]]
@@ -512,6 +620,46 @@ type = "enum:lock_state"
 [[object.signal.field]]
 name = "revision"
 type = "uint"
+
+# The machine is about to sleep.
+[[object.signal]]
+name = "before_sleep"
+since = "0.2.0"
+
+# The session service.
+[[object.signal.field]]
+name = "session"
+type = "object:session"
+
+# The machine has woken, or a sleep that was announced did not happen.
+[[object.signal]]
+name = "after_sleep"
+since = "0.2.0"
+
+# The session service.
+[[object.signal.field]]
+name = "session"
+type = "object:session"
+
+# logind asked for the session to be locked.
+[[object.signal]]
+name = "lock_requested"
+since = "0.2.0"
+
+# The session service.
+[[object.signal.field]]
+name = "session"
+type = "object:session"
+
+# logind asked for the session to be unlocked.
+[[object.signal]]
+name = "unlock_requested"
+since = "0.2.0"
+
+# The session service.
+[[object.signal.field]]
+name = "session"
+type = "object:session"
 
 # `gnoblin.runtime`: the configuration reload.
 [[object]]

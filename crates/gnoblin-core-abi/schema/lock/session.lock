@@ -43,9 +43,13 @@ member | runtime.remove_listener | method (listener:object:runtime_listener) | 0
 member | runtime_listener.on_config_reload_failed | method (runtime:object:runtime, failure:object:config_reload_failed) | 0.2.0
 member | runtime_listener.on_config_reloaded | method (runtime:object:runtime, reload:object:config_reloaded) | 0.2.0
 member | session.add_listener | method (listener:object:session_listener) | 0.2.0
+member | session.after_sleep | signal (session:object:session) | 0.2.0
+member | session.before_sleep | signal (session:object:session) | 0.2.0
 member | session.bell | signal (session:object:session, count:uint) | 0.2.0
+member | session.delay_sleep | method (reason:string) -> object:sleep_delay | 0.2.0
 member | session.hibernate | method () -> object:operation | 0.2.0
 member | session.lock | method () -> object:operation | 0.2.0
+member | session.lock_requested | signal (session:object:session) | 0.2.0
 member | session.lock_state_changed | signal (session:object:session, state:enum:lock_state, revision:uint) | 0.2.0
 member | session.logout | method () -> object:operation | 0.2.0
 member | session.poweroff | method () -> object:operation | 0.2.0
@@ -55,10 +59,15 @@ member | session.reload_requested | signal (session:object:session, generation:u
 member | session.remove_listener | method (listener:object:session_listener) | 0.2.0
 member | session.status | property object:session_status ro | 0.2.0
 member | session.suspend | method () -> object:operation | 0.2.0
+member | session.unlock_requested | signal (session:object:session) | 0.2.0
+member | session_listener.on_after_sleep | method (session:object:session) | 0.2.0
+member | session_listener.on_before_sleep | method (session:object:session) | 0.2.0
 member | session_listener.on_bell | method (session:object:session, count:uint) | 0.2.0
+member | session_listener.on_lock_requested | method (session:object:session) | 0.2.0
 member | session_listener.on_lock_state_changed | method (session:object:session, state:enum:lock_state, revision:uint) | 0.2.0
 member | session_listener.on_ready | method (session:object:session) | 0.2.0
 member | session_listener.on_reload_requested | method (session:object:session, generation:uint) | 0.2.0
+member | session_listener.on_unlock_requested | method (session:object:session) | 0.2.0
 member | session_status.keyring_enabled | property bool rw | 0.2.0
 member | session_status.lock_available | property bool rw | 0.2.0
 member | session_status.lock_state | property enum:lock_state ro,optional | 0.2.0
@@ -66,6 +75,9 @@ member | session_status.revision | property uint rw | 0.2.0
 member | session_status.state | property enum:session_state rw | 0.2.0
 member | session_status.x11_display | property string rw | 0.2.0
 member | session_status.x11_pending | property bool rw | 0.2.0
+member | sleep_delay.alive | property bool ro | 0.2.0
+member | sleep_delay.reason | property string ro | 0.2.0
+member | sleep_delay.release | method () | 0.2.0
 
 object | build_version | base none record | 0.2.0
 object | compositor_settings | base none service | 0.2.0
@@ -77,3 +89,4 @@ object | runtime_listener | base none interface | 0.2.0
 object | session | base none service | 0.2.0
 object | session_listener | base none interface | 0.2.0
 object | session_status | base none record | 0.2.0
+object | sleep_delay | base none | 0.2.0

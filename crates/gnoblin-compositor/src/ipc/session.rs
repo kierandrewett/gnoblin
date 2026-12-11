@@ -136,6 +136,39 @@ mod member {
     pub const STATE: &str = "state";
     /// The lock_state_changed signal's revision field: the revision the change published.
     pub const REVISION: &str = "revision";
+    /// The `session` object's before_sleep signal: logind said the machine is about to sleep.
+    pub const BEFORE_SLEEP: &str = "before_sleep";
+    /// The `session` object's after_sleep signal: logind said the machine has woken.
+    pub const AFTER_SLEEP: &str = "after_sleep";
+    /// The `session` object's lock_requested signal: logind asked for this session to be locked.
+    pub const LOCK_REQUESTED: &str = "lock_requested";
+    /// The `session` object's unlock_requested signal: logind asked for this session to be unlocked.
+    pub const UNLOCK_REQUESTED: &str = "unlock_requested";
+}
+
+/// What logind said that the services role relays to plugins as a signal of the `session` object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relayed {
+    /// `PrepareForSleep(true)`: `before_sleep`.
+    BeforeSleep,
+    /// `PrepareForSleep(false)`: `after_sleep`.
+    AfterSleep,
+    /// The session's `Lock`: `lock_requested`.
+    LockRequested,
+    /// The session's `Unlock`: `unlock_requested`.
+    UnlockRequested,
+}
+
+impl Relayed {
+    /// The signal's schema name.
+    const fn signal(self) -> &'static str {
+        match self {
+            Relayed::BeforeSleep => member::BEFORE_SLEEP,
+            Relayed::AfterSleep => member::AFTER_SLEEP,
+            Relayed::LockRequested => member::LOCK_REQUESTED,
+            Relayed::UnlockRequested => member::UNLOCK_REQUESTED,
+        }
+    }
 }
 
 /// What the graph last published for one workspace.
@@ -334,6 +367,21 @@ impl SessionSync {
             log::error!(area = "ipc", %error, "the session object declares no ready signal");
         }
     }
+
+    /// Raises the `session` signal of what logind said. A failed raise is logged: the plugins then do not hear it, and the
+    /// services role's own bound on the sleep still holds.
+    pub fn relay(&mut self, relayed: Relayed) {
+        if let Err(error) = self.graph.signal(self.session, relayed.signal(), Fields::new()) {
+            log::error!(area = "ipc", %error, signal = relayed.signal(), "the session object declares no such signal");
+        }
+    }
+
+    /// The lock state last published, or [`None`] before the first snapshot.
+    #[must_use]
+    pub fn lock_state(&self) -> Option<LockState> {
+        self.lock_published
+    }
+
     /// Writes the `settings` object from the configuration's `appearance` and `cursor`
     /// tables. A property the configuration does not name takes its stock value, so a
     /// setting removed from the configuration reverts rather than sticking.
