@@ -75,6 +75,7 @@ ael.Component("ipc") {
         ael.Use(ref.component("types")) { purpose = "Encodes shared primitives in handshake and messages." }
     ]
     implements = [ref.interface("ipc_handshake")]
+    preserves = [ref.invariant("ipc_versions_follow_the_caret_rule")]
 }
 
 ael.Component("desktop_policy") {
@@ -87,7 +88,7 @@ ael.Component("desktop_policy") {
         ael.Use(ref.component("schema")) { purpose = "Names schema classes and error codes in the object model." }
         ael.Use(ref.component("types")) { purpose = "Builds policy on shared primitives." }
     ]
-    preserves = [ref.invariant("snapshot_then_diffs")]
+    preserves = [ref.invariant("snapshot_then_diffs"), ref.invariant("plugin_files_resolve_in_one_order")]
 }
 
 ael.Component("capture_policy") {
