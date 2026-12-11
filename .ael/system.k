@@ -80,13 +80,35 @@ ael.Component("desktop_policy") {
     parent = ref.component("foundation")
     runtime = "in_process_rust_crate"
     title = "Desktop policy"
-    statement = "Pure policy crates with no I/O: the object graph, activation and grants, output layout, capture sessions, cursors, the window-manager provider trait, easing, and plugin lookup."
+    statement = "Pure policy crates with no I/O: the object graph, output layout, cursors, the window-manager provider trait, easing and plugin lookup."
     uses = [
         ael.Use(ref.component("log")) { purpose = "Logs cursor theme loading." }
         ael.Use(ref.component("schema")) { purpose = "Names schema classes and error codes in the object model." }
-        ael.Use(ref.component("session_lock")) { purpose = "Capture sessions read the lock embargo." }
         ael.Use(ref.component("types")) { purpose = "Builds policy on shared primitives." }
     ]
+}
+
+ael.Component("capture_policy") {
+    parent = ref.component("foundation")
+    runtime = "in_process_rust_crate"
+    title = "Capture policy"
+    statement = "gnoblin-capture: capture and remote-desktop sessions, the lock embargo, pacing and single-use frames, decided before any pixel is read."
+    uses = [
+        ael.Use(ref.component("session_lock")) { purpose = "Asks the lock's embargo answer at every frame." }
+        ael.Use(ref.component("types")) { purpose = "Describes capture formats and sources with shared sizes and ids." }
+    ]
+    preserves = [ref.invariant("capture_embargo_is_asked_every_frame")]
+}
+
+ael.Component("authority") {
+    parent = ref.component("foundation")
+    runtime = "in_process_rust_crate"
+    title = "Activation and consent"
+    statement = "gnoblin-authority: who may take focus through launch tokens, and the user's consent for screen capture and remote input."
+    uses = [
+        ael.Use(ref.component("types")) { purpose = "Keys tokens and grants on shared ids and ticks." }
+    ]
+    preserves = [ref.invariant("focus_needs_a_leader_and_a_token"), ref.invariant("grants_need_consent")]
 }
 
 ael.Component("session_lock") {
@@ -97,6 +119,7 @@ ael.Component("session_lock") {
     uses = [
         ael.Use(ref.component("types")) { purpose = "Names outputs and ids in lock effects." }
     ]
+    preserves = [ref.invariant("covered_input_reaches_only_the_owner"), ref.invariant("capture_embargo_is_asked_every_frame")]
 }
 
 ael.Component("kdl_reader") {
@@ -560,9 +583,10 @@ ael.Component("composition_root") {
     title = "Composition root"
     statement = "gnoblin-compositor: the event loop and the only crate that knows every subsystem; serves the IPC."
     uses = [
+        ael.Use(ref.component("capture_policy")) { purpose = "Serves capture.screen stills and consent through the capture table." }
         ael.Use(ref.component("backend")) { purpose = "Selects and starts the nested, headless or DRM backend." }
         ael.Use(ref.component("config")) { purpose = "Applies the validated configuration to every subsystem." }
-        ael.Use(ref.component("desktop_policy")) { purpose = "Wires cursors, authority, capture and outputs into the session." }
+        ael.Use(ref.component("desktop_policy")) { purpose = "Wires cursors, outputs and the object model into the session." }
         ael.Use(ref.component("dialog_models")) { purpose = "Queues portal, keyring and polkit dialogs for the dialog provider." }
         ael.Use(ref.component("input_eis")) { purpose = "Starts the EIS server for remote and test input." }
         ael.Use(ref.component("input_policy")) { purpose = "Routes gesture deliveries through the tree host." }
@@ -580,6 +604,7 @@ ael.Component("composition_root") {
         ael.Use(ref.component("wayland_engine")) { purpose = "Runs the Wayland server the session serves." }
         ael.Use(ref.component("xwayland")) { purpose = "Starts Xwayland for X11 clients." }
     ]
+    preserves = [ref.invariant("owner_members_need_the_owner_connection")]
 }
 
 ael.Component("scene") {
@@ -709,8 +734,8 @@ ael.Component("input_eis") {
     title = "EIS server"
     statement = "gnoblin-input-eis: the libei server side, the one input injection path for remote desktop and the test harness."
     uses = [
+        ael.Use(ref.component("authority")) { purpose = "Grants input injection only with the authority's consent." }
         ael.Use(ref.component("backend")) { purpose = "Turns EIS events into backend input events." }
-        ael.Use(ref.component("desktop_policy")) { purpose = "Grants input injection only with the authority's consent." }
         ael.Use(ref.component("log")) { purpose = "Logs EIS clients." }
         ael.Use(ref.component("types")) { purpose = "Passes device ids and points." }
     ]
@@ -722,6 +747,7 @@ ael.Component("input_eis") {
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
+    preserves = [ref.invariant("grants_need_consent"), ref.invariant("injection_is_limited_to_the_grant")]
 }
 
 ael.Component("wayland_engine") {
@@ -730,9 +756,11 @@ ael.Component("wayland_engine") {
     title = "Wayland engine"
     statement = "gnoblin-wayland: the compositor's side of each protocol on Smithay and the synchronous plugin hooks on the compositor thread."
     uses = [
+        ael.Use(ref.component("authority")) { purpose = "Checks activation and grants for protocol requests with the authority rules." }
+        ael.Use(ref.component("capture_policy")) { purpose = "Asks the capture table for a claim before any protocol handler copies a pixel." }
         ael.Use(ref.component("backend")) { purpose = "Drives outputs, input and frames through the backend traits." }
         ael.Use(ref.component("config")) { purpose = "Reads keyboard, output and protocol settings." }
-        ael.Use(ref.component("desktop_policy")) { purpose = "Applies authority, capture, output and cursor policy to protocol requests." }
+        ael.Use(ref.component("desktop_policy")) { purpose = "Applies output layouts, cursor images, the window-manager provider and the object model to protocol requests." }
         ael.Use(ref.component("input_policy")) { purpose = "Delivers keys and buttons in the input policy's order." }
         ael.Use(ref.component("lock_auth")) { purpose = "Checks the lock screen's password." }
         ael.Use(ref.component("log")) { purpose = "Logs protocol and plugin hook events." }
@@ -778,7 +806,7 @@ ael.Component("pipewire_export") {
     title = "Screen cast export"
     statement = "gnoblin-pipewire-export: the PipeWire producer that streams captured frames."
     uses = [
-        ael.Use(ref.component("desktop_policy")) { purpose = "Streams only capture sessions the capture table granted." }
+        ael.Use(ref.component("capture_policy")) { purpose = "Streams only capture sessions the capture table granted." }
         ael.Use(ref.component("render_frame")) { purpose = "Copies frame images into PipeWire buffers." }
         ael.Use(ref.component("session_lock")) { purpose = "Stops streaming while the session is locked." }
         ael.Use(ref.component("types")) { purpose = "Passes sizes and ids." }
@@ -820,7 +848,8 @@ ael.Component("protocol_crates") {
     title = "Protocol crates"
     statement = "crates/protocols/<protocol>: the global, request decoding and the protocol's own rules, one crate per protocol."
     uses = [
-        ael.Use(ref.component("desktop_policy")) { purpose = "Checks activation tokens with the authority rules." }
+        ael.Use(ref.component("capture_policy")) { purpose = "zwlr-screencopy-v1 copies frames only through the capture table." }
+        ael.Use(ref.component("authority")) { purpose = "xdg-activation-v1 checks launch tokens with the authority rules." }
         ael.Use(ref.component("input_policy")) { purpose = "ext-idle-notify reads idle activity from the input policy." }
         ael.Use(ref.component("log")) { purpose = "Logs protocol requests." }
         ael.Use(ref.component("render_frame")) { purpose = "Reads buffer and image types for surface and capture protocols." }
@@ -929,7 +958,7 @@ ael.Component("polkit_auth") {
         ael.Use(ref.component("log")) { purpose = "Logs helper outcomes without secrets." }
         ael.Use(ref.component("secret")) { purpose = "Holds the typed password as SecretText." }
     ]
-    preserves = [ref.invariant("secrets_never_logged")]
+    preserves = [ref.invariant("only_the_helper_authenticates"), ref.invariant("secrets_never_logged")]
     forbids = [
         ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
     ]
@@ -1152,8 +1181,10 @@ ael.Component("portal_backend") {
     title = "Portal backend"
     statement = "xdg-desktop-portal-gnoblin: screenshots, screen casts and remote input consent, an IPC client of the compositor."
     uses = [
+        ael.Use(ref.component("capture_policy")) { purpose = "Relays granted capture streams under the capture table's rules." }
+        ael.Use(ref.component("authority")) { purpose = "Relays the user's consent answers in the authority's Consent vocabulary." }
         ael.Use(ref.component("config")) { purpose = "Reads the logging setting from the environment." }
-        ael.Use(ref.component("desktop_policy")) { purpose = "Relays capture and consent requests through the policy types." }
+        ael.Use(ref.component("desktop_policy")) { purpose = "Speaks in the object model's request types." }
         ael.Use(ref.component("ipc")) { purpose = "Relays portal requests to the compositor over IPC." }
         ael.Use(ref.component("log")) { purpose = "Logs portal requests." }
         ael.Use(ref.component("types")) { purpose = "Passes rectangles and ids in consent payloads." }
@@ -1470,14 +1501,18 @@ impl.Bind(ref.component("ipc")) {
 impl.Bind(ref.component("desktop_policy")) {
     owns = [
         impl.glob("crates/gnoblin-model/**")
-        impl.glob("crates/gnoblin-authority/**")
         impl.glob("crates/gnoblin-output/**")
-        impl.glob("crates/gnoblin-capture/**")
         impl.glob("crates/gnoblin-cursor/**")
         impl.glob("crates/gnoblin-wm-api/**")
         impl.glob("crates/gnoblin-animation/**")
         impl.glob("crates/gnoblin-plugin-lookup/**")
     ]
+}
+impl.Bind(ref.component("capture_policy")) {
+    owns = [impl.glob("crates/gnoblin-capture/**")]
+}
+impl.Bind(ref.component("authority")) {
+    owns = [impl.glob("crates/gnoblin-authority/**")]
 }
 impl.Bind(ref.component("session_lock")) {
     owns = [impl.glob("crates/gnoblin-lock/**")]
