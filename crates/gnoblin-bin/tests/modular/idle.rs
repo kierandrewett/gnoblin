@@ -157,6 +157,11 @@ impl Sleeper {
     /// Starts the fake logind, then a session of the bundled plugins with `config`, and waits until the services role holds its
     /// sleep inhibitor.
     fn start(config: &str) -> Sleeper {
+        Self::start_with_env(config, &[])
+    }
+
+    /// [`Sleeper::start`], with `env` added to the session's environment.
+    fn start_with_env(config: &str, env: &[(&str, &str)]) -> Sleeper {
         let bus = Bus::start();
         let peers = Arc::new(Mutex::new(Vec::new()));
         let logind = block_on(
@@ -171,7 +176,9 @@ impl Sleeper {
                 .build(),
         )
         .expect("the fake logind serves");
-        let (prefix, mut session) = start_with_env(config, &[("DBUS_SYSTEM_BUS_ADDRESS", bus.address())]);
+        let mut environment = vec![("DBUS_SYSTEM_BUS_ADDRESS", bus.address())];
+        environment.extend_from_slice(env);
+        let (prefix, mut session) = start_with_env(config, &environment);
         let mut sleeper = Sleeper {
             peers,
             logind,
@@ -316,5 +323,55 @@ fn a_lock_request_from_logind_locks_the_session() {
     sleeper
         .session
         .wait_for("the session is locked", |session| lock_state(session) == "locked");
+    assert!(sleeper.session.exited().is_none(), "{}", sleeper.session.log_text());
+}
+
+/// The failure modes when the ScreenSaver names cannot be served, so the screensaver service's session-bus half is gone:
+///
+/// 1. The logind watch never starts, so no inhibitor is held and the machine sleeps at once with nothing told.
+/// 2. The watch starts but plugins never hear `before_sleep`, so nothing locks before the sleep.
+/// 3. The relayed sleep's completion no longer reaches the watch, so the inhibitor is held until logind's delay.
+/// 4. The service takes the name from the client that owns it.
+///
+/// The test below covers all four: another client owns `org.freedesktop.ScreenSaver` on the session's own bus before the
+/// session starts.
+#[test]
+fn with_the_screensaver_name_taken_the_sleep_still_reaches_plugins_and_waits_for_the_lock() {
+    let session_bus = Bus::start();
+    // The owner does not let the name be taken over, as a screen saver of another desktop would not.
+    let owner = block_on(
+        Builder::address(session_bus.address())
+            .allow_name_replacements(false)
+            .name("org.freedesktop.ScreenSaver")
+            .build(),
+    )
+    .expect("another client owns the ScreenSaver name");
+    // Failure mode 1: `start` waits until the services role holds a sleep inhibitor.
+    let mut sleeper = Sleeper::start_with_env(
+        "idle {\n    lock-after 3600\n}\n",
+        &[("DBUS_SESSION_BUS_ADDRESS", session_bus.address())],
+    );
+    let announced = Instant::now();
+    sleeper.prepare_for_sleep(true);
+    // Failure mode 2: the plugin hears the sleep and asks for the lock.
+    sleeper.session.wait_log("the plugin heard the sleep", |line| {
+        line.contains("idle: the machine is about to sleep, so the session locks first")
+    });
+    // Failure mode 3: the inhibitor goes once the lock is on every output, well before logind's delay.
+    let peers = Arc::clone(&sleeper.peers);
+    sleeper
+        .session
+        .wait_for("the services role releases its inhibitor", |_| held(&peers) == 0);
+    assert!(
+        announced.elapsed() < DELAY / 2,
+        "the sleep waited {:?}: the release came from the services role's bound, not the lock",
+        announced.elapsed()
+    );
+    assert_eq!(lock_state(&sleeper.session), "locked");
+    // Failure mode 4: the name stays with the client that owned it.
+    let dbus = block_on(fdo::DBusProxy::new(&owner)).expect("the bus's own interface");
+    let holder = block_on(dbus.get_name_owner("org.freedesktop.ScreenSaver".try_into().expect("a bus name")))
+        .expect("the name has an owner");
+    assert_eq!(holder.as_str(), owner.unique_name().expect("a unique name").as_str());
     assert!(sleeper.session.exited().is_none(), "{}", sleeper.session.log_text());
 }
