@@ -71,6 +71,29 @@ fn a_popup_in_the_top_left_corner_takes_the_pointer() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// gnoblin #729: a reactive popup is placed again when the plugins move its window, and its client is told where it went. The popup
+/// hangs up and left of its window and slides to stay on the output, so a window moved near the output's top left corner pushes it.
+#[test]
+fn a_reactive_popup_is_placed_again_when_its_window_is_moved() {
+    let (_prefix, mut session, mut client, mut pointer) = one_window("reactive");
+    drag_window(&mut session, &mut client, &mut pointer, "reactive", (300.0, 300.0));
+    let slide = ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY;
+    let popup = client.map_popup(0, POPUP, (-POPUP.0, -POPUP.1), slide, true);
+    assert_eq!(
+        client.popup_configures(popup),
+        [(-POPUP.0, -POPUP.1, POPUP.0, POPUP.1)],
+        "the popup is first placed up and left of its window"
+    );
+    let window = drag_window(&mut session, &mut client, &mut pointer, "reactive", (20.0, 30.0));
+    // Slid onto the output, the popup's top left corner is the output's.
+    let expected = (-(window.x as i32), -(window.y as i32), POPUP.0, POPUP.1);
+    session.wait_for("the client is told where the popup went", |_| {
+        client.roundtrip();
+        client.popup_configures(popup).last() == Some(&expected)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 /// gnoblin #727: a popup drawn above a node of the plugins' takes the pointer there. The popup of the window on top hangs over the
 /// titlebar of a window beneath it, a node the window-frames plugin draws: the titlebar took the pointer, though the popup is drawn
 /// over it, because the scene's pick passes through popups and found the titlebar.

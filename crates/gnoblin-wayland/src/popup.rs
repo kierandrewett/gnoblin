@@ -28,7 +28,7 @@ use smithay::wayland::compositor::{get_parent, get_role, with_states};
 use smithay::wayland::shell::xdg::{PopupSurface, SurfaceCachedState, XDG_POPUP_ROLE, XdgPopupSurfaceData};
 
 use gnoblin_backend::render::compose::TreeOwner;
-use gnoblin_types::{NodeId, WindowId};
+use gnoblin_types::{NodeId, Rect, WindowId};
 
 use crate::State;
 use crate::log;
@@ -90,6 +90,14 @@ fn geometry_origin(surface: &WlSurface) -> Point<i32, Logical> {
             .geometry
             .map(|geometry| geometry.loc)
             .unwrap_or_default()
+    })
+}
+
+/// Whether a popup of `root` that has been configured asked to be placed again as its parent moves.
+fn has_reactive_popup(root: &WlSurface) -> bool {
+    PopupManager::popups_for_surface(root).any(|(popup, _)| {
+        matches!(&popup, PopupKind::Xdg(xdg)
+            if xdg.is_initial_configure_sent() && xdg.with_pending_state(|state| state.positioner.reactive))
     })
 }
 
@@ -208,6 +216,29 @@ impl State {
             }
         }
         self.mark_surface_tree_dirty(owner);
+    }
+
+    /// Places the reactive popups of each window drawn somewhere else than when this last looked, whatever moved it. The record's
+    /// decisions place them as they apply; a plugin that holds the tree moves and sizes a window by writing its node (a drag, a
+    /// layout, an animation), which only the rectangle the window is drawn at shows.
+    pub(crate) fn follow_popup_parents(&mut self) {
+        let moved: Vec<(WindowId, Rect)> = self
+            .windows
+            .iter()
+            .filter_map(|(window, entry)| {
+                let rect = self.geometry_of(*window)?;
+                (entry.popup_parent != Some(rect)).then_some((*window, rect))
+            })
+            .collect();
+        for (window, rect) in moved {
+            let Some(entry) = self.windows.get_mut(&window) else {
+                continue;
+            };
+            entry.popup_parent = Some(rect);
+            if entry.surface.wl_surface().is_some_and(|root| has_reactive_popup(&root)) {
+                self.reposition_reactive_popups(TreeOwner::Window(window));
+            }
+        }
     }
 
     /// An `xdg_popup.grab`: the popup takes the keyboard and the pointer follows its client.

@@ -251,6 +251,8 @@ pub(crate) struct WindowEntry {
     /// Whether the ask came through an `xdg-decoration` object, whose answer is part of the toplevel's configure. A
     /// KDE object's answer is its own `mode` event and changes nothing in the toplevel's state.
     pub(crate) xdg_decoration: bool,
+    /// The rectangle the window was drawn at when [`State::follow_popup_parents`] last looked, `None` before it first did.
+    pub(crate) popup_parent: Option<Rect>,
 }
 
 impl WindowEntry {
@@ -269,6 +271,7 @@ impl WindowEntry {
             tag: None,
             decoration_asked: None,
             xdg_decoration: false,
+            popup_parent: None,
         }
     }
 }
@@ -2617,6 +2620,7 @@ impl State {
                 decoration_asked: None,
                 xdg_decoration: false,
                 tag: None,
+                popup_parent: None,
             },
         );
         // The window is placed now and takes focus when it first maps; the activation is decided from
@@ -5012,6 +5016,8 @@ impl Host for State {
         if placed || self.observed_workspaces() != self.published_workspaces {
             self.publish();
         }
+        // A window those transactions or the placement moved or resized has its reactive popups placed again.
+        self.follow_popup_parents();
         // Placement may have moved, made or removed what is under a pointer that has not moved (a window the plugin
         // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter.
         self.refresh_pointer_focus();
