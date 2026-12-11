@@ -1,0 +1,9 @@
+[dependencies]
+  [dependencies.ael]
+    name = "ael"
+    full_name = "ael_0.1.0"
+    version = "0.1.0"
+  [dependencies.packs]
+    name = "packs"
+    full_name = "packs_0.1.0"
+    version = "0.1.0"
