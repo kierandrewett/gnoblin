@@ -604,7 +604,7 @@ ael.Component("composition_root") {
         ael.Use(ref.component("wayland_engine")) { purpose = "Runs the Wayland server the session serves." }
         ael.Use(ref.component("xwayland")) { purpose = "Starts Xwayland for X11 clients." }
     ]
-    preserves = [ref.invariant("owner_members_need_the_owner_connection")]
+    preserves = [ref.invariant("ipc_peers_fail_alone"), ref.invariant("completion_follows_its_diff"), ref.invariant("owner_members_need_the_owner_connection")]
 }
 
 ael.Component("scene") {
@@ -704,6 +704,7 @@ ael.Component("backend") {
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
+    preserves = [ref.invariant("frame_values_never_reach_the_tree")]
 }
 
 ael.Component("input_policy") {
@@ -777,7 +778,7 @@ ael.Component("wayland_engine") {
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call")]
+    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call")]
 }
 
 ael.Component("xwayland") {
