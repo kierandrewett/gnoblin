@@ -9,6 +9,7 @@ error busy since 0.2.0
 error unavailable since 0.2.0
 error timed-out since 0.2.0
 error internal since 0.2.0
+error too-many-sleep-delays since 0.2.0
 error not-floating since 0.2.0
 error transient-follows-parent since 0.2.0
 error refused since 0.2.0
@@ -254,6 +255,14 @@ object session since 0.2.0 secret false
   method reboot since 0.2.0 secret false function true
   method suspend since 0.2.0 secret false function true
   method hibernate since 0.2.0 secret false function true
+  method relay_sleep since 0.2.0 secret false function false
+    param starting type bool since 0.2.0 secret false
+  method relay_lock since 0.2.0 secret false function false
+    param locking type bool since 0.2.0 secret false
+  method delay_sleep since 0.2.0 secret false function false
+    param holder type string since 0.2.0 secret false
+  method release_sleep_delay since 0.2.0 secret false function false
+    param holder type string since 0.2.0 secret false
   signal ready since 0.2.0 secret false
   signal bell since 0.2.0 secret false
     field count type uint since 0.2.0 secret false
@@ -262,6 +271,10 @@ object session since 0.2.0 secret false
   signal lock_state_changed since 0.2.0 secret false
     field state type string since 0.2.0 secret false
     field revision type uint since 0.2.0 secret false
+  signal before_sleep since 0.2.0 secret false
+  signal after_sleep since 0.2.0 secret false
+  signal lock_requested since 0.2.0 secret false
+  signal unlock_requested since 0.2.0 secret false
 object settings since 0.2.0 secret false
   property color_scheme type uint since 0.2.0 secret false
   property accent_red type double since 0.2.0 secret false
@@ -1610,6 +1623,30 @@ message Session {
   // Method `hibernate`, since 0.2.0.
   message HibernateArgs {}
 
+  // Method `relay_sleep`, since 0.2.0.
+  message RelaySleepArgs {
+    // since 0.2.0
+    bool starting = 1;
+  }
+
+  // Method `relay_lock`, since 0.2.0.
+  message RelayLockArgs {
+    // since 0.2.0
+    bool locking = 1;
+  }
+
+  // Method `delay_sleep`, since 0.2.0.
+  message DelaySleepArgs {
+    // since 0.2.0
+    string holder = 1;
+  }
+
+  // Method `release_sleep_delay`, since 0.2.0.
+  message ReleaseSleepDelayArgs {
+    // since 0.2.0
+    string holder = 1;
+  }
+
   // Signal `ready`, since 0.2.0.
   message ReadyPayload {}
 
@@ -1632,6 +1669,18 @@ message Session {
     // since 0.2.0
     uint64 revision = 2;
   }
+
+  // Signal `before_sleep`, since 0.2.0.
+  message BeforeSleepPayload {}
+
+  // Signal `after_sleep`, since 0.2.0.
+  message AfterSleepPayload {}
+
+  // Signal `lock_requested`, since 0.2.0.
+  message LockRequestedPayload {}
+
+  // Signal `unlock_requested`, since 0.2.0.
+  message UnlockRequestedPayload {}
 }
 
 // Object `settings`, since 0.2.0.
@@ -1892,11 +1941,13 @@ enum GnoblinError {
   // since 0.2.0
   GNOBLIN_INTERNAL = 10;
   // since 0.2.0
-  GNOBLIN_NOT_FLOATING = 11;
+  GNOBLIN_TOO_MANY_SLEEP_DELAYS = 11;
   // since 0.2.0
-  GNOBLIN_TRANSIENT_FOLLOWS_PARENT = 12;
+  GNOBLIN_NOT_FLOATING = 12;
   // since 0.2.0
-  GNOBLIN_REFUSED = 13;
+  GNOBLIN_TRANSIENT_FOLLOWS_PARENT = 13;
+  // since 0.2.0
+  GNOBLIN_REFUSED = 14;
 }
 -- tree.proto
 // Generated from the object schema by gnoblin-proto's build script. Do not

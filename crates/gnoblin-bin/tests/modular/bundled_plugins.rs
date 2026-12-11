@@ -64,11 +64,20 @@ pub(super) const FOUR: &str = r#"workspace-switcher {
 /// Starts a session of the bundled plugins with `config` as its `config.kdl`, and waits until the last bundled plugin runs. The prefix
 /// is the session's install: keep it for the session's life, bound before the session so it is dropped after it.
 pub(super) fn start(config: &str) -> (Prefix, Gnoblin) {
+    start_with_env(config, &[])
+}
+
+/// [`start`], with `env` added to the session's environment.
+pub(super) fn start_with_env(config: &str, env: &[(&str, &str)]) -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
     home.write("config/gnoblin/config.kdl", config);
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    let launch = env.iter().fold(
+        Launch::guardian(&[]).with_binary(prefix.binary()),
+        |launch, (key, value)| launch.with_env(key, value),
+    );
+    let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     session.wait_log("the last bundled plugin runs", |line| {
         line.contains("the plugin media-keys runs from ")

@@ -251,6 +251,7 @@ mod presentation;
 mod process;
 mod protocols;
 mod renderer_identity;
+mod request_drag;
 mod request_guard;
 mod request_tap;
 mod screen_switches;

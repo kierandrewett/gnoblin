@@ -2053,6 +2053,44 @@ impl Scene {
         best.map(|(_, hit)| hit)
     }
 
+    /// Whether the hit test meets `a` before `b` where both are under a point: `a` is below `b`, or below a later sibling of
+    /// `b` or of one of `b`'s ancestors (a later root, at the top). It is the order [`Scene::hit_walk`] takes nodes in, for
+    /// nodes on one plane, which puts two nodes found by picks that each admit one of them in the order a single pick would.
+    /// `false` when `a` is `b` or either is unknown.
+    #[must_use]
+    pub fn hit_before(&self, a: NodeId, b: NodeId) -> bool {
+        if a == b || !self.contains(a) || !self.contains(b) {
+            return false;
+        }
+        let depth = |id: NodeId| std::iter::successors(self.parent(id), |node| self.parent(*node)).count();
+        let (mut a_at, mut b_at) = (a, b);
+        for _ in depth(b)..depth(a) {
+            a_at = self.parent(a_at).expect("a node deeper than another has a parent");
+        }
+        if a_at == b {
+            return true;
+        }
+        for _ in depth(a)..depth(b) {
+            b_at = self.parent(b_at).expect("a node deeper than another has a parent");
+        }
+        if b_at == a {
+            return false;
+        }
+        // Two nodes at one depth: their ancestors at each depth differ until they are siblings.
+        loop {
+            let (a_parent, b_parent) = (self.parent(a_at), self.parent(b_at));
+            if a_parent == b_parent {
+                let siblings = a_parent.and_then(|parent| self.children(parent)).unwrap_or(&self.roots);
+                let place = |id: NodeId| siblings.iter().position(|sibling| *sibling == id);
+                return place(a_at) > place(b_at);
+            }
+            match (a_parent, b_parent) {
+                (Some(a_parent), Some(b_parent)) => (a_at, b_at) = (a_parent, b_parent),
+                _ => return false,
+            }
+        }
+    }
+
     /// Whether some output has damage waiting: [`Scene::take_damage`] would return something. Damage that lies off every
     /// output is none.
     #[must_use]
@@ -2641,6 +2679,37 @@ mod tests {
         spec.transform.opacity = f32::NAN;
         let error = scene.insert(NodeId::new(1), spec).expect_err("must refuse");
         assert!(matches!(error, SceneError::NonFinite { .. }));
+    }
+
+    /// The order `hit_before` gives agrees with the hit test's: a child before its parent, a later sibling before an earlier one
+    /// and everything under it, a later root before an earlier one.
+    #[test]
+    fn hit_before_is_the_hit_tests_order() {
+        let mut scene = Scene::new();
+        let [first, second, under_first, deep, under_second] = [1, 2, 3, 4, 5].map(NodeId::new);
+        for root in [first, second] {
+            scene.insert(root, NodeSpec::new(rect(0, 0, 100, 100))).expect("a root");
+        }
+        for (node, parent) in [(under_first, first), (deep, under_first), (under_second, second)] {
+            let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+            spec.parent = Some(parent);
+            scene.insert(node, spec).expect("a child");
+        }
+        assert!(scene.hit_before(second, first), "a later root");
+        assert!(!scene.hit_before(first, second));
+        assert!(scene.hit_before(deep, first), "a node below another");
+        assert!(!scene.hit_before(first, deep));
+        assert!(scene.hit_before(under_second, deep), "below a later root");
+        assert!(!scene.hit_before(deep, under_second));
+        assert!(!scene.hit_before(first, first), "one node");
+        assert!(!scene.hit_before(first, NodeId::new(9)), "an unknown node");
+        // Each node, alone under the point, against the hit test of the two.
+        for (above, below) in [(second, first), (deep, first), (under_second, deep)] {
+            let hit = scene
+                .hit_test_where(PointF::new(50.0, 50.0), &|node| node == above || node == below)
+                .expect("a hit");
+            assert_eq!(hit.node, above);
+        }
     }
 
     #[test]

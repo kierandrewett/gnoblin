@@ -28,7 +28,7 @@ use smithay::wayland::compositor::{get_parent, get_role, with_states};
 use smithay::wayland::shell::xdg::{PopupSurface, SurfaceCachedState, XDG_POPUP_ROLE, XdgPopupSurfaceData};
 
 use gnoblin_backend::render::compose::TreeOwner;
-use gnoblin_types::WindowId;
+use gnoblin_types::{NodeId, Rect, WindowId};
 
 use crate::State;
 use crate::log;
@@ -93,6 +93,14 @@ fn geometry_origin(surface: &WlSurface) -> Point<i32, Logical> {
     })
 }
 
+/// Whether a popup of `root` that has been configured asked to be placed again as its parent moves.
+fn has_reactive_popup(root: &WlSurface) -> bool {
+    PopupManager::popups_for_surface(root).any(|(popup, _)| {
+        matches!(&popup, PopupKind::Xdg(xdg)
+            if xdg.is_initial_configure_sent() && xdg.with_pending_state(|state| state.positioner.reactive))
+    })
+}
+
 /// Where a popup's surface starts, relative to the origin of the surface its window's toplevel is drawn from: the
 /// toplevel's window geometry origin, plus the popup's configured position and those of the popups it hangs from,
 /// less the popup's own window geometry origin in its surface.
@@ -123,6 +131,25 @@ impl State {
             }
         }
         None
+    }
+
+    /// The popup surface under a global position that is drawn above the plugin's node `node` there, in the shape
+    /// [`State::surface_under`] answers. A popup hangs past its window, so the window does not hide the plugin's nodes beneath
+    /// it there; the popup, drawn above its window, covers those its window is above.
+    pub(crate) fn popup_over_node(
+        &self,
+        position: Point<f64, Logical>,
+        node: NodeId,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.composer.window_stack().into_iter().find_map(|window| {
+            if !self.window_is_pickable(window) {
+                return None;
+            }
+            let (surface, origin) = self.window_popup_under(window, position)?;
+            self.composer
+                .surface_above_node(TreeOwner::Window(window), crate::surface_tree::key_of(&surface), node)
+                .then_some((surface, origin))
+        })
     }
 
     /// The popup of one window under a global position, if any.
@@ -189,6 +216,29 @@ impl State {
             }
         }
         self.mark_surface_tree_dirty(owner);
+    }
+
+    /// Places the reactive popups of each window drawn somewhere else than when this last looked, whatever moved it. The record's
+    /// decisions place them as they apply; a plugin that holds the tree moves and sizes a window by writing its node (a drag, a
+    /// layout, an animation), which only the rectangle the window is drawn at shows.
+    pub(crate) fn follow_popup_parents(&mut self) {
+        let moved: Vec<(WindowId, Rect)> = self
+            .windows
+            .iter()
+            .filter_map(|(window, entry)| {
+                let rect = self.geometry_of(*window)?;
+                (entry.popup_parent != Some(rect)).then_some((*window, rect))
+            })
+            .collect();
+        for (window, rect) in moved {
+            let Some(entry) = self.windows.get_mut(&window) else {
+                continue;
+            };
+            entry.popup_parent = Some(rect);
+            if entry.surface.wl_surface().is_some_and(|root| has_reactive_popup(&root)) {
+                self.reposition_reactive_popups(TreeOwner::Window(window));
+            }
+        }
     }
 
     /// An `xdg_popup.grab`: the popup takes the keyboard and the pointer follows its client.

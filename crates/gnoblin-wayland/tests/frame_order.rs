@@ -14,28 +14,34 @@
 //! round a window for a size, and a drag the plugin runs for a client's own `move` request
 //! has its answer to the pointer drawn in the frame that told it of the motion, as a drag of the plugin's own does. A
 //! motion the commit wait takes from a client (a virtual pointer) reaches the plugin with the seat's pointer moved there.
+//! A frame that answered its callbacks before its commit wait answers again, when it is described, the callbacks that
+//! came after them: the one a client commits with the buffer the wait takes, and a new window's whose hold the frame's
+//! wait for frame parts ends. It draws the subsurface commits the wait takes, so it answers no callback of a commit it
+//! did not draw.
 //!
 //! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
 //! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
 //! that has received it by then was sent it before the draw ended. [`Gated`] can also play a backend whose frame is
-//! not due, which draws nothing, as the nested backend does while its parent has not finished the last frame.
+//! not due, which draws nothing, as the nested backend does while its parent has not finished the last frame, and stop
+//! a turn before its frame is decided, so what a client sends meanwhile is read by that frame's commit wait.
 
 use gnoblin_wayland_testkit::session;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::headless::{Headless, HeadlessTarget};
 use gnoblin_backend::{Backend, BackendError, BackendEvent, InputEvent, InputSource, Present, Target};
-use gnoblin_render::transaction::{TreeChange, TreeValue};
+use gnoblin_render::transaction::{Code, TreeChange, TreeOp, TreeTransaction, TreeValue};
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{DeviceId, NodeId, OutputId, Point};
-use gnoblin_wayland::{State, TreeBatch, TreeFrameInput, TreeHooks, TreeInput};
+use gnoblin_wayland::{State, TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue};
 use gnoblin_wayland_testkit::session::frame::Answers;
 use session::plugin::Plugin;
 use session::{App, BTN_LEFT, Client, Session};
 use smithay::reexports::calloop::LoopHandle;
+use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
 use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1, zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
 };
@@ -56,6 +62,15 @@ struct Held {
     drawn: Option<Image>,
 }
 
+/// A turn stopped before its frame is decided.
+#[derive(Default)]
+struct Stop {
+    /// The next turn stops when it asks the backend whether its frame is due.
+    armed: bool,
+    /// A turn has stopped there.
+    stopped: bool,
+}
+
 /// The hold and the client's word, shared by the session's thread and the test's.
 #[derive(Default)]
 struct Gate {
@@ -63,6 +78,9 @@ struct Gate {
     changed: Condvar,
     /// The backend's frame is not due: it draws nothing, and describes nothing.
     not_due: AtomicBool,
+    /// A turn stopped before its frame is decided, and the test's word that it may go on.
+    stop: Mutex<Stop>,
+    stop_changed: Condvar,
 }
 
 impl Gate {
@@ -123,9 +141,54 @@ impl Gate {
         held.drawn = drawn;
         self.changed.notify_all();
     }
+
+    fn stop_lock(&self) -> MutexGuard<'_, Stop> {
+        self.stop.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Stops the next turn when it asks whether its frame is due: after the loop has read the clients' requests, before
+    /// the frame waits for any. What a client sends while the turn is stopped is read by that frame's commit wait.
+    fn stop_next_turn(&self) {
+        *self.stop_lock() = Stop {
+            armed: true,
+            stopped: false,
+        };
+    }
+
+    /// Waits until a turn has stopped.
+    #[track_caller]
+    fn wait_stopped(&self) {
+        let (stop, _) = self
+            .stop_changed
+            .wait_timeout_while(self.stop_lock(), session::TIMEOUT, |stop| !stop.stopped)
+            .unwrap_or_else(PoisonError::into_inner);
+        assert!(stop.stopped, "no turn stopped before its frame was decided");
+    }
+
+    /// Lets the stopped turn go on.
+    fn go_on(&self) {
+        self.stop_lock().armed = false;
+        self.stop_changed.notify_all();
+    }
+
+    /// Called as a turn asks whether its frame is due: while a stop is armed the turn stops here, for at most the
+    /// session's timeout, until the test lets it go on.
+    fn stop_here(&self) {
+        let mut stop = self.stop_lock();
+        if !stop.armed {
+            return;
+        }
+        stop.stopped = true;
+        self.stop_changed.notify_all();
+        let _ = self
+            .stop_changed
+            .wait_timeout_while(stop, session::TIMEOUT, |stop| stop.armed)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
 }
 
-/// The headless backend, holding the loop after a drawn frame when the gate is armed.
+/// The headless backend, holding the loop after a drawn frame when the gate is armed, and stopping a turn before its
+/// frame is decided when the gate says so.
 struct Gated {
     inner: Headless,
     gate: Arc<Gate>,
@@ -193,6 +256,8 @@ impl Backend<State> for Gated {
     }
 
     fn frame_due(&mut self, _output: OutputId) -> bool {
+        // The frame path asks this before it begins the frame, once per turn.
+        self.gate.stop_here();
         self.due = !self.gate.not_due.load(Ordering::SeqCst);
         self.due
     }
@@ -989,5 +1054,242 @@ fn a_motion_a_frame_takes_while_it_waits_for_a_commit_reaches_the_plugin_after_t
                 );
             }
         }
+    });
+}
+
+#[test]
+fn a_frame_callback_the_commit_wait_takes_is_answered_by_the_frame_that_draws_its_commit() {
+    // A client that answers a configure at once commits its new buffer with the callback for its next frame, and the
+    // frame's commit wait takes that commit. The frame answered its callbacks before the wait and none after it, so the
+    // callback of the commit it drew was answered by no frame: on a still screen the client waited for ever. Here the
+    // configure goes out in a turn whose frame is not due, and the next turn is stopped before its frame is decided
+    // while the client sends its commit, so the commit wait of that turn's frame is what takes it, every time.
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let (width, height) = (260, 190);
+        let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+        client.roundtrip();
+
+        // A turn that read its frame as due before the switch may still be running; the round trip is read by a turn
+        // after it, so the turn that applies the write below finds its frame not due.
+        gate.set_due(false);
+        client.roundtrip();
+        plugin.write(
+            node,
+            &[
+                ("width", TreeValue::Double(f64::from(width))),
+                ("height", TreeValue::Double(f64::from(height))),
+            ],
+        );
+        // The client acknowledges the configure as it reads it.
+        receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+            app.configure_log
+                .iter()
+                .any(|configure| configure.width == width && configure.height == height)
+        });
+        client.queue.flush().expect("the acknowledgement is sent");
+
+        // The frame is due again, and the geometry the client will commit is a request that wakes the loop.
+        gate.stop_next_turn();
+        gate.set_due(true);
+        window.xdg_surface.set_window_geometry(0, 0, width, height);
+        client.queue.flush().expect("the geometry is sent");
+        gate.wait_stopped();
+        let answers: Answers = Arc::default();
+        window.surface.frame(&client.qh, Arc::clone(&answers));
+        window.surface.attach(Some(&red), 0, 0);
+        window.surface.damage(0, 0, width, height);
+        window.surface.commit();
+        client.queue.flush().expect("the commit is sent");
+        gate.go_on();
+
+        // Nothing else changes, so no later frame is drawn to answer it.
+        receive_until(&mut client, "the frame callback of the commit the frame drew", |_| {
+            answers.load(Ordering::SeqCst) > 0
+        });
+    });
+}
+
+#[test]
+fn a_subsurface_commit_the_commit_wait_takes_is_drawn_by_the_frame_that_answers_its_frame_callback() {
+    // The commit wait also takes the commits of a client's subsurfaces, which reach the picture only when the window's
+    // surface tree is built again. The frame that draws such a commit answers the callback asked for with it, and a
+    // frame that does not draw it must not: a client that paces its subsurface by the callbacks (a video) would be told
+    // a frame is on the screen that is not. As in the test above, the turn is stopped while the client sends its
+    // commits, so the commit wait takes them, and the frame that draws them holds the loop until the client has the
+    // callback.
+    const AT: (i32, i32) = (40, 30);
+    const SUB_AT: (i32, i32) = (20, 20);
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let subcompositor: WlSubcompositor = client
+            .globals
+            .bind(&client.qh, 1..=1, ())
+            .expect("the session advertises wl_subcompositor");
+        let sub = client.compositor.create_surface(&client.qh, ());
+        let subsurface = subcompositor.get_subsurface(&sub, &window.surface, &client.qh, ());
+        subsurface.set_position(SUB_AT.0, SUB_AT.1);
+        subsurface.set_desync();
+        let blue = client.solid_buffer(40, 40, [255, 0, 0, 255]);
+        sub.attach(Some(&blue), 0, 0);
+        sub.damage(0, 0, 40, 40);
+        sub.commit();
+        // The parent's commit applies the subsurface's place.
+        let shown: Answers = Arc::default();
+        window.surface.frame(&client.qh, Arc::clone(&shown));
+        window.surface.commit();
+        receive_until(&mut client, "the frame that shows the subsurface", |_| {
+            shown.load(Ordering::SeqCst) > 0
+        });
+        let (width, height) = (260, 190);
+        let green = client.solid_buffer(width, height, [0, 255, 0, 255]);
+        let red = client.solid_buffer(40, 40, [0, 0, 255, 255]);
+        client.roundtrip();
+
+        gate.set_due(false);
+        client.roundtrip();
+        plugin.write(
+            node,
+            &[
+                ("x", TreeValue::Double(f64::from(AT.0))),
+                ("y", TreeValue::Double(f64::from(AT.1))),
+                ("width", TreeValue::Double(f64::from(width))),
+                ("height", TreeValue::Double(f64::from(height))),
+            ],
+        );
+        receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+            app.configure_log
+                .iter()
+                .any(|configure| configure.width == width && configure.height == height)
+        });
+        client.queue.flush().expect("the acknowledgement is sent");
+
+        gate.stop_next_turn();
+        gate.set_due(true);
+        window.xdg_surface.set_window_geometry(0, 0, width, height);
+        client.queue.flush().expect("the geometry is sent");
+        gate.wait_stopped();
+        let answers: Answers = Arc::default();
+        sub.frame(&client.qh, Arc::clone(&answers));
+        sub.attach(Some(&red), 0, 0);
+        sub.damage(0, 0, 40, 40);
+        sub.commit();
+        window.surface.attach(Some(&green), 0, 0);
+        window.surface.damage(0, 0, width, height);
+        window.surface.commit();
+        client.queue.flush().expect("the commits are sent");
+        gate.arm();
+        gate.go_on();
+
+        receive_until(&mut client, "the frame callback of the subsurface's commit", |_| {
+            answers.load(Ordering::SeqCst) > 0
+        });
+        gate.signal();
+        assert!(
+            gate.caught(),
+            "the frame that drew the commits the wait took answered the subsurface's callback"
+        );
+        let inside = Point::new(AT.0 + SUB_AT.0 + 20, AT.1 + SUB_AT.1 + 20);
+        assert_eq!(
+            gate.drawn().pixel(inside),
+            Some([255, 0, 0, 255]),
+            "the frame that answered the subsurface's callback drew its commit"
+        );
+    });
+}
+
+/// Writes a held window's size and, in the reply to that write, says the window is placed. The reply comes on the
+/// frame's thread as the drain that applied the write ends, so the placement is queued after that drain and applied by
+/// the frame's next one. A write refused as stale because the compositor published meanwhile is built again against
+/// the new serial, and places nothing.
+#[track_caller]
+fn write_size_then_place(queue: &TreeQueue, serial: &AtomicU64, node: NodeId, (width, height): (f64, f64)) {
+    type Reply = (Mutex<Option<Result<(), Code>>>, Condvar);
+    let set = |key: &str, value: f64| TreeOp::Set {
+        node,
+        key: key.to_owned(),
+        value: TreeValue::Double(value),
+        timing: None,
+    };
+    let deadline = Instant::now() + session::TIMEOUT;
+    loop {
+        let reply: Arc<Reply> = Arc::default();
+        let placing = queue.clone();
+        let answer = Arc::clone(&reply);
+        queue.submit(
+            serial.load(Ordering::SeqCst),
+            TreeTransaction::new(vec![set("width", width), set("height", height)]),
+            || true,
+            move |serial, result| {
+                if result.is_ok() {
+                    let placed = TreeTransaction::new(vec![TreeOp::Placed { node }]);
+                    placing.submit(serial, placed, || true, |_, _| {});
+                }
+                *answer.0.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(result.map(|_| ()).map_err(|refusal| refusal.code));
+                answer.1.notify_all();
+            },
+        );
+        let (mut slot, _) = reply
+            .1
+            .wait_timeout_while(
+                reply.0.lock().unwrap_or_else(PoisonError::into_inner),
+                session::TIMEOUT,
+                |slot| slot.is_none(),
+            )
+            .unwrap_or_else(PoisonError::into_inner);
+        match slot.take().expect("the size write was answered") {
+            Ok(()) => return,
+            Err(code) => assert!(
+                matches!(code, Code::StaleBase) && Instant::now() < deadline,
+                "the size write was refused: {code:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_new_window_whose_hold_ends_while_the_frame_waits_is_answered_the_frame_callback_of_its_first_buffer() {
+    // A new window is held out of the picture until the plugin says it is placed, and a held window is answered no
+    // frame callback. The plugin writes the held window's size, which the frame sends as a configure and waits for,
+    // and says the window is placed in its next transaction, which the frame's wait for frame parts applies. The frame
+    // answered its callbacks before the commit wait, while the window was held, and none after the hold ended, so the
+    // callback asked for with the window's first buffer was answered by no frame: on a still screen its client waited
+    // for ever. The client never commits the size, so the commit wait runs out, and the placement is queued as the
+    // drain that applied the size ends, so the wait for frame parts is what applies it, every time.
+    let serial = Arc::new(AtomicU64::new(0));
+    let (plugin, mut hooks) = Plugin::new();
+    let queue = hooks.queue.clone();
+    let publish = Arc::clone(&hooks.publish);
+    hooks.publish = {
+        let serial = Arc::clone(&serial);
+        Arc::new(move |mut batch: TreeBatch| {
+            serial.store(batch.serial, Ordering::SeqCst);
+            // The test says when the window is placed, so the stand-in does not hear that it is ready to be.
+            batch
+                .events
+                .retain(|event| !matches!(event.event, TreeFrameInput::Ready));
+            publish(batch);
+        })
+    };
+    let (session, plugin, _gate) = start_with(plugin, hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let seat = plugin.wait_seat_node();
+        plugin.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
+        let mut client = Client::connect(session.socket());
+        let window = client.create_window("org.example.held", "Held");
+        let answers: Answers = Arc::default();
+        window.surface.frame(&client.qh, Arc::clone(&answers));
+        client.attach_buffer(&window.surface, 200, 150);
+        let node = plugin.wait_window_node();
+
+        write_size_then_place(&queue, &serial, node, (240.0, 180.0));
+        // Nothing else changes, so no later frame is drawn to answer it.
+        receive_until(&mut client, "the frame callback of the window's first buffer", |_| {
+            answers.load(Ordering::SeqCst) > 0
+        });
     });
 }

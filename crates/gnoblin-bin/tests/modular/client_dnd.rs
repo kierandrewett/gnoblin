@@ -25,11 +25,17 @@ const PLACED_AT_ORIGIN_HOLDS: Duration = Duration::from_millis(1500);
 /// A session of the bundled plugins with every one of them running. The test clients are dispatched only when a test
 /// asks them something, so the session does not ping them (an unanswered ping opens the alerts plugin's alert, which
 /// takes the keyboard).
-fn bundled_session() -> (Prefix, Gnoblin) {
+pub(super) fn bundled_session() -> (Prefix, Gnoblin) {
+    bundled_session_with("")
+}
+
+/// [`bundled_session`], with `extra` appended to `config.kdl` (a plugin's block). A plugin with a block loads after the bundled
+/// plugins that have none, so a caller waits for it to run.
+pub(super) fn bundled_session_with(extra: &str) -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
-    home.write("config/gnoblin/config.kdl", NO_PINGS);
+    home.write("config/gnoblin/config.kdl", &format!("{NO_PINGS}{extra}"));
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
     session.wait_log("the last bundled plugin runs", |line| {

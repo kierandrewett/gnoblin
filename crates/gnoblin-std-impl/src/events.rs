@@ -4,10 +4,10 @@
 //! appearing, going, and changing; an output appearing, going, and changing. Each handler updates the object model, queues the
 //! notices the plugin's listeners are owed, posts a turn, and delivers what is queued, outside any borrow.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::rc::Rc;
 
-use gnoblin_core::host::{Host, LogLevel, PluginValue, Value};
+use gnoblin_core::host::{Host, LogLevel, PluginValue, Rect, Value};
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_std_abi as abi;
 
@@ -15,7 +15,7 @@ use crate::collection::Source;
 use crate::desks::Policy;
 use crate::error::{Fail, Res};
 use crate::nodes;
-use crate::state::{self, ClientRec, Counters, NodeId, Notice, State, Std};
+use crate::state::{self, ClientRec, Counters, Id, NodeId, Notice, State, Std};
 use crate::turn::schedule;
 
 /// The window properties whose changes the library watches.
@@ -77,6 +77,7 @@ impl State {
             slides: Vec::new(),
             holding: HashMap::new(),
             slide_rest: HashMap::new(),
+            remembered: VecDeque::new(),
             policy: Policy::default(),
             wm: crate::policy::WmSettings::default(),
             last_focus: None,
@@ -109,13 +110,25 @@ impl State {
     /// Starts tracking a window.
     fn add_client(&mut self, id: NodeId, preexisting: bool) {
         let position = nodes::rect_of(&self.g, id);
+        let parent = nodes::node_ref(&self.g, id, "parent_window");
+        let toplevel_id = nodes::text(&self.g, id, "toplevel_id");
+        let xwayland = nodes::flag(&self.g, id, "xwayland");
+        // A dialog is centred in its parent again, wherever the parent went meanwhile.
+        let returns_to = if preexisting || parent.is_some() || xwayland {
+            None
+        } else {
+            self.take_remembered(&toplevel_id)
+        };
         self.clients.push(id);
         self.rec.insert(
             id,
             ClientRec {
                 preexisting,
                 last_pos: (position.x, position.y),
-                parent: nodes::node_ref(&self.g, id, "parent_window"),
+                parent,
+                toplevel_id,
+                xwayland,
+                returns_to,
                 ..ClientRec::default()
             },
         );
@@ -136,14 +149,76 @@ impl State {
         // Before the first turn the windows wait: the turn gives them a workspace, once the plugin has made its own.
         if self.opened
             && !self.place_dialog(id)
-            && let Some(target) = self.new_window_workspace()
+            && let Some(target) = self.returning_workspace(id).or_else(|| self.new_window_workspace())
         {
             self.move_client(id, Some(target), true);
         }
     }
 
+    /// The place kept for the toplevel `toplevel_id`, taken from [`State::remembered`]: it is used once.
+    fn take_remembered(&mut self, toplevel_id: &str) -> Option<(f64, f64)> {
+        if toplevel_id.is_empty() {
+            return None;
+        }
+        let at = self.remembered.iter().position(|(held, _)| held == toplevel_id)?;
+        self.remembered.remove(at).map(|(_, place)| place)
+    }
+
+    /// The workspace shown where a window that maps again is going back to: the one on the output whose work area the window's
+    /// remembered rectangle overlaps. `None` when it has no remembered place or that place is on no output now: it is placed as
+    /// a new window, and its remembered place is dropped.
+    fn returning_workspace(&mut self, id: NodeId) -> Option<Id> {
+        let (x, y) = self.rec.get(&id)?.returns_to?;
+        let own = nodes::rect_of(&self.g, id);
+        let frame = Rect::new(x, y, own.width.max(1.0), own.height.max(1.0));
+        let shown = self.desks.iter().find_map(|desk| {
+            let area = self.area_of_desk(desk.id)?;
+            crate::floating::intersects(&frame, &area)
+                .then_some(desk.shown)
+                .flatten()
+        });
+        if shown.is_none()
+            && let Some(rec) = self.rec.get_mut(&id)
+        {
+            rec.returns_to = None;
+        }
+        shown
+    }
+
+    /// Keeps where a floating toplevel that leaves the tree floated, so it goes back there if its client maps it again. A dialog,
+    /// an X11 window and a window of a layout that is not floating keep nothing. The floating place is the one it rests at: the
+    /// rectangle it had before a snap, a maximise or a fullscreen, else where it is.
+    fn remember_place(&mut self, id: NodeId) {
+        let Some(rec) = self.rec.get(&id) else {
+            return;
+        };
+        let floating = rec
+            .workspace
+            .and_then(|workspace| self.ws.get(&workspace))
+            .is_some_and(|ws| ws.layout().is_floating());
+        if !floating || rec.toplevel_id.is_empty() || rec.xwayland || rec.parent.is_some() {
+            return;
+        }
+        let rests = rec.state.rests();
+        let place = rec
+            .state
+            .snap()
+            .map(|snap| snap.floating)
+            .or(rests.floating)
+            .or(rests.windowed)
+            .map_or(rec.last_pos, |rect| (rect.x, rect.y));
+        let place = (self.slide_rest.get(&id).copied().unwrap_or(place.0), place.1);
+        let toplevel_id = rec.toplevel_id.clone();
+        self.remembered.retain(|(held, _)| *held != toplevel_id);
+        if self.remembered.len() >= state::REMEMBERED_PLACES {
+            self.remembered.pop_front();
+        }
+        self.remembered.push_back((toplevel_id, place));
+    }
+
     /// A window left the tree: its listeners hear it close, it leaves its workspace and the clients, and the keyboard passes on.
     fn client_destroyed(&mut self, id: NodeId) {
+        self.remember_place(id);
         let Some(rec) = self.rec.get(&id) else {
             return;
         };

@@ -67,6 +67,14 @@ impl Compositor for Recorder {
         self.holds.lock().unwrap().retain(|held| held != holder);
         Ok(())
     }
+
+    fn relay_sleep(&self, _starting: bool) -> Result<gnoblin_model::OperationId, String> {
+        Err("no logind in these tests".to_owned())
+    }
+
+    fn relay_lock(&self, _locking: bool) -> Result<(), String> {
+        Err("no logind in these tests".to_owned())
+    }
 }
 
 async fn connect(address: &str) -> Connection {

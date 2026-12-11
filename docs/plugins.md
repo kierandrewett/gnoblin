@@ -17,39 +17,39 @@ Some run only when `config.kdl` has a section for them:
 - `wallpaper`
 - `night-light`
 
-| Plugin                | What it does                                                                                                                                                                        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces) its block declares, none without one; `Super+1` to `Super+9` show one                                                                    |
-| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                                                                                              |
-| `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys                                                                                   |
-| `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags |
-| `safe-areas`          | Off until you write `safe-areas true`: keeps windows [inside the monitor and clear of bars](/guides/safe-areas)                                                                     |
-| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                        |
-| `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                  |
-| `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                               |
-| `input-devices`       | Gives single [devices](/guides/input-devices#settings-for-one-device) settings of their own, by name or vendor:product                                                              |
-| `alerts`              | Shows Wait and Force quit over a window that stopped answering                                                                                                                      |
-| `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                         |
-| `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                       |
-| `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                       |
-| `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                  |
-| `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                              |
-| `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                          |
-| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password                                                                                    |
-| `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                                                                                                 |
-| `idle`                | [Locks and switches the monitors off](/guides/lock-screen#lock-and-blank-after-a-time-without-input) after idle time                                                                |
-| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export                                                                                    |
-| `blur`                | Blurs behind its [block](/guides/window-effects#blur-behind-windows)'s windows and clients' blur regions                                                                            |
-| `touchpad-gestures`   | The [touchpad gestures](/guides/input-devices#touchpad-gestures) of its block run a command                                                                                         |
-| `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                           |
-| `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                    |
-| `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
-| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) while a pointer drags them, and when they resize or open                      |
-| `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
-| `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                    |
-| `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |
-| `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                    |
-| `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                      |
+| Plugin                | What it does                                                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces) its block declares, none without one; `Super+1` to `Super+9` show one                                                                                     |
+| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                                                                                                               |
+| `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys                                                                                                    |
+| `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags                  |
+| `safe-areas`          | Off until you write `safe-areas true`: keeps windows [inside the monitor and clear of bars](/guides/safe-areas)                                                                                      |
+| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                                         |
+| `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                                   |
+| `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                                                |
+| `input-devices`       | Gives single [devices](/guides/input-devices#settings-for-one-device) settings of their own, by name or vendor:product                                                                               |
+| `alerts`              | Shows Wait and Force quit over a window that stopped answering                                                                                                                                       |
+| `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                                          |
+| `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                                        |
+| `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                                        |
+| `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                                   |
+| `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                                               |
+| `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                                           |
+| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password                                                                                                     |
+| `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                                                                                                                  |
+| `idle`                | [Locks and switches the monitors off](/guides/lock-screen#lock-and-blank-after-a-time-without-input) after idle time, and [locks before sleep](/guides/lock-screen#lock-before-sleep-and-on-request) |
+| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export                                                                                                     |
+| `blur`                | Blurs behind its [block](/guides/window-effects#blur-behind-windows)'s windows and clients' blur regions                                                                                             |
+| `touchpad-gestures`   | The [touchpad gestures](/guides/input-devices#touchpad-gestures) of its block run a command                                                                                                          |
+| `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                                            |
+| `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                                     |
+| `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                                          |
+| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) while a pointer drags them, and when they resize or open                                       |
+| `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                                         |
+| `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                                     |
+| `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                                    |
+| `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                                     |
+| `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                                       |
 
 More about what some of them do:
 
