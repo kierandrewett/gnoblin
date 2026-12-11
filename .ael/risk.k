@@ -12,10 +12,10 @@ import ael.ref
 
 ael.Interface("plugin_c_abi") {
     mechanism = "plugin"
-    compatibility = "Append-only within a major: abi.lock records every symbol, constant and struct layout with its version, and a removal or retype of a released entry fails abi-check."
+    compatibility = "Append-only within a major once released: abi.lock records every symbol, constant and struct layout with its version, and after the lock's released line covers an entry, its removal or retype fails abi-check."
     title = "Plugin C ABI"
     statement = "Plugins reach libgnoblin-core, -std and -services through repr(C) types, integer error codes and one versioned function table per library behind a few exported symbols."
-    description = "A struct that starts with a size field may grow at its end; any other layout change is breaking. Before the lock's released line is set, a change only makes the lock stale."
+    description = "A struct that starts with a size field may grow at its end; any other layout change is breaking. Every lock currently reads released none, so the ABI is still unstable: a change only makes the lock stale, and --update records it."
     preserves = [ref.invariant("abi_only_grows"), ref.invariant("no_rust_type_crosses_the_abi")]
 }
 
@@ -29,7 +29,7 @@ ael.Interface("ipc_handshake") {
 
 ael.Interface("tree_transaction") {
     mechanism = "wire"
-    compatibility = "Refusal codes and the MAX_OPS limit are shared with gnoblin-proto, so a plugin's gate splits a long tick where the validator would refuse it."
+    compatibility = "The validator's MAX_OPS is gnoblin_proto::TREE_MAX_OPS, so a plugin's gate splits a long tick at the number the validator refuses at."
     title = "Tree transaction"
     statement = "A plugin edits the tree with a batch of set, call, new, insert and destroy ops that the compositor applies all or nothing."
     preserves = [ref.invariant("tree_transaction_is_atomic"), ref.invariant("window_nodes_belong_to_the_compositor")]
@@ -42,8 +42,19 @@ ael.Interface("tree_transaction") {
 ael.Invariant("abi_only_grows") {
     category = "consistency"
     title = "The ABI only grows"
-    statement = "Within a major version the function tables are appended and sized structs grow only at their end, so a plugin built for 1.0 runs on every 1.x."
+    statement = "Once an ABI's lock is released, its function tables are only appended and sized structs grow only at their end, so a plugin built for 1.0 runs on every 1.x."
+    description = "Before the release the same rules describe the intended shape, but abi-check does not fail on a change; it reports a stale lock."
+    when = [ael.ConfigGate { config = ref.component("core_abi").config("released"), any_of = ["1.0"] }]
     scope = [ref.component("core_abi"), ref.component("std_abi"), ref.component("services_abi")]
+}
+
+ael.Config(ref.component("core_abi"), "released") {
+    set_at = "compile"
+    values = ["none", "1.0"]
+    default = "none"
+    title = "abi.lock released line"
+    statement = "The released line of each abi.lock says which ABI versions are frozen; none means every entry may still change."
+    description = "The core, std and services locks each carry their own line, and all three read released none. The release commit sets it to 1.0."
 }
 
 ael.Invariant("no_rust_type_crosses_the_abi") {
@@ -289,6 +300,8 @@ ael.Operation(ref.component("keyring_store"), "open") {
     errors = {
         WrongKey = "The passphrase does not decrypt the file."
         Corrupt = "The file is truncated, is not a keyring or has a damaged page."
+        Missing = "The file does not exist; open never creates it."
+        EmptyPassphrase = "An empty passphrase is refused."
     }
     preserves = [ref.invariant("keyring_refuses_damaged_files")]
 }
@@ -458,6 +471,7 @@ impl.Bind(ref.component("ipc").operation("respond_to_hello")) {
 }
 impl.Bind(ref.component("keyring_store").operation("open")) {
     code = [impl.symbol("Keyring::open", file="crates/gnoblin-keyring-store/src/lib.rs")]
+    verified_by = [impl.symbol("open_refuses_a_missing_file_without_creating_it"), impl.symbol("an_empty_passphrase_is_refused")]
 }
 impl.Bind(ref.component("config").operation("accept")) {
     code = [impl.symbol("Store::accept", file="crates/gnoblin-config/src/last_good.rs")]

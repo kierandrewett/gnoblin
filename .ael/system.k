@@ -86,6 +86,7 @@ ael.Component("desktop_policy") {
         ael.Use(ref.component("schema")) { purpose = "Names schema classes and error codes in the object model." }
         ael.Use(ref.component("types")) { purpose = "Builds policy on shared primitives." }
     ]
+    preserves = [ref.invariant("snapshot_then_diffs")]
 }
 
 ael.Component("capture_policy") {
@@ -367,7 +368,7 @@ ael.Component("std_impl") {
     parent = ref.component("std_library")
     runtime = "cdylib"
     title = "Std implementation"
-    statement = "gnoblin-std-impl: the desktop object model; keeps each generation's holdings in one record that ends in one retire order."
+    statement = "gnoblin-std-impl: the desktop object model; registers only the configuration observer with the core, and keeps each generation's holdings in one record."
     uses = [
         ael.Use(ref.component("a11y")) { purpose = "Applies the accessibility state machines." }
         ael.Use(ref.component("config")) { purpose = "Registers the configuration observer provider." }
@@ -377,6 +378,7 @@ ael.Component("std_impl") {
         ael.Use(ref.component("sdkgen")) { purpose = "Renders its class tables in build.rs." }
         ael.Use(ref.component("std_abi")) { purpose = "Implements the std C ABI." }
     ]
+    preserves = [ref.invariant("std_generation_ends_once_in_order")]
 }
 
 ael.Component("std_wm") {
@@ -482,13 +484,14 @@ ael.Component("services_impl") {
     parent = ref.component("services_library")
     runtime = "cdylib"
     title = "Services implementation"
-    statement = "gnoblin-services-impl: UPower, PipeWire, MPRIS, privacy and notification clients, each on its own thread, folded into one turn per change."
+    statement = "gnoblin-services-impl: serves the gnoblin.services classes from clients that each publish one process-wide reading the generations read."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Implements the services ABI on the core's types." }
         ael.Use(ref.component("core_sdk")) { purpose = "Serves its classes through the object protocol." }
         ael.Use(ref.component("sdkgen")) { purpose = "Renders its class tables in build.rs." }
         ael.Use(ref.component("services_abi")) { purpose = "Implements the services C ABI." }
     ]
+    preserves = [ref.invariant("service_reads_never_wait")]
 }
 
 ael.Component("sdk_facade") {
@@ -518,7 +521,7 @@ ael.Component("sdk_facade") {
 ael.Component("sdkgen") {
     runtime = "build_time_generator"
     title = "SDK generator"
-    statement = "gnoblin-sdkgen: renders the Rust binding, the API reference data and the ABI files from the schema catalog at build time."
+    statement = "gnoblin-sdkgen: generates the Rust SDK, its C header and the reference from the schema catalog and the ABI crates; nothing it writes is committed."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Reads the core ABI's declarations for headers and layouts." }
         ael.Use(ref.component("schema")) { purpose = "Reads the schema catalog it generates from." }
@@ -940,7 +943,7 @@ ael.Component("launcher") {
 ael.Component("guardian") {
     runtime = "in_process_rust_crate"
     title = "Guardian"
-    statement = "gnoblin-session: supervision, systemd and logind, environment, autostart and recovery."
+    statement = "gnoblin-session: the guardian that starts, watches and stops the compositor, plugin, services and front processes, with systemd, logind, environment, logs and recovery."
     uses = [
         ael.Use(ref.component("ipc")) { purpose = "Reads the logout exit code the compositor exits with." }
         ael.Use(ref.component("log")) { purpose = "Logs supervision events." }
@@ -1090,7 +1093,7 @@ ael.Component("keyring_store") {
     parent = ref.component("keyring")
     runtime = "in_process_rust_crate"
     title = "Keyring store"
-    statement = "gnoblin-keyring-store: one SQLCipher file of collections, items and attributes, every page encrypted under a key from the login passphrase."
+    statement = "gnoblin-keyring-store: one SQLCipher file of collections, items and attributes, every page encrypted under a key derived from its passphrase."
     uses = [
         ael.Use(ref.component("log")) { purpose = "Logs store operations without secrets." }
     ]
@@ -1180,7 +1183,7 @@ ael.Component("portal_backend") {
     parent = ref.component("portal")
     runtime = "separate_process"
     title = "Portal backend"
-    statement = "xdg-desktop-portal-gnoblin: screenshots, screen casts and remote input consent, an IPC client of the compositor."
+    statement = "xdg-desktop-portal-gnoblin: relays the portal interfaces gnoblin.portal lists, such as ScreenCast, Screenshot and RemoteDesktop, to the compositor over IPC."
     uses = [
         ael.Use(ref.component("capture_policy")) { purpose = "Relays granted capture streams under the capture table's rules." }
         ael.Use(ref.component("authority")) { purpose = "Relays the user's consent answers in the authority's Consent vocabulary." }

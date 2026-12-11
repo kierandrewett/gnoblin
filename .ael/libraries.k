@@ -1,0 +1,59 @@
+import ael
+import ael.impl
+import ael.ref
+
+# Guarantees of the object model and the two optional libraries that every plugin relies on.
+
+ael.Invariant("snapshot_then_diffs") {
+    category = "consistency"
+    title = "Snapshot, then every diff once"
+    statement = "A subscriber gets one snapshot at revision R, then every observation published after R exactly once and in revision order; nothing is coalesced or reordered."
+    description = "Property diffs and signals are the only way state leaves the graph, so a subscriber that applies what it is given always holds the graph's state."
+    scope = [ref.component("desktop_policy")]
+}
+
+ael.State(ref.component("std_impl"), "generation_record") {
+    form = "model"
+    persistence = "memory"
+    access = "owner_only"
+    concurrency = "single_owner"
+    title = "Std generation record"
+    statement = "Everything std keeps for one plugin generation lives in its record in one thread-local map, made on first touch with one shutdown hook."
+    preserves = [ref.invariant("std_generation_ends_once_in_order")]
+}
+
+ael.Invariant("std_generation_ends_once_in_order") {
+    category = "safety"
+    title = "A std generation ends once, in order"
+    statement = "A replaced or abandoned generation's record ends once, in one fixed order of retire steps, holds nothing afterwards and refuses every later call."
+    scope = [ref.component("std_impl")]
+}
+
+ael.Invariant("service_reads_never_wait") {
+    category = "liveness"
+    title = "Service reads never wait"
+    statement = "Each service client publishes one process-wide reading; a change posts each reading generation one turn, a burst is told once, and a read never waits for the client."
+    description = "The reading and its client outlive every generation, so a reload subscribes the new generation to the same reading. No test covers the coalescing or the non-blocking read; the rule is stated in crates/gnoblin-services-impl/src/backend.rs."
+    scope = [ref.component("services_impl")]
+}
+
+impl.Bind(ref.invariant("snapshot_then_diffs")) {
+    verified_by = [
+        impl.symbol("random_sequences_keep_the_snapshot_then_diffs_rule")
+        impl.symbol("diffs_arrive_in_revision_order", file="crates/gnoblin-model/tests/failure_modes.rs")
+    ]
+}
+impl.Bind(ref.component("std_impl").state("generation_record")) {
+    code = [impl.symbol("GenerationRecord::end", file="crates/gnoblin-std-impl/src/generation/mod.rs")]
+}
+impl.Bind(ref.invariant("std_generation_ends_once_in_order")) {
+    verified_by = [
+        impl.symbol("a_replaced_generation_retires_in_the_seven_steps_in_order")
+        impl.symbol("a_generation_retires_once_and_is_refused_after")
+        impl.symbol("a_retired_generation_s_record_and_objects_hold_nothing")
+        impl.symbol("an_abandoned_generation_s_record_holds_nothing_either")
+    ]
+}
+impl.Bind(ref.component("services_impl")) {
+    code = [impl.symbol("ServiceReading")]
+}
