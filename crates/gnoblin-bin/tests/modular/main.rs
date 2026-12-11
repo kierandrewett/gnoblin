@@ -47,6 +47,7 @@ mod output_profiles;
 mod plugin_hooks;
 mod program_languages;
 mod program_plugins;
+mod request_drags;
 mod safe_areas;
 mod safe_areas_outputs;
 mod services_audio;

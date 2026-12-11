@@ -356,9 +356,6 @@ pub struct State {
     /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; from [`COMMIT_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`COMMIT_SKIPS`]).
     commit_misses: HashMap<WindowId, u8>,
-    /// A client's `move` or `resize` request went to the plugin while the press that asked for it still holds the pointer:
-    /// the plugin drags the window after the seat's pointer until that press is released.
-    request_drag: bool,
     /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; from [`FRAME_PARTS_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`FRAME_PARTS_SKIPS`]).
     frame_parts_misses: u8,
@@ -960,7 +957,6 @@ impl State {
             drag_answer: DragAnswer::Prompt,
             configured: Vec::new(),
             commit_misses: HashMap::new(),
-            request_drag: false,
             frame_parts_misses: 0,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
@@ -3075,7 +3071,8 @@ impl State {
     /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
     /// ([`State::pointer_dragging`]), and carries where that press went down: a client asks for a move only once the
     /// pointer has left its drag threshold (GTK's is 8 px), and a drag started from where the pointer is then would
-    /// leave the window that far behind it for the whole drag.
+    /// leave the window that far behind it for the whole drag. The press is the drag's from then on, so the client is
+    /// told the pointer left (`crate::request_drag`).
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
         let Some(node) = self
             .window_of(surface)
@@ -3084,13 +3081,16 @@ impl State {
             return false;
         };
         let press = matches!(request, TreeRequest::Move | TreeRequest::Resize)
-            .then(|| self.pointer.grab_start_data())
+            .then(|| {
+                self.pointer
+                    .with_grab(|serial, grab| (serial, grab.start_data().clone()))
+            })
             .flatten();
         match press {
-            Some(press) => {
-                self.request_drag = true;
+            Some((serial, press)) => {
                 self.tree
                     .drag_request(node, request, (press.location.x, press.location.y), press.button);
+                self.hold_pointer_for_request_drag(serial, press);
             }
             None => self.tree.event(node, request),
         }
@@ -3226,7 +3226,7 @@ impl State {
         !self.keyboard_tables.captures.is_empty()
             || self.plugin_grab.is_some()
             || self.pointer_grabbed()
-            || (self.request_drag && self.pointer.is_grabbed())
+            || self.request_drag_holds_pointer()
     }
 
     /// Waits for the plugin's answer to the drag motion the frame's drain published, and applies it in this frame.
@@ -5189,10 +5189,6 @@ impl Host for State {
             } => {
                 // An observation of the buttons hears every edge, wherever it goes next.
                 self.observe_button(button, pressed);
-                // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
-                if pressed {
-                    self.request_drag = false;
-                }
                 // A button a claimed pointer chord matches is the plugin's: neither a client nor a plugin node
                 // hears it, and the plugin hears the drag it starts instead.
                 if self.route_pointer_button(device, button, pressed, time) {
@@ -5231,6 +5227,7 @@ impl Host for State {
                 if released_grab {
                     self.plugin_grab = None;
                 }
+                let request_drag = self.request_drag_holds_pointer();
                 let pointer = self.pointer.clone();
                 let serial = SERIAL_COUNTER.next_serial();
                 // A button serial is the one an application names in
@@ -5253,6 +5250,11 @@ impl Host for State {
                 // A move or resize ends with the last button released. The window moved under a pointer that no client
                 // held, so the pointer is given the surface it is over now. So is a pointer a grab let go of.
                 if (dragging && self.dragged.is_none()) || released_grab {
+                    self.move_pointer(self.pointer_position, time);
+                }
+                // A drag a client's request started ends with the last button released, and the pointer is given the
+                // surface it is over now.
+                if request_drag && !self.request_drag_holds_pointer() {
                     self.move_pointer(self.pointer_position, time);
                 }
                 // A press or release is a group of its own, and a client that bound `wl_pointer` at version 5 or
