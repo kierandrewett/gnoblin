@@ -65,6 +65,8 @@ struct World {
     locks: Arc<AtomicU64>,
     /// Makes the compositor refuse `relay_sleep`.
     refuse_sleep: Arc<AtomicBool>,
+    /// How many of the next `Inhibit` calls the fake refuses.
+    refuse_inhibits: Arc<AtomicU64>,
 }
 
 impl World {
@@ -164,6 +166,11 @@ impl Manager {
     fn inhibit(&self, what: String, _who: String, _why: String, mode: String) -> fdo::Result<OwnedFd> {
         if what != "sleep" || mode != "delay" {
             return Err(fdo::Error::InvalidArgs(format!("unsupported inhibit {what} {mode}")));
+        }
+        let refusing = self.world.refuse_inhibits.load(Ordering::SeqCst);
+        if refusing > 0 {
+            self.world.refuse_inhibits.store(refusing - 1, Ordering::SeqCst);
+            return Err(fdo::Error::Failed("the inhibitor table is full".to_owned()));
         }
         let (peer, end) = UnixStream::pair().map_err(|error| fdo::Error::Failed(error.to_string()))?;
         self.world.peers.lock().unwrap().push(peer);
@@ -392,4 +399,47 @@ fn a_restarted_logind_gets_a_new_inhibitor() {
     // The new watch relays what the new logind says.
     session_signal(&logind, OWN_SESSION, "Lock");
     wait_until("the new logind's lock is relayed", || !world.relays().is_empty());
+}
+
+/// Relays a sleep, and lets the compositor say the session may sleep, so the inhibitor is released.
+fn slept(world: &World, service: &ScreenSaver, logind: &Connection) {
+    prepare_for_sleep(logind, true);
+    wait_until("the sleep is relayed", || !world.relays().is_empty());
+    finish(service, world.newest_operation());
+    wait_until("the inhibitor is released", || !world.newest_inhibitor_held());
+}
+
+#[test]
+fn a_watch_that_ends_during_a_sleep_relays_the_resume_it_missed() {
+    let bus = Bus::start();
+    let (world, service, logind) = started(&bus);
+    slept(&world, &service, &logind);
+
+    // logind leaves before it says the machine woke: the resume never comes on this watch.
+    drop(logind);
+    let _logind = fake_logind(bus.address(), world.clone());
+
+    wait_until("the missed resume is relayed", || {
+        world
+            .relays()
+            .iter()
+            .any(|relay| matches!(relay, Relay::Sleep { starting: false, .. }))
+    });
+    wait_until("a new inhibitor is held for the next sleep", || {
+        world.held_count() == 1 && world.inhibitor_count() == 2
+    });
+}
+
+#[test]
+fn an_inhibitor_refused_after_a_resume_is_taken_again() {
+    let bus = Bus::start();
+    let (world, service, logind) = started(&bus);
+    slept(&world, &service, &logind);
+    world.refuse_inhibits.store(1, Ordering::SeqCst);
+
+    prepare_for_sleep(&logind, false);
+
+    wait_until("the resume is relayed", || world.relays().len() == 2);
+    wait_until("an inhibitor is held for the next sleep", || world.held_count() == 1);
+    assert_eq!(world.inhibitor_count(), 2, "one refused take, then one held");
 }

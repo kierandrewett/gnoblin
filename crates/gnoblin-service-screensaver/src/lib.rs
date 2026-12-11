@@ -91,7 +91,12 @@
 //!     per change on the GNOME path too:
 //!     `tests/screensaver.rs::gnome_active_changed_reaches_a_subscriber_once_per_change`.
 //! 16. **logind restarts, or the system bus connection ends**: the watch starts again and takes a new inhibitor:
-//!     `tests/logind.rs::a_restarted_logind_gets_a_new_inhibitor`.
+//!     `tests/logind.rs::a_restarted_logind_gets_a_new_inhibitor`. One that ends between a sleep and its resume relays the
+//!     resume itself, so plugins take their delays for the next sleep:
+//!     `tests/logind.rs::a_watch_that_ends_during_a_sleep_relays_the_resume_it_missed`. An inhibitor logind refuses after a
+//!     resume is taken again by a new watch: `tests/logind.rs::an_inhibitor_refused_after_a_resume_is_taken_again`.
+//! 17. **The ScreenSaver names cannot be served** (no session bus, or a registration refused): the logind watch runs all the
+//!     same, since [`start`] starts it before it reaches the session bus.
 //!
 //! # The GNOME name
 //!
@@ -764,29 +769,29 @@ fn call_idle(host: &Host, method: &str, holder: &str) -> Result<(), String> {
     }
 }
 
-/// Start the screensaver service on the session bus, or log why it is not served.
-pub fn start(host: &Host) -> Option<(ScreenSaver, Connection)> {
-    let connection = match block_on(Connection::session()) {
-        Ok(connection) => connection,
-        Err(error) => {
-            log::info!(area = "services", %error, "no session bus, so no screensaver service");
-            return None;
-        }
-    };
+/// Start the screensaver service: the logind watch always, so plugins hear the machine sleep whether or not the
+/// ScreenSaver names are served, and the names on the session bus when there is one and they can be served. The connection
+/// is `None`, and the reason logged, when the names are not served.
+pub fn start(host: &Host) -> (ScreenSaver, Option<Connection>) {
     // The lock node is attached before the service reads it, so `GetActive` starts from the real state and
     // `ActiveChanged` follows every change. Without one the service fails closed: `GetActive` is an error.
     if let Err(error) = host.watch_lock() {
         log::warn!(area = "services", %error, "the screensaver service cannot attach to the lock node");
     }
     let service = ScreenSaver::new(Box::new(host.clone()));
-    match service.register(&connection) {
-        Ok(()) => {
-            watch_logind(&service);
-            Some((service, connection))
+    watch_logind(&service);
+    let connection = match block_on(Connection::session()) {
+        Ok(connection) => connection,
+        Err(error) => {
+            log::info!(area = "services", %error, "no session bus, so the ScreenSaver names are not served");
+            return (service, None);
         }
+    };
+    match service.register(&connection) {
+        Ok(()) => (service, Some(connection)),
         Err(error) => {
             log::warn!(area = "services", %error, "the screensaver service could not be served");
-            None
+            (service, None)
         }
     }
 }

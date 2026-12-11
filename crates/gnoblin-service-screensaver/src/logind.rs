@@ -28,9 +28,11 @@
 //!
 //! # A logind that restarts, a bus that drops
 //!
-//! The watch follows logind's name on the system bus. When the owner changes (logind restarted) or the connection ends, the
-//! watch is started again on a new connection: a new session lookup, new subscriptions and a new inhibitor. A start that
-//! fails is tried again after [`RETRY_FIRST`], doubling to [`RETRY_MAX`].
+//! The watch follows logind's name on the system bus. When the owner changes (logind restarted), the connection ends, or
+//! logind refuses the inhibitor after a resume, the watch is started again on a new connection: a new session lookup, new
+//! subscriptions and a new inhibitor. A start that fails is tried again after [`RETRY_FIRST`], doubling to [`RETRY_MAX`]. A
+//! watch that ends between a sleep and its resume relays the resume it can no longer hear: the code that notices runs, so the
+//! machine is awake.
 
 use std::pin::Pin;
 use std::time::{Duration, Instant};
@@ -73,6 +75,8 @@ struct Watch {
     inhibitor: Option<OwnedFd>,
     /// logind's `InhibitDelayMaxSec`.
     delay: Duration,
+    /// A sleep was relayed and its resume was not.
+    asleep: bool,
 }
 
 /// Watch logind for this process's session, relaying what it says through `service`. The first start is made before this
@@ -160,6 +164,7 @@ fn start(connect: &mut impl FnMut() -> zbus::Result<Connection>) -> zbus::Result
             events: Box::pin(sleeps.or(locks).or(unlocks).or(owners)),
             inhibitor: Some(inhibitor),
             delay,
+            asleep: false,
         })
     })
 }
@@ -171,12 +176,34 @@ async fn take_inhibitor(manager: &Proxy<'_>) -> zbus::Result<OwnedFd> {
 }
 
 impl Watch {
-    /// Relay what logind says until its name changes owner or the connection ends, and say which.
+    /// Relay what logind says until its name changes owner, the connection ends, or the inhibitor cannot be taken again, and
+    /// say which. A watch that ends between a sleep and its resume relays the resume itself: this code runs, so the machine is
+    /// awake, and logind's own resume went to a connection that is gone. Plugins then take their delays for the next sleep.
     async fn serve(mut self, service: &ScreenSaver) -> &'static str {
+        let why = self.relay(service).await;
+        if self.asleep {
+            log::info!(
+                area = "services",
+                why,
+                "the logind watch ended between a sleep and its resume, so the resume is relayed now"
+            );
+            if let Err(error) = service.resumed() {
+                log::warn!(area = "services", %error, "the resume could not be relayed to plugins");
+            }
+        }
+        why
+    }
+
+    /// Relay each thing logind says, in the order it arrives, until the watch must start again.
+    async fn relay(&mut self, service: &ScreenSaver) -> &'static str {
         while let Some(event) = self.events.next().await {
             match event {
                 Event::Sleep(Some(true)) => self.before_sleep(service),
-                Event::Sleep(Some(false)) => self.after_sleep(service).await,
+                Event::Sleep(Some(false)) => {
+                    if let Some(why) = self.after_sleep(service).await {
+                        return why;
+                    }
+                }
                 Event::Sleep(None) => {
                     log::warn!(area = "services", "a PrepareForSleep signal did not carry a boolean");
                 }
@@ -192,6 +219,11 @@ impl Watch {
     }
 
     /// Relay the sleep and hold the inhibitor until the session may sleep, or until logind's delay is about to run out.
+    ///
+    /// The thread waits here, and what logind says meanwhile waits in the subscriptions' queues: nothing is dropped, and each
+    /// kind keeps its order. A `Lock` that arrives during the wait is relayed after it, when a lock for the sleep is already
+    /// going up or done; a change of logind's owner is acted on after it, when the inhibitor it would end is released anyway.
+    /// The wait is at most logind's own delay, so nothing waits longer than logind holds the sleep.
     fn before_sleep(&mut self, service: &ScreenSaver) {
         let wait = if self.delay > MARGIN * 2 {
             self.delay - MARGIN
@@ -199,13 +231,16 @@ impl Watch {
             self.delay / 2
         };
         match service.prepare_for_sleep(Instant::now() + wait) {
-            Ok(true) => {}
-            Ok(false) => log::warn!(
-                area = "services",
-                wait_ms = wait.as_millis(),
-                "the session was not ready to sleep before logind's delay ran out (a lock whose cover was never shown \
-                 on every output, or a plugin that did not release its sleep delay), so the machine sleeps as it is"
-            ),
+            Ok(true) => self.asleep = true,
+            Ok(false) => {
+                self.asleep = true;
+                log::warn!(
+                    area = "services",
+                    wait_ms = wait.as_millis(),
+                    "the session was not ready to sleep before logind's delay ran out (a lock whose cover was never shown \
+                     on every output, or a plugin that did not release its sleep delay), so the machine sleeps as it is"
+                );
+            }
             Err(error) => {
                 log::warn!(area = "services", %error, "the sleep could not be relayed to plugins, so the machine sleeps as it is");
             }
@@ -213,18 +248,23 @@ impl Watch {
         self.inhibitor.take();
     }
 
-    /// Take the inhibitor again for the next sleep, once, then relay the resume.
-    async fn after_sleep(&mut self, service: &ScreenSaver) {
+    /// Take the inhibitor again for the next sleep, once, then relay the resume. An inhibitor logind refuses ends the watch,
+    /// which starts again and takes one then, tried again with the watch's back-off while logind keeps refusing.
+    async fn after_sleep(&mut self, service: &ScreenSaver) -> Option<&'static str> {
+        let mut refused = false;
         if self.inhibitor.is_none() {
             match take_inhibitor(&self.manager).await {
                 Ok(inhibitor) => self.inhibitor = Some(inhibitor),
                 Err(error) => {
                     log::warn!(area = "services", %error, "the sleep inhibitor could not be taken again after resume");
+                    refused = true;
                 }
             }
         }
+        self.asleep = false;
         if let Err(error) = service.resumed() {
             log::warn!(area = "services", %error, "the resume could not be relayed to plugins");
         }
+        refused.then_some("the sleep inhibitor could not be taken again after resume")
     }
 }
