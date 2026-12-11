@@ -208,7 +208,7 @@ ael.Component("core_abi") {
         ael.Forbid(ref.component("sdkgen")) { per = [ref.constraint("abi_leaf")] }
     ]
     implements = [ref.interface("plugin_c_abi")]
-    preserves = [ref.invariant("abi_only_grows"), ref.invariant("no_rust_type_crosses_the_abi")]
+    preserves = [ref.invariant("no_rust_type_crosses_the_abi")]
 }
 
 ael.Component("core_sdk") {
@@ -301,7 +301,7 @@ ael.Component("tree_client") {
     forbids = [
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("client_side_isolation")] }
     ]
-    preserves = [ref.invariant("secrets_never_logged")]
+    preserves = [ref.invariant("secrets_never_logged"), ref.invariant("sizes_are_whole_pixels")]
 }
 
 ael.Component("std_library") {
@@ -336,7 +336,6 @@ ael.Component("std_abi") {
         ael.Forbid(ref.component("a11y")) { per = [ref.constraint("abi_leaf")] }
     ]
     implements = [ref.interface("plugin_c_abi")]
-    preserves = [ref.invariant("abi_only_grows")]
 }
 
 ael.Component("std_sdk") {
@@ -378,7 +377,7 @@ ael.Component("std_impl") {
         ael.Use(ref.component("sdkgen")) { purpose = "Renders its class tables in build.rs." }
         ael.Use(ref.component("std_abi")) { purpose = "Implements the std C ABI." }
     ]
-    preserves = [ref.invariant("std_generation_ends_once_in_order")]
+    preserves = [ref.invariant("std_generation_ends_once_in_order"), ref.invariant("sizes_are_whole_pixels")]
 }
 
 ael.Component("std_wm") {
@@ -454,7 +453,6 @@ ael.Component("services_abi") {
         ael.Forbid(ref.component("services_impl")) { per = [ref.constraint("abi_leaf")] }
     ]
     implements = [ref.interface("plugin_c_abi")]
-    preserves = [ref.invariant("abi_only_grows")]
 }
 
 ael.Component("services_sdk") {
@@ -637,7 +635,7 @@ ael.Component("scene") {
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
     ]
     implements = [ref.interface("tree_transaction")]
-    preserves = [ref.invariant("secrets_never_logged")]
+    preserves = [ref.invariant("secrets_never_logged"), ref.invariant("sizes_are_whole_pixels")]
 }
 
 ael.Component("render_frame") {

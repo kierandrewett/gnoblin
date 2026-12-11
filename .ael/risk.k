@@ -16,7 +16,7 @@ ael.Interface("plugin_c_abi") {
     title = "Plugin C ABI"
     statement = "Plugins reach libgnoblin-core, -std and -services through repr(C) types, integer error codes and one versioned function table per library behind a few exported symbols."
     description = "A struct that starts with a size field may grow at its end; any other layout change is breaking. Every lock currently reads released none, so the ABI is still unstable: a change only makes the lock stale, and --update records it."
-    preserves = [ref.invariant("abi_only_grows"), ref.invariant("no_rust_type_crosses_the_abi")]
+    preserves = [ref.invariant("no_rust_type_crosses_the_abi")]
 }
 
 ael.Interface("ipc_handshake") {
@@ -39,12 +39,12 @@ ael.Interface("tree_transaction") {
 # Invariants
 # ---------------------------------------------------------------------------------------------------------------
 
-ael.Invariant("abi_only_grows") {
-    category = "consistency"
-    title = "The ABI only grows"
-    statement = "Once a library's abi.lock released line covers an entry, that entry is never removed or retyped, and a sized struct grows only at its end, so a plugin built for 1.0 runs on every 1.x."
-    description = "The core, std and services locks each carry their own released line, and all three read released none, so today abi-check fails no change and only reports a stale lock. The rule applies to each library from the commit that sets its own line."
-    scope = [ref.component("core_abi"), ref.component("std_abi"), ref.component("services_abi")]
+ael.Decision("abi_append_only_after_release") {
+    title = "The ABI freezes per lock at release"
+    statement = "Once a library's abi.lock released line covers an entry, abi-check fails any removal or retype of it, and a struct starting with a size field may only grow at its end."
+    rationale = "A plugin built for 1.0 must run on every 1.x, and one built for a newer minor must degrade function by function on an older core; a checked plain-text lock shows a reviewer every ABI change."
+    description = "The core, std and services locks each carry their own released line, and all three read released none, so today abi-check fails no change and only reports a stale lock. Each library's rule starts with the commit that sets its own line."
+    governs = [ref.interface("plugin_c_abi"), ref.component("core_abi"), ref.component("std_abi"), ref.component("services_abi")]
 }
 
 ael.Invariant("no_rust_type_crosses_the_abi") {
@@ -355,11 +355,12 @@ impl.Bind(ref.interface("plugin_c_abi")) {
         impl.file("crates/gnoblin-core-abi/exports.txt", "the core library's exported symbols")
     ]
 }
-impl.Bind(ref.invariant("abi_only_grows")) {
+impl.Bind(ref.decision("abi_append_only_after_release")) {
     verified_by = [
         impl.symbol("removing_or_retyping_a_released_entry_is_breaking")
         impl.symbol("an_extensible_struct_may_grow_and_a_fixed_one_may_not")
         impl.symbol("the_checked_in_locks_match_the_abi_crates")
+        impl.symbol("a_plugin_built_for_the_next_minor_degrades_on_the_old_core_and_uses_the_added_function_on_the_new_one")
     ]
 }
 impl.Bind(ref.invariant("no_rust_type_crosses_the_abi")) {

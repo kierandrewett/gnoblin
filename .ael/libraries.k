@@ -37,10 +37,26 @@ ael.Invariant("service_reads_never_wait") {
     scope = [ref.component("services_impl")]
 }
 
+ael.Invariant("sizes_are_whole_pixels") {
+    category = "consistency"
+    title = "Sizes are whole pixels"
+    statement = "The tree client rounds every width or height write to the nearest whole pixel and a negative one to 0, std rounds each edge of a layout rectangle, and the validator refuses a fraction."
+    description = "A plugin works in doubles, so no setter rounds for itself; rounding each edge keeps two windows that meet meeting. Positions and non-finite numbers go as written."
+    scope = [ref.component("tree_client"), ref.component("std_impl"), ref.component("scene")]
+}
+
 impl.Bind(ref.invariant("snapshot_then_diffs")) {
     verified_by = [
         impl.symbol("random_sequences_keep_the_snapshot_then_diffs_rule")
         impl.symbol("diffs_arrive_in_revision_order", file="crates/gnoblin-model/tests/failure_modes.rs")
+    ]
+}
+impl.Bind(ref.invariant("sizes_are_whole_pixels")) {
+    verified_by = [
+        impl.symbol("a_size_is_written_in_whole_pixels_rounded_to_the_nearest")
+        impl.symbol("only_a_size_is_rounded_a_position_and_a_non_finite_number_go_as_written")
+        impl.symbol("whole_pixels_rounds_each_edge_and_keeps_a_size_at_zero_or_more")
+        impl.symbol("width_and_height_tween_in_whole_pixels")
     ]
 }
 impl.Bind(ref.component("std_impl").state("generation_record")) {

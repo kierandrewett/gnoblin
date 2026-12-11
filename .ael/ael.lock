@@ -301,25 +301,6 @@
         }
       }
     },
-    "invariant.abi_only_grows": {
-      "verifier_symbols": {
-        "xtask::src::abi_check::tests::an_extensible_struct_may_grow_and_a_fixed_one_may_not": {
-          "file": "xtask/src/abi_check.rs",
-          "signature_hash": "ea80b552d3523219e755095ef953f5e3f3ca5784fe09f8de9979cf4f7a1ead68",
-          "body_hash": "1a1623a9b50f7eb355031bd00242bc583adc3581a4339a451a0ab10cb642ac53"
-        },
-        "xtask::src::abi_check::tests::removing_or_retyping_a_released_entry_is_breaking": {
-          "file": "xtask/src/abi_check.rs",
-          "signature_hash": "cb5088d9c305c0073a9bc84bada684958a4298732d8c890a40b52bafe2248301",
-          "body_hash": "5486f79d0394b037b3782e4008c3fc6379bfd4cc1d986288ce0eaa8e5544708e"
-        },
-        "xtask::src::abi_check::tests::the_checked_in_locks_match_the_abi_crates": {
-          "file": "xtask/src/abi_check.rs",
-          "signature_hash": "a1eb2b5d24b87b0f92d3d5dfcc394071aeffe524fa680f8304783630b6c01a75",
-          "body_hash": "7690fbea1e19b9d557ddd2edfc6021178e1eed7dd1ebc2845b6ace871e20c314"
-        }
-      }
-    },
     "invariant.capture_embargo_is_asked_every_frame": {
       "verifier_symbols": {
         "crates::gnoblin-capture::src::table::tests::a_frame_after_the_lock_is_refused_and_stops_the_session": {
@@ -849,6 +830,30 @@
         }
       }
     },
+    "invariant.sizes_are_whole_pixels": {
+      "verifier_symbols": {
+        "crates::gnoblin-render::tests::tween_scrub::width_and_height_tween_in_whole_pixels": {
+          "file": "crates/gnoblin-render/tests/tween_scrub.rs",
+          "signature_hash": "dd387db0bac079ec4002eb833d2d1a85e284d27cafc508e848004e3f6e2394d9",
+          "body_hash": "21956dca276a7c70dee5db012cffa57e3a31144126e3edd1f9838ed586d9e9c4"
+        },
+        "crates::gnoblin-std-impl::src::floating::tests::whole_pixels_rounds_each_edge_and_keeps_a_size_at_zero_or_more": {
+          "file": "crates/gnoblin-std-impl/src/floating.rs",
+          "signature_hash": "cdd10b8b2ae1a244919169ce5d64c065e1bc488b985dc86d43e3c180265d5a16",
+          "body_hash": "4047ca5eeeaab3e6418f2ba395386ec132cacf947a5c45d989482524be30dc7d"
+        },
+        "crates::gnoblin-tree-client::tests::tree_mirror::a_size_is_written_in_whole_pixels_rounded_to_the_nearest": {
+          "file": "crates/gnoblin-tree-client/tests/tree_mirror.rs",
+          "signature_hash": "0b9d1427e7255fad796042cec71a1b8a44c33cc9542d7fdf0146ea8e92d0fd87",
+          "body_hash": "78e2adb0943a58e95d6a1d672cfc58a3b79a69c7b1f52db12bcd6e22bd8706f5"
+        },
+        "crates::gnoblin-tree-client::tests::tree_mirror::only_a_size_is_rounded_a_position_and_a_non_finite_number_go_as_written": {
+          "file": "crates/gnoblin-tree-client/tests/tree_mirror.rs",
+          "signature_hash": "71c6c1e7e9325629fe9609b49b55432f49563b17de174f3049146a3e22be1a39",
+          "body_hash": "3a13ead0089d2d9bb24d82b77bf09e0411270fe7200c92bc0274f6f74966e7e8"
+        }
+      }
+    },
     "invariant.snapshot_then_diffs": {
       "verifier_symbols": {
         "crates::gnoblin-model::tests::failure_modes::diffs_arrive_in_revision_order": {
@@ -1162,6 +1167,30 @@
         "crates::gnoblin-services-role::src::keyring::decide": {
           "file": "crates/gnoblin-services-role/src/keyring.rs",
           "signature_hash": "746f278cde9a6bc4f73951fad4717235bd5d2c89fbd9d6693f72517d3396fed1"
+        }
+      }
+    },
+    "decision.abi_append_only_after_release": {
+      "verifier_symbols": {
+        "crates::gnoblin-bin::tests::abi_upgrade::a_plugin_built_for_the_next_minor_degrades_on_the_old_core_and_uses_the_added_function_on_the_new_one": {
+          "file": "crates/gnoblin-bin/tests/abi_upgrade.rs",
+          "signature_hash": "84f9f21ed232a65d01074843c6405aef87d3bf097340a81b7941b6e49f70fdac",
+          "body_hash": "acc3544421cac51f9b302937576ecc2bbfb2102079571879f132a0d6b7866e25"
+        },
+        "xtask::src::abi_check::tests::an_extensible_struct_may_grow_and_a_fixed_one_may_not": {
+          "file": "xtask/src/abi_check.rs",
+          "signature_hash": "ea80b552d3523219e755095ef953f5e3f3ca5784fe09f8de9979cf4f7a1ead68",
+          "body_hash": "1a1623a9b50f7eb355031bd00242bc583adc3581a4339a451a0ab10cb642ac53"
+        },
+        "xtask::src::abi_check::tests::removing_or_retyping_a_released_entry_is_breaking": {
+          "file": "xtask/src/abi_check.rs",
+          "signature_hash": "cb5088d9c305c0073a9bc84bada684958a4298732d8c890a40b52bafe2248301",
+          "body_hash": "5486f79d0394b037b3782e4008c3fc6379bfd4cc1d986288ce0eaa8e5544708e"
+        },
+        "xtask::src::abi_check::tests::the_checked_in_locks_match_the_abi_crates": {
+          "file": "xtask/src/abi_check.rs",
+          "signature_hash": "a1eb2b5d24b87b0f92d3d5dfcc394071aeffe524fa680f8304783630b6c01a75",
+          "body_hash": "7690fbea1e19b9d557ddd2edfc6021178e1eed7dd1ebc2845b6ace871e20c314"
         }
       }
     },
