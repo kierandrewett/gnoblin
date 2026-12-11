@@ -5199,8 +5199,8 @@ impl Host for State {
                     return;
                 }
                 // A press or release over a plugin node, or over a window while the plugin host holds the tree, is an
-                // edge the plugin reads: its focus and raise policy follows the window's. Without a plugin the
-                // fallback focuses the window a press lands on.
+                // edge the plugin reads: its focus and raise policy follows the window's. Otherwise the window-manager
+                // provider decides what a press on a window does (`activate_at`).
                 //
                 // A press that lands on a node of the plugin's own holds it, as an implicit grab does, until that button
                 // is released: the node hears the motion and the release wherever the pointer has gone, so a drag that

@@ -2,7 +2,7 @@
 //!
 //! Core queues and validates portal requests and settles every one of them with exactly one verdict
 //! ([`super::validate_reply`]). It draws nothing itself: the screen the user answers is a [`UiProvider`]'s, a trait
-//! `gnoblin-dialog-api` defines beside the frame and the style it speaks in. The stock provider is the bundled `dialogs`
+//! `gnoblin-dialog-api` defines beside the frame and the style it speaks in. The provider is the bundled `system-dialogs`
 //! plugin, registered through the C ABI; with none, [`NoUi`] is what the session runs, and it refuses every request
 //! `no-ui`. A request the user cannot be asked about is therefore never granted: the consent flow fails safe.
 

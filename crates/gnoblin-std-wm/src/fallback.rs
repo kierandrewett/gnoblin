@@ -1,5 +1,4 @@
-//! The compositor's own record of windows and outputs, and the minimal window policy it applies when no plugin
-//! holds the tree.
+//! The record of windows and outputs a test window manager keeps, and the minimal window policy it applies.
 //!
 //! The record is plain data: for each window its kind, parent, output, rectangle and the three state flags; for each
 //! output its rectangle and the insets reserved on it. The policy is a handful of pure decisions over it:
@@ -15,11 +14,10 @@
 //!   gone.
 //!
 //! A decision never touches a Smithay type. It returns [`WmEffect`]s the caller applies, and reads the paint order and
-//! the focus through [`Standing`], so the one record of both stays the scene's and the keyboard's. While a plugin holds
-//! the tree the caller keeps this record current and applies none of the effects: the plugin decides.
+//! the focus through [`Standing`], so the one record of both stays the scene's and the keyboard's.
 //!
-//! `Fallback` is the stock [`WindowManager`] provider. The records and the vocabulary it speaks in live in
-//! `gnoblin-wm-api`, which is what the session drives it through.
+//! `Fallback` is a [`WindowManager`] provider for tests and the WLCS harness; no session registers it. The records and
+//! the vocabulary it speaks in live in `gnoblin-wm-api`, which is what the session drives it through.
 
 use std::collections::BTreeMap;
 

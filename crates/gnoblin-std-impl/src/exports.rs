@@ -98,11 +98,11 @@ pub unsafe extern "C" fn gnoblin_std_last_error(buf: *mut u8, cap: usize) -> usi
     .unwrap_or(0)
 }
 
-/// `gnoblin_std_init(ctx)`: registers std's default providers with the core on `ctx`: the window manager, the portal dialog UI and
-/// the configuration observer (`providers.rs`). A kind another registrant already holds is left to it.
+/// `gnoblin_std_init(ctx)`: registers std's default provider with the core on `ctx`: the configuration observer (`providers.rs`). It
+/// registers no window manager and no dialogs. A kind another registrant already holds is left to it.
 ///
-/// The compositor process calls it on a context of its own, so that the stock session has a window manager, dialogs and the
-/// visual settings with no plugin that links std; a plugin that uses std gets the same through `open`.
+/// The compositor process calls it on a context of its own, so that the session has the visual settings with no plugin that
+/// links std; a plugin that uses std gets the same through `open`.
 #[unsafe(no_mangle)]
 pub extern "C" fn gnoblin_std_init(ctx: abi::GnoblinCtx) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
