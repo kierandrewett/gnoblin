@@ -200,7 +200,7 @@ fn release_delay(cx: &Cx<'_>, delay: &mut SleepDelay) {
     delay.alive = false;
     let obj = cx.me();
     SESSION.with(|session| session.with(cx.ctx(), |table| table.delays.retain(|(held, _)| *held != obj)));
-    if let Err(fail) = undelay(&delay.holder) {
+    if let Err(fail) = release_sleep_delay(&delay.holder) {
         cx.log(
             abi::LOG_WARN,
             &format!("gnoblin.session: a sleep delay was not released: {fail}"),
@@ -210,10 +210,10 @@ fn release_delay(cx: &Cx<'_>, delay: &mut SleepDelay) {
 }
 
 /// Tells the compositor that the delay `holder` is released. Nothing waits for the answer: a release cannot be refused.
-fn undelay(holder: &str) -> Res<()> {
+fn release_sleep_delay(holder: &str) -> Res<()> {
     let mut args = Fields::new();
     args.insert("holder".to_owned(), gnoblin_model::Value::Text(holder.to_owned()));
-    glue::owner_fire("session.undelay_sleep", "session", "undelay_sleep", args)
+    glue::owner_fire("session.release_sleep_delay", "session", "release_sleep_delay", args)
 }
 
 /// `reload_config`.
@@ -695,6 +695,6 @@ pub(super) fn forget(ctx: GnoblinCtx) {
         return;
     };
     for (_, holder) in table.delays {
-        let _ = undelay(&holder);
+        let _ = release_sleep_delay(&holder);
     }
 }

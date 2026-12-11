@@ -186,7 +186,7 @@ methods that exist are:
   `set_scale`, `set_offset`, `reset_visuals`, `set_workspace`, `set_output`,
   `request_menu`
 - `session`: `logout`, `poweroff`, `reboot`, `suspend`, `hibernate`, and the members that carry logind's sleep and lock
-  requests to plugins: `relay_sleep`, `relay_lock`, `delay_sleep` and `undelay_sleep`
+  requests to plugins: `relay_sleep`, `relay_lock`, `delay_sleep` and `release_sleep_delay`
 
 `workspace` declares no methods, so it has no `call` verb. The `session` signals
 are `ready`, `bell`, `reload_requested`, `lock_state_changed`, `before_sleep`,

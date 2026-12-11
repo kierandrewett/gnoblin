@@ -626,7 +626,7 @@ fn what_logind_said_reaches_the_session_listeners_in_order() {
     assert_eq!(*log.borrow(), signals.map(|signal| format!("{signal}:object")).to_vec());
 }
 
-/// The holder names the plugin's `delay_sleep` and `undelay_sleep` calls carried, in order.
+/// The holder names the plugin's `delay_sleep` and `release_sleep_delay` calls carried, in order.
 fn holders(rig: &Rig, method: &str) -> Vec<String> {
     rig.owner
         .calls(method)
@@ -656,7 +656,7 @@ fn each_sleep_delay_has_a_holder_of_its_own_and_is_released_once_and_a_refused_o
 
     rig.call(first, "release", &[]);
     rig.call(first, "release", &[]);
-    assert_eq!(holders(&rig, "undelay_sleep"), vec![taken[0].clone()]);
+    assert_eq!(holders(&rig, "release_sleep_delay"), vec![taken[0].clone()]);
     assert!(!rig.flag(first, "alive"));
 
     let token = rig.owner.calls("delay_sleep").last().expect("a call").token;
@@ -686,7 +686,7 @@ fn ending_the_generation_releases_every_sleep_delay() {
     let taken = holders(&rig, "delay_sleep");
     host::close_generation(rig.ctx);
     assert_eq!(
-        holders(&rig, "undelay_sleep"),
+        holders(&rig, "release_sleep_delay"),
         vec![taken[2].clone(), taken[0].clone(), taken[1].clone()]
     );
 }
@@ -709,7 +709,7 @@ fn a_lost_connection_ends_every_sleep_delay() {
     );
     rig.call(delay, "release", &[]);
     assert!(
-        holders(&rig, "undelay_sleep").is_empty(),
+        holders(&rig, "release_sleep_delay").is_empty(),
         "a delay the connection took with it is not released again"
     );
 }

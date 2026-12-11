@@ -70,7 +70,7 @@ impl SleepGate {
     }
 
     /// Releases `client`'s delay `holder`. A name the connection holds nothing under changes nothing.
-    pub(crate) fn undelay(&mut self, client: ClientId, holder: &str) {
+    pub(crate) fn release(&mut self, client: ClientId, holder: &str) {
         self.delays.remove(&(client, holder.to_owned()));
     }
 
@@ -135,7 +135,7 @@ mod tests {
         gate.wait(operation(1));
         assert_eq!(gate.ready(Some(LockState::Unlocked)), None);
         assert_eq!(gate.holders(), ["idle"]);
-        gate.undelay(PLUGINS, "idle");
+        gate.release(PLUGINS, "idle");
         assert_eq!(gate.ready(Some(LockState::Unlocked)), Some(operation(1)));
     }
 
@@ -172,10 +172,10 @@ mod tests {
         let mut gate = SleepGate::default();
         gate.delay(PLUGINS, "idle").expect("the delay is recorded");
         gate.delay(OTHER, "idle").expect("the delay is recorded");
-        gate.undelay(OTHER, "idle");
+        gate.release(OTHER, "idle");
         gate.wait(operation(1));
         assert_eq!(gate.ready(None), None, "another connection released only its own");
-        gate.undelay(PLUGINS, "idle");
+        gate.release(PLUGINS, "idle");
         assert_eq!(gate.ready(None), Some(operation(1)));
     }
 

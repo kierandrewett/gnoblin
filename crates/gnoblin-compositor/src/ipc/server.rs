@@ -2590,7 +2590,7 @@ impl Dispatcher {
                 if ty == "session"
                     && matches!(
                         method.as_str(),
-                        "relay_sleep" | "relay_lock" | "delay_sleep" | "undelay_sleep"
+                        "relay_sleep" | "relay_lock" | "delay_sleep" | "release_sleep_delay"
                     ) =>
             {
                 self.sleep_call(client, envelope, object, &method, &arguments);
@@ -2822,7 +2822,7 @@ impl Dispatcher {
     }
 
     /// Serves the `session` members the services role relays logind through (`relay_sleep`, `relay_lock`) and the sleep
-    /// delays (`delay_sleep`, `undelay_sleep`), for the session owner's connections only. A relay raises the plugins'
+    /// delays (`delay_sleep`, `release_sleep_delay`), for the session owner's connections only. A relay raises the plugins'
     /// signal and decides nothing else. `relay_sleep(true)`'s operation is the one that waits: [`SleepGate`] finishes it
     /// once no delay stands and no lock is between states, which [`Dispatcher::settle_sleep`] checks after every change.
     fn sleep_call(
@@ -2881,7 +2881,7 @@ impl Dispatcher {
                         Err(_) => OperationOutcome::Failed(TOO_MANY_SLEEP_DELAYS),
                     },
                     Some(holder) => {
-                        self.sleep.undelay(client, &holder);
+                        self.sleep.release(client, &holder);
                         OperationOutcome::Done
                     }
                     None => OperationOutcome::Failed(MISSING_HOLDER),

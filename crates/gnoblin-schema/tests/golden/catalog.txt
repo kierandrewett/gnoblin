@@ -261,7 +261,7 @@ object session since 0.2.0 secret false
     param locking type bool since 0.2.0 secret false
   method delay_sleep since 0.2.0 secret false function false
     param holder type string since 0.2.0 secret false
-  method undelay_sleep since 0.2.0 secret false function false
+  method release_sleep_delay since 0.2.0 secret false function false
     param holder type string since 0.2.0 secret false
   signal ready since 0.2.0 secret false
   signal bell since 0.2.0 secret false
@@ -1641,8 +1641,8 @@ message Session {
     string holder = 1;
   }
 
-  // Method `undelay_sleep`, since 0.2.0.
-  message UndelaySleepArgs {
+  // Method `release_sleep_delay`, since 0.2.0.
+  message ReleaseSleepDelayArgs {
     // since 0.2.0
     string holder = 1;
   }
