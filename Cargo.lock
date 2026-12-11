@@ -3290,13 +3290,16 @@ dependencies = [
 name = "gnoblin-wlcs"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-backend",
- "gnoblin-std-wm",
- "gnoblin-types",
- "gnoblin-wayland",
+ "gnoblin-client",
+ "gnoblin-kdl",
+ "gnoblin-proto",
+ "reis",
+ "rustix 1.1.6",
  "tempfile",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "wayland-scanner",
 ]
 
 [[package]]

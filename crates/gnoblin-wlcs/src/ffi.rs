@@ -1,22 +1,21 @@
 //! The wlcs C ABI (`wlcs/display_server.h`, `pointer.h`, `touch.h`, `keyboard.h`) over the safe [`ConformanceSession`].
 //!
 //! wlcs loads the library, reads the `wlcs_server_integration` symbol and calls the function tables below. Every
-//! `unsafe` block in the crate is here, for one of two reasons: a raw pointer wlcs handed back is dereferenced, or
-//! one of the two `libwayland-client` functions wlcs's own process provides is called. Each states which.
+//! `unsafe` block in the crate is here, for one of three reasons: a raw pointer wlcs handed back is dereferenced, a
+//! `libwayland-client` function of wlcs's own process is called on a test client's display (to place its window), or the
+//! compositor's process is told to end with the harness ([`end_with_parent`]). Each states which.
 //!
 //! The layouts are the headers' at version 4 of `WlcsDisplayServer`, and a `#[repr(C)]` struct that wlcs reads is
 //! always the first field of the object it lives in, so a pointer to one is a pointer to the other.
 #![allow(unsafe_code)]
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::os::fd::RawFd;
-use std::process;
+use std::os::unix::process::CommandExt as _;
+use std::process::{self, Command};
 use std::ptr;
 use std::sync::OnceLock;
 
-use gnoblin_backend::TouchPhase;
-
-use crate::harness::{ConformanceSession, Injector};
+use crate::harness::{ConformanceSession, HARNESS_GLOBAL, Injector, TouchPhase};
 
 /// `wl_fixed_t`: signed 24.8 fixed point.
 type WlFixed = i32;
@@ -33,11 +32,192 @@ const WLCS_POINTER_VERSION: u32 = 1;
 const WLCS_TOUCH_VERSION: u32 = 1;
 const WLCS_KEYBOARD_VERSION: u32 = 1;
 
+/// `struct wl_message`.
+#[repr(C)]
+struct WlMessage {
+    name: *const c_char,
+    signature: *const c_char,
+    types: *const *const WlInterface,
+}
+
+/// `struct wl_interface`.
+#[repr(C)]
+pub struct WlInterface {
+    name: *const c_char,
+    version: c_int,
+    method_count: c_int,
+    methods: *const WlMessage,
+    event_count: c_int,
+    events: *const WlMessage,
+}
+
+/// The requests of `wlcs_harness_v1` (`protocol/wlcs-harness.xml`), in its order. Only `destroy` and `place` are sent from
+/// here, and neither makes an object, so no argument names an interface.
+struct HarnessRequests([WlMessage; 3]);
+
+/// The argument types of every request: none names an interface this side needs.
+struct NoTypes([*const WlInterface; 3]);
+
+/// The interface of the harness's global, as `libwayland-client` marshals it.
+struct HarnessInterface(WlInterface);
+
+// SAFETY (for the three): they hold pointers to `'static` C string literals and to the statics below, and nothing mutates them.
+unsafe impl Sync for HarnessRequests {}
+unsafe impl Sync for NoTypes {}
+unsafe impl Sync for HarnessInterface {}
+
+static NO_TYPES: NoTypes = NoTypes([ptr::null(); 3]);
+
+static HARNESS_REQUESTS: HarnessRequests = HarnessRequests([
+    WlMessage {
+        name: c"destroy".as_ptr(),
+        signature: c"".as_ptr(),
+        types: NO_TYPES.0.as_ptr(),
+    },
+    WlMessage {
+        name: c"place".as_ptr(),
+        signature: c"oii".as_ptr(),
+        types: NO_TYPES.0.as_ptr(),
+    },
+    WlMessage {
+        name: c"settle".as_ptr(),
+        signature: c"n".as_ptr(),
+        types: NO_TYPES.0.as_ptr(),
+    },
+]);
+
+static HARNESS_INTERFACE: HarnessInterface = HarnessInterface(WlInterface {
+    name: c"wlcs_harness_v1".as_ptr(),
+    version: 1,
+    method_count: 3,
+    methods: HARNESS_REQUESTS.0.as_ptr(),
+    event_count: 0,
+    events: ptr::null(),
+});
+
+/// `wl_registry.bind`, `wlcs_harness_v1.destroy` and `.place`.
+const REGISTRY_BIND: u32 = 0;
+const HARNESS_DESTROY: u32 = 0;
+const HARNESS_PLACE: u32 = 1;
+/// `wl_display.get_registry`.
+const DISPLAY_GET_REGISTRY: u32 = 1;
+/// `WL_MARSHAL_FLAG_DESTROY`.
+const MARSHAL_FLAG_DESTROY: u32 = 1;
+
+/// `struct wl_registry_listener`.
+#[repr(C)]
+struct RegistryListener {
+    global: unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *const c_char, u32),
+    global_remove: unsafe extern "C" fn(*mut c_void, *mut c_void, u32),
+}
+
+static REGISTRY_LISTENER: RegistryListener = RegistryListener {
+    global: registry_global,
+    global_remove: registry_global_remove,
+};
+
 unsafe extern "C" {
-    // SAFETY (for both): they are `libwayland-client`'s, which the wlcs executable links, so they resolve when it
-    // loads this library. Each is called with a pointer wlcs handed to this library for that purpose.
-    fn wl_display_get_fd(display: *mut c_void) -> c_int;
-    fn wl_proxy_get_id(proxy: *mut c_void) -> u32;
+    // SAFETY (for every one): they are `libwayland-client`'s, which the wlcs executable links, so they resolve when it loads
+    // this library. They are called only from `place_on_display`, on the display and surface wlcs handed to
+    // `position_window_absolute` and on the queue, wrapper and proxies made from them there.
+    fn wl_display_create_queue(display: *mut c_void) -> *mut c_void;
+    fn wl_display_roundtrip_queue(display: *mut c_void, queue: *mut c_void) -> c_int;
+    fn wl_event_queue_destroy(queue: *mut c_void);
+    fn wl_proxy_create_wrapper(proxy: *mut c_void) -> *mut c_void;
+    fn wl_proxy_wrapper_destroy(wrapper: *mut c_void);
+    fn wl_proxy_set_queue(proxy: *mut c_void, queue: *mut c_void);
+    fn wl_proxy_get_version(proxy: *mut c_void) -> u32;
+    fn wl_proxy_add_listener(proxy: *mut c_void, implementation: *const c_void, data: *mut c_void) -> c_int;
+    fn wl_proxy_destroy(proxy: *mut c_void);
+    fn wl_proxy_marshal_flags(
+        proxy: *mut c_void,
+        opcode: u32,
+        interface: *const WlInterface,
+        version: u32,
+        flags: u32,
+        ...
+    ) -> *mut c_void;
+    static wl_registry_interface: WlInterface;
+}
+
+/// `wl_registry.global`: remembers the name of the harness's global in the `Option<u32>` `data` points at.
+unsafe extern "C" fn registry_global(data: *mut c_void, _: *mut c_void, name: u32, interface: *const c_char, _: u32) {
+    // SAFETY: `interface` is a NUL-terminated string libwayland lends for the call.
+    let interface = unsafe { CStr::from_ptr(interface) };
+    if interface.to_bytes() == HARNESS_GLOBAL.as_bytes() {
+        // SAFETY: `place_on_display` set `data` to a live `Option<u32>` of its own for as long as the registry dispatches.
+        unsafe { *data.cast::<Option<u32>>() = Some(name) };
+    }
+}
+
+unsafe extern "C" fn registry_global_remove(_: *mut c_void, _: *mut c_void, _: u32) {}
+
+/// Sends `wlcs_harness_v1.place` for `surface` on `display`, the test client's own connection, and returns once the compositor
+/// has dispatched it. `false` when the session does not serve the harness's global.
+///
+/// Everything happens on a queue of its own, so the client's events stay queued for the client, and every object made here is
+/// let go before the call returns: the global's object is destroyed, the registry is let go on this side only (it has no
+/// destructor request), and the queue and the display's wrapper are freed.
+///
+/// # Safety
+///
+/// `display` must be a live `wl_display` and `surface` a live `wl_surface` proxy of it, as wlcs passes them.
+unsafe fn place_on_display(display: *mut c_void, surface: *mut c_void, x: c_int, y: c_int) -> bool {
+    // SAFETY: the caller's contract makes `display` live; each object below is made here and used before it is let go.
+    unsafe {
+        let queue = wl_display_create_queue(display);
+        let wrapper = wl_proxy_create_wrapper(display);
+        wl_proxy_set_queue(wrapper, queue);
+        let registry = wl_proxy_marshal_flags(
+            wrapper,
+            DISPLAY_GET_REGISTRY,
+            &raw const wl_registry_interface,
+            wl_proxy_get_version(wrapper),
+            0,
+            ptr::null_mut::<c_void>(),
+        );
+        let mut global: Option<u32> = None;
+        wl_proxy_add_listener(
+            registry,
+            (&raw const REGISTRY_LISTENER).cast(),
+            (&raw mut global).cast(),
+        );
+        wl_display_roundtrip_queue(display, queue);
+        let placed = if let Some(name) = global {
+            let manager = wl_proxy_marshal_flags(
+                registry,
+                REGISTRY_BIND,
+                &raw const HARNESS_INTERFACE.0,
+                1,
+                0,
+                name,
+                HARNESS_INTERFACE.0.name,
+                1_u32,
+                ptr::null_mut::<c_void>(),
+            );
+            wl_proxy_marshal_flags(manager, HARNESS_PLACE, ptr::null(), 1, 0, surface, x, y);
+            wl_proxy_marshal_flags(manager, HARNESS_DESTROY, ptr::null(), 1, MARSHAL_FLAG_DESTROY);
+            wl_display_roundtrip_queue(display, queue) >= 0
+        } else {
+            false
+        };
+        wl_proxy_destroy(registry);
+        wl_proxy_wrapper_destroy(wrapper);
+        wl_event_queue_destroy(queue);
+        placed
+    }
+}
+
+/// Has the process `command` starts get SIGKILL when the thread that started it ends, so a wlcs process that crashes takes its
+/// compositor with it.
+pub(crate) fn end_with_parent(command: &mut Command) {
+    // SAFETY: the closure runs in the child between `fork` and `exec` and makes one `prctl` call, which is async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))
+                .map_err(std::io::Error::from)
+        });
+    }
 }
 
 /// `WlcsExtensionDescriptor`.
@@ -103,6 +283,8 @@ extensions![
     (c"ext_output_image_capture_source_manager_v1", 1),
     (c"ext_session_lock_manager_v1", 1),
     (c"ext_workspace_manager_v1", 1),
+    (c"gtk_shell1", 7),
+    (c"mutter_x11_interop", 1),
     (c"org_kde_kwin_appmenu_manager", 2),
     (c"org_kde_kwin_server_decoration_manager", 1),
     (c"wl_compositor", 5),
@@ -337,11 +519,16 @@ unsafe extern "C" fn position_window_absolute(
     x: c_int,
     y: c_int,
 ) {
-    // SAFETY: `client` is the client's `wl_display` and `surface` its `wl_surface`, both live for the call.
-    let (fd, id): (RawFd, u32) = unsafe { (wl_display_get_fd(client), wl_proxy_get_id(surface)) };
     // SAFETY: `create_server`'s pointer, not yet freed.
-    if !unsafe { harness(server) }.position_window(fd, id, x, y) {
-        eprintln!("gnoblin-wlcs: no window to place for surface {id} on connection {fd}");
+    let harness = unsafe { harness(server) };
+    // The window policy places a new window once it hears of it; a placement made before that would be overwritten.
+    harness.settle();
+    // SAFETY: `client` is the client's `wl_display` and `surface` its `wl_surface`, both live for the call.
+    let placed = unsafe { place_on_display(client, surface, x, y) };
+    if placed {
+        harness.settle();
+    } else {
+        eprintln!("gnoblin-wlcs: no window placed at {x},{y}: the session does not serve {HARNESS_GLOBAL}");
     }
 }
 

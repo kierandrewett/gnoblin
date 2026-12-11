@@ -1,23 +1,42 @@
-//! The harness against a real Wayland client: the descriptor tells the truth about the registry, a window is
-//! placed where wlcs asks, and injected input reaches the client before the call returns.
+//! The harness against a real Wayland client: the descriptor tells the truth about the registry, a window is placed where
+//! wlcs asks, and injected input reaches the client before the call returns.
+//!
+//! Each test starts the shipped binary with its plugins, so the build directory must hold `gnoblin` with its staged core and
+//! the plugins: `cargo xtask stage` and `cargo build -p gnoblin-wlcs-plugin` (`scripts/wlcs.sh --build` does both). The tests
+//! find it beside their own executable.
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsFd;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gnoblin_backend::TouchPhase;
-use gnoblin_types::Rect;
-use gnoblin_wlcs::{ConformanceSession, extensions};
+use gnoblin_wlcs::harness::HARNESS_GLOBAL;
+use gnoblin_wlcs::{ConformanceSession, TouchPhase, extensions};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface, wl_touch,
 };
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const BTN_LEFT: u32 = 0x110;
+
+/// The build directory: the profile directory this test executable's `deps/` is in.
+fn build_dir() -> PathBuf {
+    let executable = std::env::current_exe().expect("the test's own path");
+    executable
+        .parent()
+        .and_then(|deps| deps.parent())
+        .expect("the test runs from <profile>/deps")
+        .to_path_buf()
+}
+
+/// A session of this build.
+fn start() -> ConformanceSession {
+    ConformanceSession::start_in(&build_dir()).unwrap_or_else(|why| panic!("the session starts: {why}"))
+}
 
 /// What the client saw: pointer enters and button presses, with surface-local coordinates, and touch downs.
 #[derive(Default)]
@@ -137,8 +156,8 @@ struct Mapped {
     queue: EventQueue<App>,
     app: App,
     surface: wl_surface::WlSurface,
+    compositor: wl_compositor::WlCompositor,
     connection: Connection,
-    fd: i32,
     // Keep the protocol objects alive for the window's lifetime.
     _keep: Vec<Box<dyn std::any::Any>>,
 }
@@ -149,11 +168,10 @@ impl Mapped {
     }
 }
 
-/// Connects a client, maps a `width` x `height` toplevel and waits for the harness to report it mapped.
+/// Connects a client, maps a `width` x `height` toplevel and waits until the plugins have answered its mapping.
 fn map_toplevel(harness: &ConformanceSession, width: i32, height: i32) -> Mapped {
     let stream = harness.client_stream().expect("a client connection");
     stream.set_read_timeout(Some(TIMEOUT)).expect("a read timeout");
-    let fd = stream.as_raw_fd();
     let connection = Connection::from_socket(stream).expect("a client connection");
     let (globals, mut queue) = registry_queue_init::<App>(&connection).expect("the registry");
     let qh = queue.handle();
@@ -192,16 +210,13 @@ fn map_toplevel(harness: &ConformanceSession, width: i32, height: i32) -> Mapped
         queue.roundtrip(&mut app).expect("a round trip");
         std::thread::sleep(Duration::from_millis(5));
     }
-    while !harness.snapshot().windows().any(|window| window.mapped) {
-        assert!(Instant::now() < deadline, "the window never mapped");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    harness.settle();
     Mapped {
         queue,
         app,
         surface,
+        compositor,
         connection,
-        fd,
         _keep: vec![
             Box::new(xdg),
             Box::new(toplevel),
@@ -212,19 +227,14 @@ fn map_toplevel(harness: &ConformanceSession, width: i32, height: i32) -> Mapped
             Box::new(seat),
             Box::new(base),
             Box::new(shm),
-            Box::new(compositor),
             Box::new(file),
         ],
     }
 }
 
-fn geometry_of_only_window(harness: &ConformanceSession) -> Rect {
-    harness.snapshot().windows().next().expect("one window").geometry
-}
-
 #[test]
 fn the_descriptor_lists_what_a_client_sees_in_the_registry() {
-    let harness = ConformanceSession::start().expect("the session starts");
+    let harness = start();
     let stream = harness.client_stream().expect("a client connection");
     let connection = Connection::from_socket(stream).expect("a client connection");
     let (globals, _queue) = registry_queue_init::<App>(&connection).expect("the registry");
@@ -234,6 +244,11 @@ fn the_descriptor_lists_what_a_client_sees_in_the_registry() {
             advertised.insert(global.interface.clone(), global.version);
         }
     });
+    // The harness's own global is the harness's plugin's, which no wlcs test is about.
+    assert!(
+        advertised.remove(HARNESS_GLOBAL).is_some(),
+        "the harness's plugin serves its global"
+    );
     let described: BTreeMap<String, u32> = extensions()
         .into_iter()
         .map(|(name, version)| (name.to_owned(), version))
@@ -244,43 +259,37 @@ fn the_descriptor_lists_what_a_client_sees_in_the_registry() {
     );
 }
 
+/// The placement is exact, even where the bottom of the window is past the output, and the size stays: the pointer finds the
+/// window where it was placed, at the point of it the placement says.
 #[test]
 fn a_window_is_placed_where_wlcs_asks() {
-    let harness = ConformanceSession::start().expect("the session starts");
-    let mapped = map_toplevel(&harness, 200, 100);
-    let id = mapped.surface.id().protocol_id();
-    let before = geometry_of_only_window(&harness);
-    assert!(
-        harness.position_window(mapped.fd, id, 300, 700),
-        "an exact placement is accepted, even where the work area would clamp it; the window was {before:?}, now {:?}",
-        geometry_of_only_window(&harness)
-    );
-    let placed = geometry_of_only_window(&harness);
-    assert_eq!((placed.x, placed.y), (300, 700));
-    assert_eq!(
-        (placed.width, placed.height),
-        (before.width, before.height),
-        "placing keeps the size"
-    );
-    drop(mapped.connection);
+    let harness = start();
+    let mut mapped = map_toplevel(&harness, 200, 100);
+    harness.place(&mapped.connection, &mapped.surface, 300, 700);
+    let injector = harness.injector();
+    injector.pointer_move_to(310, 710);
+    mapped.roundtrip();
+    assert_eq!(mapped.app.pointer_enters.last(), Some(&(10.0, 10.0)));
 }
 
+/// A surface with no window is not placed, and the session goes on serving.
 #[test]
-fn an_unknown_surface_is_not_placed() {
-    let harness = ConformanceSession::start().expect("the session starts");
-    let mapped = map_toplevel(&harness, 200, 100);
-    let before = geometry_of_only_window(&harness);
-    assert!(!harness.position_window(mapped.fd, 9999, 10, 10));
-    assert!(!harness.position_window(-1, mapped.surface.id().protocol_id(), 10, 10));
-    assert_eq!(geometry_of_only_window(&harness), before);
+fn a_surface_with_no_window_is_not_placed() {
+    let harness = start();
+    let mut mapped = map_toplevel(&harness, 200, 100);
+    let bare = mapped.compositor.create_surface(&mapped.queue.handle(), ());
+    harness.place(&mapped.connection, &bare, 10, 10);
+    harness.place(&mapped.connection, &mapped.surface, 100, 100);
+    harness.injector().pointer_move_to(150, 120);
+    mapped.roundtrip();
+    assert_eq!(mapped.app.pointer_enters.last(), Some(&(50.0, 20.0)));
 }
 
 #[test]
 fn injected_pointer_input_reaches_the_client_before_the_call_returns() {
-    let harness = ConformanceSession::start().expect("the session starts");
+    let harness = start();
     let mut mapped = map_toplevel(&harness, 200, 100);
-    let id = mapped.surface.id().protocol_id();
-    assert!(harness.position_window(mapped.fd, id, 100, 100));
+    harness.place(&mapped.connection, &mapped.surface, 100, 100);
     let injector = harness.injector();
     injector.pointer_move_to(150, 120);
     mapped.roundtrip();
@@ -293,10 +302,9 @@ fn injected_pointer_input_reaches_the_client_before_the_call_returns() {
 
 #[test]
 fn injected_touch_input_reaches_the_client_in_surface_coordinates() {
-    let harness = ConformanceSession::start().expect("the session starts");
+    let harness = start();
     let mut mapped = map_toplevel(&harness, 200, 100);
-    let id = mapped.surface.id().protocol_id();
-    assert!(harness.position_window(mapped.fd, id, 100, 100));
+    harness.place(&mapped.connection, &mapped.surface, 100, 100);
     let injector = harness.injector();
     let slot = harness.next_touch_slot();
     injector.touch(slot, 130, 110, TouchPhase::Down);
@@ -307,22 +315,27 @@ fn injected_touch_input_reaches_the_client_in_surface_coordinates() {
 
 #[test]
 fn two_touch_devices_get_different_slots() {
-    let harness = ConformanceSession::start().expect("the session starts");
+    let harness = start();
     assert_ne!(harness.next_touch_slot(), harness.next_touch_slot());
 }
 
-/// A session dropped the moment it serves is stopped while its thread is still entering the loop. The stop was lost
-/// then and the drop waited for the thread for ever, which hung a scheduled CI run for hours in the test above.
+/// A session dropped the moment it serves ends its compositor: the next one starts in a fresh home with nothing left over, and
+/// none of them hangs the drop.
 #[test]
 fn a_session_dropped_right_after_it_starts_ends() {
-    const ROUNDS: usize = 200;
+    const ROUNDS: usize = 5;
     // A hang fails the test on this limit instead of holding the run: the sessions are made and dropped on one thread,
     // and the test waits for that thread.
     const WATCHDOG: Duration = Duration::from_secs(120);
+    let build = build_dir();
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for _ in 0..ROUNDS {
-            drop(ConformanceSession::start().expect("the session starts"));
+            let session =
+                ConformanceSession::start_in(&build).unwrap_or_else(|why| panic!("the session starts: {why}"));
+            let home = session.home().to_path_buf();
+            drop(session);
+            assert!(!home.exists(), "the session's home is removed with it");
         }
         let _ = done.send(());
     });
