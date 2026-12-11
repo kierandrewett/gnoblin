@@ -751,10 +751,12 @@ impl Composer {
     fn build(schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
-        // The plugin's root takes the allocator's first id, so it is the same for the session.
+        // The plugin's root takes the allocator's first id, so it is the same for the session. It has no size until the
+        // plugin writes one, as its tree values say (the schema's 0 by 0): a node takes input over its rectangle, so a
+        // placeholder size would take the pointer over a corner of the output where nothing is drawn.
         let root = node_ids.allocate().expect("a fresh allocator has an id for the root");
         scene
-            .insert(root, NodeSpec::new(Rect::new(0, 0, 100, 100)))
+            .insert(root, NodeSpec::new(Rect::new(0, 0, 0, 0)))
             .expect("the root is a fresh node");
         scene.set_root(Some(root)).expect("the root was just inserted");
         // The root is the generic `node` of the tree schema: the plugin's stock classes resolve it by name.

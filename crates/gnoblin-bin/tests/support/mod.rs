@@ -30,7 +30,7 @@ use wayland_protocols::ext::background_effect::v1::client::{
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols::xdg::toplevel_icon::v1::client::{xdg_toplevel_icon_manager_v1, xdg_toplevel_icon_v1};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
@@ -529,6 +529,8 @@ pub struct DragLog {
 pub struct PointerLog {
     presses: Arc<AtomicU32>,
     over: Arc<AtomicBool>,
+    /// The protocol id of the surface the pointer is over, 0 for none.
+    surface: Arc<AtomicU32>,
 }
 
 impl PointerLog {
@@ -540,6 +542,11 @@ impl PointerLog {
     /// Whether the compositor has the pointer over one of the client's windows.
     pub fn over(&self) -> bool {
         self.over.load(Ordering::SeqCst)
+    }
+
+    /// The protocol id of the client's surface the pointer is over (`wl_pointer.enter`), 0 when it is over none.
+    pub fn surface(&self) -> u32 {
+        self.surface.load(Ordering::SeqCst)
     }
 }
 
@@ -605,6 +612,8 @@ pub struct App {
     drag: DragLog,
     /// The size of the last configure a layer surface of the client received.
     layer_size: Option<(u32, u32)>,
+    /// Every place (`x`, `y`, `width`, `height`) each popup was configured at, in order, by the popup's protocol id.
+    popup_configures: BTreeMap<u32, Vec<(i32, i32, i32, i32)>>,
 }
 
 /// A Wayland client that maps toplevels with a buffer, as an application does.
@@ -655,6 +664,8 @@ pub struct Mapper {
         wl_surface::WlSurface,
         zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     )>,
+    /// The popups the client mapped ([`Mapper::map_popup`]), kept so they stay mapped.
+    popups: Vec<(wl_surface::WlSurface, xdg_surface::XdgSurface, xdg_popup::XdgPopup)>,
 }
 
 impl Mapper {
@@ -692,6 +703,7 @@ impl Mapper {
             data: None,
             sources: Vec::new(),
             bars: Vec::new(),
+            popups: Vec::new(),
         }
     }
 
@@ -1011,6 +1023,55 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Maps a popup of window number `window` with a buffer of `size`, as a menu is opened: its top left corner is
+    /// `offset` from the top left corner of the window geometry, `adjustment` says how the compositor may move it to keep it
+    /// on the output, and a `reactive` popup asks to be placed again when its window moves (`xdg_positioner.set_reactive`).
+    /// Returns the popup's number.
+    pub fn map_popup(
+        &mut self,
+        window: usize,
+        size: (i32, i32),
+        offset: (i32, i32),
+        adjustment: xdg_positioner::ConstraintAdjustment,
+        reactive: bool,
+    ) -> usize {
+        let positioner = self.wm_base.create_positioner(&self.qh, ());
+        positioner.set_size(size.0, size.1);
+        positioner.set_anchor_rect(0, 0, 1, 1);
+        positioner.set_anchor(xdg_positioner::Anchor::TopLeft);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        positioner.set_offset(offset.0, offset.1);
+        positioner.set_constraint_adjustment(adjustment);
+        if reactive {
+            positioner.set_reactive();
+        }
+        let surface = self.compositor.create_surface(&self.qh, ());
+        let xdg = self.wm_base.get_xdg_surface(&surface, &self.qh, ());
+        let popup = xdg.get_popup(Some(&self.windows[window].1), &positioner, &self.qh, ());
+        positioner.destroy();
+        surface.commit();
+        self.roundtrip();
+        let buffer = self.buffer(size.0, size.1);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage(0, 0, size.0, size.1);
+        surface.commit();
+        self.roundtrip();
+        self.popups.push((surface, xdg, popup));
+        self.popups.len() - 1
+    }
+
+    /// Every place popup number `popup` was configured at (`xdg_popup.configure`: `x`, `y`, `width`, `height` from its
+    /// parent's window geometry), oldest first.
+    pub fn popup_configures(&self, popup: usize) -> &[(i32, i32, i32, i32)] {
+        let id = self.popups[popup].2.id().protocol_id();
+        self.app.popup_configures.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// The protocol id of popup number `popup`'s surface, as [`PointerLog::surface`] names it.
+    pub fn popup_surface(&self, popup: usize) -> u32 {
+        self.popups[popup].0.id().protocol_id()
+    }
+
     /// Answers the last configure of window number `window` the way a client that draws outside its window geometry
     /// does: its window geometry becomes the size it was configured to, at the origin it set, redrawn as
     /// [`Self::commit_geometry`] does. Returns the window geometry it committed, or `None` while the window has had no
@@ -1289,6 +1350,7 @@ ignore_events!(
     ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    xdg_positioner::XdgPositioner,
 );
 
 impl Dispatch<wl_callback::WlCallback, ()> for App {
@@ -1421,6 +1483,24 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for App {
     }
 }
 
+impl Dispatch<xdg_popup::XdgPopup, ()> for App {
+    fn event(
+        app: &mut Self,
+        popup: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_popup::Event::Configure { x, y, width, height } = event {
+            app.popup_configures
+                .entry(popup.id().protocol_id())
+                .or_default()
+                .push((x, y, width, height));
+        }
+    }
+}
+
 impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ()> for App {
     fn event(
         app: &mut Self,
@@ -1500,8 +1580,14 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_pointer::Event::Enter { .. } => app.log.over.store(true, Ordering::SeqCst),
-            wl_pointer::Event::Leave { .. } => app.log.over.store(false, Ordering::SeqCst),
+            wl_pointer::Event::Enter { surface, .. } => {
+                app.log.over.store(true, Ordering::SeqCst);
+                app.log.surface.store(surface.id().protocol_id(), Ordering::SeqCst);
+            }
+            wl_pointer::Event::Leave { .. } => {
+                app.log.over.store(false, Ordering::SeqCst);
+                app.log.surface.store(0, Ordering::SeqCst);
+            }
             wl_pointer::Event::Button {
                 serial,
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),

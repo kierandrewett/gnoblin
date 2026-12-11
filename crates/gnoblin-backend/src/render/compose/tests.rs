@@ -2751,6 +2751,27 @@ fn a_window_above_a_plugin_node_leaves_no_pick() {
     assert!(composer.plugin_node_at(PointF::new(10.0, 20.0)).is_none());
 }
 
+/// gnoblin #727: the plugin's root takes no input until the plugin gives it a size, as its tree values say it has none. A point
+/// where the plugin drew nothing is no node's, so the pointer reaches what is there (a popup that hangs past its window); a root
+/// the plugin sized is picked like any node of its own.
+#[test]
+fn the_root_takes_the_pointer_only_once_the_plugin_sizes_it() {
+    let (mut composer, _) = screen();
+    composer.with_scene(|scene| scene.set_holder_attached(true));
+    let corner = PointF::new(10.0, 20.0);
+    assert_eq!(
+        composer.plugin_node_at(corner),
+        None,
+        "a root nobody sized took the pointer"
+    );
+    let root = composer.with_scene(|scene| scene.root_ids()[0]);
+    composer
+        .with_scene(|scene| scene.set_bounds(root, Rect::new(0, 0, 800, 600)))
+        .expect("the root takes a size");
+    let (node, _) = composer.plugin_node_at(corner).expect("the sized root is picked");
+    assert_eq!(node, root);
+}
+
 /// A node the compositor created that no batch has published yet is not picked (F29): the
 /// pick falls through to the plugin node under it, and once the batch has taken the creation
 /// the node is picked.

@@ -25,7 +25,7 @@ const PLACED_AT_ORIGIN_HOLDS: Duration = Duration::from_millis(1500);
 /// A session of the bundled plugins with every one of them running. The test clients are dispatched only when a test
 /// asks them something, so the session does not ping them (an unanswered ping opens the alerts plugin's alert, which
 /// takes the keyboard).
-fn bundled_session() -> (Prefix, Gnoblin) {
+pub(super) fn bundled_session() -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
@@ -41,7 +41,7 @@ fn bundled_session() -> (Prefix, Gnoblin) {
 /// The window of `app` once the plugin has placed it: a new window is in the tree at 0,0 before the plugin places it a
 /// turn or more later, so the rectangle is read until it has held for [`PLACED_HOLDS`], or [`PLACED_AT_ORIGIN_HOLDS`]
 /// at 0,0.
-fn placed(session: &mut Gnoblin, app: &str) -> Window {
+pub(super) fn placed(session: &mut Gnoblin, app: &str) -> Window {
     let mut held: Option<(Window, Instant)> = None;
     session.wait_for(&format!("{app} is placed at a rectangle that holds"), |session| {
         let Some(window) = window_of(session, app).filter(|window| window.width > 0.0) else {
