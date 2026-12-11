@@ -34,7 +34,7 @@ ael.Constraint("there_are_no_shells") {
     category = "policy"
     title = "There are no shells"
     statement = "No package outside crates/protocols and crates/compat has the word shell in its name; everything is a plugin and many run at once."
-    description = "Only external names keep the word: xdg-shell, wlr-layer-shell and the GNOME interfaces the compat adapters implement."
+    description = "Only external names keep the word: protocols such as xdg-shell and wlr-layer-shell, and the D-Bus interfaces the compat adapters implement."
     scope = [ref.component("core_library"), ref.component("std_library"), ref.component("services_library"), ref.component("compositor"), ref.component("bundled_plugins")]
 }
 

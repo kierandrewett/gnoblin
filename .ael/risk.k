@@ -50,7 +50,7 @@ ael.Decision("abi_append_only_after_release") {
 ael.Invariant("no_rust_type_crosses_the_abi") {
     category = "safety"
     title = "No Rust type crosses the ABI"
-    statement = "Only repr(C) values cross the plugin boundary, each side frees what it allocated, and a panic is caught at the boundary and returned as an error code."
+    statement = "Only repr(C) values cross the plugin boundary, and a panic in a core export or a plugin callback is contained, logged and returned as an error code."
     scope = [ref.component("core_abi"), ref.component("core_impl")]
 }
 
@@ -364,7 +364,7 @@ impl.Bind(ref.decision("abi_append_only_after_release")) {
     ]
 }
 impl.Bind(ref.invariant("no_rust_type_crosses_the_abi")) {
-    verified_by = [impl.symbol("the_real_abi_manifests_every_kind_and_every_field")]
+    verified_by = [impl.symbol("the_real_abi_manifests_every_kind_and_every_field"), impl.symbol("a_panic_in_a_callback_and_in_a_core_export_is_contained_and_logged")]
 }
 impl.Bind(ref.invariant("one_core_per_process")) {
     verified_by = [

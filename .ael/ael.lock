@@ -631,6 +631,11 @@
     },
     "invariant.no_rust_type_crosses_the_abi": {
       "verifier_symbols": {
+        "crates::gnoblin-core-impl::tests::scenarios::a_panic_in_a_callback_and_in_a_core_export_is_contained_and_logged": {
+          "file": "crates/gnoblin-core-impl/tests/scenarios.rs",
+          "signature_hash": "bc12c85cffb075e45da9ac947fe6578685f2f0c4694ac38def4129cf9e03d564",
+          "body_hash": "ad996055f76305b0839a0c78b8edd5c76e9749b3524758e44f5fbf406e707aaf"
+        },
         "xtask::src::abi_check::tests::the_real_abi_manifests_every_kind_and_every_field": {
           "file": "xtask/src/abi_check.rs",
           "signature_hash": "ae98bfc32073f57dcb28d7e1bcec0d84adb5074c4884676e4f733a4452cd8367",
