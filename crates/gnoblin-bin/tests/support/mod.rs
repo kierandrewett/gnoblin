@@ -531,9 +531,25 @@ pub struct PointerLog {
     over: Arc<AtomicBool>,
     /// The protocol id of the surface the pointer is over, 0 for none.
     surface: Arc<AtomicU32>,
+    events: Arc<Mutex<Vec<PointerEvent>>>,
+}
+
+/// One event the compositor sent a client's pointer (`wl_pointer`), without its arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerEvent {
+    Enter,
+    Leave,
+    Motion,
+    Press,
+    Release,
 }
 
 impl PointerLog {
+    /// Every event the pointer has been told, oldest first; `wl_pointer.frame` and the axis events are left out.
+    pub fn events(&self) -> Vec<PointerEvent> {
+        self.events.lock().expect("the pointer log").clone()
+    }
+
     /// How many button presses the compositor has given the client.
     pub fn presses(&self) -> u32 {
         self.presses.load(Ordering::SeqCst)
@@ -1308,6 +1324,15 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Asks to resize window number `window` by `edge` with the serial of the last button press the client was sent
+    /// (`xdg_toplevel.resize`), as a toolkit does when its user presses on the window's own border.
+    pub fn request_resize(&mut self, window: usize, edge: xdg_toplevel::ResizeEdge) {
+        let seat = self.seat.clone().expect("listen_pointer ran first");
+        let serial = self.press_serial().expect("the client was sent a button press");
+        self.windows[window].2.resize(&seat, serial, edge);
+        self.roundtrip();
+    }
+
     /// What the client's drag and drop has been told so far, after dispatching what the session sent.
     pub fn drag(&mut self) -> DragLog {
         self.roundtrip();
@@ -1609,15 +1634,18 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
+        let seen = match event {
             wl_pointer::Event::Enter { surface, .. } => {
                 app.log.over.store(true, Ordering::SeqCst);
                 app.log.surface.store(surface.id().protocol_id(), Ordering::SeqCst);
+                PointerEvent::Enter
             }
             wl_pointer::Event::Leave { .. } => {
                 app.log.over.store(false, Ordering::SeqCst);
                 app.log.surface.store(0, Ordering::SeqCst);
+                PointerEvent::Leave
             }
+            wl_pointer::Event::Motion { .. } => PointerEvent::Motion,
             wl_pointer::Event::Button {
                 serial,
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
@@ -1625,9 +1653,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
             } => {
                 app.serial = serial;
                 app.log.presses.fetch_add(1, Ordering::SeqCst);
+                PointerEvent::Press
             }
-            _ => {}
-        }
+            wl_pointer::Event::Button { .. } => PointerEvent::Release,
+            _ => return,
+        };
+        app.log.events.lock().expect("the pointer log").push(seen);
     }
 }
 

@@ -344,9 +344,10 @@ pub struct State {
     /// Whether a popup committed since the last frame, so its frame callbacks are answered at the end of this
     /// iteration even when no frame was drawn.
     pub(crate) callbacks_due: bool,
-    /// Whether this iteration's frame callbacks were answered already, before the frame was drawn: before the wait for
-    /// configured clients' commits ([`State::await_configured_commits`]) or when the first frame was described
-    /// ([`Host::frame`]), so neither answers them twice and the frame hook does not answer them again at its end.
+    /// Whether this iteration's frame callbacks were answered already, when the first frame was described
+    /// ([`Host::frame`]), so the frame hook does not answer them again at its end. The answer the commit wait sends
+    /// before it ([`State::await_configured_commits`]) does not count: what the wait takes after it is the frame's to
+    /// answer.
     pub(crate) frame_answered: bool,
     /// Whether a backend will draw this turn's frame if it changes: set by the frame path before the frame begins, so
     /// the frame waits for the plugin's answer to a drag only when that answer can reach the screen in this frame.
@@ -359,9 +360,6 @@ pub struct State {
     /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; from [`COMMIT_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`COMMIT_SKIPS`]).
     commit_misses: HashMap<WindowId, u8>,
-    /// A client's `move` or `resize` request went to the plugin while the press that asked for it still holds the pointer:
-    /// the plugin drags the window after the seat's pointer until that press is released.
-    request_drag: bool,
     /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; from [`FRAME_PARTS_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`FRAME_PARTS_SKIPS`]).
     frame_parts_misses: u8,
@@ -963,7 +961,6 @@ impl State {
             drag_answer: DragAnswer::Prompt,
             configured: Vec::new(),
             commit_misses: HashMap::new(),
-            request_drag: false,
             frame_parts_misses: 0,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
@@ -3103,7 +3100,8 @@ impl State {
     /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
     /// ([`State::pointer_dragging`]), and carries where that press went down: a client asks for a move only once the
     /// pointer has left its drag threshold (GTK's is 8 px), and a drag started from where the pointer is then would
-    /// leave the window that far behind it for the whole drag.
+    /// leave the window that far behind it for the whole drag. The press is the drag's from then on, so the client is
+    /// told the pointer left (`crate::request_drag`).
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
         let Some(node) = self
             .window_of(surface)
@@ -3112,13 +3110,16 @@ impl State {
             return false;
         };
         let press = matches!(request, TreeRequest::Move | TreeRequest::Resize)
-            .then(|| self.pointer.grab_start_data())
+            .then(|| {
+                self.pointer
+                    .with_grab(|serial, grab| (serial, grab.start_data().clone()))
+            })
             .flatten();
         match press {
-            Some(press) => {
-                self.request_drag = true;
+            Some((serial, press)) => {
                 self.tree
                     .drag_request(node, request, (press.location.x, press.location.y), press.button);
+                self.hold_pointer_for_request_drag(serial, press);
             }
             None => self.tree.event(node, request),
         }
@@ -3254,7 +3255,7 @@ impl State {
         !self.keyboard_tables.captures.is_empty()
             || self.plugin_grab.is_some()
             || self.pointer_grabbed()
-            || (self.request_drag && self.pointer.is_grabbed())
+            || self.request_drag_holds_pointer()
     }
 
     /// Waits for the plugin's answer to the drag motion the frame's drain published, and applies it in this frame.
@@ -3296,9 +3297,11 @@ impl State {
     ///
     /// The configures were flushed before. A turn whose frame is not drawn (a nested parent that has not finished the
     /// last one) keeps the configures it sent for the frame that is. Most clients (foot, GTK) draw for a configure only
-    /// when a frame callback tells them to, so the frame's callbacks go out before the wait rather than when the frame
-    /// is described after it; without them such a client cannot commit in time. The wait dispatches the clients'
-    /// requests as they arrive, until every configured window committed its configure (or a newer one) or
+    /// when a frame callback tells them to, so the callbacks waiting so far go out before the wait; without them such a
+    /// client cannot commit in time. That answer is not the frame's: the commit the wait takes comes with the callback
+    /// for the client's next frame, and a window whose hold ends in the frame's waits was skipped, so the frame answers
+    /// again when it is described ([`Host::frame`]), as a frame that waited for nothing does. The wait dispatches the
+    /// clients' requests as they arrive, until every configured window committed its configure (or a newer one) or
     /// [`COMMIT_WAIT`] passed; an X11 window has committed its configure once Xwayland commits its surface at the size
     /// it was sent. Only when a backend draws this frame. A window that misses the wait [`COMMIT_MISSES`]
     /// frames in a row is then waited for only once in [`COMMIT_SKIPS`] frames while the pointer stays in its drag, and
@@ -3323,6 +3326,7 @@ impl State {
             *misses >= COMMIT_MISSES.saturating_add(COMMIT_SKIPS)
         });
         let deadline = Instant::now() + COMMIT_WAIT;
+        let mut answered = false;
         loop {
             let misses = &mut self.commit_misses;
             waiting.retain(|(window, configure)| {
@@ -3335,9 +3339,10 @@ impl State {
             if waiting.is_empty() {
                 return;
             }
-            // A client that draws on its frame callback commits only once it has one: this frame's go out now, once.
-            if !self.frame_answered {
-                self.frame_answered = true;
+            // A client that draws on its frame callback commits only once it has one: the callbacks waiting now go out,
+            // once per wait.
+            if !answered {
+                answered = true;
                 self.send_frame_callbacks(crate::frame::frame_time());
                 self.flush();
             }
@@ -5034,6 +5039,9 @@ impl Host for State {
         let since = Instant::now();
         self.await_configured_commits();
         self.await_frame_parts(resized, since);
+        // The commit wait may have taken a commit of a subsurface or a popup, which reaches the picture only when its
+        // window's tree is built again. It is built now, so the frame draws every commit whose frame callback it answers.
+        self.flush_surface_trees();
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
@@ -5097,7 +5105,10 @@ impl Host for State {
         if changed {
             self.last_frame = Some((output, frame.damage().to_vec()));
             // The clients are told to draw their next frame as soon as this one is decided, before it is drawn, so a
-            // slow draw does not shorten the time they have for the next. Once per iteration, for every window shown.
+            // slow draw does not shorten the time they have for the next. Once per iteration, for every window shown,
+            // and also after the commit wait answered early: a commit that wait took asked for the client's next
+            // callback, and a window whose hold ended since was skipped, and this frame draws both. An answer takes the
+            // callbacks it answers, so none is answered twice.
             if !self.frame_answered {
                 self.frame_answered = true;
                 self.send_frame_callbacks(crate::frame::frame_time());
@@ -5228,10 +5239,6 @@ impl Host for State {
             } => {
                 // An observation of the buttons hears every edge, wherever it goes next.
                 self.observe_button(button, pressed);
-                // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
-                if pressed {
-                    self.request_drag = false;
-                }
                 // A button a claimed pointer chord matches is the plugin's: neither a client nor a plugin node
                 // hears it, and the plugin hears the drag it starts instead.
                 if self.route_pointer_button(device, button, pressed, time) {
@@ -5270,6 +5277,7 @@ impl Host for State {
                 if released_grab {
                     self.plugin_grab = None;
                 }
+                let request_drag = self.request_drag_holds_pointer();
                 let pointer = self.pointer.clone();
                 let serial = SERIAL_COUNTER.next_serial();
                 // A button serial is the one an application names in
@@ -5292,6 +5300,11 @@ impl Host for State {
                 // A move or resize ends with the last button released. The window moved under a pointer that no client
                 // held, so the pointer is given the surface it is over now. So is a pointer a grab let go of.
                 if (dragging && self.dragged.is_none()) || released_grab {
+                    self.move_pointer(self.pointer_position, time);
+                }
+                // A drag a client's request started ends with the last button released, and the pointer is given the
+                // surface it is over now.
+                if request_drag && !self.request_drag_holds_pointer() {
                     self.move_pointer(self.pointer_position, time);
                 }
                 // A press or release is a group of its own, and a client that bound `wl_pointer` at version 5 or

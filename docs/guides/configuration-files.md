@@ -302,31 +302,31 @@ gnoblinctl config reload        # reload now
 Each section has its own page, with a complete example and the accepted values and default of every setting. **Applies**
 says when a change takes effect: **At once** on save or reload, **Next login** when the process that reads it starts again.
 
-| Section               | What it sets                                         | Applies    | Page                                                                         |
-| --------------------- | ---------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| `idle`                | Lock and switch the monitors off after idle time     | At once    | [Lock screen](/guides/lock-screen#lock-and-blank-after-a-time-without-input) |
-| `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                                               |
-| `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                                               |
-| `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                                             |
-| `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)                               |
-| `safe-areas`          | Which part of a monitor windows use                  | At once    | [Safe areas](/guides/safe-areas)                                             |
-| `layer-rules`         | Blur, opacity and input of bars and docks            | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
-| `output-profiles`     | Settings for sets of monitors, as kanshi has them    | At once    | [Monitors](/guides/monitors#profiles-for-sets-of-monitors)                   |
-| `input-devices`       | Settings for one mouse or touchpad                   | At once    | [Input devices](/guides/input-devices#settings-for-one-device)               |
-| `window-management`   | How long an app may leave a ping unanswered          | At once    | [Window management](/guides/window-management#unresponsive-windows)          |
-| `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                                             |
-| `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)                       |
-| `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter)                 |
-| `input`               | Mouse, touchpad, trackball, pointing stick, keyboard | At once    | [Input devices](/guides/input-devices)                                       |
-| `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)                      |
-| `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)                     |
-| `monitors`, `output`  | Monitor modes, scale, position and mirroring         | At once    | [Monitors](/guides/monitors)                                                 |
-| `compositor`          | Backend, renderer, memory limits                     | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)                    |
-| `xwayland`            | What X11 apps may do                                 | At once    | [X11 apps](/guides/x11-apps)                                                 |
-| `notifications`       | Whether Gnoblin is the notification daemon           | Next login | [Notifications](/services/notifications)                                     |
-| `logging`             | What the session logs and where                      | Next login | [Logging](/guides/logging)                                                   |
-| `dialogs`             | The look of the built-in dialogs                     | At once    | [Dialogs](/guides/dialogs)                                                   |
-| `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                                 |
+| Section               | What it sets                                                            | Applies    | Page                                                                         |
+| --------------------- | ----------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
+| `idle`                | Lock and switch the monitors off after idle time, and lock before sleep | At once    | [Lock screen](/guides/lock-screen#lock-and-blank-after-a-time-without-input) |
+| `shortcuts`           | Keys that run a command                                                 | At once    | [Shortcuts](/guides/shortcuts)                                               |
+| `autostart`           | Programs that start with the session                                    | At once    | [Autostart](/guides/autostart)                                               |
+| `workspace-switcher`  | The workspaces, their names, layouts and gaps                           | At once    | [Workspaces](/guides/workspaces)                                             |
+| `window-state`        | Focus, raising, titlebar clicks and dragging                            | At once    | [Window management](/guides/window-management)                               |
+| `safe-areas`          | Which part of a monitor windows use                                     | At once    | [Safe areas](/guides/safe-areas)                                             |
+| `layer-rules`         | Blur, opacity and input of bars and docks                               | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
+| `output-profiles`     | Settings for sets of monitors, as kanshi has them                       | At once    | [Monitors](/guides/monitors#profiles-for-sets-of-monitors)                   |
+| `input-devices`       | Settings for one mouse or touchpad                                      | At once    | [Input devices](/guides/input-devices#settings-for-one-device)               |
+| `window-management`   | How long an app may leave a ping unanswered                             | At once    | [Window management](/guides/window-management#unresponsive-windows)          |
+| `appearance`          | Dark or light, the accent colour, reduced motion                        | At once    | [Appearance](/guides/appearance)                                             |
+| `cursor`              | The cursor theme and size                                               | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)                       |
+| `accessibility`       | The magnifier and a colour filter                                       | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter)                 |
+| `input`               | Mouse, touchpad, trackball, pointing stick, keyboard                    | At once    | [Input devices](/guides/input-devices)                                       |
+| `input-sources`       | Keyboard layouts and input methods                                      | At once    | [Input devices](/guides/input-devices#keyboard-layouts)                      |
+| `touchpad-gestures`   | Touchpad swipes and pinches that run a command                          | At once    | [Input devices](/guides/input-devices#touchpad-gestures)                     |
+| `monitors`, `output`  | Monitor modes, scale, position and mirroring                            | At once    | [Monitors](/guides/monitors)                                                 |
+| `compositor`          | Backend, renderer, memory limits                                        | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)                    |
+| `xwayland`            | What X11 apps may do                                                    | At once    | [X11 apps](/guides/x11-apps)                                                 |
+| `notifications`       | Whether Gnoblin is the notification daemon                              | Next login | [Notifications](/services/notifications)                                     |
+| `logging`             | What the session logs and where                                         | Next login | [Logging](/guides/logging)                                                   |
+| `dialogs`             | The look of the built-in dialogs                                        | At once    | [Dialogs](/guides/dialogs)                                                   |
+| `keyring`, `location` | Desktop services                                                        | Next login | [Desktop services](/guides/desktop-services)                                 |
 
 A top-level node that is none of the compositor's sections is a [plugin section](#plugin-sections). `shortcuts`,
 `touchpad-gestures`, `autostart` and `visual-bell` are the blocks of the bundled plugins of those names:
