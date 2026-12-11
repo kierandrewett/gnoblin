@@ -1994,6 +1994,21 @@ impl State {
         }
     }
 
+    /// A window its client unmapped cannot keep the keyboard: nobody sees what is typed into it. While its node fades out the
+    /// window stays the focused one, so it takes the keyboard back if it maps again before the node goes and nothing took the
+    /// focus meanwhile ([`State::toplevel_committed`]). A window whose node went is gone to the plugins, as a closed one is: the
+    /// focus is cleared, and which window has it next is the plugin's choice, or the window manager's.
+    fn window_unmapped(&mut self, window: WindowId) {
+        let holds_keyboard = self.keyboard_focus_window() == Some(window);
+        if self.composer.window_node(window).is_some() {
+            if holds_keyboard {
+                self.set_keyboard_focus(None);
+            }
+        } else if holds_keyboard || self.focus == Some(window) {
+            self.move_focus(None);
+        }
+    }
+
     /// Runs a decision of the record with the paint order and the focus it starts from, which the scene and the
     /// keyboard own.
     pub(crate) fn with_seat<R>(&mut self, decide: impl FnOnce(&mut dyn WindowManager, Standing<'_>) -> R) -> R {
@@ -2755,11 +2770,17 @@ impl State {
             surface.send_configure();
             log::debug!(area = "window", %window, "the initial configure was sent");
         }
+        let unmapped = matches!(mapping_changed, Some((_, false)));
         if let Some((toplevel, mapped)) = mapping_changed {
             self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
             log::debug!(area = "window", %window, "the first buffer was committed");
+            // A window that maps again on the node it kept while it faded out takes back the keyboard it left at the unmap,
+            // unless the focus moved meanwhile. One whose node went is a new window to the plugins, whose focus policy answers it.
+            if self.composer.window_node(window).is_some() {
+                self.focus_window_with_new_surface(window);
+            }
             // Whether a new window takes the focus is the window-manager provider's answer, asked with the default policy
             // (`prevent`: it takes the focus when nothing has it or it is a dialog of the focused window). With no plugin
             // the provider is `NullWm`, which focuses nothing. A plugin that holds the tree decides in its own
@@ -2777,6 +2798,9 @@ impl State {
         // Before the content, so a window's node is created already where its geometry puts it.
         self.follow_window_geometry(window, surface);
         self.sync_content(window, surface);
+        if unmapped {
+            self.window_unmapped(window);
+        }
         self.publish();
         // The commit may have moved a subsurface, resized the surface or mapped it under a pointer that has not moved.
         self.refresh_pointer_focus();

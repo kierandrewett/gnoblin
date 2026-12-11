@@ -4,7 +4,7 @@
 
 use crate::client_dnd::{bundled_session, placed};
 use crate::desktop_windows::window_of;
-use crate::support::{Mapper, scene};
+use crate::support::{Mapper, STATE_ACTIVATED, scene};
 
 /// The window geometry the client sets, inside a buffer with a shadow round it, as a toolkit that draws its own shadow does.
 const GEOMETRY: (i32, i32, i32, i32) = (12, 5, 183, 97);
@@ -45,6 +45,51 @@ fn a_window_that_maps_again_keeps_its_size() {
             .all(|(width, height, _)| (*width, *height) == (0, 0) || (*width, *height) == (183, 97)),
         "the window was configured to a size it never committed: {:?}",
         &client.configure_log(0)[configured..]
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// gnoblin #726: a window that unmaps loses the keyboard, so no key goes to a window nobody can see, and has it again when it maps:
+/// at once while its node still fades out, and as a new window the focus policy answers once the node went.
+#[test]
+fn a_window_that_unmaps_loses_the_keyboard_and_has_it_again_when_it_maps() {
+    let (_prefix, mut session) = bundled_session();
+    let mut client = Mapper::connect(&session.wayland())
+        .requesting_client_side()
+        .with_window_geometry(GEOMETRY);
+    let keys = client.keyboard();
+    client.map_window_sized("remap", "remap", BUFFER.0, BUFFER.1);
+    placed(&mut session, "remap");
+    session.wait_for("the window has the keyboard", |_| {
+        client.roundtrip();
+        keys.holding() && client.states(0).contains(&STATE_ACTIVATED)
+    });
+    client.unmap_window(0);
+    session.wait_for("the keyboard leaves the unmapped window", |_| {
+        client.roundtrip();
+        !keys.holding()
+    });
+    client.remap_window(0, "remap", "remap", BUFFER.0, BUFFER.1);
+    session.wait_for(
+        "the window that mapped again as it faded is activated and has the keyboard",
+        |_| {
+            client.roundtrip();
+            keys.holding() && client.states(0).contains(&STATE_ACTIVATED)
+        },
+    );
+    client.unmap_window(0);
+    session.wait_for("the keyboard leaves the window unmapped again", |_| {
+        client.roundtrip();
+        !keys.holding()
+    });
+    session.wait_for("the window's node goes", |session| scene(&session.ipc()).is_empty());
+    client.remap_window(0, "remap", "remap", BUFFER.0, BUFFER.1);
+    session.wait_for(
+        "the window that mapped again on a new node is activated and has the keyboard",
+        |_| {
+            client.roundtrip();
+            keys.holding() && client.states(0).contains(&STATE_ACTIVATED)
+        },
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
