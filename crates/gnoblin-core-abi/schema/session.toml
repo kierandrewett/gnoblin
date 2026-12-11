@@ -493,32 +493,68 @@ since = "0.2.0"
 returns = "object:operation"
 
 # Delays the machine's next sleep until the delay is released, for at most logind's `InhibitDelayMaxSec`. Take it before the sleep
-# is announced, start what must happen first when `before_sleep` comes, and release it once that is under way. A lock that is going
-# up holds the sleep by itself until every output shows the cover, so a plugin that locks releases its delay once
-# `lock_state_changed` leaves `unlocked`. Every delay a generation took is released when it ends.
+# is announced, start what must happen first when `before_sleep` comes, and release it once that is under way; take a new one after
+# `after_sleep`. A lock that is going up holds the sleep by itself until every output shows the cover, so a plugin that locks holds
+# its delay only while the session is unlocked, and releases it when `lock_state_changed` leaves `unlocked` or its lock is refused.
+# Every delay a generation took is released when it ends.
 [[object.method]]
 name = "delay_sleep"
 since = "0.2.0"
 returns = "object:sleep_delay"
 raises = ["invalid_argument"]
 example.rust = '''
-use gnoblin::{Gnoblin, LockState};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gnoblin::{Gnoblin, LockState, Session, SleepDelay};
+
+type Delay = Rc<RefCell<Option<SleepDelay>>>;
+
+/// Holds a delay while the session is unlocked: a lock that is going up, or done, holds the sleep by itself.
+fn follow(session: &Session, delay: &Delay, unlocked: bool) {
+    if !unlocked {
+        release(delay);
+    } else if delay.borrow().is_none() {
+        *delay.borrow_mut() = session.delay_sleep("lock the session").ok();
+    }
+}
+
+fn release(delay: &Delay) {
+    if let Some(held) = delay.borrow_mut().take() {
+        let _ = held.release();
+    }
+}
+
+fn unlocked(session: &Session) -> bool {
+    let state = session.status().ok().flatten().and_then(|status| status.lock_state);
+    state.is_none_or(|state| state == LockState::Unlocked)
+}
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let session = g.session()?;
-    // The next sleep waits for this plugin.
-    let delay = session.delay_sleep("lock the session")?;
+    let delay: Delay = Rc::default();
+    follow(&session, &delay, unlocked(&session));
+    let held = Rc::clone(&delay);
     session
-        .on_before_sleep(|_, session| {
-            let _ = session.lock();
-        })?
+        .on_lock_state_changed(move |_, session, state, _| follow(&session, &held, state == LockState::Unlocked))?
         .keep();
-    // The lock is under way: it holds the sleep by itself until every output shows the cover.
+    let held = Rc::clone(&delay);
     session
-        .on_lock_state_changed(move |_, _, state, _| {
-            if state != LockState::Unlocked {
-                let _ = delay.release();
+        .on_after_sleep(move |_, session| follow(&session, &held, unlocked(&session)))?
+        .keep();
+    session
+        .on_before_sleep(move |_, session| {
+            // A refused lock leaves nothing to wait for.
+            let refused = Rc::clone(&delay);
+            let asked = session.lock().and_then(|lock| {
+                lock.catch(move |_, _, _| {
+                    release(&refused);
+                    Ok(())
+                })
+            });
+            if asked.is_err() {
+                release(&delay);
             }
         })?
         .keep();
