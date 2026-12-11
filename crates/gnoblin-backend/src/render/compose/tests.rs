@@ -943,6 +943,42 @@ fn unmap_and_remap_without_a_picture_keeps_one_entry() {
     assert_eq!(composer.windows.len(), 1, "one entry");
 }
 
+/// gnoblin #726: a window that maps again has what it holds published to the node it is given then: its size, which a plugin sizes
+/// a new window from, and its decoration, which a plugin frames it by. What the compositor had published was recorded per window and
+/// outlived the node it went to, so the new node read as 0 by 0 with a client's decoration.
+#[test]
+fn a_window_that_maps_again_publishes_what_it_holds_to_its_new_node() {
+    let mut composer = Composer::new();
+    composer.set_output(OutputId::new(0), Rect::new(0, 0, 800, 600));
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_decoration(window, DecorationWanted::Server, WindowDecoration::Server);
+    composer.set_window_content(window, Some(content()));
+    let first = composer.window_node(window).expect("the mapped window's node");
+    composer.unmap_window(window);
+    assert_eq!(
+        composer.window_node(window),
+        None,
+        "the unmapped window's node went at once"
+    );
+    composer.set_window_content(window, Some(content()));
+    let again = composer
+        .window_node(window)
+        .expect("the node of the window that mapped again");
+    assert_ne!(again, first, "the window has a new node");
+    let value = |key: &str| composer.scene.value(again, key).cloned();
+    assert_eq!(value(member::node::WIDTH), Some(TreeValue::Double(40.0)));
+    assert_eq!(value(member::node::HEIGHT), Some(TreeValue::Double(50.0)));
+    assert_eq!(
+        value(member::window::DECORATION),
+        Some(TreeValue::Text("server".to_owned()))
+    );
+    assert_eq!(
+        value(member::window::DECORATION_WANTED),
+        Some(TreeValue::Text("server".to_owned()))
+    );
+}
+
 // An unmap that arrives after a destroy must not turn the destroy into a hide: the window
 // still leaves when its fade ends.
 #[test]

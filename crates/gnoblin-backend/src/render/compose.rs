@@ -551,6 +551,31 @@ struct WindowNode {
     placing: Option<placement::Placing>,
 }
 
+impl WindowNode {
+    /// Forgets the window's node, which has gone (the client unmapped the window, or it was hidden): what was made under it and
+    /// what was published to it. A node made for the window later starts at the schema's defaults, so everything the window
+    /// holds (its size above all, which a plugin sizes a new window from) is published to that node again.
+    fn forget_node(&mut self) {
+        self.node = None;
+        self.applied_extents = (None, None);
+        self.toplevel = None;
+        self.placing = None;
+        // The nodes under the window's node went with it; the tree is kept to be made again.
+        self.tree.nodes.clear();
+        self.tree.keys.clear();
+        self.published_geometry = None;
+        self.published_state = None;
+        self.published_unresponsive = false;
+        self.published_parent = None;
+        self.published_from_launcher = false;
+        self.published_kind = "normal";
+        self.published_x11 = false;
+        self.published_decoration = (DecorationWanted::Unset, WindowDecoration::Client);
+        self.published_appmenu = (String::new(), String::new());
+        self.published_blur_region = Vec::new();
+    }
+}
+
 /// What an output is, beyond its rectangle: the values the compositor publishes on the output's screen node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenInfo {
@@ -1437,13 +1462,14 @@ impl Composer {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
+        // A window with no node yet is published once it has one, at the first call after it is made.
+        let Some(node) = entry.node else {
+            return;
+        };
         if entry.published_state == Some(state) {
             return;
         }
         entry.published_state = Some(state);
-        let Some(node) = entry.node else {
-            return;
-        };
         for (index, (key, value)) in [
             member::window::FOCUSED,
             member::window::FULLSCREEN,
@@ -3868,13 +3894,7 @@ impl Composer {
                 self.drop_node(node);
             }
             if let Some(entry) = self.windows.get_mut(&window) {
-                entry.node = None;
-                entry.applied_extents = (None, None);
-                entry.toplevel = None;
-                entry.placing = None;
-                // The nodes under the window's node went with it; the tree is kept to be made again.
-                entry.tree.nodes.clear();
-                entry.tree.keys.clear();
+                entry.forget_node();
             }
             return;
         };

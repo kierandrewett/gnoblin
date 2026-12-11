@@ -1023,6 +1023,36 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Unmaps window number `window` as a client hides a window it keeps: it commits no buffer. The toplevel stays, to be
+    /// mapped again with [`Mapper::remap_window`].
+    pub fn unmap_window(&mut self, window: usize) {
+        let surface = &self.windows[window].0;
+        surface.attach(None, 0, 0);
+        surface.commit();
+        self.roundtrip();
+    }
+
+    /// Maps window number `window` again after [`Mapper::unmap_window`], as xdg-shell has a client do: the unmap reset the
+    /// toplevel's state, so it sets its app id and title again and commits with no buffer, which the compositor answers with
+    /// a new initial configure, then, once that is acknowledged, a buffer of `width` by `height` with the window geometry
+    /// the client's windows set.
+    pub fn remap_window(&mut self, window: usize, app_id: &str, title: &str, width: i32, height: i32) {
+        let (surface, _, toplevel) = &self.windows[window];
+        toplevel.set_app_id(app_id.to_owned());
+        toplevel.set_title(title.to_owned());
+        surface.commit();
+        self.roundtrip();
+        let buffer = self.buffer(width, height);
+        let (surface, xdg, _) = &self.windows[window];
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage(0, 0, width, height);
+        if let Some((x, y, geometry_width, geometry_height)) = self.geometry {
+            xdg.set_window_geometry(x, y, geometry_width, geometry_height);
+        }
+        surface.commit();
+        self.roundtrip();
+    }
+
     /// Maps a popup of window number `window` with a buffer of `size`, as a menu is opened: its top left corner is
     /// `offset` from the top left corner of the window geometry, `adjustment` says how the compositor may move it to keep it
     /// on the output, and a `reactive` popup asks to be placed again when its window moves (`xdg_positioner.set_reactive`).

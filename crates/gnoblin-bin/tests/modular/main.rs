@@ -64,6 +64,7 @@ mod visual_bell;
 mod window_fades;
 mod window_frames;
 mod window_open;
+mod window_remap;
 mod window_rules;
 mod xdnd;
 
