@@ -113,8 +113,10 @@ const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
 /// The session the fake reports for every process, so it is the session's own.
 const OWN_SESSION: &str = "/org/freedesktop/login1/session/_31";
-/// The fake's `InhibitDelayMaxSec`: long enough that a release before it is the session's answer, not the services role's bound.
-const DELAY: Duration = Duration::from_secs(30);
+/// The fake's `InhibitDelayMaxSec`: longer than a test waits for anything (`PATIENCE`), so a release a test sees is the
+/// session's answer, never the services role's bound. A loaded machine may take many seconds to show the lock on every
+/// output, and that is not a failure.
+const DELAY: Duration = Duration::from_secs(120);
 
 /// The fake logind's manager: the members the services role uses.
 struct FakeLogind {
@@ -357,17 +359,24 @@ fn with_the_screensaver_name_taken_the_sleep_still_reaches_plugins_and_waits_for
     sleeper.session.wait_log("the plugin heard the sleep", |line| {
         line.contains("idle: the machine is about to sleep, so the session locks first")
     });
-    // Failure mode 3: the inhibitor goes once the lock is on every output, well before logind's delay.
+    // Failure mode 3: the inhibitor goes once the lock is on every output, before logind's delay. Each reading takes the lock
+    // state first and then the inhibitor, with the time since the sleep was announced.
     let peers = Arc::clone(&sleeper.peers);
+    let mut readings = Vec::new();
     sleeper
         .session
-        .wait_for("the services role releases its inhibitor", |_| held(&peers) == 0);
+        .wait_for("the services role releases its inhibitor", |session| {
+            let lock = lock_state(session);
+            let released = held(&peers) == 0;
+            readings.push((announced.elapsed(), lock, released));
+            released
+        });
     assert!(
         announced.elapsed() < DELAY / 2,
-        "the sleep waited {:?}: the release came from the services role's bound, not the lock",
+        "the sleep waited {:?}, near logind's delay: {readings:?}",
         announced.elapsed()
     );
-    assert_eq!(lock_state(&sleeper.session), "locked");
+    assert_eq!(lock_state(&sleeper.session), "locked", "{readings:?}");
     // Failure mode 4: the name stays with the client that owned it.
     let dbus = block_on(fdo::DBusProxy::new(&owner)).expect("the bus's own interface");
     let holder = block_on(dbus.get_name_owner("org.freedesktop.ScreenSaver".try_into().expect("a bus name")))
