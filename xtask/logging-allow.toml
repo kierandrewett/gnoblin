@@ -10,6 +10,14 @@ path = "crates/gnoblin-wlcs"
 reason = "gnoblin-wlcs is a plugin the wlcs executable loads: its stderr is the only channel to the person running the suite, and it reports a session that did not start or a window it could not place, which no log sink is configured to show inside that process"
 
 [[allow]]
+path = "crates/gnoblin-core/src/program.rs"
+reason = "the start failure of a program plugin: a program is a process of its own that the compositor starts with its standard error inherited, which the session log keeps; this crate links no gnoblin-log sink, so the one line goes to that stream"
+
+[[allow]]
+path = "crates/gnoblin-node/src"
+reason = "the Node addon runs in a program plugin's process: the lines it writes to standard error, which the compositor inherits into the session log, report a callback that failed and a plugin that stopped; the addon links no gnoblin-log sink"
+
+[[allow]]
 path = "crates/gnoblin-testkit/src/backend_status.rs"
 reason = "a test-support helper: a conformance row that cannot be measured on this machine (no GPU renderer) says so on the test's own stdout, which the test runner shows, so a skip is loud and never silent"
 

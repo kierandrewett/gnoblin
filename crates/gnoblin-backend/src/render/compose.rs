@@ -2539,8 +2539,9 @@ impl Composer {
     }
 
     /// Whether the plugin host turned the compositor's own window animations off: the main seat's
-    /// `builtin_motion` is false and the plugin host holds the tree. With no plugin the seat's value is ignored, so the
-    /// compositor's own desktop animates as it always has.
+    /// `builtin_motion` is false and the plugin host holds the tree. With no plugin holding the tree the seat's value is ignored and
+    /// this is false; the animations then run for the lengths of the [`MotionPolicy`], which are zero (instant) until a
+    /// setting gives them lengths (`motion.*`, which the `window-fades` plugin sets).
     #[must_use]
     pub fn builtin_motion_off(&self) -> bool {
         self.scene.holder_attached()

@@ -1,11 +1,11 @@
 //! The compositor's own passphrase and polkit prompts, and what each one ended in.
 //!
-//! A stock plugin may serve the keyring's prompt when it claims the `prompt.secret` slot. This is the built-in that serves
-//! the request when none does, so a session with no plugin, a crashed runtime or a script that never claimed the slot can
-//! still unlock the keyring. The same service runs the polkit authentication for `auth.polkit`, which no plugin may claim:
-//! the compositor runs polkit's helper ([`super::polkit`]) and decides itself. The request layer decides when a request is the
-//! built-in's ([`super::requests`]): it holds the request and its deadline, and this module only asks the user and reports
-//! how they ended it.
+//! A plugin may serve the keyring's prompt when it claims the `prompt.secret` slot. This service serves the request when
+//! none does, so a session with no plugin, a crashed runtime or a script that never claimed the slot can still unlock the
+//! keyring, provided a dialog provider is there to draw the prompt. The same service runs the polkit authentication for
+//! `auth.polkit`, which no plugin may claim: the compositor runs polkit's helper ([`super::polkit`]) and decides itself.
+//! The request layer decides when a request is the compositor's own ([`super::requests`]): it holds the request and its
+//! deadline, and this module only asks the user and reports how they ended it.
 //!
 //! Gnoblin draws no UI. Each prompt is a passphrase dialog ([`gnoblin_portal_core::model::Passphrase`]) shown by the dialog
 //! provider (the bundled `system-dialogs` plugin) through the portal service ([`PortalService::submit_passphrase`]); a polkit
@@ -76,7 +76,7 @@ enum PassphrasePrompt {
     Polkit(Box<PolkitDialog>),
 }
 
-/// The built-in passphrase and polkit prompts.
+/// The compositor's own passphrase and polkit prompts.
 pub(crate) struct SecretService {
     now: Tick,
     prompts: BTreeMap<RequestId, PassphrasePrompt>,

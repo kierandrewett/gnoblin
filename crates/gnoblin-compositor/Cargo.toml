@@ -94,7 +94,7 @@ gnoblin-log = { path = "../gnoblin-log" }
 gnoblin-schema = { path = "../gnoblin-schema" }
 
 [dev-dependencies]
-# The stock window manager the tests whose subject is the stock desktop register in a session, and a dialog provider that
+# The test window manager the tests that need windows placed and focused register in a session, and a dialog provider that
 # draws plain rectangles (`testing`). The compositor itself names neither: a session with none runs `NullWm` and refuses
 # requests `no-ui`.
 gnoblin-std-wm = { path = "../gnoblin-std-wm" }

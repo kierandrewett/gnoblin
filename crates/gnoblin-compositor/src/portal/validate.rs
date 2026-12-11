@@ -86,7 +86,7 @@ impl std::error::Error for Deviation {}
 /// # Errors
 ///
 /// The first [`Deviation`] found. A deviation from a provider is a provider
-/// error and falls back to the built-in UI per the negotiation rules.
+/// error.
 pub fn validate_reply(request: &Request, grant: &Grant) -> Result<(), Deviation> {
     match (request, grant) {
         (Request::Consent, Grant::Allowed) => Ok(()),
