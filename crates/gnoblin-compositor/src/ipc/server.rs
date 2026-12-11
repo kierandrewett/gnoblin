@@ -99,6 +99,8 @@ use super::portal::{MALFORMED, PortalScope, PortalService, resolve_portal_scope}
 use super::reload::{Reload, ReloadVerdict};
 use super::requests::{BuiltinKind, FrameDelivery, OBSERVE_MS, Requests};
 use super::secret::{SecretAction, SecretService};
+use super::session::Relayed;
+use super::sleep::SleepGate;
 use super::tree::{AttachMode, TreeReply};
 use super::tree_host::{self, TreeDelivery, TreeHostHandle, TreeMessage};
 use super::{IpcError, Privileged, SessionSync, SocketPath};
@@ -354,6 +356,7 @@ impl IpcServer {
             power,
             consent: Consent::new(eis),
             devices: DeviceEntries::default(),
+            sleep: SleepGate::default(),
             plugin_host,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
             answers: events.clone(),
@@ -876,6 +879,8 @@ struct Dispatcher {
     devices: DeviceEntries,
     /// The `config.kdl` the session reads its configuration from, when it has one.
     file_config: Option<FileConfig>,
+    /// The sleep delays the connections hold, and the announced sleep that waits for them.
+    sleep: SleepGate,
 }
 
 /// How many times a reload reads `config.kdl` while the file is replaced during each read, before it gives up until the next
@@ -2581,6 +2586,15 @@ impl Dispatcher {
                     self.power_call(client, envelope, object, verb, &arguments);
                 }
             }
+            (Some(ty), _, _, _)
+                if ty == "session"
+                    && matches!(
+                        method.as_str(),
+                        "relay_sleep" | "relay_lock" | "delay_sleep" | "release_sleep_delay"
+                    ) =>
+            {
+                self.sleep_call(client, envelope, object, &method, &arguments);
+            }
             (Some(ty), _, _, _) if ty == "idle" && (method == "inhibit" || method == "uninhibit") => {
                 self.idle_call(client, envelope, object, &method, &arguments);
             }
@@ -2805,6 +2819,87 @@ impl Dispatcher {
         };
         self.sync();
         self.finish(object, &operation, Some(outcome));
+    }
+
+    /// Serves the `session` members the services role relays logind through (`relay_sleep`, `relay_lock`) and the sleep
+    /// delays (`delay_sleep`, `release_sleep_delay`), for the session owner's connections only. A relay raises the plugins'
+    /// signal and decides nothing else. `relay_sleep(true)`'s operation is the one that waits: [`SleepGate`] finishes it
+    /// once no delay stands and no lock is between states, which [`Dispatcher::settle_sleep`] checks after every change.
+    fn sleep_call(
+        &mut self,
+        client: ClientId,
+        envelope: &Envelope,
+        object: gnoblin_types::ObjectId,
+        method: &str,
+        arguments: &gnoblin_model::Fields,
+    ) {
+        if !self.is_owner(client) {
+            self.refuse(
+                client,
+                envelope,
+                wire::code::DENIED,
+                &format!("`session.{method}` needs the session owner's connection, which this connection is not"),
+            );
+            return;
+        }
+        let operation = match self.store.graph_mut().call(object, method, arguments.clone()) {
+            Ok(operation) => operation,
+            Err(error) => {
+                let code = refusal_code(&error);
+                self.refuse(client, envelope, code, &error.to_string());
+                return;
+            }
+        };
+        self.reply_with_operation(client, envelope, &operation);
+        let flag = |name: &str| matches!(arguments.get(name), Some(gnoblin_model::Value::Bool(true)));
+        match method {
+            "relay_sleep" if flag("starting") => {
+                self.store.relay(Relayed::BeforeSleep);
+                if let Some(superseded) = self.sleep.wait(operation) {
+                    self.finish(superseded.object(), &superseded, Some(OperationOutcome::Done));
+                }
+                self.settle_sleep();
+                return;
+            }
+            "relay_sleep" => {
+                if let Some(open) = self.sleep.end() {
+                    log::warn!(area = "ipc", holders = ?self.sleep.holders(),
+                        lock = ?self.store.lock_state(),
+                        "the machine slept before the session was ready for it: logind's delay ran out first"
+                    );
+                    self.finish(open.object(), &open, Some(OperationOutcome::Done));
+                }
+                self.store.relay(Relayed::AfterSleep);
+            }
+            "relay_lock" if flag("locking") => self.store.relay(Relayed::LockRequested),
+            "relay_lock" => self.store.relay(Relayed::UnlockRequested),
+            _ => {
+                let delaying = method == "delay_sleep";
+                let outcome = match text_argument(arguments, "holder") {
+                    Some(holder) if delaying => match self.sleep.delay(client, &holder) {
+                        Ok(()) => OperationOutcome::Done,
+                        Err(_) => OperationOutcome::Failed(TOO_MANY_SLEEP_DELAYS),
+                    },
+                    Some(holder) => {
+                        self.sleep.release(client, &holder);
+                        OperationOutcome::Done
+                    }
+                    None => OperationOutcome::Failed(MISSING_HOLDER),
+                };
+                self.finish(object, &operation, Some(outcome));
+                self.settle_sleep();
+                return;
+            }
+        }
+        self.finish(object, &operation, Some(OperationOutcome::Done));
+    }
+
+    /// Finishes the announced sleep's operation once the session may sleep: no delay stands and the published lock is not
+    /// between states. Called after every change either depends on: a snapshot, a delay released, a connection gone.
+    fn settle_sleep(&mut self) {
+        if let Some(ready) = self.sleep.ready(self.store.lock_state()) {
+            self.finish(ready.object(), &ready, Some(OperationOutcome::Done));
+        }
     }
 
     /// Serves `input_devices.set` and `input_devices.clear` for the session owner's connections: the entry is recorded under the
@@ -3376,6 +3471,7 @@ impl Dispatcher {
                 );
             }
         }
+        self.settle_sleep();
     }
 
     /// Moves every queued observation into the outbox of every subscribed client, and drops the connections that cannot
@@ -3436,6 +3532,8 @@ impl Dispatcher {
         self.deliver_replies(replies);
         self.consent.departed(client, &self.control);
         self.control.release_idle_holds_of(client);
+        self.sleep.departed(client);
+        self.settle_sleep();
         self.publish_slots();
         if self.devices.departed(client) {
             self.publish_device_entries();
@@ -3461,6 +3559,8 @@ impl Dispatcher {
         self.deliver_replies(replies);
         self.consent.departed(client, &self.control);
         self.control.release_idle_holds_of(client);
+        self.sleep.departed(client);
+        self.settle_sleep();
         self.publish_slots();
         if self.devices.departed(client) {
             self.publish_device_entries();
@@ -3798,6 +3898,13 @@ const TOO_MANY_INHIBITORS: ErrorCode = ErrorCode::from_static("too-many-inhibito
 
 /// The code an idle hold call completes with when the compositor is not serving the idle state.
 const IDLE_UNAVAILABLE: ErrorCode = ErrorCode::from_static("idle-unavailable");
+
+/// The code a `session.delay_sleep` call completes with when the delay cap is full.
+const TOO_MANY_SLEEP_DELAYS: ErrorCode = ErrorCode::from_static("too-many-sleep-delays");
+
+/// The code a sleep delay call completes with when it names no holder. The schema types the argument, so only a caller
+/// that bypasses it sees this.
+const MISSING_HOLDER: ErrorCode = ErrorCode::from_static("internal");
 
 /// The code an `input_devices.set` call completes with when its device test or its settings cannot be read.
 const INVALID_DEVICE_SETTINGS: ErrorCode = ErrorCode::from_static("invalid-device-settings");
