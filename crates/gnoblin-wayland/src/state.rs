@@ -4041,7 +4041,7 @@ impl State {
                     .composer
                     .landing_at(PointF::new(position.x, position.y), Band::Normal)
                 {
-                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Node(node, local)) => return self.uncovered_node(position, node, local),
                     Some(Landing::Window(..) | Landing::Nowhere) => return None,
                     None => self.below_windows_uncovered(position)?,
                 }
@@ -4051,6 +4051,17 @@ impl State {
             Over::Node(Landing::Node(node, local)) => Some((node, local)),
             Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
         }
+    }
+
+    /// The plugin's node of the `normal` band a ray landed on at a position, with the point in its local space, unless a window's
+    /// popup drawn above it is there: then the pointer is over the popup's client, and no node of the plugin's.
+    fn uncovered_node(
+        &self,
+        position: SmithayPoint<f64, Logical>,
+        node: NodeId,
+        local: PointF,
+    ) -> Option<(NodeId, PointF)> {
+        self.popup_over_node(position, node).is_none().then_some((node, local))
     }
 
     /// What the pointer finds under the windows at a position where nothing of the `normal` band is: nothing, when a
@@ -4378,7 +4389,7 @@ impl State {
                     .composer
                     .landing_at(PointF::new(position.x, position.y), Band::Normal)
                 {
-                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Node(node, local)) => return self.uncovered_node(position, node, local),
                     Some(Landing::Nowhere) => return None,
                     Some(Landing::Window(..)) => {
                         let (window, local) = self.window_pick(position)?;
@@ -4429,12 +4440,10 @@ impl State {
             Some(HookedPick::Node(..) | HookedPick::Nothing) => return None,
             None => {
                 if self.composer.holder_attached()
-                    && self
-                        .composer
-                        .plugin_node_at(PointF::new(position.x, position.y))
-                        .is_some()
+                    && let Some((node, _)) = self.composer.plugin_node_at(PointF::new(position.x, position.y))
                 {
-                    return None;
+                    // A popup drawn above the node covers it.
+                    return self.popup_over_node(position, node);
                 }
                 self.window_pick(position)
             }

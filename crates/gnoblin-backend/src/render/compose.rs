@@ -2705,6 +2705,15 @@ impl Composer {
         }
     }
 
+    /// Whether the surface `key` (its protocol id) of an owner's tree is drawn above the plugin's node `node`: a ray at a point
+    /// where both are would meet the surface first, if it took input. A surface the tree has no node for is drawn nowhere.
+    #[must_use]
+    pub fn surface_above_node(&self, owner: TreeOwner, key: u64, node: NodeId) -> bool {
+        self.tree_ref(owner)
+            .and_then(|tree| tree.nodes.get(&key))
+            .is_some_and(|surface| self.scene.hit_before(surface.node, node))
+    }
+
     /// Where a ray at a point on the output plane lands among the nodes drawn in `band` ([`Scene::drawn_band`]), or
     /// `None` when no node of the band takes input there, so the ray goes on to what the frame draws under the band.
     /// The windows are in the `normal` band, so only there does a window take the ray, and it hides the plugin's nodes

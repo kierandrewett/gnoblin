@@ -28,7 +28,7 @@ use smithay::wayland::compositor::{get_parent, get_role, with_states};
 use smithay::wayland::shell::xdg::{PopupSurface, SurfaceCachedState, XDG_POPUP_ROLE, XdgPopupSurfaceData};
 
 use gnoblin_backend::render::compose::TreeOwner;
-use gnoblin_types::WindowId;
+use gnoblin_types::{NodeId, WindowId};
 
 use crate::State;
 use crate::log;
@@ -123,6 +123,25 @@ impl State {
             }
         }
         None
+    }
+
+    /// The popup surface under a global position that is drawn above the plugin's node `node` there, in the shape
+    /// [`State::surface_under`] answers. A popup hangs past its window, so the window does not hide the plugin's nodes beneath
+    /// it there; the popup, drawn above its window, covers those its window is above.
+    pub(crate) fn popup_over_node(
+        &self,
+        position: Point<f64, Logical>,
+        node: NodeId,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.composer.window_stack().into_iter().find_map(|window| {
+            if !self.window_is_pickable(window) {
+                return None;
+            }
+            let (surface, origin) = self.window_popup_under(window, position)?;
+            self.composer
+                .surface_above_node(TreeOwner::Window(window), crate::surface_tree::key_of(&surface), node)
+                .then_some((surface, origin))
+        })
     }
 
     /// The popup of one window under a global position, if any.

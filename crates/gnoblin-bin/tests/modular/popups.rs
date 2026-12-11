@@ -5,7 +5,7 @@
 //! What is asserted is what the client is told: which of its surfaces the pointer entered, and where each popup was configured.
 
 use crate::client_dnd::{bundled_session, placed};
-use crate::desktop_windows::window_of;
+use crate::desktop_windows::{drag_titlebar, open, titlebar_of, window_of};
 use crate::screen_of;
 use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Pointer};
 use crate::support::{Mapper, Window};
@@ -66,6 +66,34 @@ fn a_popup_in_the_top_left_corner_takes_the_pointer() {
     let surface = client.popup_surface(popup);
     session.wait_for("the pointer enters the popup", |_| {
         client.roundtrip();
+        log.surface() == surface
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// gnoblin #727: a popup drawn above a node of the plugins' takes the pointer there. The popup of the window on top hangs over the
+/// titlebar of a window beneath it, a node the window-frames plugin draws: the titlebar took the pointer, though the popup is drawn
+/// over it, because the scene's pick passes through popups and found the titlebar.
+#[test]
+fn a_popup_over_the_titlebar_of_a_window_beneath_takes_the_pointer() {
+    let (_prefix, mut session) = bundled_session();
+    let (width, height) = screen_of(&session);
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+    let _below = open(&mut session, "below", (400, 200));
+    drag_titlebar(&mut session, &mut pointer, "below", (150, 450));
+    let mut above = open(&mut session, "above", (300, 200));
+    // The window dragged last is raised: it is drawn above the other and its titlebar.
+    drag_titlebar(&mut session, &mut pointer, "above", (650, 150));
+    let (bar_x, bar_y) = titlebar_of(&session, "below").expect("the lower window's titlebar");
+    let window = window_of(&session, "above").expect("the upper window");
+    // The popup covers the point of the titlebar, 20 pixels in from its left and 10 down from its top.
+    let offset = ((bar_x - 20.0 - window.x) as i32, (bar_y - 10.0 - window.y) as i32);
+    let popup = above.map_popup(0, POPUP, offset, ConstraintAdjustment::None, false);
+    let log = above.pointer();
+    pointer.move_to(bar_x as u32, bar_y as u32);
+    let surface = above.popup_surface(popup);
+    session.wait_for("the pointer enters the popup over the titlebar", |_| {
+        above.roundtrip();
         log.surface() == surface
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
