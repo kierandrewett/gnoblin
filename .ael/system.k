@@ -1453,7 +1453,7 @@ ael.Component("bundled_plugins") {
 ael.Component("xtask") {
     runtime = "dev_tool"
     title = "Repository checks"
-    statement = "cargo xtask: dependency rules, no-UI and logging checks, ABI checks, staging and install, docs examples."
+    statement = "cargo xtask: the dependency, no-UI, logging, native-library and ABI checks, code generation, staging, install and dist checks, docs checks and the plugin watch loop."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Checks the core ABI against abi.lock." }
         ael.Use(ref.component("kdl_reader")) { purpose = "Lists the bundled plugins (gnoblin_kdl::BUNDLED) that an install stages." }

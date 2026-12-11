@@ -42,19 +42,9 @@ ael.Interface("tree_transaction") {
 ael.Invariant("abi_only_grows") {
     category = "consistency"
     title = "The ABI only grows"
-    statement = "Once an ABI's lock is released, its function tables are only appended and sized structs grow only at their end, so a plugin built for 1.0 runs on every 1.x."
-    description = "Before the release the same rules describe the intended shape, but abi-check does not fail on a change; it reports a stale lock."
-    when = [ael.ConfigGate { config = ref.component("core_abi").config("released"), any_of = ["1.0"] }]
+    statement = "Once a library's abi.lock released line covers an entry, that entry is never removed or retyped, and a sized struct grows only at its end, so a plugin built for 1.0 runs on every 1.x."
+    description = "The core, std and services locks each carry their own released line, and all three read released none, so today abi-check fails no change and only reports a stale lock. The rule applies to each library from the commit that sets its own line."
     scope = [ref.component("core_abi"), ref.component("std_abi"), ref.component("services_abi")]
-}
-
-ael.Config(ref.component("core_abi"), "released") {
-    set_at = "compile"
-    values = ["none", "1.0"]
-    default = "none"
-    title = "abi.lock released line"
-    statement = "The released line of each abi.lock says which ABI versions are frozen; none means every entry may still change."
-    description = "The core, std and services locks each carry their own line, and all three read released none. The release commit sets it to 1.0."
 }
 
 ael.Invariant("no_rust_type_crosses_the_abi") {
