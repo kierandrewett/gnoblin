@@ -3300,6 +3300,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-wlcs-plugin"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-wm-api"
 version = "0.2.0-alpha.0"
 dependencies = [
