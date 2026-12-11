@@ -605,7 +605,7 @@ ael.Component("composition_root") {
         ael.Use(ref.component("wayland_engine")) { purpose = "Runs the Wayland server the session serves." }
         ael.Use(ref.component("xwayland")) { purpose = "Starts Xwayland for X11 clients." }
     ]
-    preserves = [ref.invariant("ipc_peers_fail_alone"), ref.invariant("completion_follows_its_diff"), ref.invariant("owner_members_need_the_owner_connection")]
+    preserves = [ref.invariant("ipc_peers_fail_alone"), ref.invariant("completion_follows_its_diff"), ref.invariant("owner_members_need_the_owner_connection"), ref.invariant("session_objects_publish_whole_and_real_changes")]
 }
 
 ael.Component("scene") {
@@ -658,7 +658,7 @@ ael.Component("render_frame") {
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("renderers_draw_the_shared_goldens")]
+    preserves = [ref.invariant("renderers_draw_the_shared_goldens"), ref.invariant("capture_writes_stay_in_the_buffer")]
 }
 
 ael.Component("renderers") {
@@ -829,7 +829,7 @@ ael.Component("wayland_engine") {
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
-    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call")]
+    preserves = [ref.invariant("one_decider_per_window"), ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("compositor_thread_hook_budget"), ref.invariant("hook_removal_waits_for_its_call"), ref.invariant("globals_are_decided_per_client"), ref.invariant("client_buffers_are_bounded"), ref.invariant("clients_hold_only_their_share")]
 }
 
 ael.Component("xwayland") {
@@ -928,6 +928,7 @@ ael.Component("protocol_api") {
         ael.Forbid(ref.component("input_policy")) { per = [ref.constraint("protocol_layering")] }
                 ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
     ]
+    preserves = [ref.invariant("globals_are_decided_per_client")]
 }
 
 ael.Component("protocol_aggregate") {
@@ -1000,6 +1001,7 @@ ael.Component("guardian") {
     forbids = [
         ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
     ]
+    preserves = [ref.invariant("compositor_exit_ends_the_session"), ref.invariant("one_instance_per_child"), ref.invariant("restarts_are_bounded"), ref.invariant("restartable_children_never_end_the_session"), ref.invariant("nothing_runs_forever"), ref.invariant("children_start_with_the_display")]
 }
 
 ael.Component("polkit_auth") {

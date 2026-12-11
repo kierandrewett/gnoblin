@@ -330,12 +330,117 @@
         }
       }
     },
+    "invariant.capture_writes_stay_in_the_buffer": {
+      "verifier_symbols": {
+        "crates::gnoblin-capture::src::format::tests::a_stride_that_cannot_hold_a_row_is_refused": {
+          "file": "crates/gnoblin-capture/src/format.rs",
+          "signature_hash": "93b3fc127d5669a5e7d90df35de137ec38f3e351add8a6f0d67e6c09d6129222",
+          "body_hash": "0ca2ac5b8014a78ec0dca5a9c1e0230b0f15ead9363017693975212a3a4e68d7"
+        },
+        "crates::gnoblin-render-frame::src::shm::tests::an_xrgb_pixel_is_read_back_opaque": {
+          "file": "crates/gnoblin-render-frame/src/shm.rs",
+          "signature_hash": "e82d279ede43f4dcf7ab430c867b0ec894418e7f22c3d1fcd025287e19afbde4",
+          "body_hash": "28a8116c9d2c6d512b2586a18213f41fc58be9e818616f11e4c8be9745aa82cf"
+        },
+        "crates::gnoblin-render-frame::src::shm::tests::the_last_byte_is_the_end_of_the_last_row_and_not_of_its_stride": {
+          "file": "crates/gnoblin-render-frame/src/shm.rs",
+          "signature_hash": "afd3f26dbb3ba1ad8c914ed520e412399f90ae83b250900637893a7fa14a5a80",
+          "body_hash": "19c8d36bb48f82baf728ee825c760d51ddb640ab12567528fcf339a2465dd5cb"
+        },
+        "crates::gnoblin-wayland::tests::render::a_stride_padded_buffer_is_read_from_the_right_offsets": {
+          "file": "crates/gnoblin-wayland/tests/render.rs",
+          "signature_hash": "8f9d3e9177895ddfbbcd41c8c76c1bc74795b7fc2d7a39b54dd66fd6dc5d9946",
+          "body_hash": "b1a970af895b8a2235b473c27fe45b76aa9b7fae6ad104cc5c348a31b5aab302"
+        }
+      }
+    },
+    "invariant.children_start_with_the_display": {
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::tests::a_compositor_without_a_display_environment_ends_the_session": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "5d46cdf06d66155628e9c2300e3635e2553456c39110517ca70869564c04259e",
+          "body_hash": "3cabdff1e0d9242cccff8cd1fd8d155f7ebb36a22eb93327aaaa8fdd949c8f02"
+        },
+        "crates::gnoblin-session::src::tests::a_rejected_configuration_keeps_the_last_good_revision": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "b2673709f81d3f8a62ec5ab9a6bf2b79e147f0379040995102918fd10a2d23cd",
+          "body_hash": "d36871e71763c04589bb6e1ff928a53d3dc6a6f49a5dea4a8ff7319bdd6b5cb1"
+        },
+        "crates::gnoblin-session::src::tests::an_unready_compositor_ends_the_session": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "726d8d12436fec982ccec91766349dba4451ea357ea23473fe400da25b047efd",
+          "body_hash": "b099942ff1593d36adc419592c0ef142aad96273e5651338512aacebc0374c06"
+        },
+        "crates::gnoblin-session::src::tests::safe_mode_is_requested_after_the_configured_failed_starts": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "73052267fe9f315ddaaa5fae4f16db03d3ee7de78a089acfc66f7bd92ca3291e",
+          "body_hash": "4c36ee443c965467414288858680627d01ec036c1ca1c91a794d68f3271d256c"
+        },
+        "crates::gnoblin-session::src::tests::the_compositor_display_environment_reaches_later_children": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "c0ab6430cca69f7cc0cf890dda01731e5be79572e5f92dddede7d4b21020b725",
+          "body_hash": "7bb14ae5ae6dc8ae809497f1e60434faed44a516cf6ce2e8454484482c0ad40d"
+        }
+      }
+    },
+    "invariant.client_buffers_are_bounded": {
+      "verifier_symbols": {
+        "crates::gnoblin-wayland::tests::gpu_memory::an_shm_buffer_past_the_limit_is_a_protocol_error": {
+          "file": "crates/gnoblin-wayland/tests/gpu_memory.rs",
+          "signature_hash": "fef4a8b045b5df2eff26ca1c52ece4cb5f3a94d490240004285f961a054b60b7",
+          "body_hash": "520476791f67dce5fd14c3abdf0427a331acac0096a5040808dae019b8675862"
+        },
+        "crates::gnoblin-wayland::tests::gpu_memory::the_largest_buffer_is_accepted_and_one_pixel_more_is_not": {
+          "file": "crates/gnoblin-wayland/tests/gpu_memory.rs",
+          "signature_hash": "084ed1156224fcbb6727a3aacae0d9972993532155bd677d72d51ee01b7342bf",
+          "body_hash": "15c077d271e27691d46a7a7a058c570f436db4cd164852748a6284801de24b71"
+        }
+      }
+    },
+    "invariant.clients_hold_only_their_share": {
+      "verifier_symbols": {
+        "crates::gnoblin-wayland::tests::gpu_memory_budget::a_client_past_its_buffer_limit_is_ended_with_no_memory_and_the_session_goes_on": {
+          "file": "crates/gnoblin-wayland/tests/gpu_memory_budget.rs",
+          "signature_hash": "6b494492af6f16ceb48085741bdb1b08434d7a92838f00efba7180c271672c16",
+          "body_hash": "fa8de159d84405a3997cfbca15f510d0727f2376f98842c91c221ed989ab1a1d"
+        },
+        "crates::gnoblin-wayland::tests::gpu_memory_budget::a_client_that_disconnects_under_pressure_gives_everything_back": {
+          "file": "crates/gnoblin-wayland/tests/gpu_memory_budget.rs",
+          "signature_hash": "3fffb15240b77ed941ee706bd4b61585b1e5bc5e4db6b1489d99cda5fc346a46",
+          "body_hash": "e58e7a7394e85b85adb62251f23180fdb1fad3faef88a720ca8206d05fb4b7f7"
+        },
+        "crates::gnoblin-wayland::tests::gpu_memory_budget::a_client_with_thousands_of_surfaces_is_ended_at_the_default_surface_limit": {
+          "file": "crates/gnoblin-wayland/tests/gpu_memory_budget.rs",
+          "signature_hash": "dabcad24cfc4f7575552e0a72cc7c6e5a3194f7ade88a67a963134e3b81ee276",
+          "body_hash": "5acaa446543dfe0715e7483199a4a93d54926130339d1f6c75debb4606731aca"
+        },
+        "crates::gnoblin-wayland::tests::gpu_memory_budget::after_churn_the_accounts_sum_to_the_aggregate": {
+          "file": "crates/gnoblin-wayland/tests/gpu_memory_budget.rs",
+          "signature_hash": "78a9af36c5d1e49bfda38c39f5ae6ac2a03e8e97b66e50d1512c23c4848b4174",
+          "body_hash": "a4650eb07c1a27f726ab3ef2e32d178504cddf114adb1ec6fd3da18c56a68c46"
+        }
+      }
+    },
     "invariant.completion_follows_its_diff": {
       "verifier_symbols": {
         "crates::gnoblin-compositor::tests::ipc::focus_completes_after_the_diff_it_caused": {
           "file": "crates/gnoblin-compositor/tests/ipc.rs",
           "signature_hash": "556583b545f36981dae8c8dc3ff89053657aedefa02e799bcf3ddd71b706978d",
           "body_hash": "84abe51193bbcb8bd63d1c2001fe0cac213b19c41a4d9ddc00cabda45b4cbefc"
+        }
+      }
+    },
+    "invariant.compositor_exit_ends_the_session": {
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::tests::a_compositor_crash_stops_every_other_child": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "bcb4877cad3c68a77cf34c66fc8cda786b4a668d7d036ad381a1f9f7d69e9d21",
+          "body_hash": "34e3bbdb4868543d84e109064abf83db59ae9648bc4c07c566a150e59551bde6"
+        },
+        "crates::gnoblin-session::src::tests::dependants_stop_before_the_compositor": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "b7a8c6b434105fbdc142853976f42a4b94e70e6294c62d8f915bf821efff5a35",
+          "body_hash": "207154e7bd5863a833afa93a31b9ec02c1c0e00ce8b3513418126ccf2feed3d0"
         }
       }
     },
@@ -436,6 +541,35 @@
           "file": "crates/gnoblin-backend/src/render/compose/tests.rs",
           "signature_hash": "9afb826931381199e583ca0d94d270b1c8c9081277f11b052b87f4d4671fa08c",
           "body_hash": "823417e0e58c0b3aee878e3d15b277dac9ba79768735e47136e237142dc65092"
+        }
+      }
+    },
+    "invariant.globals_are_decided_per_client": {
+      "verifier_symbols": {
+        "crates::gnoblin-wayland::tests::access::a_sandboxed_client_sees_no_privileged_global": {
+          "file": "crates/gnoblin-wayland/tests/access.rs",
+          "signature_hash": "a2399314844f70d08067739f329ca80a78b71fee648c8d2ed7aba750a3441980",
+          "body_hash": "16c404bb6b2834f31e43a56b15b5651e35feda17cca02abe7f6ac1ac99d219b7"
+        },
+        "crates::gnoblin-wayland::tests::view_source::a_view_role_client_cannot_bind_a_hidden_global_by_name": {
+          "file": "crates/gnoblin-wayland/tests/view_source.rs",
+          "signature_hash": "11ef56b4a51d0520f78957f004c1d717c332af4bc76c91d6afbb91af9d2c121b",
+          "body_hash": "7984c7c605fac28863c135a91e9cbbc1200a20b1eaad4223bde58d920a8f2a19"
+        },
+        "crates::gnoblin-wayland::tests::view_source::a_view_role_client_sees_only_the_capture_globals": {
+          "file": "crates/gnoblin-wayland/tests/view_source.rs",
+          "signature_hash": "81e32f2a7f005dae467c9b6086b07ce998188b15acf7535256049756cccda449",
+          "body_hash": "53b3e426916d8c371f5e16ebd8f735a84d32f620848a8f8d1886ff646bc16a6b"
+        },
+        "crates::protocols::api::src::access::tests::a_sandbox_never_sees_more_than_its_creator": {
+          "file": "crates/protocols/api/src/access.rs",
+          "signature_hash": "0bbd301045de68c3cd68cdd111f4cc0bd34a926cc711fe5865b2d2225a374ce7",
+          "body_hash": "2e73098c5958f7f90a3cc94efd50722da46c584269bdf04856e4f5866b3343c7"
+        },
+        "crates::protocols::api::src::access::tests::the_sandbox_list_names_no_privileged_global": {
+          "file": "crates/protocols/api/src/access.rs",
+          "signature_hash": "4ba157546c0c888e37d9bc0e7e9f786b397db1f565a31a0fdcdd36a3f437880f",
+          "body_hash": "0d9a08badac85cfc2623d1cd48beb5312f4082b6b8414282341f5287c9d568fe"
         }
       }
     },
@@ -643,6 +777,25 @@
         }
       }
     },
+    "invariant.nothing_runs_forever": {
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::tests::a_child_that_ignores_the_graceful_signal_is_killed": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "6c0d4f07850ede5543bf46e0b030008ccb7594867871015e2b89554c3f21e549",
+          "body_hash": "e9c9e6bd40df5fd680a819b16708e24a3964eec5dd3c938ae2be221c675611ea"
+        },
+        "crates::gnoblin-session::src::tests::an_unready_child_is_killed_at_its_deadline": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "28e7dff45cded4e9a15d00695f4294d793c4b624b6b2b33e7cd59660198aa8fd",
+          "body_hash": "17358448cd4fcf1ae83291512a7a6eaf8be7229fecd2858f34843ca11a185d14"
+        },
+        "crates::gnoblin-session::src::tests::an_unreaped_kill_does_not_hold_the_session": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "d6630d8241a27fc47318cd33305a0bd4e01805d05ba2533444e791b28981f78d",
+          "body_hash": "a4012290b07f9a4267d9d4f0fac8466162fe9d43668ec2aec63df29e94c158f9"
+        }
+      }
+    },
     "invariant.notifications_name_waits_for_a_plugin": {
       "verifier_symbols": {
         "crates::gnoblin-service-notifications::tests::bus::a_plugin_that_serves_after_the_other_daemon_left_gets_the_name": {
@@ -714,6 +867,20 @@
           "file": "crates/gnoblin-wayland/tests/null_wm.rs",
           "signature_hash": "843058eb98753f60c20bc9935fa9f190ccf50ccfd240c15b0473f5458539b0b3",
           "body_hash": "cdc2e199fcc3803292947b1595ca8ba8780943a7a7af2a34b764c09672123ee5"
+        }
+      }
+    },
+    "invariant.one_instance_per_child": {
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::tests::a_stale_exit_does_not_restart_a_healthy_child": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "bb16a6274ab85b02f3db1057be44079b604dced164e28d7dc66309e4266938e6",
+          "body_hash": "4b53c0cfa6426a2d3d630be4c8a1f6b97f1c6ecabae2e1dbedf1e350848ad340"
+        },
+        "crates::gnoblin-session::src::tests::events_after_the_session_ended_change_nothing": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "7ab96b286bf5bea17a4ce52f9d3621ea389de983c777f0802fbd82acaf38bb31",
+          "body_hash": "536ed1264430ddc656efc9233cadb69ad8a1b5eaec641af4b22a515d1b1182e8"
         }
       }
     },
@@ -817,6 +984,39 @@
         }
       }
     },
+    "invariant.restartable_children_never_end_the_session": {
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::tests::a_failed_plugin_program_does_not_end_the_session": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "5d2a376ca52a42b0a2e3cd36567d294642dd35478c7672cff64da74f39d9370c",
+          "body_hash": "b61bf25c7fc233a2c870615e175652abc00c8af8bcb24d0fbc553c1b76e99946"
+        },
+        "crates::gnoblin-session::src::tests::a_services_crash_does_not_end_the_session": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "3ca8966888544f2cd5d0a8447d8e747184e4204be3390f72c0e1713e1d30ce0e",
+          "body_hash": "b693b9372840195c7744be672ce709f6d4df5c4125ee5ecd60f44615baf5f16a"
+        }
+      }
+    },
+    "invariant.restarts_are_bounded": {
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::tests::a_crash_looping_child_stops_and_degrades_the_session": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "35938822f33783ac245d7277b0f5d9b744e8223bf82a213bb46b981e5739e8b9",
+          "body_hash": "f189861a6728cf49b374f6f1e4f4f02f6c58ac12eef9ebe6812965d3c2b0e73b"
+        },
+        "crates::gnoblin-session::src::tests::a_stable_child_gets_its_restart_budget_back": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "0f3c8f8547eb820352c1a10232e98ac813054c72a9ba27ea2ad2efa39a739cb8",
+          "body_hash": "e8714f51433f499f9101c98db99fd98d32e40f2c3944a25d7f7349bbe0f41133"
+        },
+        "crates::gnoblin-session::src::tests::backoff_saturates_instead_of_overflowing": {
+          "file": "crates/gnoblin-session/src/tests.rs",
+          "signature_hash": "ee4d918022a70a13bda3cc588686d55316435d442fa459e7cbb451854472ce80",
+          "body_hash": "f39d92b4557f7a76dd5b04b605489d181de85ec39604810f1c20b4696df05f37"
+        }
+      }
+    },
     "invariant.retired_generation_cannot_call_back": {
       "verifier_symbols": {
         "crates::gnoblin-plugin-host::tests::canary::a_callback_of_a_retired_generation_is_never_run_again": {
@@ -842,6 +1042,35 @@
           "file": "crates/gnoblin-secret/src/lib.rs",
           "signature_hash": "774d98e5e99c004d0543e18bf5819a8217274d2b23d1f4c597251bf007029ab2",
           "body_hash": "b28b13e9e8c35f1b210f46fcf1846faccedec0ed4fcce81e10da155125d857bc"
+        }
+      }
+    },
+    "invariant.session_objects_publish_whole_and_real_changes": {
+      "verifier_symbols": {
+        "crates::gnoblin-compositor::src::ipc::session::tests::a_new_window_carries_every_declared_property": {
+          "file": "crates/gnoblin-compositor/src/ipc/session.rs",
+          "signature_hash": "963af76698f1fa53bb1989f5d25b9600e41eed67b308dcff40e4e0dbd2d16c42",
+          "body_hash": "195fcd3fa48dc384c2f0bec29d142bb50f0da8b3645c240944ebd6d57e0007c4"
+        },
+        "crates::gnoblin-compositor::src::ipc::session::tests::a_window_that_disappears_closes_its_object_once": {
+          "file": "crates/gnoblin-compositor/src/ipc/session.rs",
+          "signature_hash": "5a2172caf6494bcaf9322f4978118d563820d24d37a449d01693eb61f5e9060a",
+          "body_hash": "b91b1be2df2a15cc99bb112bd02e9c2b15c1998e75358821f3d0cd549078ca90"
+        },
+        "crates::gnoblin-compositor::src::ipc::session::tests::an_output_carries_every_declared_property": {
+          "file": "crates/gnoblin-compositor/src/ipc/session.rs",
+          "signature_hash": "71975b9f1c1a1f89805f45e86963979ab201fd4f2b23cd933104ce88e1a7806b",
+          "body_hash": "5b330a6d7ba3db264444fb191bf86762a0e9f5ed3e1cf25b8f366302d5185b3a"
+        },
+        "crates::gnoblin-compositor::src::ipc::session::tests::an_unchanged_snapshot_publishes_nothing": {
+          "file": "crates/gnoblin-compositor/src/ipc/session.rs",
+          "signature_hash": "19c2ddd1d2875999abe3d3ca5bc5f8d94241d9be09ce0199d6cef61f00d2e053",
+          "body_hash": "f7b359bfa4c079fdc59c6b52ebcf11a7554de91af736a587f3242b10dab18472"
+        },
+        "crates::gnoblin-compositor::src::ipc::session::tests::the_session_object_names_the_version_this_process_serves": {
+          "file": "crates/gnoblin-compositor/src/ipc/session.rs",
+          "signature_hash": "6f9c8525f26333e7751b51b07fa151e2e95af7af717396fb7351067c1d68b2cb",
+          "body_hash": "b3a9f7622e8bfc95ebf4250a0867466256082baec9972ed4f1eb3b60560d2e42"
         }
       }
     },
@@ -1021,6 +1250,14 @@
         }
       }
     },
+    "state.guardian::child_state": {
+      "signatures": {
+        "crates::gnoblin-session::src::state::ChildState": {
+          "file": "crates/gnoblin-session/src/state.rs",
+          "signature_hash": "b01222ec640fb8d9a6b86c4c7e879148fc69cae0b966da1e66f10e96a296e9dc"
+        }
+      }
+    },
     "state.plugin_host::generations": {
       "signatures": {
         "crates::gnoblin-plugin-host::src::generation::GenerationState": {
@@ -1094,6 +1331,21 @@
           "file": "crates/gnoblin-config/tests/last_good.rs",
           "signature_hash": "6934637c0e405671ea73d8eefa25610c3cf2c494c9b0717d233279d89301b9c9",
           "body_hash": "40cd9012f2cb7574bceaf589949f7722b9ebb81afb1383bdf92aada0120689c4"
+        }
+      }
+    },
+    "operation.guardian::apply": {
+      "signatures": {
+        "crates::gnoblin-session::src::guardian::Guardian::apply": {
+          "file": "crates/gnoblin-session/src/guardian.rs",
+          "signature_hash": "9754f51420206b2f434bb7d7ae7f57f50332dfd715d10258207bc332ecf91d77"
+        }
+      },
+      "verifier_symbols": {
+        "crates::gnoblin-session::src::model::invariants_hold_over_random_sequences": {
+          "file": "crates/gnoblin-session/src/model.rs",
+          "signature_hash": "15640afa6c503a660120087908f2aac32b298567a87d57a6df9d704a0ca2eabe",
+          "body_hash": "b2423b5d8e4a9986bcbc320ccf0eece40fe0770c94299b222e85323e9ef8d6dd"
         }
       }
     },
@@ -1198,6 +1450,14 @@
         }
       }
     },
+    "operation.protocol_api::allows": {
+      "signatures": {
+        "crates::protocols::api::src::access::AccessPolicy::allows": {
+          "file": "crates/protocols/api/src/access.rs",
+          "signature_hash": "f94b725e369eebeb70b20b858f719fa02af6b7eb6959be3140d479c4fd4e38ae"
+        }
+      }
+    },
     "operation.scene::validate_and_apply": {
       "signatures": {
         "crates::gnoblin-render::src::transaction::validate_and_apply": {
@@ -1231,6 +1491,14 @@
         "crates::gnoblin-wayland::src::window_request::State::window_request": {
           "file": "crates/gnoblin-wayland/src/window_request.rs",
           "signature_hash": "4c443539c11d5b8fb12998bc8e11d2eeebc42b5c8ed598dc62661733aaed167e"
+        }
+      }
+    },
+    "operation.wayland_engine::screen_request": {
+      "signatures": {
+        "crates::gnoblin-wayland::src::request_guard::screen": {
+          "file": "crates/gnoblin-wayland/src/request_guard.rs",
+          "signature_hash": "96b10223372c4bc8f8c8b8df7b37a2d6c075c0dbc39f2075a7f98633df039d7f"
         }
       }
     },

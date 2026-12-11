@@ -49,6 +49,24 @@ ael.Invariant("completion_follows_its_diff") {
     scope = [ref.component("composition_root")]
 }
 
+ael.Invariant("session_objects_publish_whole_and_real_changes") {
+    category = "consistency"
+    title = "Session objects publish whole changes"
+    statement = "A window or output object is created with every property the schema declares, only real changes become observations, and a window that leaves the snapshot is closed once and its identity never reused."
+    description = "A publication of a property the schema does not declare is refused by the graph, and the session object carries the IPC version this process serves."
+    scope = [ref.component("composition_root")]
+}
+
+impl.Bind(ref.invariant("session_objects_publish_whole_and_real_changes")) {
+    verified_by = [
+        impl.symbol("a_new_window_carries_every_declared_property")
+        impl.symbol("an_output_carries_every_declared_property")
+        impl.symbol("an_unchanged_snapshot_publishes_nothing")
+        impl.symbol("a_window_that_disappears_closes_its_object_once")
+        impl.symbol("the_session_object_names_the_version_this_process_serves")
+    ]
+}
+
 impl.Bind(ref.invariant("one_decider_per_window")) {
     verified_by = [
         impl.symbol("a_request_goes_to_the_plugin_only_while_it_holds_the_tree_unlocked_and_the_window_has_a_node")
