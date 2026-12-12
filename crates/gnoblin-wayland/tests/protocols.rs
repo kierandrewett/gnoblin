@@ -2113,6 +2113,72 @@ fn a_shortcuts_inhibitor_is_refused_while_locked() {
     });
 }
 
+/// An inhibitor takes the session's shortcuts only while its surface has the keyboard: a window that holds one in the
+/// background leaves every other window's shortcuts working, and has them again once it is focused again.
+#[test]
+fn a_shortcuts_inhibitor_counts_only_while_its_surface_has_the_keyboard() {
+    let session = Session::start();
+    session.run(|session| {
+        // Bound before the windows map; the focus calls below go through the same control queue after it.
+        session.control.bind("test-key", "a");
+        let mut grabbing = Client::app(session.socket());
+        let window = grabbing.map_window("org.gnoblin.Grabbing");
+        session.focused_window();
+        grabbing.wait_for(|state| state.keyboard_enters == 1);
+        let manager: zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1 = grabbing
+            .globals
+            .bind(&grabbing.qh, 1..=1, ())
+            .expect("the session advertises zwp_keyboard_shortcuts_inhibit_manager_v1");
+        let seat = grabbing.seat.clone();
+        let _inhibitor = manager.inhibit_shortcuts(&window.surface, &seat, &grabbing.qh, ());
+        grabbing.wait_for(|state| state.inhibitor_actives == 1);
+
+        let mut other = Client::app(session.socket());
+        let _other_window = other.map_window("org.gnoblin.NotGrabbing");
+        let id_of = |app_id: &str| {
+            session
+                .wait_for(|observation| {
+                    observation
+                        .windows()
+                        .any(|window| window.app_id == app_id && window.mapped)
+                })
+                .windows()
+                .find(|window| window.app_id == app_id)
+                .expect("the window")
+                .id
+        };
+        assert_eq!(session.control.focus(id_of("org.gnoblin.NotGrabbing")), Some(true));
+        other.wait_for(|state| state.keyboard_enters == 1);
+
+        // The bound key is the session's in the window that holds no inhibitor; B shows the delivery path works.
+        for (code, pressed) in [(KEY_A, true), (KEY_A, false), (KEY_B, true), (KEY_B, false)] {
+            session.key(code, pressed);
+        }
+        let state = other.wait_for(|state| state.keys.len() >= 2);
+        assert_eq!(
+            state.keys,
+            vec![KEY_B, KEY_B],
+            "the binding ran: an inhibitor of a window in the background does not take the shortcuts"
+        );
+
+        // Focused again, the grabbing window gets the bound key: its inhibitor still stands.
+        assert_eq!(session.control.focus(id_of("org.gnoblin.Grabbing")), Some(true));
+        grabbing.wait_for(|state| state.keyboard_enters == 2);
+        session.key(KEY_A, true);
+        session.key(KEY_A, false);
+        let state = grabbing.wait_for(|state| state.keys.len() >= 2);
+        assert_eq!(
+            state.keys,
+            vec![KEY_A, KEY_A],
+            "the focused window's inhibitor takes the binding's key"
+        );
+        assert_eq!(
+            grabbing.state.inhibitor_inactives, 0,
+            "focus never revokes the inhibitor"
+        );
+    });
+}
+
 #[test]
 fn a_bound_key_is_consumed_and_its_release_is_not_leaked() {
     let session = Session::start();
