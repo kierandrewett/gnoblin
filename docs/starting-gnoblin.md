@@ -136,6 +136,19 @@ The **Outputs** menu shows the output as two lines, the same as `gnoblinctl outp
 [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers)). Under them it sets the size, the scale and
 the supersample factor, and adds or removes an output.
 
+The **Input** menu has these items:
+
+- **Grab input** asks the desktop to send its own shortcuts, such as Super and Alt+Tab, to the session while a devkit
+  window has the keyboard. The devkit remembers it for next time. While it is on, the window title ends in
+  `Input grabbed`, or in `Input grab refused` when the desktop did not grant it. Then **refused** shows beside the
+  item, and those keys still go to the desktop.
+- **Emulate touch** turns the left button and the pointer's motion into one touch point.
+- **Send keys** sends a key chord to the session, as if it were typed in the window: the keys are pressed in order and
+  released in reverse. Use it for a chord the desktop keeps for itself. It lists:
+    - Super+L, which does what your `shortcuts` block makes it do. No bundled plugin binds it.
+    - The chords that the bundled plugins bind, each with what the plugin does with it.
+    - The chords of your `shortcuts` block, each with the name of its shortcut.
+
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay over each window's picture, in the style of
 Minecraft's F3 debug screen. Each line of text sits on its own dark strip.
 
@@ -189,7 +202,8 @@ The top right is about the system:
   [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
 - `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
 - `Mem`: the memory the compositor and the devkit hold;
-- `Frames`: whether frames arrive as GPU buffers or in memory.
+- `Frames`: whether frames arrive as GPU buffers or in memory;
+- `Input grabbed`, or `Input grab refused` in yellow, while **Grab input** is on.
 
 The bottom left shows a chart of frame times with one bar per frame, in the order the frames came, left to right:
 
@@ -215,6 +229,7 @@ A value is light while it is in its range, and yellow or red when it is out of i
 | plugin state        |                                                     | `failed`, `missing` or `degraded`      |
 | `failed` plugins    |                                                     | any                                    |
 | `Renderer`          | `software` when the devkit asked for a GPU renderer |                                        |
+| `Input grab`        | `refused`                                           |                                        |
 
 These ranges have exceptions:
 
