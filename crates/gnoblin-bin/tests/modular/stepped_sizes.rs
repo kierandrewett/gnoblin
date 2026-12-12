@@ -455,9 +455,11 @@ fn tiled_edges(session: &Gnoblin, app: &str) -> Vec<String> {
 }
 
 /// Waits until the window of `app` has the size its client drew (its node and its surface node agree), its titlebar is as wide, and
-/// `settled` holds for its rectangle. Fails naming `what`, the rectangle, the surface's size and the titlebar's width.
+/// `settled` holds for its rectangle, all of it unchanged for 300 ms: a drag's last motions may still be on their way. Fails naming
+/// `what`, the rectangle, the surface's size and the titlebar's width.
 fn wait_drawn(session: &mut Gnoblin, app: &str, what: &str, settled: impl Fn(Rect4) -> bool) -> Rect4 {
     let deadline = Instant::now() + Duration::from_secs(20);
+    let mut held: Option<(Rect4, Instant)> = None;
     loop {
         let rect = rect_of(session, app);
         let surface = surface_size(session, app);
@@ -467,7 +469,16 @@ fn wait_drawn(session: &mut Gnoblin, app: &str, what: &str, settled: impl Fn(Rec
             && titlebar == Some(rect.2)
             && settled(rect)
         {
-            return rect;
+            match held {
+                Some((was, since)) if was == rect => {
+                    if since.elapsed() >= Duration::from_millis(300) {
+                        return rect;
+                    }
+                }
+                _ => held = Some((rect, Instant::now())),
+            }
+        } else {
+            held = None;
         }
         assert!(
             Instant::now() < deadline && session.exited().is_none(),

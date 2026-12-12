@@ -300,7 +300,7 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(())
         })
         .get("committed_size", |state, cx| {
-            // What the client drew, as the compositor writes it; the width and height it published before that.
+            // What the client drew when it is not the width and height the node holds; else those, as the compositor published them.
             if let [width, height] = state.read("committed_size").numbers()[..] {
                 return size(cx, width, height);
             }

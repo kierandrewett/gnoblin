@@ -139,6 +139,13 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
         return Ok(false);
     }
     let from = nodes::rect_of(&rt.g, client);
+    // A pointer resize that ended holds no edge of a window the keys now resize from its top-left corner.
+    edit(rt.ctx, |st| {
+        if let Some(rec) = st.rec.get_mut(&client) {
+            rec.anchor = None;
+        }
+        Ok(())
+    })?;
     let snapped = look(rt.ctx, |st| Ok(st.snap_of(client)))?;
     if snapped.is_some() {
         edit(rt.ctx, |st| Ok(st.unsnap_client(client, false)))?;

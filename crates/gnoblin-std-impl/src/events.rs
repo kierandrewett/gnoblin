@@ -332,8 +332,12 @@ impl State {
     /// somebody else moved since the drag wrote its corner is let go.
     fn hold_resize_edge(&mut self, id: NodeId) {
         let now = nodes::rect_of(&self.g, id);
-        let drawn = match nodes::numbers(&self.g, id, "committed_size")[..] {
+        // `committed_size` holds what the client drew while it differs from the size the node held; empty, the client drew the size the
+        // node holds. Until the node has the size the client drew, the size is the drag's own write, which moves nothing.
+        let committed = nodes::numbers(&self.g, id, "committed_size");
+        let drawn = match committed[..] {
             [width, height] if (width, height) == (now.width, now.height) => (width, height),
+            [] => (now.width, now.height),
             _ => return,
         };
         let Some(rec) = self.rec.get_mut(&id) else {
@@ -346,15 +350,20 @@ impl State {
             rec.anchor = None;
             return;
         }
-        anchor.drawn = Some(drawn);
-        // A size the drag never asked for is the client's own: it draws in steps.
-        anchor.steps |= !anchor.asked.contains(&drawn);
+        // The size the drag asked for last, with nothing else reported, is its own write coming back or a client that drew exactly
+        // that: what the client drew before still holds the edges. A size the drag never asked for is the client's own: it draws in
+        // steps.
+        let answered = !committed.is_empty() || drawn != anchor.asked[0];
+        if answered {
+            anchor.drawn = Some(drawn);
+            anchor.steps |= !anchor.asked.contains(&drawn);
+        }
         let place = (
             anchor.right.map_or(now.x, |edge| edge - drawn.0),
             anchor.bottom.map_or(now.y, |edge| edge - drawn.1),
         );
-        if anchor.ended {
-            // The drag is over: this was the size the client drew for its last step.
+        if anchor.ended && answered {
+            // The drag is over: this was the size the client drew for its last step. Its own last write coming back is not.
             anchor.right = None;
             anchor.bottom = None;
         }

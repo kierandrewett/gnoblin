@@ -328,10 +328,10 @@ since = "0.2.0"
 default = []
 readonly = true
 
-# The size the window's client drew, `[width, height]` in logical pixels: its window geometry as of its last commit, or its whole
-# surface while it sets none. `width` and `height` are what the plugin asked for until the client answers; this is what it drew,
-# and a plugin never writes it. A terminal draws whole character cells, so after a resize it can be smaller than what was asked.
-# Empty (`[]`) until the window has content. Written by the compositor, read-only to the plugin.
+# The size the window's client drew, `[width, height]` in logical pixels (its window geometry as of its last commit, or its whole
+# surface while it sets none), when it drew another size than the `width` and `height` the node held then: a terminal draws whole
+# character cells, so after a resize it can be smaller than what the plugin asked for. Empty (`[]`) while the client draws the
+# `width` and `height` the node holds. Written by the compositor, read-only to the plugin.
 [[object.property]]
 name = "committed_size"
 type = "list<double>"

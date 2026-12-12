@@ -537,8 +537,8 @@ struct WindowNode {
     size_hints: Vec<f64>,
     /// The hints last published to the node.
     published_size_hints: Vec<f64>,
-    /// The size the client drew last published to the node's `committed_size`.
-    published_committed: Option<Size>,
+    /// What was last published to the node's `committed_size`: the size the client drew, or empty.
+    published_committed: Vec<f64>,
     /// The rectangle the window's node takes hits over beyond its own bounds, in surface-local pixels: the surface
     /// tree's, when a subsurface reaches past the root surface.
     hit_extent: Option<Rect>,
@@ -581,7 +581,7 @@ impl WindowNode {
         self.published_appmenu = (String::new(), String::new());
         self.published_blur_region = Vec::new();
         self.published_size_hints = Vec::new();
-        self.published_committed = None;
+        self.published_committed = Vec::new();
     }
 }
 
@@ -1341,7 +1341,7 @@ impl Composer {
                 published_blur_region: Vec::new(),
                 size_hints: Vec::new(),
                 published_size_hints: Vec::new(),
-                published_committed: None,
+                published_committed: Vec::new(),
                 applied_size: None,
                 published_geometry: None,
                 hit_extent: None,
@@ -1448,14 +1448,25 @@ impl Composer {
             return;
         };
         let size = Self::frame_size(entry, content);
-        // What the client drew, which no plugin write changes.
-        if entry.published_committed != Some(size) {
-            entry.published_committed = Some(size);
-            self.write(
-                node,
-                member::window::COMMITTED_SIZE,
-                TreeValue::ListDouble(vec![f64::from(size.width), f64::from(size.height)]),
-            );
+        // The size the client drew, while it is not the width and height the node holds (a size the plugin wrote that the client
+        // drew smaller, as a terminal draws whole character cells); empty once the client draws what the node holds, which is
+        // every commit of a client that draws the size it is asked for, so such a window is never written here.
+        let held = |key: &str| match self.scene.value(node, key) {
+            Some(TreeValue::Double(value)) => Some(*value),
+            _ => None,
+        };
+        let drawn = [f64::from(size.width), f64::from(size.height)];
+        let committed = if held(member::node::WIDTH) == Some(drawn[0]) && held(member::node::HEIGHT) == Some(drawn[1]) {
+            Vec::new()
+        } else {
+            drawn.to_vec()
+        };
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        if entry.published_committed != committed {
+            entry.published_committed.clone_from(&committed);
+            self.write(node, member::window::COMMITTED_SIZE, TreeValue::ListDouble(committed));
         }
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
