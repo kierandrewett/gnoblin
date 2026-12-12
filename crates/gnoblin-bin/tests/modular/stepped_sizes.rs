@@ -3,7 +3,7 @@
 //! A Wayland terminal commits the largest size in whole character cells that fits its configure, unless the configure says it is
 //! maximised, fullscreen or tiled on an edge, where it fills the size and pads its cells. An X11 terminal states its base size, its
 //! least size and its cell (`WM_NORMAL_HINTS`) and expects to be sized in cells. The test client draws in cells of 6 by 13
-//! ([`Mapper::answer_in_cells`]); xterm, when it is installed, is run for real.
+//! ([`Mapper::answer_in_cells`]); foot and xterm, when they are installed, are run for real.
 //!
 //! # Failure modes
 //!
@@ -36,7 +36,7 @@ use crate::support::{Mapper, Watcher, snapshot};
 
 use super::bundled_plugins::FOUR;
 use super::client_dnd::{placed, x11_session};
-use super::desktop_windows::{NO_PINGS, SCREEN, open, rect_of, wait_focused, window_of};
+use super::desktop_windows::{NO_PINGS, SCREEN, cursor_shape, open, rect_of, wait_focused, window_of};
 
 /// The right pointer button.
 const BUTTON_RIGHT: u32 = 0x111;
@@ -169,6 +169,10 @@ fn a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_wh
     pointer.button(BUTTON_RIGHT, false);
     keys.release_super();
     session.wait_for("the titlebar is as wide as what the terminal drew", |session| {
+        // The terminal answers whatever the release configures, as it would.
+        if let Some(size) = client.answer_in_cells(0, CELL) {
+            drawn = size;
+        }
         titlebar_width(session, "cells") == Some(f64::from(drawn.0))
     });
     assert_eq!(
@@ -420,6 +424,224 @@ fn run_client(session: &Gnoblin, display: Option<&str>, program: &str, args: &[&
             .spawn()
             .unwrap_or_else(|error| panic!("{program} starts: {error}")),
     )
+}
+
+/// The size of the toplevel surface node under the window of `app`: what its client drew.
+fn surface_size(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
+    let window = window_of(session, app)?;
+    let value = |node: &gnoblin_proto::tree::snapshot_node::Properties, key: &str| {
+        node.props
+            .iter()
+            .find(|prop| prop.key == key)
+            .map_or(0.0, |prop| prop.value_double)
+    };
+    snapshot(&session.ipc())
+        .into_iter()
+        .find(|node| node.class == "surface" && node.parent == window.id)
+        .map(|node| (value(&node, "width"), value(&node, "height")))
+}
+
+/// The edges the window of `app` tells its client are tiled (its node's `tiled_edges`).
+fn tiled_edges(session: &Gnoblin, app: &str) -> Vec<String> {
+    let Some(window) = window_of(session, app) else {
+        return Vec::new();
+    };
+    snapshot(&session.ipc())
+        .into_iter()
+        .find(|node| node.id == window.id)
+        .and_then(|node| node.props.into_iter().find(|prop| prop.key == "tiled_edges"))
+        .map(|prop| prop.value_texts)
+        .unwrap_or_default()
+}
+
+/// Waits until the window of `app` has the size its client drew (its node and its surface node agree), its titlebar is as wide, and
+/// `settled` holds for its rectangle. Fails naming `what`, the rectangle, the surface's size and the titlebar's width.
+fn wait_drawn(session: &mut Gnoblin, app: &str, what: &str, settled: impl Fn(Rect4) -> bool) -> Rect4 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let rect = rect_of(session, app);
+        let surface = surface_size(session, app);
+        let titlebar = titlebar_width(session, app);
+        if let Some(rect) = rect
+            && surface == Some((rect.2, rect.3))
+            && titlebar == Some(rect.2)
+            && settled(rect)
+        {
+            return rect;
+        }
+        assert!(
+            Instant::now() < deadline && session.exited().is_none(),
+            "never reached: {what}: the window is at {rect:?}, its client drew {surface:?}, its titlebar is {titlebar:?} wide"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A drag of `button` from `press` by `travel`, a pixel at a time, with `Super` held when `with_super` says. A press on a frame's
+/// resize handle (`on_handle`) waits until the handle shows its resize cursor.
+fn drag(session: &Gnoblin, button: u32, with_super: bool, on_handle: bool, press: (u32, u32), travel: (i32, i32)) {
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    pointer.move_to(press.0.saturating_add(40), press.1);
+    pointer.move_to(press.0, press.1);
+    if with_super {
+        keys.hold_super();
+    }
+    if on_handle {
+        // The handle has the pointer once it shows its resize cursor. A motion a pixel either way inside the handle asks again, as a
+        // hand on a mouse does, should the frame have been laid out again under a still pointer.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut nudge = 0;
+        while !cursor_shape(session).contains("resize") {
+            assert!(
+                Instant::now() < deadline,
+                "the handle at {press:?} never took the pointer"
+            );
+            nudge = 1 - nudge;
+            pointer.move_to(press.0 + nudge, press.1);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        pointer.move_to(press.0, press.1);
+    }
+    pointer.button(button, true);
+    let steps = travel.0.abs().max(travel.1.abs()).max(1);
+    for step in 1..=steps {
+        let along = |total: i32, origin: u32| {
+            (i64::from(origin) + i64::from(total) * i64::from(step) / i64::from(steps)) as u32
+        };
+        pointer.move_to(along(travel.0, press.0), along(travel.1, press.1));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pointer.button(button, false);
+    if with_super {
+        keys.release_super();
+    }
+}
+
+#[test]
+fn foot_resized_from_each_edge_and_a_corner_snapped_and_unsnapped_has_the_size_it_drew() {
+    // gnoblin-743, with the real terminal: foot draws whole cells and asks for the desktop's titlebar. Each resize holds the sides it
+    // does not move and leaves the window at the size foot drew; a snap fills the left half, told its edges on the work area are
+    // tiled; dragged away, it floats at its size again, told none.
+    if !installed("foot") {
+        eprintln!("skipping: foot is not on PATH");
+        return;
+    }
+    let (_prefix, mut session) = start();
+    let _foot = run_client(
+        &session,
+        None,
+        "foot",
+        &["-c", "/dev/null", "-a", "footcells", "-W", "60x16", "sleep", "600"],
+    );
+    let window = placed(&mut session, "footcells");
+    // Into the middle of the screen, so every side has room.
+    drag(
+        &session,
+        BUTTON_LEFT,
+        true,
+        false,
+        ((window.x + 60.0) as u32, (window.y + 60.0) as u32),
+        (200, 150),
+    );
+    let start = wait_drawn(&mut session, "footcells", "foot is moved into the middle", |rect| {
+        rect.0 >= 150.0 && rect.1 >= 150.0
+    });
+    // The frame's handles: the left, the right and the bottom side, and the top one above the titlebar.
+    let mut rect = start;
+    for (side, travel) in [
+        ("left", (-23, 0)),
+        ("right", (23, 0)),
+        ("bottom", (0, 23)),
+        ("top", (0, -23)),
+    ] {
+        let before = rect;
+        let press = match side {
+            "left" => (before.0 - 3.0, before.1 + before.3 / 2.0),
+            "right" => (before.0 + before.2 + 3.0, before.1 + before.3 / 2.0),
+            "bottom" => (before.0 + before.2 / 2.0, before.1 + before.3 + 3.0),
+            _ => (before.0 + before.2 / 2.0, before.1 - 31.0),
+        };
+        drag(
+            &session,
+            BUTTON_LEFT,
+            false,
+            true,
+            (press.0 as u32, press.1 as u32),
+            travel,
+        );
+        rect = wait_drawn(
+            &mut session,
+            "footcells",
+            &format!("foot grows from its {side} side, the others held"),
+            |now| {
+                let (left, top, right, bottom) = (now.0, now.1, now.0 + now.2, now.1 + now.3);
+                let was = (before.0, before.1, before.0 + before.2, before.1 + before.3);
+                match side {
+                    "left" => left < was.0 && (top, right, bottom) == (was.1, was.2, was.3),
+                    "right" => right > was.2 && (left, top, bottom) == (was.0, was.1, was.3),
+                    "bottom" => bottom > was.3 && (left, top, right) == (was.0, was.1, was.2),
+                    _ => top < was.1 && (left, right, bottom) == (was.0, was.2, was.3),
+                }
+            },
+        );
+    }
+    // Super and a right drag from the top-left quarter: the bottom-right corner stays.
+    let before = rect;
+    let watcher = Watcher::attach(&session.ipc());
+    drag(
+        &session,
+        BUTTON_RIGHT,
+        true,
+        false,
+        ((before.0 + 30.0) as u32, (before.1 + 30.0) as u32),
+        (-17, -17),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let what = format!(
+        "foot grows from its top-left corner {before:?}, the far corner held; published {:?}",
+        watcher.shapes("footcells")
+    );
+    let floating = wait_drawn(&mut session, "footcells", &what, |now| {
+        now.2 > before.2
+            && now.3 > before.3
+            && (now.0 + now.2, now.1 + now.3) == (before.0 + before.2, before.1 + before.3)
+    });
+
+    // Snapped to the left half by a Super+drag to the left edge: foot fills the zone under its titlebar.
+    let press = ((floating.0 + floating.2 / 2.0) as u32, (floating.1 + 40.0) as u32);
+    drag(&session, BUTTON_LEFT, true, false, press, (1 - press.0 as i32, 0));
+    let half = (f64::from(SCREEN.0) / 2.0).floor();
+    wait_drawn(&mut session, "footcells", "foot fills the left half", |now| {
+        now.0 == 0.0 && now.2 == half && now.1 + now.3 == f64::from(SCREEN.1)
+    });
+    assert_eq!(
+        tiled_edges(&session, "footcells"),
+        ["left", "top", "bottom"],
+        "its edges on the work area are tiled"
+    );
+
+    // Dragged away by its titlebar, it floats at the size it had, told no tiled edge.
+    let snapped = rect_of(&session, "footcells").expect("the window");
+    drag(
+        &session,
+        BUTTON_LEFT,
+        false,
+        false,
+        ((snapped.0 + 100.0) as u32, (snapped.1 - 14.0) as u32),
+        (200, 40),
+    );
+    wait_drawn(
+        &mut session,
+        "footcells",
+        "foot floats again at the size it had",
+        |now| (now.2, now.3) == (floating.2, floating.3),
+    );
+    assert!(
+        tiled_edges(&session, "footcells").is_empty(),
+        "no edge is tiled once it floats"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]

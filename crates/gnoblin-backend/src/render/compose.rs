@@ -537,6 +537,8 @@ struct WindowNode {
     size_hints: Vec<f64>,
     /// The hints last published to the node.
     published_size_hints: Vec<f64>,
+    /// The size the client drew last published to the node's `committed_size`.
+    published_committed: Option<Size>,
     /// The rectangle the window's node takes hits over beyond its own bounds, in surface-local pixels: the surface
     /// tree's, when a subsurface reaches past the root surface.
     hit_extent: Option<Rect>,
@@ -579,6 +581,7 @@ impl WindowNode {
         self.published_appmenu = (String::new(), String::new());
         self.published_blur_region = Vec::new();
         self.published_size_hints = Vec::new();
+        self.published_committed = None;
     }
 }
 
@@ -1338,6 +1341,7 @@ impl Composer {
                 published_blur_region: Vec::new(),
                 size_hints: Vec::new(),
                 published_size_hints: Vec::new(),
+                published_committed: None,
                 applied_size: None,
                 published_geometry: None,
                 hit_extent: None,
@@ -1444,6 +1448,18 @@ impl Composer {
             return;
         };
         let size = Self::frame_size(entry, content);
+        // What the client drew, which no plugin write changes.
+        if entry.published_committed != Some(size) {
+            entry.published_committed = Some(size);
+            self.write(
+                node,
+                member::window::COMMITTED_SIZE,
+                TreeValue::ListDouble(vec![f64::from(size.width), f64::from(size.height)]),
+            );
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
         let values = [
             f64::from(entry.geometry.x),
             f64::from(entry.geometry.y),

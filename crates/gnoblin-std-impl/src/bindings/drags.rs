@@ -19,7 +19,7 @@ use gnoblin_core::host::Rect;
 use super::steps::{ClientView, DragAnswer, DragInput, DragRule, Sides, SizeHints, SplitView, Tile};
 use super::{DragCtx, DragHandler, with_state};
 use crate::nodes;
-use crate::state::{NodeId, ResizeAnchor, State, Std};
+use crate::state::{ASKED_KEPT, NodeId, ResizeAnchor, State, Std};
 
 /// The `STD_DRAG_CLIENT_*` flags of a client, as the library knows it.
 fn flags_of(st: &State, client: NodeId) -> u32 {
@@ -139,24 +139,22 @@ impl RuleDrag {
             }
             if let Some(mut bounds) = outcome.bounds {
                 let holds = resizes && (sides.moves_left() || sides.moves_top());
-                let drawn = st
-                    .rec
-                    .get(&client)
-                    .and_then(|rec| rec.anchor)
-                    .filter(|_| holds)
-                    .map_or((None, None), |anchor| anchor.drawn);
+                let kept = st.rec.get(&client).and_then(|rec| rec.anchor).filter(|_| holds);
+                let (drawn, steps) = kept.map_or((None, false), |anchor| (anchor.drawn, anchor.steps));
+                // The sizes asked for so far, this one first.
+                let mut asked = kept.map_or([(f64::NAN, f64::NAN); ASKED_KEPT], |anchor| anchor.asked);
+                asked.rotate_right(1);
+                asked[0] = (bounds.width, bounds.height);
                 let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
                 // A client that draws its own size (whole character cells) keeps it until the pointer crosses into the next cell: the
                 // held side is placed from what it drew, so the window stays put while the pointer moves within a cell.
-                if sides.moves_left()
-                    && let Some(width) = drawn.0
-                {
-                    bounds.x = right - width;
-                }
-                if sides.moves_top()
-                    && let Some(height) = drawn.1
-                {
-                    bounds.y = bottom - height;
+                if steps && let Some((width, height)) = drawn {
+                    if sides.moves_left() {
+                        bounds.x = right - width;
+                    }
+                    if sides.moves_top() {
+                        bounds.y = bottom - height;
+                    }
                 }
                 nodes::write_rect(&st.g, client, &bounds);
                 // The sides the drag does not move stay where it put them, whatever size the client draws.
@@ -166,8 +164,9 @@ impl RuleDrag {
                         bottom: sides.moves_top().then_some(bottom),
                         at: (bounds.x, bounds.y),
                         ended: false,
-                        asked: (bounds.width, bounds.height),
+                        asked,
                         drawn,
+                        steps,
                     });
                 }
             }

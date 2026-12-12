@@ -328,6 +328,17 @@ since = "0.2.0"
 default = []
 readonly = true
 
+# The size the window's client drew, `[width, height]` in logical pixels: its window geometry as of its last commit, or its whole
+# surface while it sets none. `width` and `height` are what the plugin asked for until the client answers; this is what it drew,
+# and a plugin never writes it. A terminal draws whole character cells, so after a resize it can be smaller than what was asked.
+# Empty (`[]`) until the window has content. Written by the compositor, read-only to the plugin.
+[[object.property]]
+name = "committed_size"
+type = "list<double>"
+since = "0.2.0"
+default = []
+readonly = true
+
 # The sizes the window's client says it can be drawn at, as eight numbers in logical pixels: `min_width`, `min_height`,
 # `max_width`, `max_height`, `base_width`, `base_height`, `width_step` and `height_step`. A size the client draws in steps
 # is the base plus a whole number of steps (a terminal's character cells). 0 is no limit, and a step of 0 is any whole pixel.
