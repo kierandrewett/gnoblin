@@ -7,12 +7,14 @@ import ael.ref
 # boundaries over source imports so `ael contract <file>` can show them before an edit.
 
 # ---------------------------------------------------------------------------------------------------------------
-# Foundation: shared types, contracts and pure policy (deps.rs FOUNDATION)
+# Foundation: shared types, contracts and policy (deps.rs FOUNDATION). Two differences from that list: gnoblin-animation
+# sits here in desktop_policy though FOUNDATION does not list it, so foundation_purity is not checked for it by xtask; and
+# gnoblin-core-abi and gnoblin-cli-style, which FOUNDATION lists, are modelled under core_library and ctl.
 # ---------------------------------------------------------------------------------------------------------------
 
 ael.Component("foundation") {
     title = "Foundation"
-    statement = "Shared primitives, contracts and pure policy that every role may link; no mechanism, Smithay, Wayland, GPU or D-Bus."
+    statement = "Shared primitives, contracts and policy that every role may link; no mechanism, Smithay, Wayland, GPU or D-Bus."
     forbids = [
         ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
         ael.Forbid(ref.component("compositor")) { per = [ref.constraint("foundation_purity")] }
@@ -82,7 +84,7 @@ ael.Component("desktop_policy") {
     parent = ref.component("foundation")
     runtime = "in_process_rust_crate"
     title = "Desktop policy"
-    statement = "Pure policy crates with no I/O: the object graph, output layout, cursors, the window-manager provider trait, easing and plugin lookup."
+    statement = "Policy crates that hold no mechanism: the object graph, output layout, cursors (which read theme files), the window-manager provider trait, easing and plugin lookup (which reads plugin directories)."
     uses = [
         ael.Use(ref.component("log")) { purpose = "Logs cursor theme loading." }
         ael.Use(ref.component("schema")) { purpose = "Names schema classes and error codes in the object model." }
@@ -269,7 +271,7 @@ ael.Component("plugin_host") {
     statement = "gnoblin-plugin-host: generations and their registrations, the dispatch loop, the native loader and retire list, reload staging, the strike policy and the file watcher."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Names ABI error codes and handles for generations." }
-        ael.Use(ref.component("ipc")) { purpose = "Passes a program plugin its bridge socket." }
+        ael.Use(ref.component("ipc")) { purpose = "Starts programs with the session environment and reports each start and exit to the guardian (gnoblin_client::children)." }
         ael.Use(ref.component("log")) { purpose = "Logs generation lifecycle with plugin names." }
     ]
     forbids = [
@@ -636,7 +638,8 @@ ael.Component("scene") {
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
     ]
     implements = [ref.interface("tree_transaction")]
     preserves = [ref.invariant("secrets_never_logged")]
@@ -660,7 +663,8 @@ ael.Component("render_frame") {
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
     ]
     preserves = [ref.invariant("renderers_draw_the_shared_goldens"), ref.invariant("capture_writes_stay_in_the_buffer")]
 }
@@ -674,7 +678,8 @@ ael.Component("renderers") {
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
 }
@@ -747,6 +752,7 @@ ael.Component("backend") {
         ael.Use(ref.component("renderer_gles")) { purpose = "gnoblin-backend-drm draws and scans out through the GLES renderer." }
         ael.Use(ref.component("renderer_software")) { purpose = "An offscreen output may draw with the software renderer (render/renderer.rs)." }
         ael.Use(ref.component("renderer_vulkan")) { purpose = "gnoblin-backend-drm draws and scans out through the Vulkan renderer." }
+        ael.Use(ref.component("protocol_api")) { purpose = "Reads the layer, decoration and tablet data types of gnoblin-wayland-types." }
         ael.Use(ref.component("scene")) { purpose = "Composes each frame from the scene graph's paint order and damage." }
         ael.Use(ref.component("testkits")) { purpose = "Test only: the DRM conformance module (cfg(test), a dev-dependency) measures its column of the backend status table." }
         ael.Use(ref.component("types")) { purpose = "Passes outputs, devices, rectangles and scales." }
@@ -756,7 +762,8 @@ ael.Component("backend") {
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
     preserves = [ref.invariant("frame_values_never_reach_the_tree"), ref.invariant("undrawn_effects_are_reported"), ref.invariant("backend_outputs_are_exact")]
@@ -780,7 +787,8 @@ ael.Component("input_policy") {
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
     ]
     preserves = [ref.invariant("key_edges_stay_paired")]
 }
@@ -801,7 +809,8 @@ ael.Component("input_eis") {
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
     preserves = [ref.invariant("grants_need_consent"), ref.invariant("injection_is_limited_to_the_grant")]
@@ -822,6 +831,8 @@ ael.Component("wayland_engine") {
         ael.Use(ref.component("lock_auth")) { purpose = "Checks the lock screen's password." }
         ael.Use(ref.component("log")) { purpose = "Logs protocol and plugin hook events." }
         ael.Use(ref.component("pipewire_export")) { purpose = "Exports granted capture sessions as PipeWire streams." }
+        ael.Use(ref.component("protocol_aggregate")) { purpose = "Advertises and serves every protocol crate through the aggregate's table." }
+        ael.Use(ref.component("protocol_api")) { purpose = "Implements the host traits of gnoblin-wayland-api and passes gnoblin-wayland-types data." }
         ael.Use(ref.component("render_frame")) { purpose = "Builds frames and captures from the frame types." }
         ael.Use(ref.component("scene")) { purpose = "Keeps the scene graph in step with surfaces and the tree." }
         ael.Use(ref.component("secret")) { purpose = "Holds the lock password as SecretText." }
@@ -852,7 +863,8 @@ ael.Component("xwayland") {
         ael.Forbid(ref.component("input_eis")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("engine_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("engine_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("engine_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
         ael.Forbid(ref.component("composition_root")) { per = [ref.constraint("engine_isolation")] }
     ]
 }
@@ -909,6 +921,7 @@ ael.Component("protocol_crates") {
         ael.Use(ref.component("authority")) { purpose = "xdg-activation-v1 checks launch tokens with the authority rules." }
         ael.Use(ref.component("input_policy")) { purpose = "ext-idle-notify reads idle activity from the input policy." }
         ael.Use(ref.component("log")) { purpose = "Logs protocol requests." }
+        ael.Use(ref.component("protocol_api")) { purpose = "Is written against the host traits and data types of the api seam." }
         ael.Use(ref.component("render_frame")) { purpose = "Reads buffer and image types for surface and capture protocols." }
         ael.Use(ref.component("types")) { purpose = "Names shared primitives in requests and events." }
     ]
@@ -941,6 +954,10 @@ ael.Component("protocol_aggregate") {
     runtime = "in_process_rust_crate"
     title = "Protocol aggregate"
     statement = "gnoblin-wayland-protocols: re-exports every protocol crate and holds the table of what they advertise."
+    uses = [
+        ael.Use(ref.component("protocol_api")) { purpose = "Names the api seam's traits in the table it holds." }
+        ael.Use(ref.component("protocol_crates")) { purpose = "Re-exports every protocol crate." }
+    ]
 }
 
 ael.Component("protocol_testkit") {
@@ -997,7 +1014,7 @@ ael.Component("launcher") {
 ael.Component("guardian") {
     runtime = "in_process_rust_crate"
     title = "Guardian"
-    statement = "gnoblin-session: the guardian that starts, watches and stops the compositor, plugin, services and front processes, with systemd, logind, environment, logs and recovery."
+    statement = "gnoblin-session: the guardian that starts, watches and stops the compositor, services, portal backend and front processes, and stops the programs plugins start, with systemd, logind, environment, logs and recovery."
     uses = [
         ael.Use(ref.component("ipc")) { purpose = "Reads the logout exit code the compositor exits with." }
         ael.Use(ref.component("log")) { purpose = "Logs supervision events." }
@@ -1369,7 +1386,8 @@ ael.Component("compat_wayland_adapters") {
         ael.Forbid(ref.component("input_eis")) { per = [ref.constraint("compat_isolation")] }
         ael.Forbid(ref.component("xwayland")) { per = [ref.constraint("compat_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("compat_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("compat_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
     ]
 }
 
@@ -1396,7 +1414,8 @@ ael.Component("compat_x11_adapter") {
         ael.Forbid(ref.component("input_eis")) { per = [ref.constraint("compat_isolation")] }
         ael.Forbid(ref.component("wayland_engine")) { per = [ref.constraint("compat_isolation")] }
         ael.Forbid(ref.component("pipewire_export")) { per = [ref.constraint("compat_isolation")] }
-        ael.Forbid(ref.component("wayland_protocols")) { per = [ref.constraint("compat_isolation")] }
+        ael.Forbid(ref.component("protocol_crates")) { per = [ref.constraint("protocol_layering")] }
+        ael.Forbid(ref.component("protocol_aggregate")) { per = [ref.constraint("protocol_layering")] }
     ]
 }
 
@@ -1490,7 +1509,7 @@ ael.Component("bundled_plugins") {
     title = "Bundled plugins"
     statement = "plugins/<name>: the default desktop, one plugin crate each, built on the gnoblin SDK plus a few pure crates such as gnoblin-input."
     uses = [
-        ael.Use(ref.component("ui_libraries")) { purpose = "system-dialogs draws the portal, keyring and polkit dialogs with iced into buffers it hands the compositor." }
+        ael.Use(ref.component("ui_libraries")) { purpose = "Ten bundled plugins draw their own UI with iced into buffers they hand the compositor, among them system-dialogs for the portal, keyring and polkit dialogs." }
         ael.Use(ref.component("dialog_models")) { purpose = "system-dialogs draws the portal, keyring and polkit dialog models it receives." }
         ael.Use(ref.component("input_policy")) { purpose = "touchpad-gestures runs the gesture router of the input policy." }
         ael.Use(ref.component("plugin_helpers")) { purpose = "blur and window-rules read match nodes from their config blocks." }
