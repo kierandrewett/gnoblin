@@ -1470,12 +1470,11 @@ ael.Component("testkits") {
 ael.Component("wlcs_harness") {
     runtime = "cdylib"
     title = "Conformance suite library"
-    statement = "gnoblin-wlcs: the library the Wayland conformance suite loads; it runs the real Wayland engine on a headless backend per test."
+    statement = "gnoblin-wlcs: the library the Wayland conformance suite loads; for each test it starts the shipped compositor on the headless backend in a process of its own, sends input as an EI client through a remote desktop grant, and enables its test plugin (plugin/), which places windows and reports when the plugins have answered."
     uses = [
-        ael.Use(ref.component("backend")) { purpose = "Runs the headless backend for each conformance test." }
-        ael.Use(ref.component("std_wm")) { purpose = "Runs the test window manager so conformance clients get focus and placement." }
-        ael.Use(ref.component("types")) { purpose = "Passes shared primitives." }
-        ael.Use(ref.component("wayland_engine")) { purpose = "Runs the real Wayland server for each conformance test." }
+        ael.Use(ref.component("ipc")) { purpose = "Grants itself a remote desktop session over the session's IPC socket, as the portal does once the user agreed." }
+        ael.Use(ref.component("kdl_reader")) { purpose = "Turns off, in the config.kdl it writes, every bundled plugin the suite does not run." }
+        ael.Use(ref.component("sdk_facade")) { purpose = "The test plugin in plugin/ is written against the gnoblin SDK without std." }
     ]
     forbids = [
         ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
