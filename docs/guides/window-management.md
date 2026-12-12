@@ -171,10 +171,11 @@ With `edge-tiling true`, the default, a window you drag by its titlebar or with 
 | The right edge | The right half                 |
 | The top edge   | The whole work area            |
 
-Left and right win over top at a corner. A snapped window is told that its edges on the work area are tiled, so a
-terminal fills the zone; it keeps its resize handles. Drag a snapped window away to get its size back. The work area is the whole
-monitor, or what [Safe areas](/guides/safe-areas) leaves of it. Minimum sizes still apply, and fullscreen and fixed-size
-windows are not snapped.
+Left and right win over top at a corner. The work area is the whole monitor, or what [Safe areas](/guides/safe-areas)
+leaves of it. Minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+
+A snapped window is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a
+gap. It keeps its resize handles. Drag a snapped window away to get its size back.
 
 ## Window keys
 
