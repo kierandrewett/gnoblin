@@ -834,6 +834,9 @@ pub struct TreeFrame {
     /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the plugin wrote, in the order
     /// the writes applied, for the compositor to answer with a configure.
     window_writes: Vec<NodeId>,
+    /// Each plugin transaction's change to a window node's rectangle: the node, and its `x`, `y`, `width` and `height`
+    /// before and after, in the order the transactions applied, for the compositor to read which edge a resize holds.
+    window_rects: Vec<(NodeId, [f64; 4], [f64; 4])>,
     /// Window nodes the plugin host said are placed (`placed` ops), in the order they applied, each once.
     placed: Vec<NodeId>,
     /// Method calls on window nodes (`close`), in op order, for the compositor to run.
@@ -885,6 +888,7 @@ impl TreeFrame {
             authentications: Vec::new(),
             lock_calls: Vec::new(),
             window_writes: Vec::new(),
+            window_rects: Vec::new(),
             placed: Vec::new(),
             window_calls: Vec::new(),
             view_captures: Vec::new(),
@@ -1067,6 +1071,12 @@ impl TreeFrame {
         std::mem::take(&mut self.window_writes)
     }
 
+    /// Take each change the plugin's transactions made to a window node's rectangle since the last take: the node, and its
+    /// `x`, `y`, `width` and `height` before and after, in the order they applied.
+    pub fn take_window_rects(&mut self) -> Vec<(NodeId, [f64; 4], [f64; 4])> {
+        std::mem::take(&mut self.window_rects)
+    }
+
     /// Take the window nodes the plugin host said are placed since the last take, each once.
     pub fn take_placed(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.placed)
@@ -1217,9 +1227,23 @@ impl TreeFrame {
                     &submission.transaction,
                     &schema_readonly(scene, self.classes.as_ref()),
                 );
-                fresh.and_then(|()| {
-                    validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
-                })
+                // The rectangles of the window nodes the transaction writes at once, as they are before it.
+                let rects: Vec<(NodeId, [f64; 4])> = window_rect_writes(scene, &submission.transaction)
+                    .into_iter()
+                    .map(|node| (node, window_rect(scene, node)))
+                    .collect();
+                fresh
+                    .and_then(|()| {
+                        validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
+                    })
+                    .inspect(|_| {
+                        for (node, before) in rects {
+                            let after = window_rect(scene, node);
+                            if after != before {
+                                self.window_rects.push((node, before, after));
+                            }
+                        }
+                    })
             };
             match result {
                 Ok(mut done) => {
@@ -1380,4 +1404,32 @@ impl DrainedReplies {
             reply(self.serial, result);
         }
     }
+}
+
+/// The window nodes `transaction` writes the `x`, `y`, `width` or `height` of at once (not as an animation), each once.
+fn window_rect_writes(scene: &Scene, transaction: &TreeTransaction) -> Vec<NodeId> {
+    let mut nodes: Vec<NodeId> = Vec::new();
+    for op in &transaction.ops {
+        if let TreeOp::Set {
+            node,
+            key,
+            timing: None,
+            ..
+        } = op
+            && matches!(key.as_str(), "x" | "y" | "width" | "height")
+            && scene.class(*node) == Some("window")
+            && !nodes.contains(node)
+        {
+            nodes.push(*node);
+        }
+    }
+    nodes
+}
+
+/// A window node's `x`, `y`, `width` and `height` as the scene holds them, 0 for one it holds none of.
+fn window_rect(scene: &Scene, node: NodeId) -> [f64; 4] {
+    ["x", "y", "width", "height"].map(|key| match scene.value(node, key) {
+        Some(TreeValue::Double(value)) => *value,
+        _ => 0.0,
+    })
 }

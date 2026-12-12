@@ -2807,6 +2807,16 @@ impl State {
             // cells: the node takes it, whatever size the plugin wrote.
             if self.composer.holder_attached() && answered_newest_configure(&toplevel) {
                 self.composer.follow_client_size(window);
+                // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
+                // answered a configure that named a size redraws for one, which is what holding the edge before it answers is for.
+                let sized = toplevel.with_cached_state(|state| {
+                    state
+                        .last_acked
+                        .as_ref()
+                        .and_then(|acked| acked.state.size)
+                        .is_some_and(|size| size.w > 0 && size.h > 0)
+                });
+                self.composer.release_held_edges(window, sized);
             }
         }
         if unmapped {
@@ -3224,6 +3234,15 @@ impl State {
     fn drain_tree(&mut self) {
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
+        // A resize the plugin wrote from a toplevel's left or top side holds its right or bottom edge until the client answers
+        // (`Composer::hold_far_edges`). An X11 window is left out: the X server places it, from the geometry it is told.
+        for (node, before, after) in self.tree.take_window_rects() {
+            if let Some(window) = self.composer.window_of_node(node)
+                && self.toplevel_of(window).is_some()
+            {
+                self.composer.hold_far_edges(window, before, after);
+            }
+        }
         // A window's frame parts the transactions wrote belong to the size they left its node at, whatever size a
         // client's commit gives the node before the frame is drawn.
         self.composer.note_frame_part_writes();

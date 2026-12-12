@@ -510,7 +510,9 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# Horizontal position in logical pixels.
+# Horizontal position in logical pixels. A write that moves the left side and keeps the right edge where it was resizes the
+# window from its left: when its client draws another width than the one written (a terminal draws whole character cells),
+# the compositor sets `x` so the right edge stays, once the client has drawn it. `y` keeps the bottom edge the same way.
 [[object.property]]
 name = "x"
 type = "double"

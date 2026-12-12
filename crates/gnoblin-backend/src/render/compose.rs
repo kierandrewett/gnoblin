@@ -160,6 +160,8 @@ pub use screen_frames::{FrameReport, FrameSummary};
 
 mod linger;
 pub use linger::MAX_LINGER_MS;
+
+mod held_edges;
 pub use screen_switches::ScreenSwitches;
 
 mod bend;
@@ -556,6 +558,8 @@ struct WindowNode {
     snapshot_key: Option<Arc<ContentKey>>,
     /// Set while the compositor holds the window's node out of the picture until the plugin has placed it (`placement.rs`).
     placing: Option<placement::Placing>,
+    /// The far edges a resize from the near side holds until the client answers ([`held_edges`]).
+    held: held_edges::HeldEdges,
 }
 
 impl WindowNode {
@@ -1351,6 +1355,7 @@ impl Composer {
                 track: ContentTrack::new(),
                 snapshot_key: None,
                 placing: None,
+                held: held_edges::HeldEdges::default(),
             },
         );
         self.order.push(window);

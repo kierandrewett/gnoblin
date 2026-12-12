@@ -3,7 +3,8 @@
 //! A Wayland terminal commits the largest size in whole character cells that fits its configure, unless the configure says it is
 //! maximised, fullscreen or tiled on an edge, where it fills the size and pads its cells. An X11 terminal states its base size, its
 //! least size and its cell (`WM_NORMAL_HINTS`) and expects to be sized in cells. The test client draws in cells of 6 by 13
-//! ([`Mapper::answer_in_cells`]); foot and xterm, when they are installed, are run for real.
+//! ([`Mapper::answer_in_cells`], or [`CellClient`] on a thread of its own where a frame must not wait on the test); foot and xterm,
+//! when they are installed, are run for real.
 //!
 //! # Failure modes
 //!
@@ -11,9 +12,12 @@
 //!    the window node held the size the plugin wrote, so the frame, the effects and every plugin that reads the window used a size
 //!    nobody drew. Covered by `a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_what_it_drew` and
 //!    `foot_resized_from_its_top_left_holds_its_far_corner_and_has_the_size_it_drew`.
-//! 2. **The held side jitters within a cell.** A drag that moves the left or top side moved the window with the pointer while the
-//!    terminal kept its size, so the far side drawn moved by up to a cell. Covered by the first test: within a cell the window's
-//!    corner stays where it is.
+//! 2. **The held side moves during the drag.** A drag that moves the left or top side placed the window for the size it asked while
+//!    the terminal still drew the old one, so the far side followed the pointer within a cell, and showed the next cell's size at
+//!    the old place when the terminal crossed into it (gnoblin-s70n). Covered by
+//!    `a_stepped_window_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag` and
+//!    `foot_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag`, which copy every frame the compositor draws
+//!    ([`FrameRecorder`]) and find each held edge where it was in every one.
 //! 3. **A snapped terminal is smaller than its zone.** A snap was configured as a floating window, so the terminal rounded down.
 //!    Covered by `a_terminal_snapped_to_the_left_half_is_told_its_outer_edges_are_tiled_and_fills_the_zone`.
 //! 4. **An X11 terminal is resized off its cells, below its least size.** Its hints never reached the plugins. Covered by
@@ -31,6 +35,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use crate::support::frames::{CellClient, FrameRecorder};
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, Watcher, snapshot};
 
@@ -144,9 +149,8 @@ fn a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_wh
         );
     }
     assert_eq!(drawn, (426, 260), "seven pixels are one more column and no more rows");
-    let corner = rect_of(&session, "cells").expect("the window");
-    // Four more pixels stay within that column and row: the terminal draws the same size, and the window never moves.
-    let watcher = Watcher::attach(&session.ipc());
+    // Four more pixels stay within that column and row: the terminal draws the same size, and the window settles where it was.
+    // Whether any frame drew it elsewhere meanwhile is what `held_edges_stay_put_in_every_frame` copies every frame for.
     for travel in 8..=11 {
         step_to(
             &mut session,
@@ -157,15 +161,6 @@ fn a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_wh
             &mut drawn,
         );
     }
-    let moved: Vec<Rect4> = watcher
-        .shapes("cells")
-        .into_iter()
-        .filter(|shape| (shape.0, shape.1) != (corner.0, corner.1))
-        .collect();
-    assert!(
-        moved.is_empty(),
-        "the window moved while the pointer stayed in one cell: {moved:?}"
-    );
     pointer.button(BUTTON_RIGHT, false);
     keys.release_super();
     session.wait_for("the titlebar is as wide as what the terminal drew", |session| {
@@ -703,5 +698,183 @@ fn xterm_resized_by_a_drag_lands_on_its_cells() {
                 && ((rect.3 - base.1) / cell.1).fract() == 0.0
         })
     });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// What one frame shows of a window's far edges: the right edge on one row and the bottom edge in one column, both measured
+/// from a point inside the window near its bottom-right corner.
+type Edges = (Option<i32>, Option<i32>);
+
+/// The runs of equal values in `frames`, as `value×count`, for a failure message.
+fn runs(frames: &[Edges]) -> String {
+    let mut out: Vec<(Edges, usize)> = Vec::new();
+    for frame in frames {
+        match out.last_mut() {
+            Some((held, count)) if held == frame => *count += 1,
+            _ => out.push((*frame, 1)),
+        }
+    }
+    out.iter()
+        .map(|((right, bottom), count)| format!("{right:?}/{bottom:?}×{count}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// How many frames the session has presented on its screen.
+fn frames_presented(session: &Gnoblin) -> f64 {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "screen")
+        .flat_map(|node| node.props)
+        .find(|prop| prop.key == "frame_presented_total")
+        .map_or(0.0, |prop| prop.value_double)
+}
+
+/// Where a drag takes hold of a window to move its left or top side.
+#[derive(Clone, Copy, Debug)]
+enum Grip {
+    /// The frame's left handle: the right edge is held.
+    LeftHandle,
+    /// The frame's top handle, above the titlebar: the bottom edge is held.
+    TopHandle,
+    /// Super and a right drag from the top-left quarter: both are held.
+    SuperCorner,
+}
+
+impl Grip {
+    /// Whether the drag holds the right edge, and the bottom edge.
+    const fn holds(self) -> (bool, bool) {
+        match self {
+            Grip::LeftHandle => (true, false),
+            Grip::TopHandle => (false, true),
+            Grip::SuperCorner => (true, true),
+        }
+    }
+}
+
+/// The three drags that move the left or the top side, each far enough to cross several cells.
+const GRIPS: [Grip; 3] = [Grip::LeftHandle, Grip::TopHandle, Grip::SuperCorner];
+
+/// Runs each of [`GRIPS`] on the window of `app`, copying every frame drawn meanwhile, and checks that no frame shows a held
+/// edge anywhere but where it was, and that the window grew. Every grip runs before the check fails, so a failure names each.
+fn held_edges_stay_put_in_every_frame(session: &mut Gnoblin, app: &str) {
+    let mut failures: Vec<String> = Vec::new();
+    for grip in GRIPS {
+        let (holds_right, holds_bottom) = grip.holds();
+        let before = wait_drawn(session, app, &format!("{app} is still before {grip:?}"), |_| true);
+        let (right, bottom) = ((before.0 + before.2) as i32, (before.1 + before.3) as i32);
+        let probe = (right - 20, bottom - 20);
+        let (press, travel, button, with_super, on_handle) = match grip {
+            Grip::LeftHandle => (
+                (before.0 - 3.0, before.1 + before.3 / 2.0),
+                (-20, 0),
+                BUTTON_LEFT,
+                false,
+                true,
+            ),
+            Grip::TopHandle => (
+                (before.0 + before.2 / 2.0, before.1 - 31.0),
+                (0, -30),
+                BUTTON_LEFT,
+                false,
+                true,
+            ),
+            Grip::SuperCorner => (
+                (before.0 + 30.0, before.1 + 30.0),
+                (-25, -25),
+                BUTTON_RIGHT,
+                true,
+                false,
+            ),
+        };
+        let presented = frames_presented(session);
+        let recorder = FrameRecorder::start(&session.wayland(), move |shot| {
+            (shot.edge_right(probe), shot.edge_down(probe))
+        });
+        drag(
+            session,
+            button,
+            with_super,
+            on_handle,
+            (press.0 as u32, press.1 as u32),
+            travel,
+        );
+        let after = wait_drawn(session, app, &format!("{app} settles after {grip:?}"), |_| true);
+        let frames = recorder.finish();
+        let presented = frames_presented(session) - presented;
+        eprintln!(
+            "{app}, {grip:?}: {} frames copied of {presented} presented: {}",
+            frames.len(),
+            runs(&frames)
+        );
+        assert!(
+            (holds_right && after.2 > before.2) || (holds_bottom && after.3 > before.3),
+            "{app} grew by {grip:?}: {before:?} to {after:?}"
+        );
+        let moved: Vec<(usize, Edges)> = frames
+            .iter()
+            .enumerate()
+            .filter(|(_, (seen_right, seen_bottom))| {
+                (holds_right && *seen_right != Some(right)) || (holds_bottom && *seen_bottom != Some(bottom))
+            })
+            .map(|(at, edges)| (at, *edges))
+            .collect();
+        if !moved.is_empty() {
+            failures.push(format!(
+                "{app}, {grip:?}: the held edges (right {right}, bottom {bottom}) moved in {} of {} frames: {moved:?}; every \
+                 frame: {}",
+                moved.len(),
+                frames.len(),
+                runs(&frames)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Moves the window of `app` into the middle of the screen with Super and a left drag, so every side has room.
+fn into_the_middle(session: &mut Gnoblin, app: &str) {
+    let window = placed(session, app);
+    drag(
+        session,
+        BUTTON_LEFT,
+        true,
+        false,
+        ((window.x + 60.0) as u32, (window.y + 60.0) as u32),
+        (250, 200),
+    );
+    wait_drawn(session, app, &format!("{app} is moved into the middle"), |rect| {
+        rect.0 >= 150.0 && rect.1 >= 150.0
+    });
+}
+
+#[test]
+fn a_stepped_window_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag() {
+    // gnoblin-s70n: each time a terminal drew the next cell during a drag of its left or top side, the frame showed the new
+    // size at the old place, so the held right or bottom edge moved by a cell for a frame before the window was moved back.
+    // Every frame of the drag is copied, and the held edges are where they were in each.
+    let (_prefix, mut session) = start();
+    let _cells = CellClient::map(&session.wayland(), "framecells", CELL, (420, 260), 0xffff_ffff);
+    into_the_middle(&mut session, "framecells");
+    held_edges_stay_put_in_every_frame(&mut session, "framecells");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn foot_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag() {
+    // gnoblin-s70n, with the real terminal.
+    if !installed("foot") {
+        eprintln!("skipping: foot is not on PATH");
+        return;
+    }
+    let (_prefix, mut session) = start();
+    let _foot = run_client(
+        &session,
+        None,
+        "foot",
+        &["-c", "/dev/null", "-a", "footframes", "-W", "60x16", "sleep", "600"],
+    );
+    into_the_middle(&mut session, "footframes");
+    held_edges_stay_put_in_every_frame(&mut session, "footframes");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

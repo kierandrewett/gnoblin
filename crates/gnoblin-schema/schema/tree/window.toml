@@ -12,6 +12,11 @@ version = "0.2.0"
 # `width` and `height` comes back unchanged. The surface's pixels outside the rectangle are drawn and are hit only
 # where the client's input region says.
 #
+# A write that moves the left (or top) side and keeps the right (or bottom) edge where it was is a resize from that side:
+# when the client draws another size than the one written (a terminal draws whole character cells), the compositor keeps
+# that edge where the write put it. From the write the window is drawn so the edge stays, and when the client answers the
+# size it was asked, the compositor writes the node's `x` (or `y`) to that place.
+#
 # The window node is what makes a window a window: the window is the node's subtree, and anything the plugin inserts
 # under the node (a frame, a title bar, a shadow, a badge) is part of it, while a node placed beside it is not. The
 # compositor makes the node when the window first has content, with one child of its own, the window's toplevel

@@ -137,25 +137,16 @@ impl RuleDrag {
             if outcome.forget_snap {
                 st.unsnap_client(client, true);
             }
-            if let Some(mut bounds) = outcome.bounds {
+            if let Some(bounds) = outcome.bounds {
                 let holds = resizes && (sides.moves_left() || sides.moves_top());
                 let kept = st.rec.get(&client).and_then(|rec| rec.anchor).filter(|_| holds);
-                let (drawn, steps) = kept.map_or((None, false), |anchor| (anchor.drawn, anchor.steps));
                 // The sizes asked for so far, this one first.
                 let mut asked = kept.map_or([(f64::NAN, f64::NAN); ASKED_KEPT], |anchor| anchor.asked);
                 asked.rotate_right(1);
                 asked[0] = (bounds.width, bounds.height);
                 let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
-                // A client that draws its own size (whole character cells) keeps it until the pointer crosses into the next cell: the
-                // held side is placed from what it drew, so the window stays put while the pointer moves within a cell.
-                if steps && let Some((width, height)) = drawn {
-                    if sides.moves_left() {
-                        bounds.x = right - width;
-                    }
-                    if sides.moves_top() {
-                        bounds.y = bottom - height;
-                    }
-                }
+                // The rectangle the drag asks for, its held sides where they were: a Wayland client that draws its own size (whole
+                // character cells) is placed by the compositor so they stay, in the frame that draws it.
                 nodes::write_rect(&st.g, client, &bounds);
                 // The sides the drag does not move stay where it put them, whatever size the client draws.
                 if holds && let Some(rec) = st.rec.get_mut(&client) {
@@ -165,8 +156,6 @@ impl RuleDrag {
                         at: (bounds.x, bounds.y),
                         ended: false,
                         asked,
-                        drawn,
-                        steps,
                     });
                 }
             }
