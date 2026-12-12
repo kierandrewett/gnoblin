@@ -29,7 +29,7 @@ ael.Invariant("bridge_frames_are_bounded") {
 ael.Invariant("a_program_fails_alone") {
     category = "liveness"
     title = "A program plugin fails alone"
-    statement = "Nothing on the host waits for a program: an unanswered export call times out after 2 s, and a hung, crashed or killed program retires its generation without stalling the compositor or another plugin."
+    statement = "The plugin host thread blocks on a program at most 250 ms, for an implemented method's or a value-returning closure's answer, and an export is answered later, within 2 s; three missed deadlines within 30 s kill the program, and a hung, crashed or killed program retires its generation without stalling the compositor or another plugin."
     description = "A crashed program restarts after 1 s, 2 s, then 4 s; a third crash within 30 s marks it failed until its file or block changes. More than 16 MiB waiting to be sent to a program that stopped reading kills it. Bridge calls are served on the plugin host thread, so a stalled host thread stalls every program."
     scope = [ref.component("core_impl")]
 }

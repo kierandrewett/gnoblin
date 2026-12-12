@@ -142,7 +142,8 @@ ael.Invariant("handshake_carries_no_grant") {
 
 ael.Assumption("pam_module_never_decides_login") {
     title = "The PAM module decides nothing"
-    statement = "Every auth-type entry point of pam_gnoblin_keyring returns PAM_IGNORE, so the module never fails or grants a login."
+    statement = "pam_sm_authenticate, pam_sm_setcred and pam_sm_acct_mgmt return PAM_IGNORE, and the session and password entry points return PAM_SUCCESS whatever the hand-off did, so the module never fails or grants a login."
+    description = "No test drives the entry points (issue #741)."
     if_broken = "A sufficient PAM entry for the module could let a login through, or a hand-off failure could lock the user out."
 }
 
@@ -172,8 +173,8 @@ ael.State(ref.component("plugin_host"), "generations") {
         ael.Transition {
             from = "active"
             to = "retired"
-            via = [ref.component("plugin_host").operation("commit"), ref.component("plugin_host").operation("record_fault")]
-            condition = "a newer generation took over, or the plugin stopped or failed"
+            via = [ref.component("plugin_host").operation("commit")]
+            condition = "a newer generation took over; a generation that stops or fails is retired by its host through the lifecycle after the strike supervisor answers"
         }
     ]
     title = "Plugin generations"
@@ -213,8 +214,7 @@ ael.Operation(ref.component("plugin_host"), "abandon") {
 ael.Operation(ref.component("plugin_host"), "record_fault") {
     title = "Record a fault"
     statement = "StrikeSupervisor::record_fault counts an interrupted or panicked generation and decides between restaging and giving up."
-    description = "StrikePolicy::default: 3 strikes within 30 s latch Degraded, and restaging resumes after a 300 s cool-down or a user reload. The supervisor reads only a Clock."
-    reads = [ref.component("plugin_host").state("generations")]
+    description = "StrikePolicy::default: 3 strikes within 30 s latch Degraded, and restaging resumes after a 300 s cool-down or a user reload. The supervisor reads only a Clock and its own strike queue; the caller retires the generation."
     effects = {forbids = ["io", "blocking"]}
     preserves = [ref.invariant("plugins_fail_alone")]
 }
@@ -236,11 +236,11 @@ ael.Flow("plugin_reload") {
 
 ael.Decision("retired_modules_stay_mapped") {
     title = "Retired modules stay mapped"
-    statement = "Each reload loads a unique copy of the module and a retired copy is never unmapped while the process runs."
+    statement = "Each reload loads a unique copy of the module, and no shipped session unmaps a retired copy while the process runs."
     rationale = "A callback, thread or TLS destructor of retired code may still run, and unmapping under it crashes the compositor."
     rejected_alternatives = {dlclose_on_retire = "dlclose while retired code can still run is the crash the retire list exists to avoid."}
     governs = [ref.component("plugin_host").state("generations")]
-    description = "The cost is one idle library copy per reload, kept bounded and visible: past RetirePolicy::max_retained the next load is refused with a text that says to restart."
+    description = "The cost is one idle library copy per reload, kept bounded and visible: past RetirePolicy::max_retained the next load is refused with a text that says to restart. RetirePolicy::allow_unload, off by default, lets a module that proves it is unreachable be unmapped; only the test driver turns it on."
 }
 
 ael.Operation(ref.component("wayland_engine"), "remove_hook") {
@@ -285,13 +285,14 @@ ael.State(ref.component("keyring_store"), "keyring_file") {
 ael.Operation(ref.component("keyring_store"), "open") {
     title = "Open a keyring"
     statement = "Keyring::open opens an existing keyring file with a passphrase and never creates a missing one."
+    description = "An empty passphrase never reaches it: Passphrase::new refuses one with EmptyPassphrase."
     reads = [ref.component("keyring_store").state("keyring_file")]
     effects = ["io"]
     errors = {
-        WrongKey = "The passphrase does not decrypt the file."
-        Corrupt = "The file is truncated, is not a keyring or has a damaged page."
+        WrongKey = "The passphrase does not decrypt the file, or its first page is damaged; the two cannot be told apart."
+        Corrupt = "The key opened the file, but it fails the integrity check, has a damaged later page or is not a keyring."
         Missing = "The file does not exist; open never creates it."
-        EmptyPassphrase = "An empty passphrase is refused."
+        NewerSchema = "A newer schema than this crate reads wrote the file."
     }
     preserves = [ref.invariant("keyring_refuses_damaged_files")]
 }
@@ -331,7 +332,13 @@ ael.Flow("config_fallback") {
 
 ael.Operation(ref.component("keyring_pam"), "authenticate") {
     title = "PAM authenticate"
-    statement = "pam_sm_authenticate hands the login password to the keyring service and returns PAM_IGNORE whatever the hand-off did."
+    statement = "pam_sm_authenticate keeps the login password in PAM data for the session stage and returns PAM_IGNORE."
+    effects = ["unsafe"]
+}
+
+ael.Operation(ref.component("keyring_pam"), "open_session") {
+    title = "PAM open session"
+    statement = "pam_sm_open_session hands the kept password to the keyring service, wipes it and returns PAM_SUCCESS whatever the hand-off did."
     effects = ["io", "unsafe"]
 }
 
@@ -462,7 +469,11 @@ impl.Bind(ref.component("ipc").operation("respond_to_hello")) {
 }
 impl.Bind(ref.component("keyring_store").operation("open")) {
     code = [impl.symbol("Keyring::open", file="crates/gnoblin-keyring-store/src/lib.rs")]
-    verified_by = [impl.symbol("open_refuses_a_missing_file_without_creating_it"), impl.symbol("an_empty_passphrase_is_refused")]
+    verified_by = [
+        impl.symbol("open_refuses_a_missing_file_without_creating_it")
+        impl.symbol("a_wrong_key_is_reported_as_wrong_key")
+        impl.symbol("a_damaged_later_page_is_reported_as_corruption")
+    ]
 }
 impl.Bind(ref.component("config").operation("accept")) {
     code = [impl.symbol("Store::accept", file="crates/gnoblin-config/src/last_good.rs")]
@@ -473,4 +484,7 @@ impl.Bind(ref.component("config").state("last_good")) {
 }
 impl.Bind(ref.component("keyring_pam").operation("authenticate")) {
     code = [impl.symbol("pam_sm_authenticate")]
+}
+impl.Bind(ref.component("keyring_pam").operation("open_session")) {
+    code = [impl.symbol("pam_sm_open_session")]
 }

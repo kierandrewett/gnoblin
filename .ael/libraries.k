@@ -33,7 +33,7 @@ ael.Invariant("service_reads_never_wait") {
     category = "liveness"
     title = "Service reads never wait"
     statement = "Each service client publishes one process-wide reading; a change posts each reading generation one turn, a burst is told once, and a read never waits for the client."
-    description = "The reading and its client outlive every generation, so a reload subscribes the new generation to the same reading. No test covers the coalescing or the non-blocking read; the rule is stated in crates/gnoblin-services-impl/src/backend.rs."
+    description = "The reading and its client outlive every generation, so a reload subscribes the new generation to the same reading. No test covers the coalescing or the non-blocking read (issue #741); the rule is stated in crates/gnoblin-services-impl/src/backend.rs."
     scope = [ref.component("services_impl")]
 }
 
@@ -41,7 +41,7 @@ ael.Invariant("sizes_are_whole_pixels") {
     category = "consistency"
     title = "Sizes are whole pixels"
     statement = "The tree client rounds every width or height write to the nearest whole pixel and a negative one to 0, and std rounds each edge of a layout rectangle."
-    description = "A plugin works in doubles, so no setter rounds for itself; rounding each edge keeps two windows that meet meeting. Positions and non-finite numbers go as written. The validator also refuses a fractional or negative size with bad-value (whole_size in crates/gnoblin-render/src/transaction.rs), but no test drives that refusal."
+    description = "A plugin works in doubles, so no setter rounds for itself; rounding each edge keeps two windows that meet meeting. Positions and non-finite numbers go as written. The validator also refuses a fractional or negative size with bad-value (whole_size in crates/gnoblin-render/src/transaction.rs), but no test drives that refusal (issue #741)."
     scope = [ref.component("tree_client"), ref.component("std_impl")]
 }
 

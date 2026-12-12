@@ -57,7 +57,13 @@ ael.State(ref.component("session_lock"), "lock_state") {
             from = "locked"
             to = "cover_failed"
             via = [ref.component("session_lock").operation("apply")]
-            condition = "the locker crashes, every output goes, or a reload withdraws the protocol"
+            condition = "the locker crashes or every output goes"
+        }
+        ael.Transition {
+            from = "locked"
+            to = "locking"
+            via = [ref.component("session_lock").operation("apply")]
+            condition = "the output set changes, so every output must present a fresh cover again"
         }
         ael.Transition {
             from = "cover_failed"
@@ -79,14 +85,22 @@ ael.Operation(ref.component("session_lock"), "apply") {
     writes = [ref.component("session_lock").state("lock_state")]
     effects = {forbids = ["io", "blocking"]}
     description = "The crate has no Smithay type, seat, protocol object or clock, so every decision replays in a test."
-    preserves = [ref.invariant("lock_is_proven_on_every_output"), ref.invariant("covered_input_reaches_only_the_owner"), ref.invariant("lock_failures_keep_the_cover"), ref.invariant("only_the_owner_unlocks")]
+    preserves = [ref.invariant("lock_is_proven_on_every_output"), ref.invariant("lock_failures_keep_the_cover"), ref.invariant("only_the_owner_unlocks")]
+}
+
+ael.Operation(ref.component("session_lock"), "gate") {
+    title = "Gate input and the selection"
+    statement = "Lock::gate_input and Lock::gate_clipboard decide from the lock state alone whether a subject's input, selection or drag is delivered or consumed."
+    reads = [ref.component("session_lock").state("lock_state")]
+    effects = {forbids = ["io", "blocking"]}
+    preserves = [ref.invariant("covered_input_reaches_only_the_owner")]
 }
 
 ael.Invariant("lock_is_proven_on_every_output") {
     category = "security"
     title = "Locked means proven everywhere"
     statement = "Nothing is locked until a frame newer than the current barrier reached every output, so a frame queued before the cover proves nothing."
-    description = "Hotplug while locked withholds input until the new layout is proven, and a lock with no output fails closed."
+    description = "An output change while locked returns the lock to locking, which withholds remote input and capture until the new layout is proven; the owner's mapped surface still takes local input. A lock with no output fails closed."
     scope = [ref.component("session_lock")]
 }
 
@@ -101,7 +115,8 @@ ael.Invariant("covered_input_reaches_only_the_owner") {
 ael.Invariant("lock_failures_keep_the_cover") {
     category = "security"
     title = "Lock failures keep the cover"
-    statement = "A locker crash or abandon, a frame that cannot be produced, an empty output layout or a reload that withdraws the protocol all end in cover-failed, never in unlocked."
+    statement = "A locker crash or abandon, a frame that cannot be produced or an empty output layout ends in cover-failed, never in unlocked."
+    description = "A reload that withdraws the protocol changes no state: the current state and its cover stay until the owner unlocks or dies."
     scope = [ref.component("session_lock")]
 }
 
@@ -119,15 +134,14 @@ ael.Invariant("only_the_owner_unlocks") {
 ael.Operation(ref.component("capture_policy"), "request") {
     title = "Request a capture claim"
     statement = "Table::request hands a protocol handler or the PipeWire producer a claim; no path copies pixels without one."
-    post = ["Opening a session is not consent: a Requested stream is refused every frame while the lock is up."]
-    preserves = [ref.invariant("capture_embargo_is_asked_every_frame")]
 }
 
 ael.Operation(ref.component("capture_policy"), "capture") {
     title = "Resolve a capture"
     statement = "Table::capture applies every rule to a claim, the lock's answer included, before any pixel is read."
+    post = ["Opening a session is not consent: a stream with no grant is refused at every frame while the lock is up."]
     effects = {forbids = ["io", "blocking"]}
-    errors = {Embargo = "The session is covered; the session is stopped, not paused, so releasing the lock never resumes it."}
+    errors = {Locked = "The lock's answer forbids this frame; the session is stopped (Stop::Embargoed), not paused, so releasing the lock never resumes it."}
     preserves = [ref.invariant("capture_embargo_is_asked_every_frame")]
 }
 
@@ -198,6 +212,12 @@ impl.Bind(ref.component("session_lock").state("lock_state")) {
 }
 impl.Bind(ref.component("session_lock").operation("apply")) {
     code = [impl.symbol("Lock::apply", file="crates/gnoblin-lock/src/lock.rs")]
+}
+impl.Bind(ref.component("session_lock").operation("gate")) {
+    code = [
+        impl.symbol("Lock::gate_input", file="crates/gnoblin-lock/src/lock.rs")
+        impl.symbol("Lock::gate_clipboard", file="crates/gnoblin-lock/src/lock.rs")
+    ]
 }
 impl.Bind(ref.invariant("lock_is_proven_on_every_output")) {
     verified_by = [

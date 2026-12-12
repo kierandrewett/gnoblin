@@ -16,7 +16,7 @@ ael.Invariant("key_edges_stay_paired") {
 ael.Invariant("one_grab_that_ends_with_its_owner") {
     category = "security"
     title = "A grab ends with its owner"
-    statement = "A plugin holds at most one seat grab; it ends when the plugin detaches or its node is destroyed, and while the session is locked a grab is refused unless its node belongs to the plugin's lock screen."
+    statement = "A plugin holds at most one seat grab; it ends when the plugin detaches or its node is destroyed, and when the session locks a running grab ends and a new one is refused, unless its node belongs to the plugin's lock screen."
     description = "The password must reach the screen that checks it, and nothing else of the plugin may listen to the lock screen."
     scope = [ref.component("wayland_engine")]
 }

@@ -9,15 +9,15 @@ ael.Invariant("renderers_draw_the_shared_goldens") {
     category = "consistency"
     title = "Renderers draw the same goldens"
     statement = "The shared golden scenes of gnoblin-render-frame draw to the same images on the GLES, Vulkan and software renderers."
-    description = "A renderer that does not draw a feature declares it in its Draws (the software renderer draws no blur, mesh or 3D-placed effect); the goldens hold what all three draw."
+    description = "A renderer that does not draw a feature declares it in its Draws (the software renderer draws no mesh, no 3D-placed effect and no shader or program pass); the goldens hold what all three draw."
     scope = [ref.component("renderer_gles"), ref.component("renderer_vulkan"), ref.component("renderer_software"), ref.component("render_frame")]
 }
 
 ael.Invariant("undrawn_effects_are_reported") {
     category = "consistency"
     title = "Undrawn effects are reported"
-    statement = "An effect, mesh or View the output's renderer does not list in its Draws is left out of the frame and named in the node's skipped list, never dropped silently."
-    description = "Draws holds the effect kinds, the effects drawn on a 3D-placed layer, and whether meshes and GPU Views are drawn; device_draws narrows it for the device in use."
+    statement = "An effect the output's renderer does not list in its Draws is left out of the frame and named in the node's skipped list, and a mesh it does not draw is drawn flat and named there too; nothing is dropped silently."
+    description = "Draws holds the effect kinds, the effects drawn on a 3D-placed layer, and whether meshes and GPU Views are drawn; device_draws narrows it for the device in use. A renderer that draws no GPU View draws a View on the CPU, the reference path."
     scope = [ref.component("backend"), ref.component("renderer_gles"), ref.component("renderer_vulkan"), ref.component("renderer_software")]
 }
 

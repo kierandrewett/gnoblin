@@ -45,8 +45,8 @@ ael.Decision("devkit_own_workspace") {
 
 ael.Decision("std_through_provider_register") {
     title = "Std reaches the core by provider_register"
-    statement = "Std registers its providers through the core's C ABI at run time, and no crate of the core names a std crate in Cargo."
+    statement = "Std registers its providers through the core's C ABI at run time, and no crate of the core links a std crate; the core's build reads only gnoblin-std-abi's declarations, through gnoblin-sdkgen, as data."
     rationale = "The core is then the same bytes whether libgnoblin-std is installed or not, and a session with no provider runs the core's NullWm and no-ui answers."
-    description = "xtask/src/deps.rs, CORE_ROOTS and std_below_core; the justfile recipe core-only."
+    description = "xtask/src/deps.rs, CORE_ROOTS and std_below_core; the justfile recipe core-only, which also checks that gnoblin-std-abi, reached through gnoblin-sdkgen, is the one std crate in the core's build graph."
     governs = [ref.constraint("std_below_core"), ref.constraint("no_built_in_fallback")]
 }

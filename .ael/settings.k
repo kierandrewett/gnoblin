@@ -64,7 +64,7 @@ ael.Invariant("keyring_off_takes_nothing") {
     category = "consistency"
     title = "A disabled keyring takes nothing"
     statement = "With keyring.enabled false, the services role requests no org.freedesktop.secrets name, creates no store file or directory and serves nothing."
-    description = "The tests prove the decision (off from the accepted document, even on a first boot with no last accepted file). That no name is requested and no file is created when off is stated in gnoblin-services-role/src/keyring.rs but has no test of its own."
+    description = "The tests prove the decision (off from the accepted document, even on a first boot with no last accepted file). That no name is requested and no file is created when off is stated in gnoblin-services-role/src/keyring.rs but has no test of its own (issue #741)."
     scope = [ref.component("services_role")]
     when = [ael.ConfigGate { config = ref.component("services_role").config("keyring_enabled"), any_of = ["false"] }]
 }

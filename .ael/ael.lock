@@ -404,25 +404,10 @@
     },
     "invariant.capture_writes_stay_in_the_buffer": {
       "verifier_symbols": {
-        "crates::gnoblin-capture::src::format::tests::a_stride_that_cannot_hold_a_row_is_refused": {
-          "file": "crates/gnoblin-capture/src/format.rs",
-          "signature_hash": "93b3fc127d5669a5e7d90df35de137ec38f3e351add8a6f0d67e6c09d6129222",
-          "body_hash": "0ca2ac5b8014a78ec0dca5a9c1e0230b0f15ead9363017693975212a3a4e68d7"
-        },
-        "crates::gnoblin-render-frame::src::shm::tests::an_xrgb_pixel_is_read_back_opaque": {
+        "crates::gnoblin-render-frame::src::shm::tests::a_pixel_is_encoded_as_argb_in_the_high_byte": {
           "file": "crates/gnoblin-render-frame/src/shm.rs",
-          "signature_hash": "e82d279ede43f4dcf7ab430c867b0ec894418e7f22c3d1fcd025287e19afbde4",
-          "body_hash": "28a8116c9d2c6d512b2586a18213f41fc58be9e818616f11e4c8be9745aa82cf"
-        },
-        "crates::gnoblin-render-frame::src::shm::tests::the_last_byte_is_the_end_of_the_last_row_and_not_of_its_stride": {
-          "file": "crates/gnoblin-render-frame/src/shm.rs",
-          "signature_hash": "afd3f26dbb3ba1ad8c914ed520e412399f90ae83b250900637893a7fa14a5a80",
-          "body_hash": "19c8d36bb48f82baf728ee825c760d51ddb640ab12567528fcf339a2465dd5cb"
-        },
-        "crates::gnoblin-wayland::tests::render::a_stride_padded_buffer_is_read_from_the_right_offsets": {
-          "file": "crates/gnoblin-wayland/tests/render.rs",
-          "signature_hash": "8f9d3e9177895ddfbbcd41c8c76c1bc74795b7fc2d7a39b54dd66fd6dc5d9946",
-          "body_hash": "b1a970af895b8a2235b473c27fe45b76aa9b7fae6ad104cc5c348a31b5aab302"
+          "signature_hash": "81c8ff50229c3a7635f8615e1a1d1661ce42ccf5a1464058eb12fdaa8060cded",
+          "body_hash": "0ce62d9977746959af57dfcf268f8152380ab37018fe180336f918e520c5be87"
         }
       }
     },
@@ -1688,6 +1673,14 @@
         }
       }
     },
+    "operation.keyring_pam::open_session": {
+      "signatures": {
+        "crates::pam-gnoblin-keyring::src::ffi::pam_sm_open_session": {
+          "file": "crates/pam-gnoblin-keyring/src/ffi.rs",
+          "signature_hash": "b91ddca673273108949c76837f62edd5539c21bceb2297b694826ddfd0a48433"
+        }
+      }
+    },
     "operation.keyring_store::open": {
       "signatures": {
         "crates::gnoblin-keyring-store::src::lib::Keyring::open": {
@@ -1696,10 +1689,15 @@
         }
       },
       "verifier_symbols": {
-        "crates::gnoblin-keyring-store::src::tests::an_empty_passphrase_is_refused": {
+        "crates::gnoblin-keyring-store::src::tests::a_damaged_later_page_is_reported_as_corruption": {
           "file": "crates/gnoblin-keyring-store/src/tests.rs",
-          "signature_hash": "d9d5e31d7e957818f0683bc8092282268d2e561389430fe99e54e08fcd51e8c9",
-          "body_hash": "a91aec6795fe7976d817ff4c2314f09be567b7696a872440f23d504152a610ee"
+          "signature_hash": "1bae2976836b6ddac9e7315abe8dd4886fcabab47782c4f1c4f4625c5ad51f1c",
+          "body_hash": "3301c0abe1035baf876fc997332d0723f2660533dcb3c4481371b9a5bed78b6f"
+        },
+        "crates::gnoblin-keyring-store::src::tests::a_wrong_key_is_reported_as_wrong_key": {
+          "file": "crates/gnoblin-keyring-store/src/tests.rs",
+          "signature_hash": "94a23d83aae733bf0d6699a2836f4dd1fdef3c3d55aba024ad357d973310823d",
+          "body_hash": "a33d9df910779c4d139a5cbb51b17ff26fba07d14af685efeb0786ed47bf54ea"
         },
         "crates::gnoblin-keyring-store::src::tests::open_refuses_a_missing_file_without_creating_it": {
           "file": "crates/gnoblin-keyring-store/src/tests.rs",
@@ -1787,6 +1785,18 @@
         "crates::gnoblin-lock::src::lock::Lock::apply": {
           "file": "crates/gnoblin-lock/src/lock.rs",
           "signature_hash": "9754f51420206b2f434bb7d7ae7f57f50332dfd715d10258207bc332ecf91d77"
+        }
+      }
+    },
+    "operation.session_lock::gate": {
+      "signatures": {
+        "crates::gnoblin-lock::src::lock::Lock::gate_clipboard": {
+          "file": "crates/gnoblin-lock/src/lock.rs",
+          "signature_hash": "9f3bcb87032710e4930e3acaed8c09733f25798ed63a97ba15b6cbcb18a2c3b8"
+        },
+        "crates::gnoblin-lock::src::lock::Lock::gate_input": {
+          "file": "crates/gnoblin-lock/src/lock.rs",
+          "signature_hash": "fdca1b327a4395766aedb5a46170e7c894af2ca5be67a3d8f51ed7ece50ad213"
         }
       }
     },

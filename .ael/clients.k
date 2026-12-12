@@ -33,7 +33,7 @@ ael.Invariant("capture_writes_stay_in_the_buffer") {
     category = "security"
     title = "Capture writes stay in the buffer"
     statement = "A capture into a client's wl_shm buffer uses the buffer's own stride, checks the mapping's length before a slice exists, and gives an xrgb8888 buffer opaque alpha."
-    description = "This module is the one place gnoblin-render-frame reads a client's pool through unsafe. The module docs cite tests for out-of-buffer clipping and unsupported-format refusal that do not exist; neither behaviour has a test of its own."
+    description = "This module is the one place gnoblin-render-frame touches a client's pool through unsafe. Only the xrgb8888 alpha has a test of its own; the write path's stride, its mapping-length check, out-of-buffer clipping and unsupported-format refusal have none, and the tests the module docs cite for them do not exist (issue #738)."
     scope = [ref.component("render_frame")]
 }
 
@@ -71,12 +71,7 @@ impl.Bind(ref.invariant("clients_hold_only_their_share")) {
     ]
 }
 impl.Bind(ref.invariant("capture_writes_stay_in_the_buffer")) {
-    verified_by = [
-        impl.symbol("the_last_byte_is_the_end_of_the_last_row_and_not_of_its_stride")
-        impl.symbol("a_stride_padded_buffer_is_read_from_the_right_offsets")
-        impl.symbol("an_xrgb_pixel_is_read_back_opaque")
-        impl.symbol("a_stride_that_cannot_hold_a_row_is_refused")
-    ]
+    verified_by = [impl.symbol("a_pixel_is_encoded_as_argb_in_the_high_byte")]
 }
 impl.Bind(ref.component("wayland_engine").operation("screen_request")) {
     code = [impl.symbol("screen", file="crates/gnoblin-wayland/src/request_guard.rs")]
