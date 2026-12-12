@@ -52,6 +52,8 @@ Each `workspace` node is one workspace:
   while the plugin was off) is used as it is.
 - A connector that is not connected when the plugin starts is logged, and the workspace is shown where it would be with
   no `output`.
+- A tiling layout tells each window it places that it is tiled, so a terminal fills its tile instead of rounding its
+  size down to whole character cells.
 
 The core `workspaces` section of earlier versions is a removed section: it is logged as a warning that names the
 `workspace-switcher` block, and does nothing. Move its `workspace` nodes into the block as they are.
@@ -234,6 +236,8 @@ windows to one. To place windows when they open, see the `workspace` setting in 
   [safe-areas](/guides/safe-areas) plugin on. That plugin also moves floating windows back inside.
 - A reload keeps the desktop where you left it: which window is on which workspace, which workspace each monitor shows,
   where you left a floating window, its snap, and the rectangles that a maximised or fullscreen window returns to.
+- A floating window that an app hides and shows again goes back where you left it, at the size the app gives it. A dialog
+  is centred in its parent again instead, and a window whose place is on no monitor any more is placed like a new one.
 - A reload matches workspaces by id. A window stays on the workspace with its id and is not placed again. When the new
   generation does not declare a workspace, its windows go to the first one.
 - With several monitors, each display chooses its own workspace: set the content of each display's viewport to the

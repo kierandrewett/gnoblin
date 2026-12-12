@@ -83,6 +83,22 @@ pub(crate) fn tile_rect(zone: u32, area: &Rect) -> Option<Rect> {
     }
 }
 
+/// The edges of the zone `rect` that lie on the edges of `area`, as a window snapped there is told they are tiled (its node's
+/// `tiled_edges`): a terminal then fills the zone instead of rounding its size down to whole character cells. An edge the zone shares
+/// with the next zone is not told: nothing is known to be beside it.
+pub(crate) fn snap_edges(rect: &Rect, area: &Rect) -> Vec<String> {
+    [
+        ("left", rect.x == area.x),
+        ("right", rect.x + rect.width == area.x + area.width),
+        ("top", rect.y == area.y),
+        ("bottom", rect.y + rect.height == area.y + area.height),
+    ]
+    .into_iter()
+    .filter(|(_, on)| *on)
+    .map(|(edge, _)| edge.to_owned())
+    .collect()
+}
+
 /// The refusal of a value of a client's state that is not a number it can hold.
 fn refusal() -> Fail {
     Fail::type_error(
@@ -454,6 +470,7 @@ impl State {
             nodes::write_flag(&g, client, "maximised", false);
         }
         nodes::write_rect(&g, client, &shrink(&rect, &inset));
+        nodes::write_texts(&g, client, "tiled_edges", &snap_edges(&rect, area));
         true
     }
 
@@ -474,6 +491,7 @@ impl State {
         let Some(snap) = self.rec.get_mut(&client).and_then(|rec| rec.state.take_snap()) else {
             return false;
         };
+        nodes::write_texts(&self.g.clone(), client, "tiled_edges", &[]);
         if !forget {
             nodes::write_rect(&self.g.clone(), client, &snap.floating);
         }

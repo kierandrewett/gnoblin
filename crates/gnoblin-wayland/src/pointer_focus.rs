@@ -48,12 +48,6 @@ impl PointerFocus {
     pub(crate) const fn surface_only(surface: WlSurface) -> Self {
         Self { surface, x11: None }
     }
-
-    /// The surface the pointer is over.
-    #[must_use]
-    pub(crate) const fn surface(&self) -> &WlSurface {
-        &self.surface
-    }
 }
 
 impl From<WlSurface> for PointerFocus {

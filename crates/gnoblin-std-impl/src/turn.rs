@@ -373,6 +373,15 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
             .filter(|client| st.has_floating_bounds(*client))
             .collect()
     };
+    // A toplevel that maps again goes back where it floated when it unmapped.
+    let returning: HashMap<NodeId, (f64, f64)> = {
+        let st = std.st.borrow();
+        plan.news
+            .arrived
+            .iter()
+            .filter_map(|client| Some((*client, st.rec.get(client)?.returns_to?)))
+            .collect()
+    };
     for client in &plan.news.arrived {
         layout.client_added(
             g,
@@ -381,6 +390,7 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
             &crate::layout::Known {
                 insets: &insets,
                 floated: &floated,
+                returning: &returning,
             },
         );
     }

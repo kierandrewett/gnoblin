@@ -30,7 +30,7 @@ use wayland_protocols::ext::background_effect::v1::client::{
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols::xdg::toplevel_icon::v1::client::{xdg_toplevel_icon_manager_v1, xdg_toplevel_icon_v1};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
@@ -302,12 +302,16 @@ pub fn unlock_as_a_lock_screen(ipc: &Path, password: &str) {
     }
 }
 
+/// Every rectangle a [`Watcher`] saw published, with the app id of its window, in order.
+type Shapes = Arc<Mutex<Vec<(String, (f64, f64, f64, f64))>>>;
+
 /// An observer that stays attached and follows the compositor's changes, so what it reports is what the compositor
 /// has published up to now and not what a snapshot taken in one of its frames happened to hold. A window's `x`
 /// and `y` that the compositor itself places (no plugin host holds the tree) reach an observer only as changes.
 pub struct Watcher {
     windows: Arc<Mutex<BTreeMap<u64, Window>>>,
     history: Arc<Mutex<Vec<(String, f64, f64)>>>,
+    shapes: Shapes,
     stream: UnixStream,
 }
 
@@ -323,10 +327,12 @@ impl Watcher {
                 .collect(),
         ));
         let history: Arc<Mutex<Vec<(String, f64, f64)>>> = Arc::default();
-        let (mut reader, held, kept) = (
+        let shapes: Shapes = Arc::default();
+        let (mut reader, held, kept, drawn) = (
             stream.try_clone().expect("a second handle"),
             Arc::clone(&windows),
             Arc::clone(&history),
+            Arc::clone(&shapes),
         );
         std::thread::Builder::new()
             .name("scene-watcher".to_owned())
@@ -340,6 +346,7 @@ impl Watcher {
                     };
                     let mut windows = held.lock().expect("the window table");
                     let mut touched: Vec<u64> = Vec::new();
+                    let mut reshaped: Vec<u64> = Vec::new();
                     for change in batch.changes {
                         match change.kind.as_str() {
                             "created" if change.class == "window" => {
@@ -367,8 +374,14 @@ impl Watcher {
                                             window.y = change.value_double;
                                             touched.push(change.node);
                                         }
-                                        "width" => window.width = change.value_double,
-                                        "height" => window.height = change.value_double,
+                                        "width" => {
+                                            window.width = change.value_double;
+                                            reshaped.push(change.node);
+                                        }
+                                        "height" => {
+                                            window.height = change.value_double;
+                                            reshaped.push(change.node);
+                                        }
                                         _ => {}
                                     }
                                 }
@@ -384,6 +397,17 @@ impl Watcher {
                     }
                     // One entry for each window whose place the batch changed, after the whole batch: a window
                     // moved in `x` and `y` at once is one move.
+                    // One shape for each window whose rectangle the batch changed, after the whole batch.
+                    reshaped.extend(touched.iter().copied());
+                    reshaped.sort_unstable();
+                    reshaped.dedup();
+                    let mut drawn = drawn.lock().expect("the shape history");
+                    for id in reshaped {
+                        if let Some(window) = windows.get(&id) {
+                            drawn.push((window.app_id.clone(), (window.x, window.y, window.width, window.height)));
+                        }
+                    }
+                    drop(drawn);
                     let mut kept = kept.lock().expect("the placement history");
                     for id in touched {
                         let Some(window) = windows.get(&id) else {
@@ -400,6 +424,7 @@ impl Watcher {
         Self {
             windows,
             history,
+            shapes,
             stream,
         }
     }
@@ -411,6 +436,18 @@ impl Watcher {
             .expect("the window table")
             .values()
             .cloned()
+            .collect()
+    }
+
+    /// Every rectangle (`x`, `y`, `width`, `height`) the compositor has published for the window with `app_id`, one for each change
+    /// batch that moved or resized it, in order.
+    pub fn shapes(&self, app_id: &str) -> Vec<(f64, f64, f64, f64)> {
+        self.shapes
+            .lock()
+            .expect("the shape history")
+            .iter()
+            .filter(|(held, _)| held == app_id)
+            .map(|(_, rect)| *rect)
             .collect()
     }
 
@@ -529,6 +566,8 @@ pub struct DragLog {
 pub struct PointerLog {
     presses: Arc<AtomicU32>,
     over: Arc<AtomicBool>,
+    /// The protocol id of the surface the pointer is over, 0 for none.
+    surface: Arc<AtomicU32>,
     events: Arc<Mutex<Vec<PointerEvent>>>,
 }
 
@@ -556,6 +595,11 @@ impl PointerLog {
     /// Whether the compositor has the pointer over one of the client's windows.
     pub fn over(&self) -> bool {
         self.over.load(Ordering::SeqCst)
+    }
+
+    /// The protocol id of the client's surface the pointer is over (`wl_pointer.enter`), 0 when it is over none.
+    pub fn surface(&self) -> u32 {
+        self.surface.load(Ordering::SeqCst)
     }
 }
 
@@ -621,6 +665,8 @@ pub struct App {
     drag: DragLog,
     /// The size of the last configure a layer surface of the client received.
     layer_size: Option<(u32, u32)>,
+    /// Every place (`x`, `y`, `width`, `height`) each popup was configured at, in order, by the popup's protocol id.
+    popup_configures: BTreeMap<u32, Vec<(i32, i32, i32, i32)>>,
 }
 
 /// A Wayland client that maps toplevels with a buffer, as an application does.
@@ -671,6 +717,10 @@ pub struct Mapper {
         wl_surface::WlSurface,
         zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     )>,
+    /// The popups the client mapped ([`Mapper::map_popup`]), kept so they stay mapped.
+    popups: Vec<(wl_surface::WlSurface, xdg_surface::XdgSurface, xdg_popup::XdgPopup)>,
+    /// How many configures of each window [`Mapper::answer_in_cells`] has answered, by the window's number.
+    answered: BTreeMap<usize, usize>,
 }
 
 impl Mapper {
@@ -708,6 +758,8 @@ impl Mapper {
             data: None,
             sources: Vec::new(),
             bars: Vec::new(),
+            popups: Vec::new(),
+            answered: BTreeMap::new(),
         }
     }
 
@@ -958,9 +1010,23 @@ impl Mapper {
 
     /// Creates a toplevel and maps it with a buffer of `width` by `height`.
     pub fn map_window_sized(&mut self, app_id: &str, title: &str, width: i32, height: i32) {
+        self.map_toplevel(app_id, title, width, height, None);
+    }
+
+    /// Creates a toplevel that is a dialog of window number `parent` (`xdg_toplevel.set_parent` before its first commit) and maps it
+    /// with a buffer of `width` by `height`.
+    pub fn map_dialog(&mut self, app_id: &str, title: &str, width: i32, height: i32, parent: usize) {
+        self.map_toplevel(app_id, title, width, height, Some(parent));
+    }
+
+    /// [`Mapper::map_window_sized`], with the toplevel a dialog of window number `parent` when there is one.
+    fn map_toplevel(&mut self, app_id: &str, title: &str, width: i32, height: i32, parent: Option<usize>) {
         let surface = self.compositor.create_surface(&self.qh, ());
         let xdg = self.wm_base.get_xdg_surface(&surface, &self.qh, ());
         let toplevel = xdg.get_toplevel(&self.qh, ());
+        if let Some(parent) = parent {
+            toplevel.set_parent(Some(&self.windows[parent].2));
+        }
         toplevel.set_app_id(app_id.to_owned());
         toplevel.set_title(title.to_owned());
         let decoration = self.asks.map(|mode| {
@@ -1027,6 +1093,106 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Unmaps window number `window` as a client hides a window it keeps: it commits no buffer. The toplevel stays, to be
+    /// mapped again with [`Mapper::remap_window`].
+    pub fn unmap_window(&mut self, window: usize) {
+        let surface = &self.windows[window].0;
+        surface.attach(None, 0, 0);
+        surface.commit();
+        self.roundtrip();
+    }
+
+    /// Maps window number `window` again after [`Mapper::unmap_window`], as xdg-shell has a client do: the unmap reset the
+    /// toplevel's state, so it sets its app id and title again and commits with no buffer, which the compositor answers with
+    /// a new initial configure, then, once that is acknowledged, a buffer of `width` by `height` with the window geometry
+    /// the client's windows set.
+    pub fn remap_window(&mut self, window: usize, app_id: &str, title: &str, width: i32, height: i32) {
+        self.remap_toplevel(window, app_id, title, width, height, None);
+    }
+
+    /// [`Mapper::remap_window`] for a dialog of window number `parent`, which names its parent again before it maps.
+    pub fn remap_dialog(&mut self, window: usize, app_id: &str, title: &str, width: i32, height: i32, parent: usize) {
+        self.remap_toplevel(window, app_id, title, width, height, Some(parent));
+    }
+
+    /// The body of [`Mapper::remap_window`] and [`Mapper::remap_dialog`].
+    fn remap_toplevel(
+        &mut self,
+        window: usize,
+        app_id: &str,
+        title: &str,
+        width: i32,
+        height: i32,
+        parent: Option<usize>,
+    ) {
+        let (surface, _, toplevel) = &self.windows[window];
+        toplevel.set_app_id(app_id.to_owned());
+        toplevel.set_title(title.to_owned());
+        if let Some(parent) = parent {
+            toplevel.set_parent(Some(&self.windows[parent].2));
+        }
+        surface.commit();
+        self.roundtrip();
+        let buffer = self.buffer(width, height);
+        let (surface, xdg, _) = &self.windows[window];
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage(0, 0, width, height);
+        if let Some((x, y, geometry_width, geometry_height)) = self.geometry {
+            xdg.set_window_geometry(x, y, geometry_width, geometry_height);
+        }
+        surface.commit();
+        self.roundtrip();
+    }
+
+    /// Maps a popup of window number `window` with a buffer of `size`, as a menu is opened: its top left corner is
+    /// `offset` from the top left corner of the window geometry, `adjustment` says how the compositor may move it to keep it
+    /// on the output, and a `reactive` popup asks to be placed again when its window moves (`xdg_positioner.set_reactive`).
+    /// Returns the popup's number.
+    pub fn map_popup(
+        &mut self,
+        window: usize,
+        size: (i32, i32),
+        offset: (i32, i32),
+        adjustment: xdg_positioner::ConstraintAdjustment,
+        reactive: bool,
+    ) -> usize {
+        let positioner = self.wm_base.create_positioner(&self.qh, ());
+        positioner.set_size(size.0, size.1);
+        positioner.set_anchor_rect(0, 0, 1, 1);
+        positioner.set_anchor(xdg_positioner::Anchor::TopLeft);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        positioner.set_offset(offset.0, offset.1);
+        positioner.set_constraint_adjustment(adjustment);
+        if reactive {
+            positioner.set_reactive();
+        }
+        let surface = self.compositor.create_surface(&self.qh, ());
+        let xdg = self.wm_base.get_xdg_surface(&surface, &self.qh, ());
+        let popup = xdg.get_popup(Some(&self.windows[window].1), &positioner, &self.qh, ());
+        positioner.destroy();
+        surface.commit();
+        self.roundtrip();
+        let buffer = self.buffer(size.0, size.1);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage(0, 0, size.0, size.1);
+        surface.commit();
+        self.roundtrip();
+        self.popups.push((surface, xdg, popup));
+        self.popups.len() - 1
+    }
+
+    /// Every place popup number `popup` was configured at (`xdg_popup.configure`: `x`, `y`, `width`, `height` from its
+    /// parent's window geometry), oldest first.
+    pub fn popup_configures(&self, popup: usize) -> &[(i32, i32, i32, i32)] {
+        let id = self.popups[popup].2.id().protocol_id();
+        self.app.popup_configures.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// The protocol id of popup number `popup`'s surface, as [`PointerLog::surface`] names it.
+    pub fn popup_surface(&self, popup: usize) -> u32 {
+        self.popups[popup].0.id().protocol_id()
+    }
+
     /// Answers the last configure of window number `window` the way a client that draws outside its window geometry
     /// does: its window geometry becomes the size it was configured to, at the origin it set, redrawn as
     /// [`Self::commit_geometry`] does. Returns the window geometry it committed, or `None` while the window has had no
@@ -1052,6 +1218,34 @@ impl Mapper {
         surface.damage(0, 0, buffer_width, buffer_height);
         surface.commit();
         self.roundtrip();
+    }
+
+    /// Answers the configures window number `window` was sent since the last call the way a terminal does, and returns the window
+    /// geometry it committed, or `None` when there was nothing new to answer. A terminal draws whole character cells of `cell`: it
+    /// commits the largest size in whole cells that fits the configure, except when the configure says the window is maximised,
+    /// fullscreen or tiled on any edge, where it fills the size exactly and pads the cells. A configure that names no size is answered
+    /// with the size the window has.
+    pub fn answer_in_cells(&mut self, window: usize, cell: (i32, i32)) -> Option<(i32, i32)> {
+        self.roundtrip();
+        let sent = self.configure_log(window).len();
+        if self.answered.get(&window).copied().unwrap_or(0) >= sent {
+            return None;
+        }
+        self.answered.insert(window, sent);
+        let (width, height, states) = self.configure_log(window).last().cloned()?;
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        // MAXIMIZED is 1, FULLSCREEN 2 and the four TILED edges 5 to 8 (`xdg_toplevel.state`).
+        let fills = states.iter().any(|state| matches!(state, 1 | 2 | 5..=8));
+        let drawn = if fills {
+            (width, height)
+        } else {
+            ((width / cell.0).max(1) * cell.0, (height / cell.1).max(1) * cell.1)
+        };
+        let (x, y) = self.geometry.map_or((0, 0), |(x, y, _, _)| (x, y));
+        self.commit_geometry(window, (x, y, drawn.0, drawn.1));
+        Some(drawn)
     }
 
     /// Asks the compositor to make window number `window` (in the order they were mapped) fullscreen.
@@ -1314,6 +1508,7 @@ ignore_events!(
     ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    xdg_positioner::XdgPositioner,
 );
 
 impl Dispatch<wl_callback::WlCallback, ()> for App {
@@ -1446,6 +1641,24 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for App {
     }
 }
 
+impl Dispatch<xdg_popup::XdgPopup, ()> for App {
+    fn event(
+        app: &mut Self,
+        popup: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_popup::Event::Configure { x, y, width, height } = event {
+            app.popup_configures
+                .entry(popup.id().protocol_id())
+                .or_default()
+                .push((x, y, width, height));
+        }
+    }
+}
+
 impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ()> for App {
     fn event(
         app: &mut Self,
@@ -1525,12 +1738,14 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         let seen = match event {
-            wl_pointer::Event::Enter { .. } => {
+            wl_pointer::Event::Enter { surface, .. } => {
                 app.log.over.store(true, Ordering::SeqCst);
+                app.log.surface.store(surface.id().protocol_id(), Ordering::SeqCst);
                 PointerEvent::Enter
             }
             wl_pointer::Event::Leave { .. } => {
                 app.log.over.store(false, Ordering::SeqCst);
+                app.log.surface.store(0, Ordering::SeqCst);
                 PointerEvent::Leave
             }
             wl_pointer::Event::Motion { .. } => PointerEvent::Motion,

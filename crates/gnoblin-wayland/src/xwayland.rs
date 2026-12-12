@@ -938,6 +938,43 @@ impl State {
     /// An X11 window asked for focus, or was shown again, which is the same request. The record focuses and
     /// raises it; while the plugin host holds the tree the request is its to answer, and a window it has no node for yet
     /// is the plugin's to focus when it is ready.
+    /// Publishes the sizes an X11 window says it can be drawn at (`WM_NORMAL_HINTS`) on its node's `size_hints`, in logical pixels:
+    /// its least and most size, its base (its least size when it states none, as ICCCM says) and its resize increment.
+    fn publish_x11_size_hints(&mut self, surface: &X11Surface) {
+        let Some(running) = self.x11.as_ref() else {
+            return;
+        };
+        let Some(window) = running.window_for_x11(surface.window_id()) else {
+            return;
+        };
+        let scale = running.scale.as_f64();
+        let pair = |size: Option<smithay::utils::Size<i32, smithay::utils::Logical>>| {
+            size.map_or([0.0; 2], |size| [f64::from(size.w.max(0)), f64::from(size.h.max(0))])
+        };
+        let [min_width, min_height] = pair(surface.min_size());
+        let [max_width, max_height] = pair(surface.max_size());
+        let [base_width, base_height] = pair(surface.base_size());
+        let [width_step, height_step] = surface
+            .size_hints()
+            .and_then(|hints| hints.size_increment)
+            .map_or([0.0; 2], |(width, height)| {
+                [f64::from(width.max(0)) / scale, f64::from(height.max(0)) / scale]
+            });
+        self.composer.set_window_size_hints(
+            window,
+            [
+                min_width,
+                min_height,
+                max_width,
+                max_height,
+                base_width,
+                base_height,
+                width_step,
+                height_step,
+            ],
+        );
+    }
+
     fn x11_activated(&mut self, window: WindowId) {
         if self.composer.holder_attached() {
             if let Some(node) = self.composer.window_node(window) {
@@ -1028,6 +1065,10 @@ impl State {
         self.set_x11_text(window, None, None);
         self.publish_window_state(window);
         self.sync_content(window, surface);
+        // The hints a window set before it mapped reach its node once it has one: its first commit makes it.
+        if let Some(x11) = self.x11.as_ref().and_then(|running| running.surface(window)).cloned() {
+            self.publish_x11_size_hints(&x11);
+        }
         self.focus_window_with_new_surface(window);
         self.publish();
     }
@@ -1347,6 +1388,7 @@ impl XwmHandler for State {
             root.set_frame_extents(window.window_id());
         }
         self.x11_event(WindowEvent::MapRequested(meta.borrowed()), Some(&window));
+        self.publish_x11_size_hints(&window);
         for ask in initial {
             self.x11_event(
                 WindowEvent::Asked {
@@ -1448,10 +1490,10 @@ impl XwmHandler for State {
                 let meta = Meta::of(&window);
                 self.x11_event(WindowEvent::ClassChanged(meta.borrowed()), Some(&window));
             }
+            WmWindowProperty::NormalHints => self.publish_x11_size_hints(&window),
             WmWindowProperty::WindowType
             | WmWindowProperty::FrameExtents
             | WmWindowProperty::Hints
-            | WmWindowProperty::NormalHints
             | WmWindowProperty::Protocols
             | WmWindowProperty::MotifHints
             | WmWindowProperty::Opacity

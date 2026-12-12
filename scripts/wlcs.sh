@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Build wlcs (Canonical's Wayland Conformance Suite) and the Gnoblin integration library, run the core subset
-# against the Rust compositor and check the result against tests/wlcs/expected.toml.
+# Build wlcs (Canonical's Wayland Conformance Suite), the Gnoblin integration library and the session it starts, run the
+# core subset against the compositor and check the result against tests/wlcs/expected.toml.
+#
+# Each test runs the shipped `gnoblin` with the bundled plugins that manage windows (pointer-drags, window-state) and the
+# harness's own plugin (crates/gnoblin-wlcs/plugin), so the build stages the core and the bundled plugins
+# (`cargo xtask stage`) and builds the binary and the harness's plugin beside them.
 #
 #   scripts/wlcs.sh                       build both, run the core subset, check it, print pass/fail/skip counts
 #   scripts/wlcs.sh --gate                run only the tests expected.toml lists as passing (what CI runs)
@@ -45,7 +49,7 @@ while (($#)); do
             runner_args+=(--jobs "$1")
             ;;
         -h | --help)
-            sed -n 2,23p "$0"
+            sed -n 2,24p "$0"
             exit 0
             ;;
         -*)
@@ -101,15 +105,19 @@ build_wlcs() {
     }
 }
 
-build_plugin() {
+# The integration library, and the session it starts for each test: `gnoblin` with its staged core and bundled plugins, and
+# the harness's plugin. The library finds them in GNOBLIN_WLCS_BUILD_DIR.
+build_session() {
     local flags=()
     [ "$profile" = release ] && flags+=(--release)
-    cargo build --locked -p gnoblin-wlcs "${flags[@]}"
+    cargo xtask stage "${flags[@]}"
+    cargo build --locked -p gnoblin-bin -p gnoblin-wlcs -p gnoblin-wlcs-plugin "${flags[@]}"
 }
 
 build_wlcs
-build_plugin
+build_session
 [ "$mode" = build ] && exit 0
+export GNOBLIN_WLCS_BUILD_DIR="$target/$profile"
 
 # Every test gets its own socket in a private directory, but libwayland-client wants a runtime directory to exist.
 if [ -z "${XDG_RUNTIME_DIR:-}" ]; then

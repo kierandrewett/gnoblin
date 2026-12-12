@@ -227,7 +227,6 @@ mod frame_timing;
 mod glue;
 mod gpu_memory;
 mod hot_region;
-mod interactive;
 mod keyboard;
 mod layer_draw;
 mod layer_shell;

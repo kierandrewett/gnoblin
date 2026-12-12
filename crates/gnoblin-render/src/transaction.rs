@@ -1263,6 +1263,13 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::BadValue);
     }
+    if let ("tiled_edges", TreeValue::ListText(edges)) = (key, value)
+        && edges
+            .iter()
+            .any(|edge| !matches!(edge.as_str(), "left" | "right" | "top" | "bottom"))
+    {
+        return Err(Code::BadValue);
+    }
     if let ("frame_rate", TreeValue::Double(rate)) = (key, value)
         && !(*rate > 0.0 && *rate <= MAX_FRAME_RATE)
     {

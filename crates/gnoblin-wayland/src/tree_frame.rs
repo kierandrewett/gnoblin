@@ -1288,7 +1288,7 @@ impl TreeFrame {
                         if let TreeChange::Set { node, key, .. } = change
                             && matches!(
                                 key.as_str(),
-                                "maximised" | "fullscreen" | "minimised" | "tiled" | "width" | "height"
+                                "maximised" | "fullscreen" | "minimised" | "tiled" | "tiled_edges" | "width" | "height"
                             )
                             && scene.class(*node) == Some("window")
                             && !self.window_writes.contains(node)

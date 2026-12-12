@@ -26,10 +26,16 @@ const PLACED_AT_ORIGIN_HOLDS: Duration = Duration::from_millis(1500);
 /// asks them something, so the session does not ping them (an unanswered ping opens the alerts plugin's alert, which
 /// takes the keyboard).
 pub(super) fn bundled_session() -> (Prefix, Gnoblin) {
+    bundled_session_with("")
+}
+
+/// [`bundled_session`], with `extra` appended to `config.kdl` (a plugin's block). A plugin with a block loads after the bundled
+/// plugins that have none, so a caller waits for it to run.
+pub(super) fn bundled_session_with(extra: &str) -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
-    home.write("config/gnoblin/config.kdl", NO_PINGS);
+    home.write("config/gnoblin/config.kdl", &format!("{NO_PINGS}{extra}"));
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
     session.wait_log("the last bundled plugin runs", |line| {
@@ -214,7 +220,7 @@ fn a_client_drag_let_go_over_nothing_is_cancelled() {
 /// A session of the bundled plugins with its X server, and the X display it serves (`:N`), read the way an application
 /// of the session gets it: an autostart entry writes its `DISPLAY`. `None`, with the reason printed, when no `Xwayland`
 /// is on `PATH`.
-fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
+pub(super) fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
     if !std::env::split_paths(&path).any(|dir| dir.join("Xwayland").is_file()) {
         eprintln!("skipped: no Xwayland on PATH, so the session has no X11");

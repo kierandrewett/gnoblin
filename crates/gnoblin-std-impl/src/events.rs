@@ -4,10 +4,10 @@
 //! appearing, going, and changing; an output appearing, going, and changing. Each handler updates the object model, queues the
 //! notices the plugin's listeners are owed, posts a turn, and delivers what is queued, outside any borrow.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::rc::Rc;
 
-use gnoblin_core::host::{Host, LogLevel, PluginValue, Value};
+use gnoblin_core::host::{Host, LogLevel, PluginValue, Rect, Value};
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_std_abi as abi;
 
@@ -15,11 +15,11 @@ use crate::collection::Source;
 use crate::desks::Policy;
 use crate::error::{Fail, Res};
 use crate::nodes;
-use crate::state::{self, ClientRec, Counters, NodeId, Notice, State, Std};
+use crate::state::{self, ClientRec, Counters, Id, NodeId, Notice, State, Std};
 use crate::turn::schedule;
 
 /// The window properties whose changes the library watches.
-const WINDOW_PROPERTIES: [&str; 12] = [
+const WINDOW_PROPERTIES: [&str; 13] = [
     "title",
     "app_id",
     "focused",
@@ -32,6 +32,7 @@ const WINDOW_PROPERTIES: [&str; 12] = [
     "maximised",
     "minimised",
     "parent_window",
+    "committed_size",
 ];
 
 /// The screen properties whose changes the library watches.
@@ -77,6 +78,7 @@ impl State {
             slides: Vec::new(),
             holding: HashMap::new(),
             slide_rest: HashMap::new(),
+            remembered: VecDeque::new(),
             policy: Policy::default(),
             wm: crate::policy::WmSettings::default(),
             last_focus: None,
@@ -109,13 +111,25 @@ impl State {
     /// Starts tracking a window.
     fn add_client(&mut self, id: NodeId, preexisting: bool) {
         let position = nodes::rect_of(&self.g, id);
+        let parent = nodes::node_ref(&self.g, id, "parent_window");
+        let toplevel_id = nodes::text(&self.g, id, "toplevel_id");
+        let xwayland = nodes::flag(&self.g, id, "xwayland");
+        // A dialog is centred in its parent again, wherever the parent went meanwhile.
+        let returns_to = if preexisting || parent.is_some() || xwayland {
+            None
+        } else {
+            self.take_remembered(&toplevel_id)
+        };
         self.clients.push(id);
         self.rec.insert(
             id,
             ClientRec {
                 preexisting,
                 last_pos: (position.x, position.y),
-                parent: nodes::node_ref(&self.g, id, "parent_window"),
+                parent,
+                toplevel_id,
+                xwayland,
+                returns_to,
                 ..ClientRec::default()
             },
         );
@@ -136,14 +150,76 @@ impl State {
         // Before the first turn the windows wait: the turn gives them a workspace, once the plugin has made its own.
         if self.opened
             && !self.place_dialog(id)
-            && let Some(target) = self.new_window_workspace()
+            && let Some(target) = self.returning_workspace(id).or_else(|| self.new_window_workspace())
         {
             self.move_client(id, Some(target), true);
         }
     }
 
+    /// The place kept for the toplevel `toplevel_id`, taken from [`State::remembered`]: it is used once.
+    fn take_remembered(&mut self, toplevel_id: &str) -> Option<(f64, f64)> {
+        if toplevel_id.is_empty() {
+            return None;
+        }
+        let at = self.remembered.iter().position(|(held, _)| held == toplevel_id)?;
+        self.remembered.remove(at).map(|(_, place)| place)
+    }
+
+    /// The workspace shown where a window that maps again is going back to: the one on the output whose work area the window's
+    /// remembered rectangle overlaps. `None` when it has no remembered place or that place is on no output now: it is placed as
+    /// a new window, and its remembered place is dropped.
+    fn returning_workspace(&mut self, id: NodeId) -> Option<Id> {
+        let (x, y) = self.rec.get(&id)?.returns_to?;
+        let own = nodes::rect_of(&self.g, id);
+        let frame = Rect::new(x, y, own.width.max(1.0), own.height.max(1.0));
+        let shown = self.desks.iter().find_map(|desk| {
+            let area = self.area_of_desk(desk.id)?;
+            crate::floating::intersects(&frame, &area)
+                .then_some(desk.shown)
+                .flatten()
+        });
+        if shown.is_none()
+            && let Some(rec) = self.rec.get_mut(&id)
+        {
+            rec.returns_to = None;
+        }
+        shown
+    }
+
+    /// Keeps where a floating toplevel that leaves the tree floated, so it goes back there if its client maps it again. A dialog,
+    /// an X11 window and a window of a layout that is not floating keep nothing. The floating place is the one it rests at: the
+    /// rectangle it had before a snap, a maximise or a fullscreen, else where it is.
+    fn remember_place(&mut self, id: NodeId) {
+        let Some(rec) = self.rec.get(&id) else {
+            return;
+        };
+        let floating = rec
+            .workspace
+            .and_then(|workspace| self.ws.get(&workspace))
+            .is_some_and(|ws| ws.layout().is_floating());
+        if !floating || rec.toplevel_id.is_empty() || rec.xwayland || rec.parent.is_some() {
+            return;
+        }
+        let rests = rec.state.rests();
+        let place = rec
+            .state
+            .snap()
+            .map(|snap| snap.floating)
+            .or(rests.floating)
+            .or(rests.windowed)
+            .map_or(rec.last_pos, |rect| (rect.x, rect.y));
+        let place = (self.slide_rest.get(&id).copied().unwrap_or(place.0), place.1);
+        let toplevel_id = rec.toplevel_id.clone();
+        self.remembered.retain(|(held, _)| *held != toplevel_id);
+        if self.remembered.len() >= state::REMEMBERED_PLACES {
+            self.remembered.pop_front();
+        }
+        self.remembered.push_back((toplevel_id, place));
+    }
+
     /// A window left the tree: its listeners hear it close, it leaves its workspace and the clients, and the keyboard passes on.
     fn client_destroyed(&mut self, id: NodeId) {
+        self.remember_place(id);
         let Some(rec) = self.rec.get(&id) else {
             return;
         };
@@ -211,13 +287,15 @@ impl State {
                         self.unverified.insert(id);
                     }
                 }
+
                 if property == "width" || property == "height" {
-                    self.hold_resize_edge(id, property == "width");
+                    self.hold_resize_edge(id);
                 }
                 if property == "x" || property == "y" {
                     self.dialogs_follow(id);
                 }
             }
+            "committed_size" => self.hold_resize_edge(id),
             "parent_window" => {
                 let parent = nodes::node_ref(&self.g, id, "parent_window");
                 if let Some(rec) = self.rec.get_mut(&id) {
@@ -248,11 +326,20 @@ impl State {
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
     }
 
-    /// The client drew a width (`width`) or a height: a window a pointer resize holds the opposite edge of moves so that edge stays where
-    /// the drag put it, whatever size the client chose ([`crate::state::ResizeAnchor`]). A window somebody else moved since the drag
-    /// wrote its corner is let go.
-    fn hold_resize_edge(&mut self, id: NodeId, width: bool) {
+    /// The window's size changed: once the node has the size its client drew (its `committed_size`, which only the compositor writes),
+    /// a window a pointer resize holds the opposite edges of moves so those edges stay where the drag put them, whatever size the client
+    /// chose ([`crate::state::ResizeAnchor`]). Until then the size is the drag's own write, which the client has not answered. A window
+    /// somebody else moved since the drag wrote its corner is let go.
+    fn hold_resize_edge(&mut self, id: NodeId) {
         let now = nodes::rect_of(&self.g, id);
+        // `committed_size` holds what the client drew while it differs from the size the node held; empty, the client drew the size the
+        // node holds. Until the node has the size the client drew, the size is the drag's own write, which moves nothing.
+        let committed = nodes::numbers(&self.g, id, "committed_size");
+        let drawn = match committed[..] {
+            [width, height] if (width, height) == (now.width, now.height) => (width, height),
+            [] => (now.width, now.height),
+            _ => return,
+        };
         let Some(rec) = self.rec.get_mut(&id) else {
             return;
         };
@@ -263,40 +350,38 @@ impl State {
             rec.anchor = None;
             return;
         }
-        let held = if width { &mut anchor.right } else { &mut anchor.bottom };
-        let Some(edge) = *held else {
-            return;
-        };
-        if anchor.ended {
-            *held = None;
+        // The size the drag asked for last, with nothing else reported, is its own write coming back or a client that drew exactly
+        // that: what the client drew before still holds the edges. A size the drag never asked for is the client's own: it draws in
+        // steps.
+        let answered = !committed.is_empty() || drawn != anchor.asked[0];
+        if answered {
+            anchor.drawn = Some(drawn);
+            anchor.steps |= !anchor.asked.contains(&drawn);
         }
-        let (key, place) = if width {
-            ("x", edge - now.width)
-        } else {
-            ("y", edge - now.height)
-        };
-        if width {
-            anchor.at.0 = place;
-        } else {
-            anchor.at.1 = place;
+        let place = (
+            anchor.right.map_or(now.x, |edge| edge - drawn.0),
+            anchor.bottom.map_or(now.y, |edge| edge - drawn.1),
+        );
+        if anchor.ended && answered {
+            // The drag is over: this was the size the client drew for its last step. Its own last write coming back is not.
+            anchor.right = None;
+            anchor.bottom = None;
         }
+        anchor.at = place;
         rec.anchor = (anchor.right.is_some() || anchor.bottom.is_some()).then_some(anchor);
-        let was = if width { now.x } else { now.y };
-        if place != was {
-            // The rectangle the window floats at, when the drag's end took it from here, moves with it.
-            rec.state.map_float_rect(|rect| {
-                let mut rect = *rect;
-                if (rect.x, rect.y) == (now.x, now.y) {
-                    if width {
-                        rect.x = place;
-                    } else {
-                        rect.y = place;
-                    }
-                }
-                rect
-            });
-            nodes::write_num(&self.g, id, key, place);
+        if place == (now.x, now.y) {
+            return;
         }
+        // The rectangle the window floats at, when the drag's end took it from here, moves with it.
+        rec.state.map_float_rect(|rect| {
+            let mut rect = *rect;
+            if (rect.x, rect.y) == (now.x, now.y) {
+                (rect.x, rect.y) = place;
+            }
+            rect
+        });
+        nodes::write_num(&self.g, id, "x", place.0);
+        nodes::write_num(&self.g, id, "y", place.1);
     }
 
     /// A dialog moves with its parent.

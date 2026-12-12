@@ -1,0 +1,65 @@
+
+wlcs v1.8.1: the xdg_toplevel configuration tests take the next configure as the answer to a state request.
+
+window_can_maximize_itself, window_can_unmaximize_itself, window_can_fullscreen_itself and window_can_unfullscreen_itself
+send set_maximized (or the others) and read the state of the next xdg_toplevel.configure. xdg-shell says the compositor
+responds to the request with a configure event; it does not say that the next configure is that response, and a
+compositor may send a configure at any time (here, the size its window policy gives a window it has just placed, which
+can follow the client's request).
+
+Each test now dispatches until a configure carries the requested state, with dispatch_until's own deadline, and then
+checks that configure as before. A compositor that never answers still fails the test. The expectations are unchanged.
+
+Applied by scripts/wlcs.sh with `git apply`; drop it when wlcs fixes the tests upstream.
+
+diff --git a/tests/xdg_toplevel_stable.cpp b/tests/xdg_toplevel_stable.cpp
+--- a/tests/xdg_toplevel_stable.cpp
++++ b/tests/xdg_toplevel_stable.cpp
+@@ -560,7 +560,7 @@
+     ASSERT_THAT(state.maximized, Eq(false)) << "test could not run as precondition failed";
+ 
+     xdg_toplevel_set_maximized(window);
+-    window.dispatch_until_configure();
++    client.dispatch_until([&state]() { return state.maximized; });
+ 
+     EXPECT_THAT(state.width, Gt(0));
+     EXPECT_THAT(state.height, Gt(0));
+@@ -577,12 +577,12 @@
+     auto& state = window.state;
+ 
+     xdg_toplevel_set_maximized(window);
+-    window.dispatch_until_configure();
++    client.dispatch_until([&state]() { return state.maximized; });
+ 
+     ASSERT_THAT(state.maximized, Eq(true)) << "test could not run as precondition failed";
+ 
+     xdg_toplevel_unset_maximized(window);
+-    window.dispatch_until_configure();
++    client.dispatch_until([&state]() { return !state.maximized; });
+ 
+     EXPECT_THAT(state.maximized, Eq(false));
+     EXPECT_THAT(state.fullscreen, Eq(false));
+@@ -597,7 +597,7 @@
+     auto& state = window.state;
+ 
+     xdg_toplevel_set_fullscreen(window, nullptr);
+-    window.dispatch_until_configure();
++    client.dispatch_until([&state]() { return state.fullscreen; });
+ 
+     EXPECT_THAT(state.width, Gt(0));
+     EXPECT_THAT(state.height, Gt(0));
+@@ -614,12 +614,12 @@
+     auto& state = window.state;
+ 
+     xdg_toplevel_set_fullscreen(window, nullptr);
+-    window.dispatch_until_configure();
++    client.dispatch_until([&state]() { return state.fullscreen; });
+ 
+     ASSERT_THAT(state.fullscreen, Eq(true)) << "test could not run as precondition failed";
+ 
+     xdg_toplevel_unset_fullscreen(window);
+-    window.dispatch_until_configure();
++    client.dispatch_until([&state]() { return !state.fullscreen; });
+ 
+     EXPECT_THAT(state.maximized, Eq(false));
+     EXPECT_THAT(state.fullscreen, Eq(false));

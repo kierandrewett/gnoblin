@@ -14,6 +14,7 @@ use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use super::stack::{self, alive, rect_val};
+use crate::bindings::steps::SizeHints;
 use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
@@ -138,6 +139,13 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
         return Ok(false);
     }
     let from = nodes::rect_of(&rt.g, client);
+    // A pointer resize that ended holds no edge of a window the keys now resize from its top-left corner.
+    edit(rt.ctx, |st| {
+        if let Some(rec) = st.rec.get_mut(&client) {
+            rec.anchor = None;
+        }
+        Ok(())
+    })?;
     let snapped = look(rt.ctx, |st| Ok(st.snap_of(client)))?;
     if snapped.is_some() {
         edit(rt.ctx, |st| Ok(st.unsnap_client(client, false)))?;
@@ -196,10 +204,28 @@ fn step(rt: &Runtime, grab: &GrabPart, dx: f64, dy: f64) {
             &super::limit_move(rt.ctx, grab.client, "keyboard", moved),
         );
     } else {
+        // A client drawn in steps (a terminal's character cells) grows by the whole number of steps nearest a key's travel, at least
+        // one, between the least and the most size it states.
+        let hints = SizeHints::of(&nodes::numbers(&rt.g, grab.client, "size_hints"));
+        let by = |travel: f64, step: f64| {
+            if step > 1.0 && travel != 0.0 {
+                travel.signum() * (travel.abs() / step).round().max(1.0) * step
+            } else {
+                travel
+            }
+        };
+        let (width, height) = hints.snap(at.width + by(dx, hints.step.0), at.height + by(dy, hints.step.1));
+        let (min_width, min_height) = hints.min_or((MIN_WIDTH, MIN_HEIGHT));
+        let (max_width, max_height) = hints.max().unwrap_or((f64::INFINITY, f64::INFINITY));
         nodes::write_rect(
             &rt.g,
             grab.client,
-            &Rect::new(at.x, at.y, MIN_WIDTH.max(at.width + dx), MIN_HEIGHT.max(at.height + dy)),
+            &Rect::new(
+                at.x,
+                at.y,
+                width.min(max_width).max(min_width),
+                height.min(max_height).max(min_height),
+            ),
         );
     }
 }
@@ -234,6 +260,17 @@ pub(crate) fn finish(rt: &Rc<Runtime>, keep: bool) -> bool {
                     }
                     Ok(())
                 });
+                // Snapped again, its client is told the zone's edges again.
+                if let Some(area) = super::drags::work_area(rt.ctx, Some(client))
+                    && let Some(zone) = crate::plugin_state::tile_rect(snap.zone, &area)
+                {
+                    nodes::write_texts(
+                        &rt.g,
+                        client,
+                        "tiled_edges",
+                        &crate::plugin_state::snap_edges(&zone, &area),
+                    );
+                }
             }
         }
     }
