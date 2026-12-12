@@ -1,14 +1,17 @@
 //! The harness against a real Wayland client: the descriptor tells the truth about the registry, a window is placed where
 //! wlcs asks, and injected input reaches the client before the call returns.
 //!
-//! Each test starts the shipped binary with its plugins, so the build directory must hold `gnoblin` with its staged core and
-//! the plugins: `cargo xtask stage` and `cargo build -p gnoblin-wlcs-plugin` (`scripts/wlcs.sh --build` does both). The tests
-//! find it beside their own executable.
+//! Each test starts the shipped binary with its plugins. The build directory this test executable is in must hold `gnoblin`
+//! with its staged core and the bundled plugins: `cargo xtask stage` and the binary, as `just test` and `scripts/wlcs.sh`
+//! build them. The harness's own plugin is built here, into a target directory of the tests' own, as the plugin-host tests
+//! build their fixture plugins: a workspace `cargo test` builds no `cdylib` it does not test.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::fd::AsFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use gnoblin_wlcs::harness::HARNESS_GLOBAL;
@@ -33,9 +36,37 @@ fn build_dir() -> PathBuf {
         .to_path_buf()
 }
 
-/// A session of this build.
+/// The harness's plugin, built once into a target directory of the tests' own, so this does not wait for the lock of the one
+/// the test run holds. A failed build fails every test that needs the plugin.
+fn harness_plugin() -> &'static Path {
+    static PLUGIN: LazyLock<Result<PathBuf, String>> = LazyLock::new(build_harness_plugin);
+    match &*PLUGIN {
+        Ok(path) => path,
+        Err(why) => panic!("cannot build the harness's plugin: {why}"),
+    }
+}
+
+fn build_harness_plugin() -> Result<PathBuf, String> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin/Cargo.toml");
+    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wlcs-harness-plugin");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args(["build", "--locked", "--manifest-path"])
+        .arg(&manifest)
+        .arg("--target-dir")
+        .arg(&target)
+        .output()
+        .map_err(|error| format!("cannot run cargo: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    Ok(target.join("debug/libwlcs_harness.so"))
+}
+
+/// A session of this build, with the harness's plugin built here.
 fn start() -> ConformanceSession {
-    ConformanceSession::start_in(&build_dir()).unwrap_or_else(|why| panic!("the session starts: {why}"))
+    ConformanceSession::start_with(&build_dir(), harness_plugin())
+        .unwrap_or_else(|why| panic!("the session starts: {why}"))
 }
 
 /// What the client saw: pointer enters and button presses, with surface-local coordinates, and touch downs.
@@ -327,12 +358,12 @@ fn a_session_dropped_right_after_it_starts_ends() {
     // A hang fails the test on this limit instead of holding the run: the sessions are made and dropped on one thread,
     // and the test waits for that thread.
     const WATCHDOG: Duration = Duration::from_secs(120);
-    let build = build_dir();
+    let (build, plugin) = (build_dir(), harness_plugin());
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for _ in 0..ROUNDS {
-            let session =
-                ConformanceSession::start_in(&build).unwrap_or_else(|why| panic!("the session starts: {why}"));
+            let session = ConformanceSession::start_with(&build, plugin)
+                .unwrap_or_else(|why| panic!("the session starts: {why}"));
             let home = session.home().to_path_buf();
             drop(session);
             assert!(!home.exists(), "the session's home is removed with it");

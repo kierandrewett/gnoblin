@@ -146,23 +146,34 @@ impl ConformanceSession {
     }
 
     /// Starts the compositor in `build` (the directory `gnoblin`, its staged core and the plugins are in) and returns once it
-    /// serves and its plugins run.
+    /// serves and its plugins run, as [`ConformanceSession::start_with`] with the harness's plugin in `build` too.
     ///
     /// # Errors
     ///
-    /// The reason the session did not start: a file missing from `build`, no home, the compositor not starting or not serving
-    /// in time (with the end of its log), or the remote desktop session refused.
+    /// As [`ConformanceSession::start_with`].
     pub fn start_in(build: &Path) -> Result<Self, String> {
+        Self::start_with(build, &build.join(HARNESS_PLUGIN.1))
+    }
+
+    /// Starts the compositor in `build` (the directory `gnoblin`, its staged core and the bundled plugins are in), with the
+    /// harness's plugin at `harness_plugin`, and returns once it serves and its plugins run.
+    ///
+    /// # Errors
+    ///
+    /// The reason the session did not start: a file missing, no home, the compositor not starting or not serving in time
+    /// (with the end of its log), or the remote desktop session refused.
+    pub fn start_with(build: &Path, harness_plugin: &Path) -> Result<Self, String> {
         let binary = build.join("gnoblin");
         let mut blocks = Vec::new();
         for name in PLUGINS {
             blocks.push((name, build.join(format!("lib{}.so", name.replace('-', "_")))));
         }
-        blocks.push((HARNESS_PLUGIN.0, build.join(HARNESS_PLUGIN.1)));
+        blocks.push((HARNESS_PLUGIN.0, harness_plugin.to_path_buf()));
         for path in std::iter::once(&binary).chain(blocks.iter().map(|(_, path)| path)) {
             if !path.is_file() {
                 return Err(format!(
-                    "{} is missing: scripts/wlcs.sh builds and stages it",
+                    "{} is missing: `cargo xtask stage` stages the core and the bundled plugins, and `cargo build -p \
+                     gnoblin-bin -p gnoblin-wlcs-plugin` builds the binary and the harness's plugin (scripts/wlcs.sh does both)",
                     path.display()
                 ));
             }
