@@ -19,7 +19,7 @@ use crate::state::{self, ClientRec, Counters, Id, NodeId, Notice, State, Std};
 use crate::turn::schedule;
 
 /// The window properties whose changes the library watches.
-const WINDOW_PROPERTIES: [&str; 12] = [
+const WINDOW_PROPERTIES: [&str; 13] = [
     "title",
     "app_id",
     "focused",
@@ -32,6 +32,7 @@ const WINDOW_PROPERTIES: [&str; 12] = [
     "maximised",
     "minimised",
     "parent_window",
+    "committed_size",
 ];
 
 /// The screen properties whose changes the library watches.
@@ -286,13 +287,15 @@ impl State {
                         self.unverified.insert(id);
                     }
                 }
+
                 if property == "width" || property == "height" {
-                    self.hold_resize_edge(id, property == "width");
+                    self.hold_resize_edge(id);
                 }
                 if property == "x" || property == "y" {
                     self.dialogs_follow(id);
                 }
             }
+            "committed_size" => self.hold_resize_edge(id),
             "parent_window" => {
                 let parent = nodes::node_ref(&self.g, id, "parent_window");
                 if let Some(rec) = self.rec.get_mut(&id) {
@@ -323,11 +326,20 @@ impl State {
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
     }
 
-    /// The client drew a width (`width`) or a height: a window a pointer resize holds the opposite edge of moves so that edge stays where
-    /// the drag put it, whatever size the client chose ([`crate::state::ResizeAnchor`]). A window somebody else moved since the drag
-    /// wrote its corner is let go.
-    fn hold_resize_edge(&mut self, id: NodeId, width: bool) {
+    /// The window's size changed: once the node has the size its client drew (its `committed_size`, which only the compositor writes),
+    /// a window a pointer resize holds the opposite edges of moves so those edges stay where the drag put them, whatever size the client
+    /// chose ([`crate::state::ResizeAnchor`]). Until then the size is the drag's own write, which the client has not answered. A window
+    /// somebody else moved since the drag wrote its corner is let go.
+    fn hold_resize_edge(&mut self, id: NodeId) {
         let now = nodes::rect_of(&self.g, id);
+        // `committed_size` holds what the client drew while it differs from the size the node held; empty, the client drew the size the
+        // node holds. Until the node has the size the client drew, the size is the drag's own write, which moves nothing.
+        let committed = nodes::numbers(&self.g, id, "committed_size");
+        let drawn = match committed[..] {
+            [width, height] if (width, height) == (now.width, now.height) => (width, height),
+            [] => (now.width, now.height),
+            _ => return,
+        };
         let Some(rec) = self.rec.get_mut(&id) else {
             return;
         };
@@ -338,40 +350,38 @@ impl State {
             rec.anchor = None;
             return;
         }
-        let held = if width { &mut anchor.right } else { &mut anchor.bottom };
-        let Some(edge) = *held else {
-            return;
-        };
-        if anchor.ended {
-            *held = None;
+        // The size the drag asked for last, with nothing else reported, is its own write coming back or a client that drew exactly
+        // that: what the client drew before still holds the edges. A size the drag never asked for is the client's own: it draws in
+        // steps.
+        let answered = !committed.is_empty() || drawn != anchor.asked[0];
+        if answered {
+            anchor.drawn = Some(drawn);
+            anchor.steps |= !anchor.asked.contains(&drawn);
         }
-        let (key, place) = if width {
-            ("x", edge - now.width)
-        } else {
-            ("y", edge - now.height)
-        };
-        if width {
-            anchor.at.0 = place;
-        } else {
-            anchor.at.1 = place;
+        let place = (
+            anchor.right.map_or(now.x, |edge| edge - drawn.0),
+            anchor.bottom.map_or(now.y, |edge| edge - drawn.1),
+        );
+        if anchor.ended && answered {
+            // The drag is over: this was the size the client drew for its last step. Its own last write coming back is not.
+            anchor.right = None;
+            anchor.bottom = None;
         }
+        anchor.at = place;
         rec.anchor = (anchor.right.is_some() || anchor.bottom.is_some()).then_some(anchor);
-        let was = if width { now.x } else { now.y };
-        if place != was {
-            // The rectangle the window floats at, when the drag's end took it from here, moves with it.
-            rec.state.map_float_rect(|rect| {
-                let mut rect = *rect;
-                if (rect.x, rect.y) == (now.x, now.y) {
-                    if width {
-                        rect.x = place;
-                    } else {
-                        rect.y = place;
-                    }
-                }
-                rect
-            });
-            nodes::write_num(&self.g, id, key, place);
+        if place == (now.x, now.y) {
+            return;
         }
+        // The rectangle the window floats at, when the drag's end took it from here, moves with it.
+        rec.state.map_float_rect(|rect| {
+            let mut rect = *rect;
+            if (rect.x, rect.y) == (now.x, now.y) {
+                (rect.x, rect.y) = place;
+            }
+            rect
+        });
+        nodes::write_num(&self.g, id, "x", place.0);
+        nodes::write_num(&self.g, id, "y", place.1);
     }
 
     /// A dialog moves with its parent.

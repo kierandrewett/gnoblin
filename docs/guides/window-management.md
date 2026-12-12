@@ -132,11 +132,24 @@ where it is and keeps its size.
 
 A maximised or snapped window that you drag away gets back the size it had before.
 
+### Terminals and other windows that size in steps
+
+A terminal draws whole character cells, so it takes the largest size in cells that fits the size it is given. The
+window always has the size the app drew, and its titlebar and borders follow it:
+
+- A resize holds the edge or corner opposite the one you drag where it is. The window grows or shrinks a cell at a time
+  and does not move while the pointer stays within one cell.
+- An X11 app that states its cell size and its least and most size, as `xterm` does, is resized in whole cells between
+  those sizes. The least and most size a Wayland app states also stop a resize.
+- A snapped, tiled or maximised window is told to fill its space, so a terminal pads its last cell instead of leaving a
+  gap.
+
 ### Move and resize with the keyboard
 
 `Alt+F7` and `Alt+F8`, and the window menu's Move and Resize, put the focused window in a keyboard mode:
 
-- The arrow keys move the window by 16 pixels, or grow and shrink it for `Alt+F8`.
+- The arrow keys move the window by 16 pixels, or grow and shrink it for `Alt+F8`. A window that sizes in steps
+  changes by the whole number of steps nearest 16 pixels.
 - Return keeps the new place or size, and Escape puts the window back.
 - A window that is maximised, fullscreen or tiled is left alone.
 
@@ -158,9 +171,11 @@ With `edge-tiling true`, the default, a window you drag by its titlebar or with 
 | The right edge | The right half                 |
 | The top edge   | The whole work area            |
 
-Left and right win over top at a corner. Drag a snapped window away to get its size back. The work area is the whole
-monitor, or what [Safe areas](/guides/safe-areas) leaves of it. Minimum sizes still apply, and fullscreen and fixed-size
-windows are not snapped.
+Left and right win over top at a corner. The work area is the whole monitor, or what [Safe areas](/guides/safe-areas)
+leaves of it. Minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+
+A snapped window is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a
+gap. It keeps its resize handles. Drag a snapped window away to get its size back.
 
 ## Window keys
 

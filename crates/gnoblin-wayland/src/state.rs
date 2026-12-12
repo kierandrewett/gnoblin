@@ -2792,6 +2792,23 @@ impl State {
         // Before the content, so a window's node is created already where its geometry puts it.
         self.follow_window_geometry(window, surface);
         self.sync_content(window, surface);
+        if let Some(toplevel) = self.toplevel_of(window) {
+            // The least and most size the client stated, as of this commit; an xdg toplevel states no base and no step.
+            let (min, max) = with_states(surface, |states| {
+                let mut cached = states
+                    .cached_state
+                    .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+                let current = cached.current();
+                (current.min_size, current.max_size)
+            });
+            let hints = [min.w, min.h, max.w, max.h, 0, 0, 0, 0].map(|hint| f64::from(hint.max(0)));
+            self.composer.set_window_size_hints(window, hints);
+            // A client that answered the newest configure drew its own size, which a terminal rounds down to whole character
+            // cells: the node takes it, whatever size the plugin wrote.
+            if self.composer.holder_attached() && answered_newest_configure(&toplevel) {
+                self.composer.follow_client_size(window);
+            }
+        }
         if unmapped {
             self.window_unmapped(window);
         }
@@ -4744,6 +4761,22 @@ impl PendingConfigure {
                 .is_some_and(|(_, content)| content.size == *size),
         }
     }
+}
+
+/// Whether the toplevel's current commit answers the newest size it was sent: it acknowledged a configure, and every one sent after it
+/// asks the same size. A commit that answers an older size is the client lagging a size the plugin wrote since.
+fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
+    let Some(asked) = toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| acked.state.size))
+    else {
+        return false;
+    };
+    with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .and_then(|data| data.lock().ok())
+            .is_some_and(|role| role.pending_configures().iter().all(|sent| sent.state.size == asked))
+    })
 }
 
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.

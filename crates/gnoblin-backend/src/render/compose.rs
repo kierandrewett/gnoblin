@@ -532,6 +532,13 @@ struct WindowNode {
     blur_region: Vec<f64>,
     /// The region last published to the node.
     published_blur_region: Vec<f64>,
+    /// The sizes the client says it can be drawn at, as the node's `size_hints` holds them; empty until it states any, which is
+    /// the schema's default.
+    size_hints: Vec<f64>,
+    /// The hints last published to the node.
+    published_size_hints: Vec<f64>,
+    /// What was last published to the node's `committed_size`: the size the client drew, or empty.
+    published_committed: Vec<f64>,
     /// The rectangle the window's node takes hits over beyond its own bounds, in surface-local pixels: the surface
     /// tree's, when a subsurface reaches past the root surface.
     hit_extent: Option<Rect>,
@@ -573,6 +580,8 @@ impl WindowNode {
         self.published_decoration = (DecorationWanted::Unset, WindowDecoration::Client);
         self.published_appmenu = (String::new(), String::new());
         self.published_blur_region = Vec::new();
+        self.published_size_hints = Vec::new();
+        self.published_committed = Vec::new();
     }
 }
 
@@ -1330,6 +1339,9 @@ impl Composer {
                 published_appmenu: (String::new(), String::new()),
                 blur_region: Vec::new(),
                 published_blur_region: Vec::new(),
+                size_hints: Vec::new(),
+                published_size_hints: Vec::new(),
+                published_committed: Vec::new(),
                 applied_size: None,
                 published_geometry: None,
                 hit_extent: None,
@@ -1436,6 +1448,29 @@ impl Composer {
             return;
         };
         let size = Self::frame_size(entry, content);
+        // The size the client drew, while it is not the width and height the node holds (a size the plugin wrote that the client
+        // drew smaller, as a terminal draws whole character cells); empty once the client draws what the node holds, which is
+        // every commit of a client that draws the size it is asked for, so such a window is never written here.
+        let held = |key: &str| match self.scene.value(node, key) {
+            Some(TreeValue::Double(value)) => Some(*value),
+            _ => None,
+        };
+        let drawn = [f64::from(size.width), f64::from(size.height)];
+        let committed = if held(member::node::WIDTH) == Some(drawn[0]) && held(member::node::HEIGHT) == Some(drawn[1]) {
+            Vec::new()
+        } else {
+            drawn.to_vec()
+        };
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        if entry.published_committed != committed {
+            entry.published_committed.clone_from(&committed);
+            self.write(node, member::window::COMMITTED_SIZE, TreeValue::ListDouble(committed));
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
         let values = [
             f64::from(entry.geometry.x),
             f64::from(entry.geometry.y),
@@ -1636,6 +1671,37 @@ impl Composer {
         self.write(node, member::window::BLUR_REGION, TreeValue::ListDouble(region));
     }
 
+    /// Records the sizes a window's client says it can be drawn at (`min_width`, `min_height`, `max_width`, `max_height`,
+    /// `base_width`, `base_height`, `width_step`, `height_step`, 0 for none) and publishes them to the node's `size_hints` when
+    /// they changed. Hints that are all 0 are none, which is the schema's default (`[]`).
+    pub fn set_window_size_hints(&mut self, window: WindowId, hints: [f64; 8]) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.size_hints = if hints.iter().all(|hint| *hint == 0.0) {
+            Vec::new()
+        } else {
+            hints.to_vec()
+        };
+        self.publish_size_hints(window);
+    }
+
+    /// Publishes a window's `size_hints` when they differ from what its node holds.
+    fn publish_size_hints(&mut self, window: WindowId) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let Some(node) = entry.node else {
+            return;
+        };
+        if entry.size_hints == entry.published_size_hints {
+            return;
+        }
+        entry.published_size_hints.clone_from(&entry.size_hints);
+        let hints = entry.size_hints.clone();
+        self.write(node, member::window::SIZE_HINTS, TreeValue::ListDouble(hints));
+    }
+
     /// Publishes a window's `decoration_wanted` and `decoration` when they differ from what its node holds.
     fn publish_decoration(&mut self, window: WindowId) {
         let Some(entry) = self.windows.get_mut(&window) else {
@@ -1728,6 +1794,25 @@ impl Composer {
             flag(member::window::MAXIMISED),
             flag(member::window::MINIMISED),
         ])
+    }
+
+    /// The edges the plugin wrote to the window node's `tiled_edges`, as `[left, right, top, bottom]`. Only the plugin writes
+    /// it, so a session with no plugin tells no window an edge is tiled.
+    #[must_use]
+    pub fn plugin_window_tiled_edges(&self, window: WindowId) -> [bool; 4] {
+        let mut edges = [false; 4];
+        if !self.scene.holder_attached() {
+            return edges;
+        }
+        let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
+            return edges;
+        };
+        if let Some(TreeValue::ListText(named)) = self.scene.value(node, member::window::TILED_EDGES) {
+            for (at, edge) in ["left", "right", "top", "bottom"].into_iter().enumerate() {
+                edges[at] = named.iter().any(|named| named == edge);
+            }
+        }
+        edges
     }
 
     /// Whether the plugin marked the window's node `tiled`. Only the plugin writes it, so a session with no plugin
@@ -2019,6 +2104,40 @@ impl Composer {
         }
         entry.surface_offset = offset;
         entry.geometry_size = size;
+        self.sync(window, false);
+    }
+
+    /// The window's client drew the size it was last asked for, or the one it chose (a terminal draws whole character cells): the
+    /// node takes the client's window geometry again, whatever size the plugin wrote, and publishes it. Until then a size the plugin
+    /// wrote stands over a commit that leaves the geometry as it was, so the client's lag behind a configure does not undo it.
+    pub fn follow_client_size(&mut self, window: WindowId) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let (Some(node), Some(content)) = (entry.node, entry.content) else {
+            return;
+        };
+        let size = Self::frame_size(entry, content);
+        // What the tree holds, which a plugin's write changes without the composer publishing it.
+        let held = |key: &str| match self.scene.value(node, key) {
+            Some(TreeValue::Double(value)) => Some(*value),
+            _ => None,
+        };
+        if self.scene.bounds(node).map(Rect::size) == Some(size)
+            && held(member::node::WIDTH) == Some(f64::from(size.width))
+            && held(member::node::HEIGHT) == Some(f64::from(size.height))
+        {
+            return;
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.applied_size = None;
+        // What was last published is not what the node holds: the plugin wrote over it.
+        if let Some(published) = entry.published_geometry.as_mut() {
+            published[2] = f64::NAN;
+            published[3] = f64::NAN;
+        }
         self.sync(window, false);
     }
 
@@ -3986,6 +4105,7 @@ impl Composer {
                         self.publish_decoration(window);
                         self.publish_appmenu(window);
                         self.publish_blur_region(window);
+                        self.publish_size_hints(window);
                         self.publish_dialogs_of(window);
                     }
                     Err(error) => {

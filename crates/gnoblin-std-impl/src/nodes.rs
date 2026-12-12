@@ -97,6 +97,25 @@ pub(crate) fn rect_of(g: &Host, id: Id) -> Rect {
     )
 }
 
+/// Writes a list of texts when it differs from what the node holds.
+pub(crate) fn write_texts(g: &Host, id: Id, key: &str, values: &[String]) {
+    let held = match node(g, id).get(key) {
+        Ok(Value::Texts(held)) => held,
+        _ => Vec::new(),
+    };
+    if held != values {
+        let _ = node(g, id).set(key, Value::Texts(values.to_vec()));
+    }
+}
+
+/// A list of numbers (`size_hints`), empty when it cannot be read.
+pub(crate) fn numbers(g: &Host, id: Id, key: &str) -> Vec<f64> {
+    match node(g, id).get(key) {
+        Ok(Value::List(list)) => list,
+        _ => Vec::new(),
+    }
+}
+
 /// A list of numbers (`rotation`, `scale`) as three components, `fallback` when it is not three numbers.
 pub(crate) fn triple(g: &Host, id: Id, key: &str, fallback: [f64; 3]) -> [f64; 3] {
     if let Some(Prop::Triple(staged)) = staged(g, id, key) {

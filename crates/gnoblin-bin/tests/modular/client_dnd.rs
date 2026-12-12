@@ -220,7 +220,7 @@ fn a_client_drag_let_go_over_nothing_is_cancelled() {
 /// A session of the bundled plugins with its X server, and the X display it serves (`:N`), read the way an application
 /// of the session gets it: an autostart entry writes its `DISPLAY`. `None`, with the reason printed, when no `Xwayland`
 /// is on `PATH`.
-fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
+pub(super) fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
     if !std::env::split_paths(&path).any(|dir| dir.join("Xwayland").is_file()) {
         eprintln!("skipped: no Xwayland on PATH, so the session has no X11");

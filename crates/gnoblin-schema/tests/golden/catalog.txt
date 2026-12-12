@@ -1005,6 +1005,9 @@ object window since 0.2.0 secret false
   property linger_ms type int since 0.2.0 secret false
   property closed type bool since 0.2.0 secret false
   property blur_region type list<double> since 0.2.0 secret false
+  property committed_size type list<double> since 0.2.0 secret false
+  property size_hints type list<double> since 0.2.0 secret false
+  property tiled_edges type list<string> since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -3398,6 +3401,12 @@ message Window {
     bool closed = 48;
     // since 0.2.0; list
     repeated double blur_region = 49;
+    // since 0.2.0; list
+    repeated double committed_size = 50;
+    // since 0.2.0; list
+    repeated double size_hints = 51;
+    // since 0.2.0; list
+    repeated string tiled_edges = 52;
   }
 
   // Method `focus`, since 0.2.0.

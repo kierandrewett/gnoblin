@@ -562,6 +562,26 @@ type = "object:size"
 since = "0.2.0"
 readonly = true
 
+# The sizes the window's client says it can be drawn at: its least and most size, and the steps it is drawn in (a terminal's
+# character cells), as `size_hints` says. A Wayland client states only its least and most size; an X11 client states all of
+# them in `WM_NORMAL_HINTS`. Every field is 0 until the client states it.
+[[object.property]]
+name = "size_hints"
+type = "object:size_hints"
+since = "0.2.0"
+readonly = true
+
+# The edges of the window its client is told are tiled: any of `left`, `right`, `top` and `bottom`, empty by default. The
+# client then fills the size it is given on those edges, where a terminal would round it down to whole character cells, and drops
+# the shadow and rounding it draws there. Nothing else changes: the window keeps its place in its layout, and unlike `tiled` it is
+# not taken to sit in a tiled layout. A `tiled` window is told all four edges whatever this holds. An X11 window is told nothing.
+# Any other name is refused `invalid_argument`.
+[[object.property]]
+name = "tiled_edges"
+type = "list<string>"
+since = "0.2.0"
+raises = ["not_found", "invalid_argument"]
+
 # Whether the window is maximised. Writing asks the compositor to maximise or restore it.
 [[object.property]]
 name = "maximised"

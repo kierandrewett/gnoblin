@@ -59,6 +59,7 @@ mod services_notifications;
 mod services_privacy;
 mod shader_filter;
 mod shortcuts;
+mod stepped_sizes;
 mod switcher_overview;
 mod touchpad_gestures;
 mod two_outputs;

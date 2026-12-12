@@ -302,12 +302,16 @@ pub fn unlock_as_a_lock_screen(ipc: &Path, password: &str) {
     }
 }
 
+/// Every rectangle a [`Watcher`] saw published, with the app id of its window, in order.
+type Shapes = Arc<Mutex<Vec<(String, (f64, f64, f64, f64))>>>;
+
 /// An observer that stays attached and follows the compositor's changes, so what it reports is what the compositor
 /// has published up to now and not what a snapshot taken in one of its frames happened to hold. A window's `x`
 /// and `y` that the compositor itself places (no plugin host holds the tree) reach an observer only as changes.
 pub struct Watcher {
     windows: Arc<Mutex<BTreeMap<u64, Window>>>,
     history: Arc<Mutex<Vec<(String, f64, f64)>>>,
+    shapes: Shapes,
     stream: UnixStream,
 }
 
@@ -323,10 +327,12 @@ impl Watcher {
                 .collect(),
         ));
         let history: Arc<Mutex<Vec<(String, f64, f64)>>> = Arc::default();
-        let (mut reader, held, kept) = (
+        let shapes: Shapes = Arc::default();
+        let (mut reader, held, kept, drawn) = (
             stream.try_clone().expect("a second handle"),
             Arc::clone(&windows),
             Arc::clone(&history),
+            Arc::clone(&shapes),
         );
         std::thread::Builder::new()
             .name("scene-watcher".to_owned())
@@ -340,6 +346,7 @@ impl Watcher {
                     };
                     let mut windows = held.lock().expect("the window table");
                     let mut touched: Vec<u64> = Vec::new();
+                    let mut reshaped: Vec<u64> = Vec::new();
                     for change in batch.changes {
                         match change.kind.as_str() {
                             "created" if change.class == "window" => {
@@ -367,8 +374,14 @@ impl Watcher {
                                             window.y = change.value_double;
                                             touched.push(change.node);
                                         }
-                                        "width" => window.width = change.value_double,
-                                        "height" => window.height = change.value_double,
+                                        "width" => {
+                                            window.width = change.value_double;
+                                            reshaped.push(change.node);
+                                        }
+                                        "height" => {
+                                            window.height = change.value_double;
+                                            reshaped.push(change.node);
+                                        }
                                         _ => {}
                                     }
                                 }
@@ -384,6 +397,17 @@ impl Watcher {
                     }
                     // One entry for each window whose place the batch changed, after the whole batch: a window
                     // moved in `x` and `y` at once is one move.
+                    // One shape for each window whose rectangle the batch changed, after the whole batch.
+                    reshaped.extend(touched.iter().copied());
+                    reshaped.sort_unstable();
+                    reshaped.dedup();
+                    let mut drawn = drawn.lock().expect("the shape history");
+                    for id in reshaped {
+                        if let Some(window) = windows.get(&id) {
+                            drawn.push((window.app_id.clone(), (window.x, window.y, window.width, window.height)));
+                        }
+                    }
+                    drop(drawn);
                     let mut kept = kept.lock().expect("the placement history");
                     for id in touched {
                         let Some(window) = windows.get(&id) else {
@@ -400,6 +424,7 @@ impl Watcher {
         Self {
             windows,
             history,
+            shapes,
             stream,
         }
     }
@@ -411,6 +436,18 @@ impl Watcher {
             .expect("the window table")
             .values()
             .cloned()
+            .collect()
+    }
+
+    /// Every rectangle (`x`, `y`, `width`, `height`) the compositor has published for the window with `app_id`, one for each change
+    /// batch that moved or resized it, in order.
+    pub fn shapes(&self, app_id: &str) -> Vec<(f64, f64, f64, f64)> {
+        self.shapes
+            .lock()
+            .expect("the shape history")
+            .iter()
+            .filter(|(held, _)| held == app_id)
+            .map(|(_, rect)| *rect)
             .collect()
     }
 
@@ -682,6 +719,8 @@ pub struct Mapper {
     )>,
     /// The popups the client mapped ([`Mapper::map_popup`]), kept so they stay mapped.
     popups: Vec<(wl_surface::WlSurface, xdg_surface::XdgSurface, xdg_popup::XdgPopup)>,
+    /// How many configures of each window [`Mapper::answer_in_cells`] has answered, by the window's number.
+    answered: BTreeMap<usize, usize>,
 }
 
 impl Mapper {
@@ -720,6 +759,7 @@ impl Mapper {
             sources: Vec::new(),
             bars: Vec::new(),
             popups: Vec::new(),
+            answered: BTreeMap::new(),
         }
     }
 
@@ -1178,6 +1218,34 @@ impl Mapper {
         surface.damage(0, 0, buffer_width, buffer_height);
         surface.commit();
         self.roundtrip();
+    }
+
+    /// Answers the configures window number `window` was sent since the last call the way a terminal does, and returns the window
+    /// geometry it committed, or `None` when there was nothing new to answer. A terminal draws whole character cells of `cell`: it
+    /// commits the largest size in whole cells that fits the configure, except when the configure says the window is maximised,
+    /// fullscreen or tiled on any edge, where it fills the size exactly and pads the cells. A configure that names no size is answered
+    /// with the size the window has.
+    pub fn answer_in_cells(&mut self, window: usize, cell: (i32, i32)) -> Option<(i32, i32)> {
+        self.roundtrip();
+        let sent = self.configure_log(window).len();
+        if self.answered.get(&window).copied().unwrap_or(0) >= sent {
+            return None;
+        }
+        self.answered.insert(window, sent);
+        let (width, height, states) = self.configure_log(window).last().cloned()?;
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        // MAXIMIZED is 1, FULLSCREEN 2 and the four TILED edges 5 to 8 (`xdg_toplevel.state`).
+        let fills = states.iter().any(|state| matches!(state, 1 | 2 | 5..=8));
+        let drawn = if fills {
+            (width, height)
+        } else {
+            ((width / cell.0).max(1) * cell.0, (height / cell.1).max(1) * cell.1)
+        };
+        let (x, y) = self.geometry.map_or((0, 0), |(x, y, _, _)| (x, y));
+        self.commit_geometry(window, (x, y, drawn.0, drawn.1));
+        Some(drawn)
     }
 
     /// Asks the compositor to make window number `window` (in the order they were mapped) fullscreen.
