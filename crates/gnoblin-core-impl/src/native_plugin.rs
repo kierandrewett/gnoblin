@@ -28,24 +28,33 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gnoblin_client::wire::PluginRow;
 use gnoblin_compositor::inproc_plugin::{
     ExportAnswer, InProcContext, InProcPluginSpec, PluginControl, PluginError, PluginReports,
 };
+use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_kdl::{PluginEntry, PluginSet};
+use gnoblin_plugin_host::dirwatch::{Listener, Notice, Scope, Subscription, WatchHandle};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadTrigger};
 use gnoblin_plugin_host::supervisor::SystemClock;
-use gnoblin_plugin_host::watch::ConfigWatcher;
+use gnoblin_plugin_host::watch::{RequestWatch, WatchError};
+use gnoblin_plugin_lookup::PluginKind;
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
+use crate::bridge::{Event as ProgramEvent, ProgramPlugin};
 use crate::budget::{RestartVerdict, Restarts};
 use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
 use crate::{guard, log};
 
-/// How long one turn of the dispatch loop waits for something to deliver. A stop is noticed within this.
-const TURN_MS: u32 = 100;
+/// How long the loop sleeps when the kernel gave it no wake set (the process is out of descriptors): it looks again this often. With
+/// the set the loop has no turn: it sleeps until a timer, a post, a message on the link, a poke ([`crate::wake::poke`]: a stop, a
+/// request to reload, a read of the configuration, a call of an export) or the next deadline ([`HostThread::next_wake`]).
+const NO_WAKE_SET_TURN: Duration = Duration::from_millis(100);
+
+/// The longest sleep when nothing at all is due. Every wake that can matter is a signal; this only keeps the timeout finite.
+const IDLE_CAP: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The configuration revision the host reports: the plugins have no document of their own.
 const NO_DOCUMENT: u64 = 0;
@@ -53,8 +62,8 @@ const NO_DOCUMENT: u64 = 0;
 /// The quiet after the last event of a rebuild or a save before the watcher asks for a reload.
 const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DEBOUNCE;
 
-/// How long a watcher thread waits for a change before it looks at whether it should end.
-const WATCH_TURN: Duration = Duration::from_millis(200);
+/// The directories a program plugin that is a directory is not watched in: what a build, a package manager, Python and Git write.
+const NOT_WATCHED: &[&str] = &["__pycache__", ".venv", "node_modules", ".git", "target"];
 
 /// The spec the compositor runs on the plugin host thread.
 pub(crate) fn spec() -> InProcPluginSpec {
@@ -119,6 +128,7 @@ impl PluginControl for HostControl {
 
     fn config_read(&self) {
         self.config_read.store(true, Ordering::Release);
+        crate::wake::poke();
     }
 }
 
@@ -134,21 +144,22 @@ impl TreeLinkProvider for OneLink {
     }
 }
 
-/// A thread that turns a change of some files into a request on `controller`, until it is dropped.
+/// What watches the files of a plugin and turns a change into a request on its `controller`, until it is dropped. It is no thread:
+/// it is an entry on the process's one file watcher thread (`gnoblin-watch`, [`gnoblin_plugin_host::dirwatch`]), which makes the
+/// request. Dropping it ends the watch, and no request is made once the drop returns.
 ///
-/// A file whose directory does not exist yet (a first session has no `~/.config/gnoblin`) is not an error: the thread watches the
-/// nearest directory on the way that exists, follows the path down as each directory appears, and watches the files from then on. A
-/// file that is already there when its directory appears is a change.
+/// A file whose directory does not exist yet (a first session has no `~/.config/gnoblin`) is not an error: the watch follows the
+/// nearest directory on the way that exists, follows the path down as each directory appears ([`Arrival`]), and watches the files
+/// from then on. A file that is already there when its directory appears is a change.
 struct Watching {
-    ended: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    _held: Box<dyn Send>,
 }
 
 impl Watching {
     fn start(what: &str, files: &[PathBuf], controller: ReloadController) -> Option<Watching> {
-        let ready = match missing_dir(files) {
-            None => match ModuleWatch::new(files, DEBOUNCE) {
-                Ok(watch) => Some(watch),
+        let held: Box<dyn Send> = match missing_dir(files) {
+            None => match ModuleWatch::new(files, DEBOUNCE, controller) {
+                Ok(watch) => Box::new(watch),
                 Err(error) => {
                     log::error!("cannot watch {what}: {error}");
                     return None;
@@ -156,39 +167,46 @@ impl Watching {
             },
             Some(dir) => {
                 log::info!("{what} is watched from when {} exists", dir.display());
-                None
+                let (name, files) = (what.to_owned(), files.to_vec());
+                match Subscription::new(|handle| Arrival::new(name, files, controller, handle)) {
+                    Ok(subscription) => {
+                        // The first look at the path is the watcher thread's, once the subscription is there.
+                        subscription.rescan();
+                        Box::new(subscription)
+                    }
+                    Err(error) => {
+                        log::error!("cannot start the watcher for {what}: {error}");
+                        return None;
+                    }
+                }
             }
         };
-        let ended = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&ended);
-        let what_owned = what.to_owned();
-        let files = files.to_vec();
-        let thread = std::thread::Builder::new()
-            .name("gnoblin-plugin-watch".to_owned())
-            .spawn(move || {
-                let watch = match ready {
-                    Some(watch) => watch,
-                    None => {
-                        let Some(watch) = arrive(&what_owned, &files, &flag) else {
-                            return;
-                        };
-                        let there: Vec<PathBuf> = files.iter().filter(|file| file.exists()).cloned().collect();
-                        if !there.is_empty() {
-                            controller.request(ReloadTrigger::Files(there));
-                        }
-                        watch
-                    }
-                };
-                while !flag.load(Ordering::Acquire) {
-                    watch.forward_to(&controller, WATCH_TURN);
-                }
+        Some(Watching { _held: held })
+    }
+
+    /// Watches the directory `dir` and every directory under it but [`NOT_WATCHED`]: a program plugin that is a directory reloads
+    /// when any of its files changes.
+    fn start_tree(what: &str, dir: &Path, controller: ReloadController) -> Option<Watching> {
+        let root = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+        let inside = root.clone();
+        let relevant = move |path: &Path| {
+            path.strip_prefix(&inside).is_ok_and(|below| {
+                !below
+                    .components()
+                    .any(|part| NOT_WATCHED.iter().any(|skip| part.as_os_str() == *skip))
             })
-            .map_err(|error| log::error!("cannot start the watcher thread for {what}: {error}"))
-            .ok()?;
-        Some(Watching {
-            ended,
-            thread: Some(thread),
+        };
+        let watch = RequestWatch::new(&root, DEBOUNCE, relevant, move |request, dirs| {
+            // A directory made since is watched from now on.
+            let _ = dirs.watch_tree(NOT_WATCHED);
+            controller.request(ReloadTrigger::Files(request.paths));
         })
+        .map_err(|error| log::error!("cannot watch {what}: {error}"))
+        .ok()?;
+        if let Err(error) = watch.directories().watch_tree(NOT_WATCHED) {
+            log::warn!("part of {what} is not watched: {error}");
+        }
+        Some(Watching { _held: Box::new(watch) })
     }
 }
 
@@ -201,48 +219,118 @@ fn missing_dir(files: &[PathBuf]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Waits, watching the nearest directory that exists, until every directory of `files` exists, and returns the watch of the files;
-/// `None` when `ended` is set first or a watch cannot be made (logged).
-fn arrive(what: &str, files: &[PathBuf], ended: &AtomicBool) -> Option<ModuleWatch> {
-    loop {
-        let Some(dir) = missing_dir(files) else {
-            return ModuleWatch::new(files, DEBOUNCE)
-                .map_err(|error| log::error!("cannot watch {what}: {error}"))
-                .ok();
-        };
-        let nearest = |dir: &Path| dir.ancestors().find(|up| up.is_dir()).map(Path::to_path_buf);
-        let Some(ancestor) = nearest(&dir) else {
-            log::error!(
-                "cannot watch {what}: no directory on the way to {} exists",
-                dir.display()
-            );
-            return None;
-        };
-        let resolved = std::fs::canonicalize(&ancestor).unwrap_or_else(|_| ancestor.clone());
-        let below = dir.strip_prefix(&ancestor).map(Path::to_path_buf).unwrap_or_default();
-        let target = resolved.join(below);
-        let watcher = match ConfigWatcher::new(&ancestor, DEBOUNCE, move |path| target.starts_with(path)) {
-            Ok(watcher) => watcher,
+/// The nearest directory on the way to `dir` that exists, `dir` itself included.
+fn nearest(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|up| up.is_dir())
+}
+
+/// Waits for the directories of some files to exist, watching the nearest directory on the way that does, and then watches the
+/// files. It runs on the watcher thread, as the listener of its own subscription.
+struct Arrival {
+    what: String,
+    files: Vec<PathBuf>,
+    controller: ReloadController,
+    handle: WatchHandle,
+    /// The directory watched now: the nearest on the way, canonical.
+    watching: Option<PathBuf>,
+    /// The first missing directory as the watch names it: the canonical nearest directory and what lies below it.
+    target: PathBuf,
+    /// The watch of the files, once every directory of them exists.
+    arrived: Option<ModuleWatch>,
+}
+
+impl Arrival {
+    fn new(what: String, files: Vec<PathBuf>, controller: ReloadController, handle: WatchHandle) -> Self {
+        Self {
+            what,
+            files,
+            controller,
+            handle,
+            watching: None,
+            target: PathBuf::new(),
+            arrived: None,
+        }
+    }
+
+    /// Follows the path down: watches the nearest directory on the way that exists, and again when a directory has been made, until
+    /// every directory of the files exists.
+    fn advance(&mut self) {
+        loop {
+            let Some(dir) = missing_dir(&self.files) else {
+                self.arrive();
+                return;
+            };
+            let Some(ancestor) = nearest(&dir).map(Path::to_path_buf) else {
+                log::error!(
+                    "cannot watch {}: no directory on the way to {} exists",
+                    self.what,
+                    dir.display()
+                );
+                self.stop();
+                return;
+            };
+            let resolved = std::fs::canonicalize(&ancestor).unwrap_or_else(|_| ancestor.clone());
+            let below = dir.strip_prefix(&ancestor).map(Path::to_path_buf).unwrap_or_default();
+            self.target = resolved.join(below);
+            if self.watching.as_ref() != Some(&resolved) {
+                if let Err(error) = self.handle.watch(&resolved, Scope::Entries) {
+                    let error = WatchError::Watch {
+                        path: resolved,
+                        source: error,
+                    };
+                    log::error!("cannot watch {}: {error}", self.what);
+                    self.stop();
+                    return;
+                }
+                if let Some(above) = self.watching.replace(resolved) {
+                    self.handle.unwatch(&above);
+                }
+            }
+            // Looked at after the watch is armed, so a directory made in between is not missed. A `dir` made before the watch was
+            // armed is not reported by it, so once `dir` exists the path is followed again.
+            if !dir.is_dir() && nearest(&dir) == Some(ancestor.as_path()) {
+                return;
+            }
+        }
+    }
+
+    /// Every directory exists: the files are watched from now on, and any that is there already is a change.
+    fn arrive(&mut self) {
+        match ModuleWatch::new(&self.files, DEBOUNCE, self.controller.clone()) {
+            Ok(watch) => {
+                self.arrived = Some(watch);
+                self.stop();
+                let there: Vec<PathBuf> = self.files.iter().filter(|file| file.exists()).cloned().collect();
+                if !there.is_empty() {
+                    self.controller.request(ReloadTrigger::Files(there));
+                }
+            }
             Err(error) => {
-                log::error!("cannot watch {what}: {error}");
-                return None;
+                log::error!("cannot watch {}: {error}", self.what);
+                self.stop();
             }
-        };
-        // Looked at after the watch is armed, so a directory made in between is not missed.
-        while nearest(&dir).as_ref() == Some(&ancestor) {
-            if ended.load(Ordering::Acquire) {
-                return None;
-            }
-            watcher.next_request(WATCH_TURN);
+        }
+    }
+
+    /// Stops following the path.
+    fn stop(&mut self) {
+        if let Some(above) = self.watching.take() {
+            self.handle.unwatch(&above);
         }
     }
 }
 
-impl Drop for Watching {
-    fn drop(&mut self) {
-        self.ended.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+impl Listener for Arrival {
+    fn notice(&mut self, notice: Notice, _now: Instant) {
+        if self.arrived.is_some() {
+            return;
+        }
+        let on_the_way = match &notice {
+            Notice::Changed(path) => self.target.starts_with(path),
+            Notice::Rescan => true,
+        };
+        if on_the_way {
+            self.advance();
         }
     }
 }
@@ -252,10 +340,15 @@ impl Drop for Watching {
 enum PluginState {
     Disabled,
     Missing,
+    /// A program plugin's process started and has not said it is ready yet.
+    Starting,
     Running,
     /// The callback budget struck it out: its generation retired, and it loads again after its back-off or at the next save of
     /// `config.kdl`, whichever comes first.
     Degraded,
+    /// A program plugin's process ended without being asked to, or did not get ready: its generation retired, and it starts again after
+    /// its back-off, or when its file or its block in `config.kdl` changes, whichever comes first.
+    Crashed,
     Failed,
     /// It asked to exit with code 0. It loads again when its block changes.
     Stopped,
@@ -266,11 +359,18 @@ impl PluginState {
         match self {
             PluginState::Disabled => "disabled",
             PluginState::Missing => "missing",
+            PluginState::Starting => "starting",
             PluginState::Running => "running",
             PluginState::Degraded => "degraded",
+            PluginState::Crashed => "crashed",
             PluginState::Failed => "failed",
             PluginState::Stopped => "stopped",
         }
+    }
+
+    /// Whether the plugin waits for its back-off to load again.
+    fn backing_off(self) -> bool {
+        matches!(self, PluginState::Degraded | PluginState::Crashed)
     }
 }
 
@@ -283,12 +383,28 @@ struct PluginSlot {
     source: Option<&'static str>,
     /// Its file, once it was found.
     path: Option<PathBuf>,
+    /// What its file is, once it was found.
+    kind: Option<PluginKind>,
+    /// A native plugin: the library the host loads.
     plugin: Option<host::NativePlugin>,
+    /// A program plugin: the process the host starts.
+    program: Option<ProgramPlugin>,
     error: Option<String>,
     watching: Option<Watching>,
 }
 
 impl PluginSlot {
+    /// The context and the generation number that serve, of either kind.
+    fn current(&self) -> Option<(GnoblinCtx, u64)> {
+        if let Some(program) = &self.program {
+            return program.current();
+        }
+        self.plugin
+            .as_ref()
+            .and_then(|plugin| plugin.current())
+            .map(|module| (module.ctx(), module.generation()))
+    }
+
     fn row(&self) -> (PluginId, PluginRow) {
         (
             self.id,
@@ -301,17 +417,14 @@ impl PluginSlot {
                     .as_ref()
                     .map(|path| path.display().to_string())
                     .unwrap_or_default(),
-                generation: self
-                    .plugin
-                    .as_ref()
-                    .and_then(|plugin| plugin.current())
-                    .map_or(0, |module| module.generation()),
+                generation: self.current().map_or(0, |(_, generation)| generation),
                 error: self.error.clone().unwrap_or_default(),
                 status: self
                     .plugin
                     .as_ref()
                     .map(|plugin| plugin.controller().status().to_string())
                     .unwrap_or_default(),
+                kind: self.kind.map(|kind| kind.as_str().to_owned()).unwrap_or_default(),
             },
         )
     }
@@ -319,14 +432,16 @@ impl PluginSlot {
     /// Retires the running generation, if there is one, and stops watching.
     fn stop(&mut self) {
         self.watching = None;
-        if let Some(mut plugin) = self.plugin.take() {
-            let removed = plugin.stop();
-            let name = self.entry.name.as_str();
-            log::info!(
-                plugin = name,
-                "the plugin {name} stopped ({removed} registrations removed)"
-            );
+        if self.plugin.is_none() && self.program.is_none() {
+            return;
         }
+        let native = self.plugin.take().map_or(0, |mut plugin| plugin.stop());
+        let removed = native + self.program.take().map_or(0, |mut program| program.stop());
+        let name = self.entry.name.as_str();
+        log::info!(
+            plugin = name,
+            "the plugin {name} stopped ({removed} registrations removed)"
+        );
     }
 }
 
@@ -381,10 +496,20 @@ impl HostThread {
         id
     }
 
-    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded plugin
-    /// loads again now, whatever changed in its block, and its back-off starts over.
+    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded native
+    /// plugin loads again now, whatever changed in its block, and its back-off starts over. A crashed program plugin loads again early
+    /// only when its block changed: a reload that leaves the block as it was (a save that changed something else, or no edit at all)
+    /// leaves it to its back-off, so a program that crashes at start is not restarted by every save.
     fn apply(&mut self, set: &PluginSet) {
-        self.restarts.config_reloaded();
+        let waiting: Vec<PluginId> = self
+            .slots
+            .iter()
+            .filter(|slot| {
+                slot.program.is_some() && slot.state.backing_off() && set.get(&slot.entry.name) == Some(&slot.entry)
+            })
+            .map(|slot| slot.id)
+            .collect();
+        self.restarts.config_reloaded(&waiting);
         let mut old: Vec<PluginSlot> = std::mem::take(&mut self.slots);
         // A plugin no longer in the set (its block was removed) stops first, last loaded first.
         old.retain_mut(|slot| {
@@ -408,7 +533,7 @@ impl HostThread {
                     let keys_changed = slot.entry.settings != entry.settings;
                     slot.entry = entry.clone();
                     self.update(&mut slot, edited, keys_changed);
-                    if slot.state == PluginState::Degraded {
+                    if slot.state.backing_off() && !waiting.contains(&slot.id) {
                         let name = slot.entry.name.clone();
                         log::info!(
                             plugin = name.as_str(),
@@ -425,7 +550,9 @@ impl HostThread {
                         state: PluginState::Disabled,
                         source: None,
                         path: None,
+                        kind: None,
                         plugin: None,
+                        program: None,
                         error: None,
                         watching: None,
                     };
@@ -471,46 +598,49 @@ impl HostThread {
         let moved = slot.path.as_deref() != Some(found.path.as_path());
         slot.source = Some(found.source.as_str());
         slot.path = Some(found.path.clone());
-        match slot.plugin.as_mut() {
-            Some(plugin) if plugin.current().is_some() => {
-                if moved {
-                    plugin.set_path(&found.path);
-                    plugin.controller().request(host::ReloadTrigger::Config);
-                } else if keys_changed {
-                    if crate::plugin_config::changed(slot.id) {
-                        log::info!(
-                            plugin = name.as_str(),
-                            "the plugin {name} was told its keys in config.kdl changed"
-                        );
-                    } else {
-                        log::info!(
-                            plugin = name.as_str(),
-                            "the plugin {name} reloads: its keys in config.kdl changed and it has no on_config callback"
-                        );
+        // A plugin whose file changed between a library and a program starts again as the other kind.
+        if slot
+            .kind
+            .is_some_and(|kind| kind.is_program() != found.kind.is_program())
+        {
+            slot.stop();
+        }
+        slot.kind = Some(found.kind);
+        if found.kind.is_program() {
+            update_program(slot, &self.environment, &found.path, edited, keys_changed, moved);
+        } else {
+            match slot.plugin.as_mut() {
+                Some(plugin) if plugin.current().is_some() => {
+                    if moved {
+                        plugin.set_path(&found.path);
+                        plugin.controller().request(host::ReloadTrigger::Config);
+                    } else if keys_changed && !told(slot.id, &name) {
                         plugin.controller().request(host::ReloadTrigger::Config);
                     }
                 }
-            }
-            Some(plugin) if edited || moved => {
-                // A failed plugin whose block changed loads again.
-                plugin.set_path(&found.path);
-                start(slot);
-            }
-            Some(_) => {}
-            None => {
-                slot.plugin = Some(host::native_plugin(PluginRef::new(slot.id, name.clone()), &found.path));
-                start(slot);
+                Some(plugin) if edited || moved => {
+                    // A failed plugin whose block changed loads again.
+                    plugin.set_path(&found.path);
+                    start(slot);
+                }
+                Some(_) => {}
+                None => {
+                    slot.plugin = Some(host::native_plugin(PluginRef::new(slot.id, name.clone()), &found.path));
+                    start(slot);
+                }
             }
         }
-        // Every enabled plugin's file is watched, a bundled one's too: a rebuild, or a package update that replaces it, reloads it.
+        // Every enabled plugin's file is watched, a bundled one's too: a rebuild, or a package update that replaces it, reloads it. A
+        // program plugin that is a directory is watched with every directory under it.
         if slot.watching.is_none() || moved {
             log::info!(plugin = name.as_str(), "watching {} for a change", found.path.display());
             let controller = host::plugin_controller(slot.id);
-            slot.watching = Watching::start(
-                &found.path.display().to_string(),
-                std::slice::from_ref(&found.path),
-                controller,
-            );
+            let what = found.path.display().to_string();
+            slot.watching = if found.path.is_dir() {
+                Watching::start_tree(&what, &found.path, controller)
+            } else {
+                Watching::start(&what, std::slice::from_ref(&found.path), controller)
+            };
         }
     }
 
@@ -521,8 +651,8 @@ impl HostThread {
     /// Commits what each running generation wrote to its settings.
     fn commit_settings(&self) {
         for slot in &self.slots {
-            if let Some(module) = slot.plugin.as_ref().and_then(|plugin| plugin.current()) {
-                host::commit_document_changes(module.ctx());
+            if let Some((ctx, _)) = slot.current() {
+                host::commit_document_changes(ctx);
             }
         }
     }
@@ -531,6 +661,10 @@ impl HostThread {
     fn serve_requests(&mut self) -> bool {
         let mut changed = false;
         for slot in &mut self.slots {
+            if slot.program.is_some() {
+                changed |= serve_program_request(slot, &mut self.restarts);
+                continue;
+            }
             let Some(plugin) = slot.plugin.as_mut() else {
                 continue;
             };
@@ -659,7 +793,7 @@ impl HostThread {
             let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
                 continue;
             };
-            if slot.state != PluginState::Degraded {
+            if !slot.state.backing_off() {
                 continue;
             }
             let name = slot.entry.name.clone();
@@ -669,6 +803,98 @@ impl HostThread {
             );
             start(slot);
             changed = true;
+        }
+        changed
+    }
+
+    /// How long the host loop may sleep: until the first of the next restart that is due and what the programs need by a time. A program's
+    /// messages and the end of its process post the bridge's job and wake the loop themselves; the times are the grace of a program
+    /// told to stop, an export call's deadline, the end of the quiet after a socket closed, and the time a program has to say it is
+    /// ready. `None` when nothing is due.
+    fn next_wake(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let ready = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.program.as_ref()?.next_deadline())
+            .min()
+            .map(|at| at.saturating_duration_since(now));
+        [self.restarts.next_due(), crate::bridge::next_deadline(), ready]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// Hears what each program plugin did since the last turn: a generation that took over, a start or a reload that failed, a
+    /// program that ended. A program that ended starts again after its back-off, and the third end within 30 s is `failed`. True
+    /// when something changed.
+    fn serve_programs(&mut self) -> bool {
+        let mut changed = false;
+        for slot in &mut self.slots {
+            let Some(program) = slot.program.as_mut() else {
+                continue;
+            };
+            let name = slot.entry.name.clone();
+            let path = program.path().display().to_string();
+            for event in program.poll() {
+                changed = true;
+                match event {
+                    ProgramEvent::Started(generation) => {
+                        slot.state = PluginState::Running;
+                        slot.error = None;
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} runs from {path} (generation {generation})"
+                        );
+                    }
+                    ProgramEvent::Reloaded(generation) => {
+                        slot.error = None;
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} reloaded: generation {generation}"
+                        );
+                    }
+                    ProgramEvent::ReloadFailed(why) => {
+                        log::warn!(
+                            plugin = name.as_str(),
+                            "the plugin {name} did not reload and keeps running: {why}"
+                        );
+                        slot.error = Some(format!("the reload did not take over: {why}"));
+                    }
+                    ProgramEvent::Failed(why) => {
+                        log::error!(
+                            plugin = name.as_str(),
+                            "the plugin {name} did not start, the others run: {why}"
+                        );
+                        slot.state = PluginState::Failed;
+                        slot.error = Some(why);
+                    }
+                    ProgramEvent::Crashed(why) => match self.restarts.degraded(slot.id) {
+                        RestartVerdict::RestartIn(wait) => {
+                            log::warn!(
+                                plugin = name.as_str(),
+                                "the plugin {name} crashed: {why}; it starts again in {} s, or when its file or its block in \
+                                 config.kdl changes; the others run",
+                                wait.as_secs()
+                            );
+                            slot.state = PluginState::Crashed;
+                            slot.error = Some(format!("{why}; starting again in {} s", wait.as_secs()));
+                        }
+                        RestartVerdict::GiveUp => {
+                            log::error!(
+                                plugin = name.as_str(),
+                                "the plugin {name} crashed three times within 30 s and is not started again: {why}; edit its \
+                                 block in config.kdl, or change its file, to try again; the others run"
+                            );
+                            slot.state = PluginState::Failed;
+                            slot.error = Some(format!(
+                                "{why}; it crashed three times within 30 s and was not started again: edit its block in \
+                                 config.kdl, or change its file, to try again"
+                            ));
+                        }
+                    },
+                }
+            }
         }
         changed
     }
@@ -685,6 +911,10 @@ impl HostThread {
 /// that starts afresh (after a failure, a degradation or an exit) starts with no strikes against its callback budget.
 fn start(slot: &mut PluginSlot) {
     let name = slot.entry.name.clone();
+    if slot.program.is_some() {
+        start_program(slot);
+        return;
+    }
     let Some(plugin) = slot.plugin.as_mut() else {
         return;
     };
@@ -712,6 +942,125 @@ fn start(slot: &mut PluginSlot) {
     }
 }
 
+/// Starts the slot's program plugin: `starting` until it says it is ready, or `failed` when the program cannot start at all. Beside a
+/// generation that serves, this is a reload: the new one takes over once it is ready, and the old one serves until then.
+fn start_program(slot: &mut PluginSlot) {
+    let name = slot.entry.name.clone();
+    let Some(program) = slot.program.as_mut() else {
+        return;
+    };
+    let fresh = program.current().is_none();
+    if fresh {
+        crate::budget::restarted(slot.id);
+    }
+    match program.start() {
+        Ok(generation) => {
+            if fresh {
+                slot.state = PluginState::Starting;
+                slot.error = None;
+            }
+            log::info!(
+                plugin = name.as_str(),
+                "the plugin {name} starts {} (generation {generation})",
+                program.path().display()
+            );
+        }
+        Err(error) if fresh => {
+            slot.state = PluginState::Failed;
+            log::error!(
+                plugin = name.as_str(),
+                "the plugin {name} did not start, the others run: {error}"
+            );
+            slot.error = Some(error);
+        }
+        Err(error) => {
+            log::warn!(
+                plugin = name.as_str(),
+                "the plugin {name} did not reload and keeps running: {error}"
+            );
+            slot.error = Some(format!("the reload did not take over: {error}"));
+        }
+    }
+}
+
+/// A running plugin's keys in `config.kdl` changed: its `on_config` callbacks hear it, and false when it has none (it reloads instead).
+fn told(id: PluginId, name: &str) -> bool {
+    if crate::plugin_config::changed(id) {
+        log::info!(
+            plugin = name,
+            "the plugin {name} was told its keys in config.kdl changed"
+        );
+        true
+    } else {
+        log::info!(
+            plugin = name,
+            "the plugin {name} reloads: its keys in config.kdl changed and it has no on_config callback"
+        );
+        false
+    }
+}
+
+/// Brings a program plugin in line with its entry, as [`HostThread::update`] does a native one: `path` is its file or directory, and
+/// `environment` the session's, which a new program plugin is started in.
+fn update_program(
+    slot: &mut PluginSlot,
+    environment: &gnoblin_config::Environment,
+    path: &Path,
+    edited: bool,
+    keys_changed: bool,
+    moved: bool,
+) {
+    let name = slot.entry.name.clone();
+    match slot.program.as_mut() {
+        Some(program) if program.current().is_some() || program.starting() => {
+            if moved {
+                program.set_path(path);
+                host::plugin_controller(slot.id).request(ReloadTrigger::Config);
+            } else if keys_changed && !told(slot.id, &name) {
+                host::plugin_controller(slot.id).request(ReloadTrigger::Config);
+            }
+        }
+        Some(program) if edited || moved => {
+            // A failed or crashed program whose block changed starts again.
+            program.set_path(path);
+            start(slot);
+        }
+        Some(_) => {}
+        None => {
+            slot.program = Some(ProgramPlugin::new(
+                PluginRef::new(slot.id, name),
+                path,
+                environment.clone(),
+            ));
+            start(slot);
+        }
+    }
+}
+
+/// Serves a program plugin's reload request: its file changed, its block changed, or it asked. One that runs (or is starting)
+/// starts a new generation beside the one that serves; a crashed or failed one starts again when its file or block changed. True when
+/// something changed.
+fn serve_program_request(slot: &mut PluginSlot, restarts: &mut Restarts<SystemClock>) -> bool {
+    let Some(program) = slot.program.as_ref() else {
+        return false;
+    };
+    let live = program.current().is_some() || program.starting();
+    let Some(trigger) = host::plugin_controller(slot.id).take_request() else {
+        return false;
+    };
+    if !live && matches!(trigger, ReloadTrigger::Plugin) {
+        // A request its ended generation made before it ended: a crashed plugin waits for its back-off.
+        return false;
+    }
+    if !live {
+        restarts.cancel(slot.id);
+    }
+    let name = slot.entry.name.as_str();
+    log::info!(plugin = name, "the plugin {name} starts again: {trigger:?}");
+    start(slot);
+    true
+}
+
 /// Runs on the plugin host thread: open std, load the set, report, serve, stop.
 fn run(
     rows: &Rows,
@@ -720,6 +1069,9 @@ fn run(
     context: &InProcContext,
 ) -> Result<(), PluginError> {
     host::reset_session();
+    crate::wake::host_loop(true);
+    // A stop is a poke: a host with no generation to dispatch for sleeps on no link, so it is told.
+    context.stop.on_request(crate::wake::poke);
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
     host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_document_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
@@ -732,6 +1084,7 @@ fn run(
     );
     // The tree is detached by the compositor when this thread returns; what belongs to the plugins goes with it.
     host::reset_session();
+    crate::wake::host_loop(false);
     outcome
 }
 
@@ -774,6 +1127,9 @@ fn serve(
 
 /// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit, or that the callback budget degrades, stops
 /// alone.
+///
+/// A turn sleeps until the first of a timer, a post, a message on the link, a poke and the next restart that is due
+/// ([`HostThread::next_wake`]); there is no fixed turn.
 fn turn_until_done(
     plugins: &mut HostThread,
     rows: &Rows,
@@ -784,9 +1140,18 @@ fn turn_until_done(
         if stopped() {
             return Ok(());
         }
-        let turn = crate::registry::dispatch_any(TURN_MS);
+        let wait = plugins.next_wake().unwrap_or(IDLE_CAP);
+        let turn =
+            crate::registry::dispatch_any(u32::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(u32::MAX));
+        // Taken before anything is looked at, so a poke that lands while the turn's work runs ends the next sleep at once.
+        crate::wake::take_poke();
+        crate::wake::drain();
         plugins.commit_settings();
         let mut changed = false;
+        // What the programs sent is served by the bridge's job inside the turn; this hears which programs ended, kills the ones that
+        // ran past their grace, answers the export calls that ran out of time, and commits the generations that are ready.
+        crate::bridge::tick();
+        changed |= plugins.serve_programs();
         for (plugin, code) in host::take_exit_requests() {
             changed |= plugins.exited(plugin, code);
         }
@@ -821,7 +1186,20 @@ fn turn_until_done(
                 return Err(format!("the plugin host's dispatch loop ended: {}", guard::last_error()).into());
             }
             Some(_) => {}
-            None => std::thread::sleep(Duration::from_millis(u64::from(TURN_MS))),
+            None => {
+                // No generation to dispatch for: nothing reads the link or fires timers, so the set holds neither, and the sleep ends
+                // on a poke (or the next restart that is due).
+                match crate::wake::get() {
+                    Ok(set) => {
+                        crate::wake::sync(None, None);
+                        // The set exists before the flag is looked at, so a poke from here on signals it and the sleep ends at once.
+                        if !crate::wake::poked() {
+                            set.sleep(wait);
+                        }
+                    }
+                    Err(_) => std::thread::sleep(wait.min(NO_WAKE_SET_TURN)),
+                }
+            }
         }
     }
 }
@@ -831,4 +1209,319 @@ pub(crate) fn plugin_name(path: &Path) -> String {
     path.file_stem()
         .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+    const QUIET: Duration = Duration::from_millis(700);
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gnoblin-watching-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("a scratch directory");
+        fs::canonicalize(&dir).expect("the scratch directory resolves")
+    }
+
+    /// The request `controller` has by the time `wait` has passed, if one comes.
+    fn request(controller: &ReloadController, wait: Duration) -> Option<ReloadTrigger> {
+        let deadline = Instant::now() + wait;
+        loop {
+            if let Some(trigger) = controller.take_request() {
+                return Some(trigger);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_plugin_file_whose_directories_do_not_exist_yet_is_watched_as_each_one_appears() {
+        let root = scratch("arrival");
+        let file = root.join("config/gnoblin/plugins/libplug.so");
+        let controller = ReloadController::new();
+        let _watching = Watching::start("plug", std::slice::from_ref(&file), controller.clone()).expect("a watch");
+        assert_eq!(request(&controller, QUIET), None, "nothing is there yet");
+
+        fs::create_dir(root.join("config")).expect("the first directory");
+        fs::create_dir(root.join("config/gnoblin")).expect("the second directory");
+        fs::create_dir(root.join("config/gnoblin/plugins")).expect("the last directory");
+        assert_eq!(request(&controller, QUIET), None, "a directory is not the file");
+        fs::write(&file, b"v1").expect("the file arrives");
+        assert_eq!(
+            request(&controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![file.clone()])),
+            "the file's arrival is a change"
+        );
+        fs::write(&file, b"v2").expect("the file is rebuilt");
+        assert_eq!(
+            request(&controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![file])),
+            "once its directories exist the file is watched itself"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_file_that_is_there_already_when_its_directory_appears_is_a_change() {
+        let root = scratch("moved-in");
+        let file = root.join("plugins/libplug.so");
+        fs::create_dir_all(root.join("staged")).expect("a staged directory");
+        fs::write(root.join("staged/libplug.so"), b"v1").expect("a staged file");
+        let controller = ReloadController::new();
+        let _watching = Watching::start("plug", std::slice::from_ref(&file), controller.clone()).expect("a watch");
+        fs::rename(root.join("staged"), root.join("plugins")).expect("the directory moves in whole");
+        assert_eq!(
+            request(&controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![file])),
+            "a directory that brings its file with it is a change"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_watch_that_is_dropped_asks_for_nothing_more_while_the_others_still_do() {
+        let root = scratch("dropped");
+        let (one, other) = (root.join("libone.so"), root.join("libother.so"));
+        fs::write(&one, b"v1").expect("a file");
+        fs::write(&other, b"v1").expect("another file");
+        let (one_controller, other_controller) = (ReloadController::new(), ReloadController::new());
+        let gone = Watching::start("one", std::slice::from_ref(&one), one_controller.clone()).expect("a watch");
+        let _kept = Watching::start("other", std::slice::from_ref(&other), other_controller.clone()).expect("a watch");
+        drop(gone);
+        fs::write(&one, b"v2").expect("the dropped one's file changes");
+        fs::write(&other, b"v2").expect("the kept one's file changes");
+        assert_eq!(
+            request(&other_controller, PATIENCE),
+            Some(ReloadTrigger::Files(vec![other]))
+        );
+        assert_eq!(request(&one_controller, QUIET), None);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_directory_plugin_is_watched_below_its_root_and_reloads_on_a_new_subdirectory_file() {
+        let root = scratch("tree");
+        fs::create_dir_all(root.join("src")).expect("a source directory");
+        let controller = ReloadController::new();
+        let _watching = Watching::start_tree("tree", &root, controller.clone()).expect("a watch");
+        fs::write(root.join("src/main.py"), b"1").expect("a file below the root");
+        assert!(
+            request(&controller, PATIENCE).is_some(),
+            "a file below the root is a change"
+        );
+        fs::create_dir(root.join("src/pkg")).expect("a new directory");
+        assert!(request(&controller, PATIENCE).is_some(), "a new directory is a change");
+        fs::write(root.join("src/pkg/mod.py"), b"1").expect("a file in it");
+        assert!(
+            request(&controller, PATIENCE).is_some(),
+            "the new directory is watched from the request that saw it"
+        );
+        fs::create_dir(root.join("target")).expect("a skipped directory");
+        let _ = request(&controller, QUIET);
+        fs::write(root.join("target/out.py"), b"1").expect("a file in it");
+        assert_eq!(request(&controller, QUIET), None, "a skipped directory is not watched");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_host_with_library_plugins_and_nothing_due_has_no_turn() {
+        let mut plugins = HostThread::new();
+        assert_eq!(
+            plugins.next_wake(),
+            None,
+            "nothing is due: the loop sleeps until something wakes it"
+        );
+        // A plugin the budget degraded loads again after its back-off, and that is the one thing the loop must wake for by itself.
+        let _ = plugins.restarts.degraded(5);
+        let wait = plugins.next_wake().expect("a restart is due");
+        assert!(
+            wait <= Duration::from_secs(1) && wait > Duration::from_millis(500),
+            "{wait:?}"
+        );
+        plugins.restarts.cancel(5);
+        assert_eq!(plugins.next_wake(), None);
+    }
+
+    // ---- the host loop with no turn: what it wakes for by itself --------------------------------------------------------------
+    //
+    // Each runs the real loop (`turn_until_done`) on this thread, the plugin host thread of the test, until the state it waits for is
+    // there. With no turn the loop sleeps until a deadline of the bridge, so each one is acted on at its deadline or not at all: a
+    // watchdog pokes the loop a second late, which turns a missing deadline into a late answer instead of a hang.
+
+    /// How late a deadline may be acted on, on a loaded machine.
+    const LATE: Duration = Duration::from_millis(100);
+
+    /// Turns the host loop of `plugins` until `done` (given the rows the loop publishes) says so; when it did, or `None` once `limit` has
+    /// passed.
+    fn turn_until(plugins: &mut HostThread, limit: Duration, done: impl Fn(&Rows) -> bool) -> Option<Instant> {
+        let rows = Rows::default();
+        rows.set(plugins.rows());
+        let (cancel, cancelled) = std::sync::mpsc::channel::<()>();
+        let watchdog = std::thread::spawn(move || {
+            if cancelled.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                crate::wake::poke();
+            }
+        });
+        let begun = Instant::now();
+        let reached = std::cell::Cell::new(None);
+        let stopped = || {
+            if reached.get().is_none() && done(&rows) {
+                reached.set(Some(Instant::now()));
+            }
+            reached.get().is_some() || begun.elapsed() >= limit
+        };
+        crate::wake::host_loop(true);
+        let _ = turn_until_done(plugins, &rows, &AtomicBool::new(false), &stopped);
+        crate::wake::host_loop(false);
+        drop(cancel);
+        watchdog.join().expect("the watchdog");
+        reached.get()
+    }
+
+    /// An executable `name` under `root` that runs `body` as a shell script: a program plugin that speaks no bridge.
+    fn program_file(root: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = root.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("the program is written");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the program is executable");
+        path
+    }
+
+    /// Starts the program at `path` as a plugin of `plugins`. Returns when it started.
+    fn start_program_slot(plugins: &mut HostThread, path: &Path) -> Instant {
+        let id: PluginId = 1;
+        let entry = PluginEntry {
+            name: "prog".to_owned(),
+            enabled: true,
+            bundled: false,
+            configured: true,
+            path: Some(path.display().to_string()),
+            settings: String::new(),
+            block: String::new(),
+        };
+        let mut slot = PluginSlot {
+            id,
+            entry,
+            state: PluginState::Disabled,
+            source: Some("path"),
+            path: Some(path.to_owned()),
+            kind: None,
+            plugin: None,
+            program: Some(ProgramPlugin::new(
+                PluginRef::new(id, "prog".to_owned()),
+                path,
+                gnoblin_config::Environment::from_env(),
+            )),
+            error: None,
+            watching: None,
+        };
+        let started = Instant::now();
+        start(&mut slot);
+        assert_eq!(slot.state, PluginState::Starting, "{:?}", slot.error);
+        plugins.slots.push(slot);
+        started
+    }
+
+    /// Runs the host loop with the program at `path` until its plugin is `crashed`; returns how long that took from the start.
+    fn crashed_after(path: &Path, limit: Duration) -> Duration {
+        let _serial = crate::tests::serial();
+        host::reset_session();
+        let mut plugins = HostThread::new();
+        let started = start_program_slot(&mut plugins, path);
+        let reached = turn_until(&mut plugins, limit, |rows| {
+            rows.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|(_, row)| row.state == "crashed")
+        });
+        plugins.stop();
+        reached.expect("the plugin never crashed").duration_since(started)
+    }
+
+    #[test]
+    fn a_program_that_never_says_it_is_ready_is_given_up_at_its_deadline_with_no_turn() {
+        let root = scratch("ready");
+        let program = program_file(&root, "silent", "sleep 60");
+        let took = crashed_after(&program, crate::bridge::testing::READY_WITHIN + Duration::from_secs(1));
+        let due = crate::bridge::testing::READY_WITHIN;
+        assert!(
+            took >= due && took < due + LATE,
+            "it was counted failed after {took:?}, due {due:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_program_whose_socket_closed_counts_as_gone_when_the_close_grace_has_passed_with_no_turn() {
+        let root = scratch("closed");
+        // It closes its end of the bridge (descriptor 3) and runs on: no message, no end of the process, only the closed socket.
+        let program = program_file(&root, "closer", "exec 3>&-\nsleep 60");
+        let took = crashed_after(&program, crate::bridge::testing::CLOSED_GRACE + Duration::from_secs(1));
+        let due = crate::bridge::testing::CLOSED_GRACE;
+        assert!(
+            took >= due && took < due + LATE,
+            "it was counted gone after {took:?}, due {due:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_program_told_to_stop_that_outlives_its_grace_is_killed_at_the_end_of_it_with_no_turn() {
+        let _serial = crate::tests::serial();
+        host::reset_session();
+        let mut plugins = HostThread::new();
+        let due = crate::bridge::testing::process_told_to_stop(&[
+            "sh",
+            "-c",
+            "trap '' TERM; while :; do sleep 31.5005; done",
+        ]);
+        let reached = turn_until(
+            &mut plugins,
+            crate::bridge::testing::STOP_GRACE + Duration::from_secs(1),
+            |_| crate::bridge::testing::processes_running() == 0,
+        )
+        .expect("the program was never killed");
+        assert!(
+            reached >= due && reached < due + LATE,
+            "it was killed {:?} after its grace",
+            reached.duration_since(due)
+        );
+    }
+
+    #[test]
+    fn an_export_call_nobody_answers_is_answered_with_an_error_at_its_deadline_with_no_turn() {
+        let _serial = crate::tests::serial();
+        host::reset_session();
+        let mut plugins = HostThread::new();
+        let answered = Arc::new(Mutex::new(None::<Result<String, String>>));
+        let answer = Arc::clone(&answered);
+        let due = crate::bridge::testing::unanswered_export(Box::new(move |outcome| {
+            *answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+        }));
+        let reached = turn_until(
+            &mut plugins,
+            crate::bridge::testing::EXPORT_WITHIN + Duration::from_secs(1),
+            |_| answered.lock().unwrap_or_else(PoisonError::into_inner).is_some(),
+        )
+        .expect("the call was never answered");
+        assert!(
+            reached >= due && reached < due + LATE,
+            "it was answered {:?} after its deadline",
+            reached.duration_since(due)
+        );
+        let outcome = answered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .expect("an answer");
+        assert!(outcome.expect_err("an error").contains("did not answer within"));
+    }
 }

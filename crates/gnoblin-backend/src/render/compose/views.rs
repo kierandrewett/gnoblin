@@ -417,6 +417,24 @@ impl Composer {
         }
     }
 
+    /// How many milliseconds of the composer's clock until the earliest slot of a paced View ends. A View with `fps` set
+    /// that changed inside its slot is drawn when the slot ends ([`Composer::render_views`]), and a session that is
+    /// otherwise still has no turn to draw it then, so the loop turns for this time. `None` when no View waits. Zero when
+    /// a slot has ended and the View has not been drawn since, which is the case while the loop skips the frames of an
+    /// output that waits for its display.
+    #[must_use]
+    pub fn next_view_slot_ms(&self) -> Option<u64> {
+        self.paced_views
+            .iter()
+            .filter_map(|view| {
+                let picture = self.views.get(view)?;
+                let fps = self.scene.unsigned(*view, "fps").filter(|fps| *fps > 0)?;
+                let ends = picture.drawn_at_ms.saturating_add(1000u64.div_ceil(fps));
+                Some(ends.saturating_sub(self.view_clock_ms))
+            })
+            .min()
+    }
+
     /// How a View's source subtree is drawn: the picture itself on the CPU, or the scene the renderer draws it from.
     ///
     /// The first picture is the image of the View's source subtree through its camera. It, the scene and the second

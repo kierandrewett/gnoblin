@@ -294,6 +294,13 @@ impl RequestBroker {
         overdue.len()
     }
 
+    /// The earliest deadline of a request that is still live, which is the first [`RequestBroker::tick`] that ends
+    /// anything. `None` when no request is live, so nothing needs a tick.
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<Tick> {
+        self.live.values().map(|state| state.deadline()).min()
+    }
+
     /// Finish every request an owner still holds, and report how many ended.
     ///
     /// A provider connection that goes away leaves nothing waiting: its requests

@@ -134,6 +134,12 @@ pub mod window {
         CLOSED = "closed";
         /// The region its client asked to have blurred behind it.
         BLUR_REGION = "blur_region";
+        /// The size its client drew.
+        COMMITTED_SIZE = "committed_size";
+        /// The sizes its client says it can be drawn at.
+        SIZE_HINTS = "size_hints";
+        /// The edges its client is told are tiled.
+        TILED_EDGES = "tiled_edges";
     }
 }
 
@@ -222,8 +228,12 @@ pub mod screen {
         RENDERER_DRIVER = "renderer_driver";
         /// What the driver says of its version.
         RENDERER_DRIVER_INFO = "renderer_driver_info";
-        /// The strips the output's layer surfaces reserve: top, right, bottom, left.
+        /// The strips taken off the output's edges, whoever reserves them: top, right, bottom, left.
         RESERVED = "reserved";
+        /// The strips the plugins' own bars take, added up by the std library: top, right, bottom, left.
+        RESERVE = "reserve";
+        /// The rectangle windows are placed in, which a plugin writes: x, y, width, height, or none for the whole output.
+        AREA = "area";
     }
 }
 

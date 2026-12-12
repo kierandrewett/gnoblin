@@ -16,15 +16,15 @@ use std::os::fd::BorrowedFd;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use gnoblin_compositor::plugin_hooks::{
-    AxisSource, DeviceCaps, DeviceId, FilterContext, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner,
-    HookedInput, InArg, InputEvent, InputFilter, OutArg, OutputId, PluginHooks, Point, PointF, ProtocolError,
-    ProtocolEvent, ProtocolHandler, ProtocolMessage, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample, ScrollAxis,
-    ScrollFrame, TabletEvent, TouchPhase, Verdict,
+    AxisSource, DeviceCaps, DeviceId, FilterContext, FrameHook, FrameInfo, FramePhase, FrameRefusal, FrameWriter, Hit,
+    HitTester, HookOwner, HookedInput, InArg, InputEvent, InputFilter, NodeId, OutArg, OutputId, PluginHooks, Point,
+    PointF, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, RawTouchpadKind, RawTouchpadPhase,
+    RawTouchpadSample, ScrollAxis, ScrollFrame, TabletEvent, TouchPhase, Verdict,
 };
 use gnoblin_core_abi::{
-    self as abi, GnoblinCtx, GnoblinDropFn, GnoblinFrameHookFn, GnoblinFrameInfo, GnoblinHitQuery, GnoblinHitTestFn,
-    GnoblinInputEvent, GnoblinInputHookFn, GnoblinInputSink, GnoblinNode, GnoblinProtocolArg, GnoblinProtocolFn,
-    GnoblinProtocolMessage, GnoblinReg, GnoblinStr,
+    self as abi, GnoblinCtx, GnoblinDropFn, GnoblinFrameHookFn, GnoblinFrameInfo, GnoblinFrameRect, GnoblinFrameWriter,
+    GnoblinHitQuery, GnoblinHitTestFn, GnoblinInputEvent, GnoblinInputHookFn, GnoblinInputSink, GnoblinNode,
+    GnoblinProtocolArg, GnoblinProtocolFn, GnoblinProtocolMessage, GnoblinReg, GnoblinStr,
 };
 use gnoblin_plugin_host::generation::{CallbackOutcome, GenerationState, PluginId};
 use gnoblin_plugin_host::handle::{KIND_REG, encode};
@@ -733,7 +733,15 @@ struct ForeignFrame {
 }
 
 impl FrameHook for ForeignFrame {
-    fn frame(&self, frame: &FrameInfo<'_>) -> bool {
+    fn frame(&self, frame: &FrameInfo<'_>, mut writer: Option<&mut FrameWriter<'_>>) -> bool {
+        let mark = writer.as_deref().map(FrameWriter::mark);
+        let sink = writer.as_deref_mut().map(|writer| GnoblinFrameWriter {
+            size: size_of::<GnoblinFrameWriter>() as u32,
+            reserved: 0,
+            writer: core::ptr::from_mut(writer).cast(),
+            set_mesh: frame_set_mesh,
+            rect: frame_rect,
+        });
         let raw = GnoblinFrameInfo {
             size: size_of::<GnoblinFrameInfo>() as u32,
             phase: match frame.phase {
@@ -749,11 +757,69 @@ impl FrameHook for ForeignFrame {
             draw_ns: frame.draw_ns,
             missed: u32::from(frame.missed),
             reserved: 0,
+            writer: sink.as_ref().map_or(core::ptr::null(), core::ptr::from_ref),
         };
-        // SAFETY: as `ForeignInput::filter`, for one `hook_frame` call; `raw` borrows `frame.name`, which outlives the call.
+        // SAFETY: as `ForeignInput::filter`, for one `hook_frame` call; `raw` borrows `frame.name` and `sink`, which outlive the call.
         let rc = unsafe { (self.cb)(self.user as *mut c_void, &raw const raw) };
+        if rc == abi::E_PANIC
+            && let (Some(writer), Some(mark)) = (writer, mark)
+        {
+            // A hook that panicked leaves nothing of what it wrote, as a filter's injected events.
+            writer.forget_since(mark);
+        }
         rc == abi::FRAME_REDRAW
     }
+}
+
+/// `GnoblinFrameWriter.set_mesh`.
+unsafe extern "C" fn frame_set_mesh(writer: *mut c_void, node: GnoblinNode, values: *const f64, n: usize) -> i32 {
+    crate::guard::guard(abi::E_PANIC, "set_mesh", || {
+        if writer.is_null() || (values.is_null() && n != 0) {
+            set_code_error(abi::E_ERR, "set_mesh: a null pointer");
+            return abi::E_ERR;
+        }
+        let values = if n == 0 {
+            &[][..]
+        } else {
+            // SAFETY: the writer's contract: `values` points at `n` readable doubles for the call.
+            unsafe { std::slice::from_raw_parts(values, n) }
+        };
+        // SAFETY: `writer` is the `FrameWriter` of the hook's call, which lives until the hook returns; the writer is valid only then,
+        // on the thread that calls the hook.
+        let writer = unsafe { &mut *writer.cast::<FrameWriter<'_>>() };
+        match writer.set_mesh(NodeId::new(node), values) {
+            Ok(()) => abi::E_OK,
+            Err(code) => {
+                let rc = match code {
+                    FrameRefusal::UnknownNode => abi::E_NO_SUCH_NODE,
+                    FrameRefusal::UnknownMember => abi::E_NO_SUCH_MEMBER,
+                    FrameRefusal::ReadOnly | FrameRefusal::TooLarge => abi::E_REFUSED,
+                    _ => abi::E_ERR,
+                };
+                set_code_error(rc, format!("set_mesh: node {node}: {}", code.as_str()));
+                rc
+            }
+        }
+    })
+}
+
+/// `GnoblinFrameWriter.rect`.
+unsafe extern "C" fn frame_rect(writer: *mut c_void, node: GnoblinNode, out: *mut GnoblinFrameRect) -> i32 {
+    crate::guard::guard(abi::E_PANIC, "rect", || {
+        if writer.is_null() || out.is_null() {
+            set_code_error(abi::E_ERR, "rect: a null pointer");
+            return abi::E_ERR;
+        }
+        // SAFETY: as `frame_set_mesh`.
+        let writer = unsafe { &*writer.cast::<FrameWriter<'_>>() };
+        let Some([x, y, width, height]) = writer.rect(NodeId::new(node)) else {
+            set_code_error(abi::E_NO_SUCH_NODE, format!("rect: node {node} is not in the tree"));
+            return abi::E_NO_SUCH_NODE;
+        };
+        // SAFETY: `out` is the caller's, writable for the call.
+        unsafe { out.write(GnoblinFrameRect { x, y, width, height }) };
+        abi::E_OK
+    })
 }
 
 // SAFETY: as `ForeignInput`.

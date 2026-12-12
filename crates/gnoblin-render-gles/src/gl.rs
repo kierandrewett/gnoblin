@@ -25,8 +25,10 @@
 //! when the context is not current, which is what a lost context has done to its names already.
 #![allow(unsafe_code)]
 
+use std::borrow::BorrowMut as _;
 use std::fmt;
 use std::num::NonZeroU32;
+use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use glow::HasContext;
@@ -34,8 +36,11 @@ use glow::HasContext;
 use smithay::backend::egl::fence::EGLFence;
 use smithay::backend::renderer::Renderer as _;
 use smithay::backend::renderer::Texture as _;
-use smithay::backend::renderer::gles::{GlesError, GlesTexture};
+use smithay::backend::renderer::gles::format::{fourcc_to_gl_formats, gl_bpp};
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture, ffi};
 use smithay::backend::renderer::glow::GlowRenderer;
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::wayland::shm::{shm_format_to_fourcc, with_buffer_contents};
 
 use gnoblin_types::{Color, Rect, Size};
 
@@ -1158,7 +1163,8 @@ impl GlContext {
             .map_err(context_lost)
     }
 
-    /// Copies `src` of `from` into `dst` of `to`, a texture the caller owns, and waits for the copy.
+    /// Queues a copy of `src` of `from` into `dst` of `to`, a texture the caller owns. The caller waits for it
+    /// ([`Self::wait`]) or fences it ([`Self::native_fence`]) before another process reads `to`.
     ///
     /// `src` is in the pixels of `from` as an output is described, top-left first. `dst` is in the rows of
     /// `to` as GL counts them: row 0 is the first row of the texture's storage, which for a client's dmabuf is its
@@ -1169,7 +1175,7 @@ impl GlContext {
     ///
     /// [`RenderError::Unavailable`] when `to` cannot be a framebuffer's colour attachment, and
     /// [`RenderError::Failed`] when the context is lost.
-    pub(crate) fn blit_into(
+    pub(crate) fn queue_blit_into(
         &mut self,
         from: &Framebuffer,
         to: Texture,
@@ -1198,13 +1204,36 @@ impl GlContext {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 Ok(())
             })
-            .map_err(context_lost)??;
-        // The consumer of a client's buffer may read it as soon as it hears `ready`.
-        self.wait();
-        Ok(())
+            .map_err(context_lost)?
     }
 
-    /// Copies `src` of `from` into `dst` of the target `to`, like [`Self::blit_into`] but into a target of this
+    /// A sync file that signals once every command issued so far is complete: an `EGL_ANDROID_native_fence_sync` fence,
+    /// which another process can wait on. A driver that makes no native fence has the commands waited for here instead,
+    /// and the answer is `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when the context is lost.
+    pub(crate) fn native_fence(&mut self) -> Result<Option<OwnedFd>, RenderError> {
+        // A fence that cannot be made at all has had the commands finished by `fence`.
+        let Ok(fence) = self.fence().map_err(context_lost)? else {
+            return Ok(None);
+        };
+        match fence.is_native().then(|| fence.export()) {
+            Some(Ok(file)) => Ok(Some(file)),
+            Some(Err(error)) => {
+                log::debug!(area = "render", %error, "a native fence could not be exported; the copy was waited for");
+                self.wait();
+                Ok(None)
+            }
+            None => {
+                self.wait();
+                Ok(None)
+            }
+        }
+    }
+
+    /// Copies `src` of `from` into `dst` of the target `to`, like [`Self::queue_blit_into`] but into a target of this
     /// renderer's own and without waiting: the next pass that samples `to` is ordered after the copy by the driver.
     ///
     /// # Errors
@@ -1267,6 +1296,80 @@ impl GlContext {
                 gl.bind_texture(glow::TEXTURE_2D, None);
             })
             .map_err(context_lost)
+    }
+
+    /// Writes the rectangles `rects` of a client's shared-memory buffer into `texture`, which holds an earlier picture of
+    /// the same size and layout (Smithay's import of a buffer of the surface). The rows are read from the client's pool
+    /// where they lie, as Smithay's own import reads them, so nothing is copied on the way. The rectangles are in the
+    /// buffer's pixels and are clipped to it.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when the buffer is not shared memory, its layout has no texture format, its size is not
+    /// the texture's, its rows do not fit its pool, or the context is lost. Nothing was written then.
+    pub(crate) fn write_shm(
+        &mut self,
+        texture: &GlesTexture,
+        buffer: &WlBuffer,
+        rects: &[Rect],
+    ) -> Result<(), RenderError> {
+        let size = texture.size();
+        let renderer: &mut GlesRenderer = self.renderer.borrow_mut();
+        with_buffer_contents(buffer, |pointer, length, data| {
+            let fourcc = shm_format_to_fourcc(data.format).ok_or(RenderError::Failed)?;
+            let (_, format, kind) = fourcc_to_gl_formats(fourcc).ok_or(RenderError::Failed)?;
+            let pixel = gl_bpp(format, kind).ok_or(RenderError::Failed)? / 8;
+            let (Ok(offset), Ok(stride), Ok(width), Ok(height)) = (
+                usize::try_from(data.offset),
+                usize::try_from(data.stride),
+                u32::try_from(data.width),
+                u32::try_from(data.height),
+            ) else {
+                return Err(RenderError::Failed);
+            };
+            let fits = (height as usize)
+                .checked_sub(1)
+                .and_then(|rows| rows.checked_mul(stride))
+                .and_then(|bytes| bytes.checked_add(offset)?.checked_add(width as usize * pixel))
+                .is_some_and(|end| end <= length);
+            if pointer.is_null() || (data.width, data.height) != (size.w, size.h) || stride % pixel != 0 || !fits {
+                return Err(RenderError::Failed);
+            }
+            let buffer_rect = Rect::new(0, 0, width, height);
+            renderer
+                .with_context(|gl| unsafe {
+                    // SAFETY: `texture` belongs to this context and the caller keeps it alive. Smithay keeps the pool
+                    // mapped while this closure runs and turns a client that shrank it into an error. Every rectangle
+                    // is clipped to the buffer, whose rows were checked above to lie inside the mapping, and the row
+                    // length and skips make the driver read only those rows; it reads them before the call returns.
+                    gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+                    gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, (stride / pixel) as i32);
+                    for rect in rects.iter().filter_map(|rect| rect.intersection(buffer_rect)) {
+                        gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, rect.x);
+                        gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, rect.y);
+                        gl.TexSubImage2D(
+                            ffi::TEXTURE_2D,
+                            0,
+                            rect.x,
+                            rect.y,
+                            rect.width as i32,
+                            rect.height as i32,
+                            format,
+                            kind,
+                            pointer.add(offset).cast(),
+                        );
+                    }
+                    gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, 0);
+                    gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, 0);
+                    gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
+                    gl.BindTexture(ffi::TEXTURE_2D, 0);
+                })
+                .map_err(context_lost)
+        })
+        .map_err(|error| {
+            log::debug!(area = "render", ?error, "a client buffer's pool could not be read");
+            RenderError::Failed
+        })?
     }
 
     /// Reads a whole texture back as RGBA8, first storage row first.
@@ -1712,7 +1815,7 @@ unsafe fn scratch_over(
     Ok(framebuffer)
 }
 
-/// The blit of [`GlContext::blit_into`] and [`GlContext::blit_between`], between the framebuffers already bound: `src` of
+/// The blit of [`GlContext::queue_blit_into`] and [`GlContext::blit_between`], between the framebuffers already bound: `src` of
 /// the source, whose rows count from the bottom, into `dst` of the destination, in GL's row order, flipped when `reverse`.
 ///
 /// # Safety

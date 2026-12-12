@@ -858,7 +858,6 @@ pub const REMOVED_CORE_KEYS: &[(&str, &str, Instead)] = &[
     ("window-management", "auto-raise", to_window_state),
     ("window-management", "auto-raise-delay", to_window_state),
     ("window-management", "edge-tiling", to_window_state),
-    ("window-management", "constrain-drag-to-work-area", to_window_state),
     ("window-management", "action-double-click-titlebar", to_window_state),
     ("window-management", "action-middle-click-titlebar", to_window_state),
     ("window-management", "action-right-click-titlebar", to_window_state),

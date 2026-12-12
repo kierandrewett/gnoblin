@@ -32,7 +32,7 @@ use iced_widget::{column, container, text};
 use picture::Painter;
 
 /// How often the plugin looks at the lock while the session is locked, in milliseconds: the clock follows the minute and the card
-/// takes the keyboard back.
+/// takes the keyboard back. A session that is not locked is not looked at: its lock's state changing starts the timer.
 const TICK_MS: u32 = 250;
 
 /// The card, in logical pixels: its size, and where it sits on the screen (a third of the way down).
@@ -98,7 +98,29 @@ struct LockCard {
     /// The token of the check in flight: a second Return while it runs is not a second attempt.
     checking: Option<u64>,
     drawn: Option<CardLook>,
+    /// Where the card sits, which follows the screen's size.
+    placement: Placement,
     listening: Subscription,
+}
+
+/// Where the card sits on the screen: centred across and a third of the way down, for the screen's size now. A screen
+/// changes size while the session is locked (a monitor's mode change, a hotplug, a nested window resized), so every draw
+/// looks again, whether a tick or a key asked for it.
+#[derive(Default)]
+struct Placement {
+    at: Option<(f64, f64)>,
+}
+
+impl Placement {
+    /// The position the card has to move to for a screen of `width` by `height`, or [`None`] when it already sits there.
+    fn follow(&mut self, width: f64, height: f64) -> Option<(f64, f64)> {
+        let at = (((width - CARD_WIDTH) / 2.0).floor(), (height * CARD_TOP).floor());
+        if self.at == Some(at) {
+            return None;
+        }
+        self.at = Some(at);
+        Some(at)
+    }
 }
 
 /// Where the lock screen is. The session's lock state moves it:
@@ -109,8 +131,8 @@ struct LockCard {
 enum CardPhase {
     /// No card: the session is not locked, or the card could not be put up yet.
     Down,
-    /// The card is up.
-    Up(LockCard),
+    /// The card is up. Boxed: it is far larger than the other two phases.
+    Up(Box<LockCard>),
     /// A password was accepted: nothing is shown until the session's state says `not-locked`.
     Accepted,
 }
@@ -121,12 +143,15 @@ struct LockScreen {
     lock: Rc<SessionLock>,
     painter: Painter,
     phase: CardPhase,
+    /// The timer that looks at the lock again, which runs only while the session is locked: an unlocked session has nothing to
+    /// look at until the lock's state changes, and that change is what starts it.
+    ticker: Option<Subscription>,
 }
 
 impl LockScreen {
     fn card(&mut self) -> Option<&mut LockCard> {
         match &mut self.phase {
-            CardPhase::Up(card) => Some(card),
+            CardPhase::Up(card) => Some(card.as_mut()),
             CardPhase::Down | CardPhase::Accepted => None,
         }
     }
@@ -142,6 +167,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         lock: Rc::clone(&lock),
         painter: Painter::new(),
         phase: CardPhase::Down,
+        ticker: None,
     }));
     let host = g.host();
     {
@@ -161,10 +187,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     {
         let shared = Rc::clone(&shared);
         host.on_shutdown(move |_| hide(&shared))?;
-    }
-    {
-        let shared = Rc::clone(&shared);
-        host.every(TICK_MS, move |host| turn(&shared, host))?;
     }
     turn(&shared, host)
 }
@@ -190,8 +212,10 @@ fn turn(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     let state = shared.borrow().lock.state()?;
     if state == LockCondition::NotLocked {
         hide(shared);
+        stop_ticker(shared);
         return Ok(());
     }
+    start_ticker(shared, host)?;
     if matches!(shared.borrow().phase, CardPhase::Down) {
         show(shared, host)?;
     }
@@ -201,6 +225,28 @@ fn turn(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     hold_keyboard(shared, host)?;
     draw(shared)?;
     Ok(())
+}
+
+/// Starts the timer that keeps the card up to date, unless it runs.
+fn start_ticker(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
+    if shared.borrow().ticker.is_some() {
+        return Ok(());
+    }
+    let ticker = {
+        let shared = Rc::clone(shared);
+        host.every(TICK_MS, move |host| turn(&shared, host))?
+    };
+    shared.borrow_mut().ticker = Some(ticker);
+    Ok(())
+}
+
+/// Stops the timer: the session is not locked, so there is nothing to follow. Called from the timer's own turn too, which the
+/// core allows.
+fn stop_ticker(shared: &Shared) {
+    let ticker = shared.borrow_mut().ticker.take();
+    if let Some(ticker) = ticker {
+        let _ = ticker.unsubscribe();
+    }
 }
 
 /// Puts the card up under the lock node. The tree has no lock node or no screen yet: it waits for the next turn.
@@ -218,8 +264,11 @@ fn show(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     let parent = host.node(NodeId(lock_node));
     let node = host.create_node("buffer")?;
     node.set("name", "lock-screen")?;
-    node.set("x", ((screen.width - CARD_WIDTH) / 2.0).floor())?;
-    node.set("y", (screen.height * CARD_TOP).floor())?;
+    let mut placement = Placement::default();
+    if let Some((x, y)) = placement.follow(screen.width, screen.height) {
+        node.set("x", x)?;
+        node.set("y", y)?;
+    }
     node.set("width", CARD_WIDTH)?;
     node.set("height", CARD_HEIGHT)?;
     node.set("input", true)?;
@@ -230,15 +279,16 @@ fn show(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
         host.on_node_event(&node, move |host, event| on_key(&shared, host, event))?
     };
     let before = focused(host);
-    shared.borrow_mut().phase = CardPhase::Up(LockCard {
+    shared.borrow_mut().phase = CardPhase::Up(Box::new(LockCard {
         node: node.clone(),
         before,
         typed: Vec::new(),
         message: StatusLine::hint(HINT),
         checking: None,
         drawn: None,
+        placement,
         listening,
-    });
+    }));
     if let Some(seat) = seat(host) {
         seat.set("focus", node.id())?;
     }
@@ -267,13 +317,20 @@ fn hold_keyboard(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Draws the card when what it shows changed.
+/// Places the card for the screen's size now, and draws it when what it shows changed.
 fn draw(shared: &Shared) -> gnoblin::Result<()> {
     let mut guard = shared.borrow_mut();
     let screen = &mut *guard;
+    let size = screen.lock.screen()?;
     let CardPhase::Up(card) = &mut screen.phase else {
         return Ok(());
     };
+    if let Some(size) = size.filter(|size| size.width > 0.0 && size.height > 0.0)
+        && let Some((x, y)) = card.placement.follow(size.width, size.height)
+    {
+        card.node.set("x", x)?;
+        card.node.set("y", y)?;
+    }
     let look = CardLook {
         time: clock::now_hours_minutes(&screen.g),
         dots: card.typed.len(),
@@ -347,23 +404,30 @@ fn on_key(shared: &Shared, _host: &Host, event: &NodeEvent) -> gnoblin::Result<(
                 drop(screen);
                 return submit(shared);
             }
-            "BackSpace" => {
-                if let Some(last) = card.typed.last_mut() {
-                    *last = '\0';
-                }
-                card.typed.pop();
+            key => edit(&mut card.typed, key, &event.text),
+        }
+    }
+    draw(shared)
+}
+
+/// A key that is not Return, on the entry: BackSpace takes the last character, Escape clears it, any other adds its text.
+fn edit(typed: &mut Vec<char>, key: &str, text: &str) {
+    match key {
+        "BackSpace" => {
+            if let Some(last) = typed.last_mut() {
+                *last = '\0';
             }
-            "Escape" => wipe(&mut card.typed),
-            _ => {
-                for typed in event.text.chars().filter(|c| !c.is_control()) {
-                    if card.typed.len() < ENTRY_LIMIT {
-                        card.typed.push(typed);
-                    }
+            typed.pop();
+        }
+        "Escape" => wipe(typed),
+        _ => {
+            for character in text.chars().filter(|c| !c.is_control()) {
+                if typed.len() < ENTRY_LIMIT {
+                    typed.push(character);
                 }
             }
         }
     }
-    draw(shared)
 }
 
 /// Overwrites the typed characters and empties the entry.
@@ -461,4 +525,78 @@ fn take_down(shared: &Shared, next: CardPhase) {
         let _ = seat.set("focus", before.id());
     }
     let _ = shared.borrow().lock.engage(false);
+}
+
+#[cfg(test)]
+mod tests {
+    //! The card's place on a screen that changes size while the session is locked. A tick and a key both end in [`draw`],
+    //! which asks [`Placement::follow`] where the card goes before it paints; these tests drive that path without a session:
+    //! [`edit`] is what a key does to the entry before `draw`.
+
+    use super::{CARD_HEIGHT, CARD_TOP, CARD_WIDTH, Placement, edit};
+
+    /// Asserts the card at `at` is centred across a screen of `width` by `height` and a third of the way down it.
+    #[track_caller]
+    fn assert_centred(at: Option<(f64, f64)>, (width, height): (f64, f64)) {
+        let (x, y) = at.expect("the card has a place");
+        assert!(
+            (x + CARD_WIDTH / 2.0 - width / 2.0).abs() <= 0.5,
+            "the card at x {x} is not centred on a screen {width} wide"
+        );
+        assert!(
+            (y - (height * CARD_TOP).floor()).abs() < f64::EPSILON,
+            "the card at y {y} is not a third of the way down a screen {height} high"
+        );
+        assert!(x >= 0.0 && x + CARD_WIDTH <= width && y + CARD_HEIGHT <= height);
+    }
+
+    const BEFORE: (f64, f64) = (1024.0, 768.0);
+    const AFTER: (f64, f64) = (800.0, 600.0);
+
+    #[test]
+    fn the_card_is_centred_on_the_screen_it_is_shown_on() {
+        let mut placement = Placement::default();
+        let moved = placement.follow(BEFORE.0, BEFORE.1);
+        assert_centred(moved, BEFORE);
+        assert_eq!(
+            placement.follow(BEFORE.0, BEFORE.1),
+            None,
+            "a draw on the same screen moves nothing"
+        );
+    }
+
+    #[test]
+    fn a_resized_screen_moves_the_card_before_and_after_a_key() {
+        let mut placement = Placement::default();
+        placement.follow(BEFORE.0, BEFORE.1);
+
+        // Before any key: the next tick's draw sees the new size and moves the card.
+        let moved = placement.follow(AFTER.0, AFTER.1);
+        assert_centred(moved, AFTER);
+        assert_centred(placement.at, AFTER);
+
+        // A key, then its draw: the card stays where the new size puts it.
+        let mut typed = Vec::new();
+        edit(&mut typed, "a", "a");
+        assert_eq!(typed, vec!['a']);
+        assert_eq!(placement.follow(AFTER.0, AFTER.1), None, "the key moved the card");
+        assert_centred(placement.at, AFTER);
+    }
+
+    #[test]
+    fn a_key_first_after_a_resize_moves_the_card_to_the_new_size() {
+        let mut placement = Placement::default();
+        placement.follow(BEFORE.0, BEFORE.1);
+
+        // The screen changes size and a key comes before any tick: the key's draw places the card.
+        let mut typed = Vec::new();
+        edit(&mut typed, "h", "h");
+        let moved = placement.follow(AFTER.0, AFTER.1);
+        assert_centred(moved, AFTER);
+
+        // And the screen growing back moves it back.
+        edit(&mut typed, "BackSpace", "");
+        assert!(typed.is_empty());
+        assert_centred(placement.follow(BEFORE.0, BEFORE.1), BEFORE);
+    }
 }

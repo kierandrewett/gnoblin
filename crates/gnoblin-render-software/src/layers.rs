@@ -75,7 +75,7 @@ impl LayerCanvas<'_, '_> {
     }
 
     /// Reads `rect`, which must lie inside the output, back from the buffer.
-    fn read(&mut self, rect: Area) -> Result<Patch, RenderError> {
+    pub(crate) fn read(&mut self, rect: Area) -> Result<Patch, RenderError> {
         let region: Rectangle<i32, smithay::utils::Buffer> =
             Rectangle::new((rect.loc.x, rect.loc.y).into(), (rect.size.w, rect.size.h).into());
         let mapping = self
@@ -102,7 +102,7 @@ impl LayerCanvas<'_, '_> {
     ///
     /// The damaged pixels are cleared and the patch is blended over them, which is a copy: the patch holds premultiplied
     /// pixels, as the buffer does.
-    fn write(&mut self, patch: &Patch, limit: Area) -> Result<(), RenderError> {
+    pub(crate) fn write(&mut self, patch: &Patch, limit: Area) -> Result<(), RenderError> {
         let Some(limit) = patch.rect.intersection(limit) else {
             return Ok(());
         };

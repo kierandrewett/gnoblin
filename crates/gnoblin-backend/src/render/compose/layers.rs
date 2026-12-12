@@ -201,26 +201,56 @@ impl Composer {
     /// damaged in them, or `None` when the surface has no buffer. The surface is drawn at its node's origin at the size the
     /// buffer has, so a client that has not yet drawn at the size it was configured with shows what it last drew.
     ///
-    /// A commit always damages the rectangle the surface covers: the client may have drawn into the same buffer, and nothing
-    /// in the handle says whether its pixels changed. The node's draw extent is the buffer's rectangle, so a buffer that is
-    /// not the size of the node's rectangle is damaged where it is drawn, and a surface that unmaps damages what it covered.
+    /// A commit that keeps the content as it was (the same crop, size and transform) damages what the client says it drew:
+    /// the rectangles of the buffer its commits changed, where the node draws them ([`Scene::damage_part`]). Any other
+    /// change, a commit whose damage is not known and a surface drawn through a pass that reads around its pixels damage
+    /// the rectangle the surface covers. The node's draw extent is the buffer's rectangle, so a buffer that is not the size
+    /// of the node's rectangle is damaged where it is drawn, and a surface that unmaps damages what it covered.
     ///
     /// The damage is Smithay's record of the surface's commits, which becomes the rectangles of the key the surface's layer
     /// carries ([`gnoblin_render_frame::frame::ContentKey`]). `None` says the change is not known, and the layer is drawn
-    /// whole. Giving the same snapshot again with the same buffer is not a commit of new pixels.
-    pub fn set_layer_content(&mut self, node: NodeId, content: Option<(Content, SurfaceSource, Option<BufferDamage>)>) {
+    /// whole. Giving the same snapshot again with the same buffer is not a commit of new pixels, and damages nothing, unless
+    /// the commit asks for a frame callback (`wants_frame`): then the surface's rectangle is damaged so the frame that
+    /// answers the callback is drawn ([`Composer::commit_window`]).
+    pub fn set_layer_content(
+        &mut self,
+        node: NodeId,
+        content: Option<(Content, SurfaceSource, Option<BufferDamage>)>,
+        wants_frame: bool,
+    ) {
         let Some(layer) = self.layer_nodes.get_mut(&node) else {
             return;
         };
         let extent = content.as_ref().map(|(content, _, _)| Rect::from_size(content.size));
+        let kept = content
+            .as_ref()
+            .is_some_and(|(content, _, _)| layer.content == Some(*content));
+        let mut changed = true;
+        let mut parts = None;
         (layer.content, layer.source) = match content {
             Some((content, source, damage)) => {
-                layer.track.observe(&source, damage.as_ref(), true);
+                changed = layer.track.observe(&source, damage.as_ref(), true);
+                parts = layer
+                    .track
+                    .damage()
+                    .and_then(|rects| buffer_parts(&content, rects, (0, 0)));
                 (Some(content), Some(source))
             }
             None => (None, None),
         };
-        let _ = self.scene.set_draw_extent(node, extent);
+        let partial = kept
+            && match parts.filter(|_| changed) {
+                Some(parts) if parts.iter().any(|part| part.width > 0.0 && part.height > 0.0) => {
+                    self.scene.damage_part(node, &parts)
+                }
+                // The commit changed no pixel the surface shows.
+                Some(_) => !wants_frame,
+                // What changed is not known, or nothing did.
+                None => !changed && !wants_frame,
+            };
+        if !partial {
+            let _ = self.scene.set_draw_extent(node, extent);
+        }
         // A View that draws this surface reads its pixels again.
         let _ = self.scene.mark_dirty(node);
     }

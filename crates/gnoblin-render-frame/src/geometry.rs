@@ -62,6 +62,28 @@ pub fn surface_rect_in_buffer(transform: Transform, rect: [f64; 4], surface: [f6
     [ax.min(bx), ay.min(by), (ax - bx).abs(), (ay - by).abs()]
 }
 
+/// Whether `transform` turns a quarter, so a buffer's width is its surface's height.
+#[must_use]
+pub const fn quarter_turn(transform: Transform) -> bool {
+    matches!(
+        transform,
+        Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270
+    )
+}
+
+/// The rectangle of a surface of size `surface` whose pixels a buffer `rect` holds under
+/// `wl_surface.set_buffer_transform(transform)`: the inverse of [`surface_rect_in_buffer`], for a client's damage, which it
+/// states in its buffer. `[x, y, width, height]` in and out.
+#[must_use]
+pub fn buffer_rect_in_surface(transform: Transform, rect: [f64; 4], surface: [f64; 2]) -> [f64; 4] {
+    let buffer = if quarter_turn(transform) {
+        [surface[1], surface[0]]
+    } else {
+        surface
+    };
+    surface_rect_in_buffer(undoing(transform), rect, buffer)
+}
+
 /// The transform that undoes `transform`: a quarter turn the other way, and every other transform itself (a half turn
 /// and the four reflections are their own inverses under [`surface_to_buffer`]). Smithay's `Transform::invert`
 /// exchanges `Flipped90` and `Flipped270`, which is not this.
@@ -327,6 +349,19 @@ mod tests {
                     "{transform:?}: {corner:?} at ({bx}, {by}) in {x} {y} {width} {height}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_buffer_rectangle_is_shown_where_the_surface_rectangle_it_holds_lies() {
+        for transform in TRANSFORMS {
+            let rect = [1.0, 0.5, 2.0, 3.0];
+            let stored = surface_rect_in_buffer(transform, rect, [6.0, 4.0]);
+            assert_eq!(
+                buffer_rect_in_surface(transform, stored, [6.0, 4.0]),
+                rect,
+                "{transform:?}"
+            );
         }
     }
 

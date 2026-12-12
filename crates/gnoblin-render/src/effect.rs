@@ -598,6 +598,18 @@ impl Pass {
         }
     }
 
+    /// Whether the pass draws each pixel from the node's own pixel at the same place, or from the node's shape alone, so a
+    /// change to part of the node's pixels changes only that part of what it draws: a shadow, a border, a background and a
+    /// filter that grades without blurring. A blur, a shader and a program read pixels around the one they draw.
+    #[must_use]
+    pub fn reads_in_place(&self) -> bool {
+        match self {
+            Self::Shadow(_) | Self::Border(_) | Self::Background { .. } => true,
+            Self::Filter(filter) => filter.blur <= 0.0,
+            Self::Shader(_) | Self::Program(_) => false,
+        }
+    }
+
     /// Validate the pass's values.
     ///
     /// Called by [`Effects::push`]; keeping it public lets a caller re-check a

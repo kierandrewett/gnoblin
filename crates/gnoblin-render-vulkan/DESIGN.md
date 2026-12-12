@@ -204,7 +204,8 @@ Vulkan 1.2 is the floor, for timeline semaphores in core.
   call. Imported and exported dmabuf memory is always a dedicated allocation.
 - Host-visible staging and readback buffers are trimmed after each frame to what one steady frame needs.
 - The driver's pipeline cache persists in `$XDG_CACHE_HOME/gnoblin/vulkan/`; a file that fails a check is deleted and
-  ignored, never trusted.
+  ignored, never trusted. A blob that fails the same check (a driver that returns less than the header it wrote) is not
+  written, so a run never deletes the file the run before wrote.
 - A plugin's shader pipelines are kept by source in a 64-entry cache, so a reload that writes the same source does not
   recompile.
 - A cached texture owns a long-lived descriptor set, so a steady frame writes no texture descriptors.

@@ -1714,7 +1714,7 @@ fn layer_surface(composer: &mut Composer, layer: LayerBand, rect: Rect, colour: 
     let node = composer.add_layer_node(&info).expect("a node");
     composer.update_layer_node(node, &info, rect, false);
     let size = Size::new(rect.width, rect.height);
-    composer.set_layer_content(node, Some((content_of(size), flat(colour, size), None)));
+    composer.set_layer_content(node, Some((content_of(size), flat(colour, size), None)), false);
     node
 }
 

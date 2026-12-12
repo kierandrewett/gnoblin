@@ -12,14 +12,20 @@ build = "build.rs"
 
 [features]
 # Test only: the SDK of a hypothetical ABI 1.1 (one more function in the table). See `gnoblin-core-abi`.
-next-minor = ["gnoblin-core-abi/next-minor"]
+next-minor = ["gnoblin-core-abi/next-minor", "gnoblin-bridge-client?/next-minor"]
 # Test only: the SDK of a hypothetical ABI 2.0, to build a plugin the 1.x core must refuse. See `gnoblin-core-abi`.
 next-major = ["gnoblin-core-abi/next-major"]
+# A program plugin: a process of its own that the compositor starts, instead of a library it loads. The plugin API is served over
+# the socket the compositor hands the program (`gnoblin-bridge-client`), nothing links `libgnoblin-core`, and `program::run`
+# starts the plugin. A crate that turns it on must not share a build with native plugins: Cargo unifies features.
+program = ["dep:gnoblin-bridge-client"]
 
 [dependencies]
 gnoblin-core-abi.workspace = true
 # The client half of the object protocol, which the typed classes of `gnoblin.model` are written over.
 gnoblin-object.workspace = true
+# The bridge a program plugin reaches the compositor through (feature `program`).
+gnoblin-bridge-client = { workspace = true, optional = true }
 
 [build-dependencies]
 # The link stub and the `panic = "abort"` check run in build.rs, so the helper code is a build dependency only.

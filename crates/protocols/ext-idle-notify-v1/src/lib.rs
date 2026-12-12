@@ -79,6 +79,10 @@ struct ExtIdleNotifyV1Notification {
 /// D-Bus caller's inhibit over one connection and must not be capped below the session.
 pub const IDLE_HOLDER_CAP: usize = 256;
 
+/// The granularity of the idle time the observation snapshot carries, in milliseconds: it is published when the idle
+/// time reaches another whole second.
+pub const IDLE_PUBLISH_MS: u64 = 1000;
+
 /// The idle notifications and inhibitors the session holds.
 #[derive(Default, Debug)]
 pub struct ExtIdleNotifyV1Tables {
@@ -356,13 +360,36 @@ pub trait IdleNotifyExt: Host {
         // republished when either changes. Idle time moves every tick, so it is keyed to
         // whole seconds: a reader sees the count move each second, not every turn.
         let key = (
-            self.idle_activity().idle_ticks(self.idle_clock()) / 1000,
+            self.idle_activity().idle_ticks(self.idle_clock()) / IDLE_PUBLISH_MS,
             self.idle_inhibitors(),
         );
         if self.idle_tables().published != Some(key) {
             self.idle_tables().published = Some(key);
             self.publish();
         }
+    }
+
+    /// How many milliseconds of session time until the idle state next changes with no input and no hold behind it, which
+    /// is how long the loop may sleep when nothing else needs it.
+    ///
+    /// Two things change by time alone: a notification whose timeout runs out (when no inhibitor holds the session
+    /// awake), and the whole-second idle count the observation snapshot carries ([`IDLE_PUBLISH_MS`]), which moves at
+    /// every second of idle time and is what an idle watch of a plugin or of a D-Bus caller reads. Input, a hold given or
+    /// taken back and a notification created each end the wait themselves: they refresh the state in the call that makes
+    /// them. The answer is at least one, so a caller that sleeps for it never spins.
+    #[must_use]
+    fn next_idle_change(&mut self) -> u64 {
+        let inhibited = self.idle_inhibited();
+        let idle_for = self.idle_activity().idle_ticks(self.idle_clock());
+        let mut wait = IDLE_PUBLISH_MS - idle_for % IDLE_PUBLISH_MS;
+        if !inhibited {
+            for notification in &self.idle_tables().notifications {
+                if !notification.idled && notification.resource.is_alive() {
+                    wait = wait.min(notification.timeout.saturating_sub(idle_for).max(1));
+                }
+            }
+        }
+        wait
     }
 
     /// How many idle notifications the session holds.

@@ -3,12 +3,14 @@
 //! egui reports keys after a layout and has no Super key, and winit has no keyboard-shortcuts inhibitor, so the devkit
 //! opens a second event queue on the `wl_display` winit already has (the same client, so the same surfaces) and binds
 //! its own `wl_seat` and `wl_keyboard`. A compositor sends every keyboard object of the focused client the same events,
-//! so this one sees the raw evdev code of every key pressed while a devkit window has the keyboard, and:
+//! so this one sees the raw evdev code of every key pressed while a devkit window has the keyboard, and the keymap and
+//! modifier state they mean, and:
 //!
-//! - while [`HostFlags::forward`] is set (the stream of the focused window has the egui focus), sends each press and
-//!   release to the session through the session thread; keys it pressed there are released when the window loses the
-//!   keyboard or the stream loses the focus, so none stays held in the session; the devkit's own shortcut
-//!   ([`STATS_SHORTCUT`]: Ctrl+Shift+F12, which the window takes to show or hide the stats overlay) never goes;
+//! - while [`HostFlags::forward`] is set (the picture of the focused window has the egui focus), sends each press and
+//!   release to the session over the devkit link ([`HostSeat`]), with the host keyboard's keymap and modifiers; keys it
+//!   pressed there are released when the window loses the keyboard or the picture loses the focus, so none stays held in
+//!   the session; the devkit's own shortcut ([`STATS_SHORTCUT`]: Ctrl+Shift+F12, which the window takes to show or hide
+//!   the stats overlay) never goes;
 //! - while [`HostFlags::grab`] is set, asks the desktop to inhibit its own shortcuts on the focused devkit surface
 //!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
 //!   reports whether it granted that in [`HostFlags::grab_active`].
@@ -18,8 +20,8 @@
 use std::collections::BTreeSet;
 use std::ptr::NonNull;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 
 use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
@@ -33,7 +35,7 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard
     self, ZwpKeyboardShortcutsInhibitorV1 as Inhibitor,
 };
 
-use crate::worker::{SessionCommand, SessionInput};
+use gnoblin_devkit::display::DisplayHandle;
 
 /// The `wl_seat` version bound: 5 has every keyboard event the devkit reads.
 const SEAT_VERSION: u32 = 5;
@@ -76,6 +78,55 @@ pub struct HostFlags {
     pub can_grab: AtomicBool,
 }
 
+/// Where the host keyboard's keys go: the session the window shows, and what a session the devkit starts later is told
+/// first (the keymap and the modifiers), so a session started again reads the keys the same way.
+#[derive(Debug, Default)]
+pub struct HostSeat {
+    display: Mutex<Option<DisplayHandle>>,
+    keymap: Mutex<Option<Arc<[u8]>>>,
+    modifiers: Mutex<Option<[u32; 4]>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl HostSeat {
+    /// Sends the keys to `display` from now on (to nothing while a session restarts), with the keymap and modifiers
+    /// first.
+    pub fn attach(&self, display: Option<DisplayHandle>) {
+        if let Some(display) = &display {
+            if let Some(keymap) = lock(&self.keymap).clone() {
+                display.keymap(keymap);
+            }
+            if let Some(state) = *lock(&self.modifiers) {
+                display.modifiers(state);
+            }
+        }
+        *lock(&self.display) = display;
+    }
+
+    fn key(&self, code: u32, pressed: bool) {
+        if let Some(display) = lock(&self.display).as_ref() {
+            display.key(code, pressed);
+        }
+    }
+
+    fn keymap(&self, keymap: Arc<[u8]>) {
+        *lock(&self.keymap) = Some(Arc::clone(&keymap));
+        if let Some(display) = lock(&self.display).as_ref() {
+            display.keymap(keymap);
+        }
+    }
+
+    fn modifiers(&self, state: [u32; 4]) {
+        *lock(&self.modifiers) = Some(state);
+        if let Some(display) = lock(&self.display).as_ref() {
+            display.modifiers(state);
+        }
+    }
+}
+
 /// The running key reader; dropping it stops its thread.
 pub struct HostInput {
     quit: Arc<AtomicBool>,
@@ -84,7 +135,7 @@ pub struct HostInput {
 
 impl HostInput {
     /// Starts reading the host keyboard on the display of `window` (the root window's creation context), sharing
-    /// `flags` with the window and sending keys as `commands`.
+    /// `flags` with the window and sending keys to `sink`.
     ///
     /// # Errors
     ///
@@ -92,7 +143,7 @@ impl HostInput {
     pub fn start(
         window: &eframe::CreationContext<'_>,
         flags: Arc<HostFlags>,
-        commands: Sender<SessionCommand>,
+        sink: Arc<HostSeat>,
     ) -> Result<Self, String> {
         let handle = window
             .display_handle()
@@ -106,7 +157,11 @@ impl HostInput {
         connection.display().get_registry(&handle, ());
         let mut state = HostState {
             flags,
-            commands,
+            keys: {
+                let sink = Arc::clone(&sink);
+                Box::new(move |code, pressed| sink.key(code, pressed))
+            },
+            sink,
             handle,
             seat: None,
             keyboard: None,
@@ -193,7 +248,10 @@ fn read_keys(connection: &Connection, queue: &mut EventQueue<HostState>, state: 
 /// The key reader's objects and what it holds in the session.
 struct HostState {
     flags: Arc<HostFlags>,
-    commands: Sender<SessionCommand>,
+    /// Where a key goes: the session ([`HostSeat::key`]), or a test's list.
+    keys: Box<dyn Fn(u32, bool) + Send>,
+    /// Where the keymap and the modifiers go.
+    sink: Arc<HostSeat>,
     handle: QueueHandle<HostState>,
     seat: Option<WlSeat>,
     keyboard: Option<WlKeyboard>,
@@ -210,9 +268,7 @@ struct HostState {
 
 impl HostState {
     fn send_key(&self, code: u32, pressed: bool) {
-        let _ = self
-            .commands
-            .send(SessionCommand::Input(SessionInput::Key { code, pressed }));
+        (self.keys)(code, pressed);
     }
 
     /// A key of the host keyboard: a press goes to the session while keys go there, unless it is the devkit's own
@@ -346,10 +402,35 @@ impl Dispatch<WlKeyboard, ()> for HostState {
                 wl_keyboard::KeyState::Released => state.key(key, false),
                 _ => {}
             },
-            // The keymap's file is closed as the event drops; modifiers follow from the keys in the session.
+            wl_keyboard::Event::Keymap {
+                format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+                fd,
+                size,
+            } => match read_keymap(fd, size) {
+                Ok(keymap) => state.sink.keymap(keymap),
+                Err(error) => crate::log::warn!("the host keyboard's keymap could not be read: {error}"),
+            },
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => state.sink.modifiers([mods_depressed, mods_latched, mods_locked, group]),
             _ => {}
         }
     }
+}
+
+/// The largest keymap read from the host: tens of kilobytes is a large layout.
+const MAX_KEYMAP: u32 = 4 * 1024 * 1024;
+
+/// The keymap in the file `fd`, `size` bytes long, as the host sent it.
+fn read_keymap(fd: std::os::fd::OwnedFd, size: u32) -> std::io::Result<Arc<[u8]>> {
+    use std::os::unix::fs::FileExt as _;
+    let mut bytes = vec![0u8; size.min(MAX_KEYMAP) as usize];
+    std::fs::File::from(fd).read_exact_at(&mut bytes, 0)?;
+    Ok(Arc::from(bytes))
 }
 
 impl Dispatch<InhibitManager, ()> for HostState {
@@ -390,8 +471,8 @@ impl Dispatch<Inhibitor, ()> for HostState {
 mod tests {
     use super::*;
 
-    fn state() -> (HostState, std::sync::mpsc::Receiver<SessionCommand>, Arc<HostFlags>) {
-        let (commands, received) = std::sync::mpsc::channel();
+    fn state() -> (HostState, std::sync::mpsc::Receiver<(u32, bool)>, Arc<HostFlags>) {
+        let (sent, received) = std::sync::mpsc::channel();
         let flags = Arc::new(HostFlags::default());
         // A queue handle needs a connection; the tests never send a request, so a closed socket pair serves.
         let (ours, _theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
@@ -399,7 +480,10 @@ mod tests {
         let queue: EventQueue<HostState> = connection.new_event_queue();
         let state = HostState {
             flags: Arc::clone(&flags),
-            commands,
+            keys: Box::new(move |code, pressed| {
+                let _ = sent.send((code, pressed));
+            }),
+            sink: Arc::new(HostSeat::default()),
             handle: queue.handle(),
             seat: None,
             keyboard: None,
@@ -423,20 +507,8 @@ mod tests {
         );
         flags.forward.store(false, Ordering::Relaxed);
         state.follow_flags();
-        let released: Vec<SessionCommand> = received.try_iter().collect();
-        assert_eq!(
-            released,
-            vec![
-                SessionCommand::Input(SessionInput::Key {
-                    code: 30,
-                    pressed: false
-                }),
-                SessionCommand::Input(SessionInput::Key {
-                    code: 42,
-                    pressed: false
-                }),
-            ]
-        );
+        let released: Vec<(u32, bool)> = received.try_iter().collect();
+        assert_eq!(released, vec![(30, false), (42, false)]);
         assert!(state.held.is_empty());
     }
 
@@ -453,7 +525,7 @@ mod tests {
         state.key(30, false);
         assert_eq!(
             received.try_iter().collect::<Vec<_>>(),
-            [true, false].map(|pressed| SessionCommand::Input(SessionInput::Key { code: 30, pressed })),
+            [true, false].map(|pressed| (30, pressed)),
             "the release of a key the session has goes to it after keys stopped going there"
         );
     }
@@ -463,15 +535,8 @@ mod tests {
         let (mut state, received, flags) = state();
         state.held.clear();
         flags.forward.store(true, Ordering::Relaxed);
-        let sent = |received: &std::sync::mpsc::Receiver<SessionCommand>| -> Vec<(u32, bool)> {
-            received
-                .try_iter()
-                .filter_map(|command| match command {
-                    SessionCommand::Input(SessionInput::Key { code, pressed }) => Some((code, pressed)),
-                    _ => None,
-                })
-                .collect()
-        };
+        let sent =
+            |received: &std::sync::mpsc::Receiver<(u32, bool)>| -> Vec<(u32, bool)> { received.try_iter().collect() };
         // Right Ctrl, left Shift, F12: the modifiers go (the session sees them pressed and released), F12 does not.
         for (code, pressed) in [
             (KEY_RIGHTCTRL, true),

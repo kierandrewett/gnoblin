@@ -68,23 +68,16 @@ pub struct Window {
     pub state: WindowState,
 }
 
-/// One connected output: its rectangle and what layer surfaces reserved along its edges.
+/// One connected output: its rectangle and what was reserved along its edges, by layer surfaces and by plugins together. The reservation is a fact the record
+/// keeps; nothing here takes it off the room windows have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutputRecord {
     /// The output's identity, as the backend numbers it.
     pub id: OutputId,
-    /// The whole monitor rectangle, which a fullscreen window covers.
+    /// The whole monitor rectangle, which a maximised or fullscreen window covers.
     pub rect: Rect,
-    /// The insets layer surfaces reserved.
+    /// The insets reserved.
     pub reserved: Insets,
-}
-
-impl OutputRecord {
-    /// The monitor rectangle less the reserved insets, never smaller than a pixel.
-    #[must_use]
-    pub fn work_area(&self) -> Rect {
-        self.reserved.applied_to(self.rect).at_least_one()
-    }
 }
 
 /// What a decision asks the caller to do.

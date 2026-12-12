@@ -605,7 +605,8 @@ pub(crate) unsafe fn flush(
         );
         return abi::E_ERR;
     }
-    if let Err(text) = session::with(session::Session::flush) {
+    // A call from a callback: the host is running, so it is not quiet, and no window is said placed.
+    if let Err(text) = session::with(|session| session.flush(false)) {
         set_code_error(abi::E_ERR, format!("flush: the tree link failed: {text}"));
         return abi::E_ERR;
     }

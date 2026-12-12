@@ -110,6 +110,7 @@ use gnoblin_render_frame::footprint::Footprint;
 use gnoblin_render_frame::frame::{
     ContentKey, Layer, Model, OutputFrame, SecureTreatment, Solid, Surface, SurfaceSource,
 };
+use gnoblin_render_frame::geometry::{buffer_rect_in_surface, quarter_turn};
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::shm;
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture, size_fits};
@@ -137,6 +138,9 @@ use content::ContentTrack;
 
 mod lock_ui;
 
+mod placement;
+pub use placement::PLACEMENT_HOLD_MS;
+
 mod layers;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};
 use layers::LayerNode;
@@ -159,8 +163,11 @@ pub use linger::MAX_LINGER_MS;
 pub use screen_switches::ScreenSwitches;
 
 mod bend;
+mod frame_values;
 mod views;
 use bend::LayerSpace;
+use frame_values::FrameValues;
+pub use frame_values::FrameWriter;
 pub use views::Landing;
 use views::{VIEW_DEPTH, ViewPicture};
 
@@ -283,6 +290,46 @@ pub struct Content {
     pub size: Size,
     /// The buffer's `wl_surface.set_buffer_transform` orientation.
     pub transform: Transform,
+}
+
+/// Where rectangles of a buffer (`rects`, in the buffer's own pixels) are shown in the plane of the node that draws
+/// `content` of that buffer with its top-left corner at `at`: each grown by one buffer pixel on every side (a buffer drawn
+/// scaled is filtered, so a pixel is seen in its neighbours), cut to the crop, turned by the buffer transform and scaled
+/// to the content's size. `None` for an empty crop, which shows nothing a rectangle can be placed in.
+fn buffer_parts(content: &Content, rects: &[Rect], at: (i32, i32)) -> Option<Vec<RectF>> {
+    let src = content.src;
+    let crop = if quarter_turn(content.transform) {
+        [src.height, src.width]
+    } else {
+        [src.width, src.height]
+    };
+    if !(crop[0] > 0.0 && crop[1] > 0.0) {
+        return None;
+    }
+    let scale = [
+        f64::from(content.size.width) / crop[0],
+        f64::from(content.size.height) / crop[1],
+    ];
+    let parts = rects.iter().filter_map(|rect| {
+        let left = (f64::from(rect.x) - 1.0).max(src.x);
+        let top = (f64::from(rect.y) - 1.0).max(src.y);
+        let right = (f64::from(rect.x) + f64::from(rect.width) + 1.0).min(src.right());
+        let bottom = (f64::from(rect.y) + f64::from(rect.height) + 1.0).min(src.bottom());
+        (right > left && bottom > top).then(|| {
+            let [x, y, width, height] = buffer_rect_in_surface(
+                content.transform,
+                [left - src.x, top - src.y, right - left, bottom - top],
+                crop,
+            );
+            RectF::new(
+                f64::from(at.0) + x * scale[0],
+                f64::from(at.1) + y * scale[1],
+                width * scale[0],
+                height * scale[1],
+            )
+        })
+    });
+    Some(parts.collect())
 }
 
 /// What a surface of a window's tree is, besides the window's own toplevel surface.
@@ -485,6 +532,13 @@ struct WindowNode {
     blur_region: Vec<f64>,
     /// The region last published to the node.
     published_blur_region: Vec<f64>,
+    /// The sizes the client says it can be drawn at, as the node's `size_hints` holds them; empty until it states any, which is
+    /// the schema's default.
+    size_hints: Vec<f64>,
+    /// The hints last published to the node.
+    published_size_hints: Vec<f64>,
+    /// What was last published to the node's `committed_size`: the size the client drew, or empty.
+    published_committed: Vec<f64>,
     /// The rectangle the window's node takes hits over beyond its own bounds, in surface-local pixels: the surface
     /// tree's, when a subsurface reaches past the root surface.
     hit_extent: Option<Rect>,
@@ -500,6 +554,35 @@ struct WindowNode {
     track: ContentTrack,
     /// The key of the picture the window keeps while it closes, which is one commit of a surface of its own.
     snapshot_key: Option<Arc<ContentKey>>,
+    /// Set while the compositor holds the window's node out of the picture until the plugin has placed it (`placement.rs`).
+    placing: Option<placement::Placing>,
+}
+
+impl WindowNode {
+    /// Forgets the window's node, which has gone (the client unmapped the window, or it was hidden): what was made under it and
+    /// what was published to it. A node made for the window later starts at the schema's defaults, so everything the window
+    /// holds (its size above all, which a plugin sizes a new window from) is published to that node again.
+    fn forget_node(&mut self) {
+        self.node = None;
+        self.applied_extents = (None, None);
+        self.toplevel = None;
+        self.placing = None;
+        // The nodes under the window's node went with it; the tree is kept to be made again.
+        self.tree.nodes.clear();
+        self.tree.keys.clear();
+        self.published_geometry = None;
+        self.published_state = None;
+        self.published_unresponsive = false;
+        self.published_parent = None;
+        self.published_from_launcher = false;
+        self.published_kind = "normal";
+        self.published_x11 = false;
+        self.published_decoration = (DecorationWanted::Unset, WindowDecoration::Client);
+        self.published_appmenu = (String::new(), String::new());
+        self.published_blur_region = Vec::new();
+        self.published_size_hints = Vec::new();
+        self.published_committed = Vec::new();
+    }
 }
 
 /// What an output is, beyond its rectangle: the values the compositor publishes on the output's screen node.
@@ -637,6 +720,8 @@ pub struct Composer {
     view_clock_ms: u64,
     /// The closed windows the plugin keeps, each with the `view_clock_ms` its time runs out at (`linger.rs`).
     lingering: BTreeMap<WindowId, u64>,
+    /// The windows whose first frames are logged, with how many frames drew each so far (`placement.rs`).
+    first_frames: BTreeMap<WindowId, u32>,
     /// The Views whose source changed inside their `fps` slot: each is drawn at the slot's end, from the state it is
     /// in then, so any number of changes in a slot cost one draw.
     paced_views: BTreeSet<NodeId>,
@@ -673,6 +758,8 @@ pub struct Composer {
     frame_parts: BTreeMap<NodeId, FramePart>,
     /// The scale each output composes at, which a buffer on it is asked to render at so its text and strokes are sharp.
     output_scales: BTreeMap<OutputId, Scale>,
+    /// What the frame hooks write for the frame about to be composed: see [`frame_values`].
+    frame_values: FrameValues,
 }
 
 impl Default for Composer {
@@ -698,10 +785,12 @@ impl Composer {
     fn build(schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
-        // The plugin's root takes the allocator's first id, so it is the same for the session.
+        // The plugin's root takes the allocator's first id, so it is the same for the session. It has no size until the
+        // plugin writes one, as its tree values say (the schema's 0 by 0): a node takes input over its rectangle, so a
+        // placeholder size would take the pointer over a corner of the output where nothing is drawn.
         let root = node_ids.allocate().expect("a fresh allocator has an id for the root");
         scene
-            .insert(root, NodeSpec::new(Rect::new(0, 0, 100, 100)))
+            .insert(root, NodeSpec::new(Rect::new(0, 0, 0, 0)))
             .expect("the root is a fresh node");
         scene.set_root(Some(root)).expect("the root was just inserted");
         // The root is the generic `node` of the tree schema: the plugin's stock classes resolve it by name.
@@ -749,6 +838,7 @@ impl Composer {
             view_revision: 0,
             view_clock_ms: 0,
             lingering: BTreeMap::new(),
+            first_frames: BTreeMap::new(),
             paced_views: BTreeSet::new(),
             secure_treatment: SecureTreatment::default(),
             secure_scope: BTreeSet::new(),
@@ -761,6 +851,7 @@ impl Composer {
             canvases: BTreeMap::new(),
             frame_parts: BTreeMap::new(),
             output_scales: BTreeMap::new(),
+            frame_values: FrameValues::default(),
         }
     }
 
@@ -813,6 +904,7 @@ impl Composer {
 
     /// Removes an output, its damage and its screen node.
     pub fn remove_output(&mut self, output: OutputId) {
+        self.end_frame_values(output);
         self.scene.remove_output(output);
         self.output_scales.remove(&output);
         if let Some(node) = self.screens.remove(&output) {
@@ -893,9 +985,9 @@ impl Composer {
         }
     }
 
-    /// Publishes the strips an output's layer surfaces reserve to its screen node's `reserved` (top, right, bottom, left),
-    /// announced as a `set` only when it differs from what the node holds. An output with no screen node yet publishes
-    /// nothing.
+    /// Publishes the strips reserved on an output (its layer surfaces' and the plugins', added up) to its screen node's
+    /// `reserved` (top, right, bottom, left), announced as a `set` only when it differs from what the node holds. An output
+    /// with no screen node yet publishes nothing.
     pub fn set_output_reserved(&mut self, output: OutputId, reserved: Insets) {
         let Some(node) = self.screens.get(&output).copied() else {
             return;
@@ -963,6 +1055,13 @@ impl Composer {
         true
     }
 
+    /// Whether some output has damage waiting for its next frame ([`Scene::damage_pending`]). A commit that asks for a
+    /// frame callback and leaves none (what it changed lies off every output) has its callback answered without a frame.
+    #[must_use]
+    pub fn damage_pending(&self) -> bool {
+        self.scene.damage_pending()
+    }
+
     /// Damages an output in full, so its next frame repaints every pixel.
     ///
     /// A caller that drew something the scene does not know about — a session lock
@@ -970,6 +1069,24 @@ impl Composer {
     /// even though no window moved.
     pub fn damage_output(&mut self, output: OutputId) {
         self.scene.damage_output(output);
+    }
+
+    /// Damages what a frame hook that asked for the next frame of `output` animates, so that frame is drawn: the nodes a
+    /// mesh bends, where they draw ([`Scene::bent_areas`]), when one of them is on the output. The hook's own writes damage
+    /// what they change when they land; this keeps frames coming between them. A hook that bends nothing on the output
+    /// animates nothing the scene can place, and has the whole output damaged.
+    pub fn damage_for_frame_hook(&mut self, output: OutputId) {
+        let Some(shown) = self.scene.outputs().get(&output).copied() else {
+            return;
+        };
+        match self.scene.bent_areas() {
+            Some(areas) if areas.iter().any(|area| area.intersection(shown).is_some()) => {
+                for area in areas {
+                    self.scene.damage_rect(area);
+                }
+            }
+            _ => self.scene.damage_output(output),
+        }
     }
 
     /// Sets where the cursor is drawn, in global layout coordinates, or hides it with
@@ -1025,6 +1142,7 @@ impl Composer {
     /// that is stale, and a buffer `reader` answers `None` for is masked.
     pub fn begin_frame_reading(&mut self, reader: &mut ReadDmabuf<'_>) {
         let dirty = self.scene.take_dirty();
+        self.note_first_draws(&dirty);
         self.publish_extents(&dirty);
         self.take_secure_scope();
         self.render_canvases();
@@ -1166,6 +1284,11 @@ impl Composer {
             damage.outputs.retain(|entry| !asked.contains(&entry.output));
             self.carried = damage;
         }
+        let later = self.take_frame_value_later();
+        if !later.is_empty() {
+            self.carried
+                .absorb(later, self.scene.outputs(), self.scene.damage_rect_limit());
+        }
     }
 
     /// Starts drawing a window.
@@ -1216,6 +1339,9 @@ impl Composer {
                 published_appmenu: (String::new(), String::new()),
                 blur_region: Vec::new(),
                 published_blur_region: Vec::new(),
+                size_hints: Vec::new(),
+                published_size_hints: Vec::new(),
+                published_committed: Vec::new(),
                 applied_size: None,
                 published_geometry: None,
                 hit_extent: None,
@@ -1224,6 +1350,7 @@ impl Composer {
                 tree: SurfaceTree::default(),
                 track: ContentTrack::new(),
                 snapshot_key: None,
+                placing: None,
             },
         );
         self.order.push(window);
@@ -1321,6 +1448,29 @@ impl Composer {
             return;
         };
         let size = Self::frame_size(entry, content);
+        // The size the client drew, while it is not the width and height the node holds (a size the plugin wrote that the client
+        // drew smaller, as a terminal draws whole character cells); empty once the client draws what the node holds, which is
+        // every commit of a client that draws the size it is asked for, so such a window is never written here.
+        let held = |key: &str| match self.scene.value(node, key) {
+            Some(TreeValue::Double(value)) => Some(*value),
+            _ => None,
+        };
+        let drawn = [f64::from(size.width), f64::from(size.height)];
+        let committed = if held(member::node::WIDTH) == Some(drawn[0]) && held(member::node::HEIGHT) == Some(drawn[1]) {
+            Vec::new()
+        } else {
+            drawn.to_vec()
+        };
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        if entry.published_committed != committed {
+            entry.published_committed.clone_from(&committed);
+            self.write(node, member::window::COMMITTED_SIZE, TreeValue::ListDouble(committed));
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
         let values = [
             f64::from(entry.geometry.x),
             f64::from(entry.geometry.y),
@@ -1347,13 +1497,14 @@ impl Composer {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
+        // A window with no node yet is published once it has one, at the first call after it is made.
+        let Some(node) = entry.node else {
+            return;
+        };
         if entry.published_state == Some(state) {
             return;
         }
         entry.published_state = Some(state);
-        let Some(node) = entry.node else {
-            return;
-        };
         for (index, (key, value)) in [
             member::window::FOCUSED,
             member::window::FULLSCREEN,
@@ -1520,6 +1671,37 @@ impl Composer {
         self.write(node, member::window::BLUR_REGION, TreeValue::ListDouble(region));
     }
 
+    /// Records the sizes a window's client says it can be drawn at (`min_width`, `min_height`, `max_width`, `max_height`,
+    /// `base_width`, `base_height`, `width_step`, `height_step`, 0 for none) and publishes them to the node's `size_hints` when
+    /// they changed. Hints that are all 0 are none, which is the schema's default (`[]`).
+    pub fn set_window_size_hints(&mut self, window: WindowId, hints: [f64; 8]) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.size_hints = if hints.iter().all(|hint| *hint == 0.0) {
+            Vec::new()
+        } else {
+            hints.to_vec()
+        };
+        self.publish_size_hints(window);
+    }
+
+    /// Publishes a window's `size_hints` when they differ from what its node holds.
+    fn publish_size_hints(&mut self, window: WindowId) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let Some(node) = entry.node else {
+            return;
+        };
+        if entry.size_hints == entry.published_size_hints {
+            return;
+        }
+        entry.published_size_hints.clone_from(&entry.size_hints);
+        let hints = entry.size_hints.clone();
+        self.write(node, member::window::SIZE_HINTS, TreeValue::ListDouble(hints));
+    }
+
     /// Publishes a window's `decoration_wanted` and `decoration` when they differ from what its node holds.
     fn publish_decoration(&mut self, window: WindowId) {
         let Some(entry) = self.windows.get_mut(&window) else {
@@ -1614,6 +1796,25 @@ impl Composer {
         ])
     }
 
+    /// The edges the plugin wrote to the window node's `tiled_edges`, as `[left, right, top, bottom]`. Only the plugin writes
+    /// it, so a session with no plugin tells no window an edge is tiled.
+    #[must_use]
+    pub fn plugin_window_tiled_edges(&self, window: WindowId) -> [bool; 4] {
+        let mut edges = [false; 4];
+        if !self.scene.holder_attached() {
+            return edges;
+        }
+        let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
+            return edges;
+        };
+        if let Some(TreeValue::ListText(named)) = self.scene.value(node, member::window::TILED_EDGES) {
+            for (at, edge) in ["left", "right", "top", "bottom"].into_iter().enumerate() {
+                edges[at] = named.iter().any(|named| named == edge);
+            }
+        }
+        edges
+    }
+
     /// Whether the plugin marked the window's node `tiled`. Only the plugin writes it, so a session with no plugin
     /// holds every window untiled.
     #[must_use]
@@ -1686,6 +1887,7 @@ impl Composer {
         if !holds {
             self.release_plugin_controls();
             self.release_surface_controls();
+            self.release_all_placing();
         }
         let order = self.order.clone();
         for window in order {
@@ -1902,6 +2104,40 @@ impl Composer {
         }
         entry.surface_offset = offset;
         entry.geometry_size = size;
+        self.sync(window, false);
+    }
+
+    /// The window's client drew the size it was last asked for, or the one it chose (a terminal draws whole character cells): the
+    /// node takes the client's window geometry again, whatever size the plugin wrote, and publishes it. Until then a size the plugin
+    /// wrote stands over a commit that leaves the geometry as it was, so the client's lag behind a configure does not undo it.
+    pub fn follow_client_size(&mut self, window: WindowId) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let (Some(node), Some(content)) = (entry.node, entry.content) else {
+            return;
+        };
+        let size = Self::frame_size(entry, content);
+        // What the tree holds, which a plugin's write changes without the composer publishing it.
+        let held = |key: &str| match self.scene.value(node, key) {
+            Some(TreeValue::Double(value)) => Some(*value),
+            _ => None,
+        };
+        if self.scene.bounds(node).map(Rect::size) == Some(size)
+            && held(member::node::WIDTH) == Some(f64::from(size.width))
+            && held(member::node::HEIGHT) == Some(f64::from(size.height))
+        {
+            return;
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.applied_size = None;
+        // What was last published is not what the node holds: the plugin wrote over it.
+        if let Some(published) = entry.published_geometry.as_mut() {
+            published[2] = f64::NAN;
+            published[3] = f64::NAN;
+        }
         self.sync(window, false);
     }
 
@@ -2450,8 +2686,9 @@ impl Composer {
     }
 
     /// Whether the plugin host turned the compositor's own window animations off: the main seat's
-    /// `builtin_motion` is false and the plugin host holds the tree. With no plugin the seat's value is ignored, so the
-    /// compositor's own desktop animates as it always has.
+    /// `builtin_motion` is false and the plugin host holds the tree. With no plugin holding the tree the seat's value is ignored and
+    /// this is false; the animations then run for the lengths of the [`MotionPolicy`], which are zero (instant) until a
+    /// setting gives them lengths (`motion.*`, which the `window-fades` plugin sets).
     #[must_use]
     pub fn builtin_motion_off(&self) -> bool {
         self.scene.holder_attached()
@@ -2613,6 +2850,15 @@ impl Composer {
         }
     }
 
+    /// Whether the surface `key` (its protocol id) of an owner's tree is drawn above the plugin's node `node`: a ray at a point
+    /// where both are would meet the surface first, if it took input. A surface the tree has no node for is drawn nowhere.
+    #[must_use]
+    pub fn surface_above_node(&self, owner: TreeOwner, key: u64, node: NodeId) -> bool {
+        self.tree_ref(owner)
+            .and_then(|tree| tree.nodes.get(&key))
+            .is_some_and(|surface| self.scene.hit_before(surface.node, node))
+    }
+
     /// Where a ray at a point on the output plane lands among the nodes drawn in `band` ([`Scene::drawn_band`]), or
     /// `None` when no node of the band takes input there, so the ray goes on to what the frame draws under the band.
     /// The windows are in the `normal` band, so only there does a window take the ray, and it hides the plugin's nodes
@@ -2656,10 +2902,9 @@ impl Composer {
 
     /// Replaces a window's content, or clears it.
     ///
-    /// A commit always damages the window's rectangle: the client may have drawn
-    /// into the same buffer, and nothing in the handle says whether its pixels
-    /// changed. A commit of content to a window that is fading out after an unmap cancels the
-    /// fade: the window eases back to opaque on the node it kept, rather than starting over
+    /// It damages the window's rectangle: nothing says which of its pixels changed. A client's commit goes through
+    /// [`Composer::commit_window`], which damages only what the client drew. Content given to a window that is fading out
+    /// after an unmap cancels the fade: the window eases back to opaque on the node it kept, rather than starting over
     /// with a new one. A window being destroyed is not revived.
     pub fn set_window_content(&mut self, window: WindowId, content: Option<Content>) {
         let Some(entry) = self.windows.get_mut(&window) else {
@@ -2699,28 +2944,64 @@ impl Composer {
         true
     }
 
-    /// Records the source a window's content is read from (its client's buffer, as
-    /// [`SurfaceSource::of_buffer`] makes it with the encoding the surface committed), and what its commit damaged in
-    /// it, or clears it.
-    ///
-    /// The scene does not look inside it, so it carries no damage of its own; the
-    /// commit that attached it went through [`Composer::set_window_content`]. The damage is Smithay's record of the
-    /// surface's commits, which becomes the rectangles of the key the window's layer carries
+    /// Records a client's commit to a window: the content it committed, the buffer its pixels are read from (as
+    /// [`SurfaceSource::of_buffer`] makes it with the encoding the surface committed) and Smithay's record of what the
+    /// surface's commits damaged in that buffer, which becomes the rectangles of the key the window's layer carries
     /// ([`gnoblin_render_frame::frame::ContentKey`]).
-    pub fn set_window_buffer(&mut self, window: WindowId, buffer: Option<(SurfaceSource, BufferDamage)>) {
-        match buffer {
-            Some((source, damage)) => self.set_window_pixels(window, Some(source), Some(&damage)),
-            None => self.set_window_pixels(window, None, None),
-        }
+    ///
+    /// A commit that keeps the content as it was (the same crop, size and transform) damages what the client says it drew:
+    /// the rectangles of the buffer its commits changed since the last one, where the window's node draws them, so a client
+    /// that redraws a small part of a large window has the renderers redraw that part alone. A commit that changes the
+    /// content, one whose damage is not known (a first commit, a new buffer with no damage recorded, damage Smithay no
+    /// longer holds) and one to a window drawn through a pass that reads around its pixels ([`Scene::damage_part`]) damage
+    /// the window's whole rectangle, as [`Composer::set_window_content`] does. A commit of the same buffer with no new
+    /// damage recorded damages nothing, unless it asks for a frame callback (`wants_frame`): a frame is what answers that
+    /// callback, so such a commit damages the window's whole rectangle. A client that paces itself by the callback alone
+    /// (a fifo barrier, a commit that damages without attaching, a vsync source) would otherwise wait for a frame a still
+    /// screen never draws.
+    pub fn commit_window(
+        &mut self,
+        window: WindowId,
+        content: Content,
+        source: SurfaceSource,
+        damage: &BufferDamage,
+        wants_frame: bool,
+    ) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let settled = entry.content == Some(content) && entry.visible && entry.closing.is_none();
+        let Some(node) = entry.node.filter(|_| settled) else {
+            self.set_window_content(window, Some(content));
+            self.set_window_pixels(window, Some(source), Some(damage));
+            return;
+        };
+        let changed = entry.track.observe(&source, Some(damage), true);
+        entry.buffer = Some(source);
+        let at = (-entry.surface_offset.0, -entry.surface_offset.1);
+        let parts = entry.track.damage().and_then(|rects| buffer_parts(&content, rects, at));
+        // A View that draws this window re-reads its pixels from the buffer.
+        let _ = self.scene.mark_dirty(node);
+        let whole = match parts.filter(|_| changed) {
+            Some(parts) if parts.iter().any(|part| part.width > 0.0 && part.height > 0.0) => {
+                !self.scene.damage_part(node, &parts)
+            }
+            // The commit changed no pixel the window shows.
+            Some(_) => wants_frame,
+            // What changed is not known, or nothing did.
+            None => changed || wants_frame,
+        };
+        self.sync(window, whole);
     }
 
-    /// [`Composer::set_window_buffer`] for pixels that are not a client's live buffer, or whose damage is not known:
-    /// what the layer's key says changed is the whole picture.
+    /// [`Composer::commit_window`]'s pixels for pixels that are not a client's live buffer, or whose damage is not known:
+    /// what the layer's key says changed is the whole picture. The scene does not look inside them, so they carry no damage
+    /// of their own: the change that showed them went through [`Composer::set_window_content`].
     pub fn set_window_source(&mut self, window: WindowId, source: Option<SurfaceSource>) {
         self.set_window_pixels(window, source, None);
     }
 
-    /// The body of the two above.
+    /// Records where a window's pixels come from and what changed in them, for the layer's key.
     fn set_window_pixels(&mut self, window: WindowId, source: Option<SurfaceSource>, damage: Option<&BufferDamage>) {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
@@ -3732,12 +4013,7 @@ impl Composer {
                 self.drop_node(node);
             }
             if let Some(entry) = self.windows.get_mut(&window) {
-                entry.node = None;
-                entry.applied_extents = (None, None);
-                entry.toplevel = None;
-                // The nodes under the window's node went with it; the tree is kept to be made again.
-                entry.tree.nodes.clear();
-                entry.tree.keys.clear();
+                entry.forget_node();
             }
             return;
         };
@@ -3816,10 +4092,12 @@ impl Composer {
                             entry.applied_extents = (None, None);
                             entry.applied_base = Some(Self::target(entry).base);
                         }
+                        let fade = fades_in.then_some(self.motion_policy.map_fade_ms);
+                        let held = self.hold_for_placement(window, id, fade);
                         self.apply_extents(window);
                         self.sync_toplevel_surface(window);
                         self.publish_geometry(window);
-                        if fades_in {
+                        if fades_in && !held {
                             self.retarget_over(window, true, self.motion_policy.map_fade_ms);
                         }
                         self.sync_tree(TreeOwner::Window(window));
@@ -3827,6 +4105,7 @@ impl Composer {
                         self.publish_decoration(window);
                         self.publish_appmenu(window);
                         self.publish_blur_region(window);
+                        self.publish_size_hints(window);
                         self.publish_dialogs_of(window);
                     }
                     Err(error) => {

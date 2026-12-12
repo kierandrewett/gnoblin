@@ -3,7 +3,8 @@
 //! The dispatcher serves every connection from one thread, and the session's dialogs are pumped from that thread, so it
 //! must never wait for a client's socket: a write to a full one stands the session still for as long as it waits. An
 //! [`Outbox`] hands the socket what it takes at once (`MSG_DONTWAIT`), keeps the rest in order, and offers it again on
-//! every tick of the dispatcher. A client that does not read costs its own connection and nothing else:
+//! every tick of the dispatcher while anything waits (a socket that is writable again wakes nobody). A client that does
+//! not read costs its own connection and nothing else:
 //!
 //! - It is dropped when the socket has taken none of what waits for it for [`STALL_LIMIT`].
 //! - It is dropped at once when more than [`MAX_OUTBOX`] bytes would wait for it.
@@ -78,7 +79,7 @@ impl Outbox {
     }
 
     /// How many bytes the socket has not taken yet.
-    #[cfg(test)]
+    #[must_use]
     pub(super) fn waiting(&self) -> usize {
         self.waiting
     }

@@ -18,7 +18,7 @@ use ash::vk;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::geometry::TextureMap;
 use gnoblin_render_frame::image::Image;
-use gnoblin_types::{Orientation, Size};
+use gnoblin_types::{Orientation, Rect, Size};
 
 use super::Vulkan;
 use super::frame::{RenderTarget, Resting};
@@ -155,7 +155,14 @@ impl Vulkan {
         let target = self.target.image.raw();
         self.to_sampled(target);
         self.to_drawn(shown_image);
-        self.whole_pass((shown_framebuffer, shown), pipeline, (uniform_set, source), pass);
+        let whole = Rect::new(0, 0, shown.width, shown.height);
+        self.whole_pass(
+            (shown_framebuffer, shown),
+            pipeline,
+            (uniform_set, source),
+            pass,
+            &[whole],
+        );
         self.to_attached(target);
         self.ring.slot_mut(self.active).submit()?;
         Ok(shown_image)

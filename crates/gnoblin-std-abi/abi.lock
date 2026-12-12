@@ -17,6 +17,7 @@ export | gnoblin_std_abi_version | unsafe extern "C" fn(major: *mut u32, minor: 
 export | gnoblin_std_get_api | unsafe extern "C" fn(want_major: u32, built_minor: u32, out: *mut *const GnoblinStdApi) -> i32 | 1.0
 export | gnoblin_std_last_error | unsafe extern "C" fn(buf: *mut u8, cap: usize) -> usize | 1.0
 export | gnoblin_std_init | unsafe extern "C" fn(ctx: GnoblinCtx) -> i32 | 1.0
+export | gnoblin_std_object_api | unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32 | 1.0
 
 const | STD_COLLECTION_CLIENTS | u32 = 1 | 1.0
 const | STD_COLLECTION_OUTPUTS | u32 = 2 | 1.0
@@ -674,7 +675,7 @@ struct | GnoblinStdStyleEntries | size 16 align 8 fixed | 1.0
 field | GnoblinStdStyleEntries.ptr | *const GnoblinStdStyleEntry @0 +8 | 1.0
 field | GnoblinStdStyleEntries.len | usize @8 +8 | 1.0
 
-struct | GnoblinStdApi | size 1016 align 8 extensible | 1.0
+struct | GnoblinStdApi | size 1024 align 8 extensible | 1.0
 
 field | GnoblinStdApi.size | u32 @0 +4 | 1.0
 field | GnoblinStdApi.major | u32 @4 +4 | 1.0
@@ -805,3 +806,4 @@ field | GnoblinStdApi.display_reflow | unsafe extern "C" fn(ctx: GnoblinCtx) -> 
 field | GnoblinStdApi.style_reset | unsafe extern "C" fn(ctx: GnoblinCtx) -> i32 @992 +8 | 1.0
 field | GnoblinStdApi.object_api | unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32 @1000 +8 | 1.0
 field | GnoblinStdApi.begin_desktop | unsafe extern "C" fn(ctx: GnoblinCtx) -> i32 @1008 +8 | 1.0
+field | GnoblinStdApi.output_reserve | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: u32, right: u32, bottom: u32, left: u32) -> i32 @1016 +8 | 1.0

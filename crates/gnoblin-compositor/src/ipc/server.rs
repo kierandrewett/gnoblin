@@ -60,10 +60,10 @@
 //!    compositor's own dialog instead, `ipc/secret.rs`), and both sides of a request
 //!    always learn its one completion:
 //!    `src/ipc/requests.rs`'s own tests.
-//! 9. **A plugin replaces the built-in portal dialog and its answer is trusted.** The claimant's
+//! 9. **A plugin replaces the portal dialogs and its answer is trusted.** The claimant's
 //!    `allow` settles a request only after the arming window and only if it is exactly `allow`;
 //!    every other outcome (a decline, a bad answer, a deadline, a claimant that left) hands the
-//!    request to the built-in dialog, and a requester that left or a lock ends the offer:
+//!    request to the dialog provider, and a requester that left or a lock ends the offer:
 //!    `tests/portal_provider.rs`.
 
 use std::collections::BTreeMap;
@@ -99,6 +99,8 @@ use super::portal::{MALFORMED, PortalScope, PortalService, resolve_portal_scope}
 use super::reload::{Reload, ReloadVerdict};
 use super::requests::{BuiltinKind, FrameDelivery, OBSERVE_MS, Requests};
 use super::secret::{SecretAction, SecretService};
+use super::session::Relayed;
+use super::sleep::SleepGate;
 use super::tree::{AttachMode, TreeReply};
 use super::tree_host::{self, TreeDelivery, TreeHostHandle, TreeMessage};
 use super::{IpcError, Privileged, SessionSync, SocketPath};
@@ -112,13 +114,14 @@ use crate::log;
 /// spend a thread on forever, and the handshake is one fixed 20-byte frame.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How often the dispatcher looks at its own clock.
+/// How often the dispatcher looks at what cannot wake it, while there is something to look at.
 ///
-/// The dispatcher is the only owner of the request layer's deadlines, and it is woken
-/// by a channel rather than by a timer, so this is the resolution at which a request
-/// times out. It is also the only thing that happens on an idle session: one deadline
-/// check per tick and no writes.
-const DEADLINE_TICK: Duration = Duration::from_millis(50);
+/// The dispatcher sleeps on a channel. The dialog provider answers by message, the compositor's modal takes its keys by
+/// polling, a polkit helper's steps are read by polling, and a client socket that was full says nothing when it is
+/// writable again: none of those send an event. While one of them is live the dispatcher sweeps every tick; with none
+/// live it sleeps until the earliest deadline, or until an event when nothing has one, so an idle session wakes it
+/// never.
+const POLL_TICK: Duration = Duration::from_millis(50);
 
 /// One thing the IPC server has to do, in the order it arrived.
 pub(crate) enum IpcEvent {
@@ -353,6 +356,7 @@ impl IpcServer {
             power,
             consent: Consent::new(eis),
             devices: DeviceEntries::default(),
+            sleep: SleepGate::default(),
             plugin_host,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
             answers: events.clone(),
@@ -772,9 +776,9 @@ impl Connection {
         }
     }
 
-    /// Offers the socket what a client that was slow to read still waits for. Called on every tick of the dispatcher, so a
-    /// client that starts reading again gets what was kept for it, in the order it was queued, and one that does not is
-    /// dropped once the stall limit has passed.
+    /// Offers the socket what a client that was slow to read still waits for. Called on every sweep, and the dispatcher
+    /// sweeps every [`POLL_TICK`] while any outbox waits, so a client that starts reading again gets what was kept for
+    /// it, in the order it was queued, and one that does not is dropped once the stall limit has passed.
     fn drain(&mut self) {
         if self.dropped.is_some() {
             return;
@@ -783,32 +787,41 @@ impl Connection {
             self.dropped = Some(reason);
         }
     }
+
+    /// Whether the socket has not taken everything queued for this client, which only a later offer can finish.
+    fn is_backed_up(&self) -> bool {
+        self.outbox.waiting() > 0
+    }
 }
 
-/// When the dispatcher next owes a deadline sweep. Events that keep arriving faster than the
-/// tick do not postpone it: a sweep is due once a whole tick has passed since the last one.
-struct DeadlineClock {
-    next: Instant,
+/// When the dispatcher last swept, from which it works out when the next sweep is owed. The sweep is owed at the
+/// earliest deadline of anything held, and, while something is polled, a tick after the last sweep. Both are absolute
+/// instants, so events that keep arriving do not postpone a sweep that is due.
+struct SweepClock {
+    last: Instant,
 }
 
-impl DeadlineClock {
+impl SweepClock {
     fn new(now: Instant) -> Self {
-        Self {
-            next: now + DEADLINE_TICK,
+        Self { last: now }
+    }
+
+    /// When a sweep is owed: at `deadline`, if anything has one, and a [`POLL_TICK`] after the last sweep while
+    /// `polling`. `None` when nothing is held and nothing is polled, which lets the dispatcher sleep until an event.
+    fn owed(&self, deadline: Option<Instant>, polling: bool) -> Option<Instant> {
+        let poll = polling.then(|| self.last + POLL_TICK);
+        match (deadline, poll) {
+            (Some(deadline), Some(poll)) => Some(deadline.min(poll)),
+            (deadline, poll) => deadline.or(poll),
         }
     }
 
-    /// How long the loop may wait for an event before a sweep is owed.
-    fn wait(&self, now: Instant) -> Duration {
-        self.next.saturating_duration_since(now)
-    }
-
-    /// Whether a sweep is due at `now`; when it is, the next one is scheduled a tick later.
-    fn due(&mut self, now: Instant) -> bool {
-        if now < self.next {
+    /// Whether the sweep owed at `owed` is due at `now`; when it is, `now` is the last sweep.
+    fn due(&mut self, owed: Option<Instant>, now: Instant) -> bool {
+        if owed.is_none_or(|owed| now < owed) {
             return false;
         }
-        self.next = now + DEADLINE_TICK;
+        self.last = now;
         true
     }
 }
@@ -843,7 +856,8 @@ struct Dispatcher {
     providers: crate::providers::ProviderSlots,
     /// The guardian's report descriptor: each accepted document is reported on it.
     reporter: Arc<Mutex<gnoblin_client::Reporter>>,
-    /// The built-in passphrase dialog: it serves a `prompt.secret` request no plugin claimed.
+    /// The compositor's own passphrase and polkit prompts: they serve a `prompt.secret` request no plugin claimed, and every
+    /// `auth.polkit` request.
     secret: SecretService,
     /// Every connection that reached the socket, keyed by client.
     connections: BTreeMap<ClientId, Connection>,
@@ -865,6 +879,8 @@ struct Dispatcher {
     devices: DeviceEntries,
     /// The `config.kdl` the session reads its configuration from, when it has one.
     file_config: Option<FileConfig>,
+    /// The sleep delays the connections hold, and the announced sleep that waits for them.
+    sleep: SleepGate,
 }
 
 /// How many times a reload reads `config.kdl` while the file is replaced during each read, before it gives up until the next
@@ -917,22 +933,32 @@ struct Accepted {
 impl Dispatcher {
     /// Serves events until the server is told to stop.
     fn run(mut self, events: Receiver<IpcEvent>) {
-        let mut clock = DeadlineClock::new(Instant::now());
+        let mut clock = SweepClock::new(Instant::now());
         loop {
-            // The sweep is driven by the clock, not by a quiet queue: a client that keeps the
-            // loop busy must not postpone every deadline it is owed.
-            let wait = clock.wait(Instant::now());
-            let wait = match self.file_config.as_ref().and_then(|file| file.due) {
-                Some(due) => wait.min(due.saturating_duration_since(Instant::now())),
-                None => wait,
+            // The sweep is driven by the clock, not by a quiet queue: a client that keeps the loop busy must not
+            // postpone every deadline it is owed. Nothing owed and no file change due: sleep until an event.
+            let owed = clock.owed(self.next_deadline(), self.polling());
+            let file_due = self.file_config.as_ref().and_then(|file| file.due);
+            let wake = match (owed, file_due) {
+                (Some(owed), Some(due)) => Some(owed.min(due)),
+                (owed, due) => owed.or(due),
             };
-            let event = match events.recv_timeout(wait) {
-                Ok(event) => Some(event),
-                Err(RecvTimeoutError::Timeout) => None,
-                // Every sender is gone: nothing can ask for anything any more.
-                Err(RecvTimeoutError::Disconnected) => break,
+            let event = match wake {
+                Some(wake) => match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
+                    Ok(event) => Some(event),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    // Every sender is gone: nothing can ask for anything any more.
+                    Err(RecvTimeoutError::Disconnected) => break,
+                },
+                None => match events.recv() {
+                    Ok(event) => Some(event),
+                    Err(_) => break,
+                },
             };
-            if clock.due(Instant::now()) {
+            // The clocks the layers read are moved by the sweep, which an idle session runs rarely: move them
+            // now, so a request that arrives after a long idle counts its time from the arrival.
+            self.advance_clocks();
+            if clock.due(owed, Instant::now()) {
                 self.sweep_deadlines();
             }
             self.reload_changed_files();
@@ -952,6 +978,8 @@ impl Dispatcher {
                 IpcEvent::Changed => {
                     self.pending.store(false, Ordering::Release);
                     self.sync();
+                    // The lock is followed here and not only on a sweep, which an idle session does not run.
+                    self.pump_portal();
                 }
                 IpcEvent::ConfigChanged => {
                     if let Some(file) = &mut self.file_config {
@@ -974,9 +1002,33 @@ impl Dispatcher {
         }
     }
 
+    /// Moves the clocks the request layer and the compositor's own dialogs read to now.
+    fn advance_clocks(&mut self) {
+        let now = self.now();
+        self.requests.advance(now);
+        self.secret.tick(now);
+    }
+
+    /// The earliest moment a request or a reload is owed an end, or `None` when nothing held has a deadline.
+    fn next_deadline(&self) -> Option<Instant> {
+        let tick = [self.requests.next_deadline(), self.reload.next_deadline()]
+            .into_iter()
+            .flatten()
+            .min()?;
+        // A deadline too far off to be an instant is one that never comes.
+        self.start.checked_add(Duration::from_millis(tick.get()))
+    }
+
+    /// Whether something live cannot wake the dispatcher, so it has to look every [`POLL_TICK`]: a dialog that is open
+    /// or leaving, a prompt whose helper is read by polling, a client that has not taken what was written to it.
+    fn polling(&self) -> bool {
+        self.portal.wants_tick() || self.secret.wants_poll() || self.connections.values().any(Connection::is_backed_up)
+    }
+
     /// Ends every request and reload whose deadline has passed, and delivers what that
     /// settles. A request that nobody answered within its deadline ends here, so the session
-    /// never holds a prompt past the time its host asked for.
+    /// never holds a prompt past the time its host asked for. Also looks at what is polled: the dialog, the modal's
+    /// input, the clients' outboxes.
     fn sweep_deadlines(&mut self) {
         let now = self.now();
         let expired = self.requests.tick(now);
@@ -1064,7 +1116,7 @@ impl Dispatcher {
         }
     }
 
-    /// `portal.ui`: admit a request for the built-in dialog. A request the session
+    /// `portal.ui`: admit a request for the dialog provider. A request the session
     /// cannot take answers its verdict now; an admitted one answers when it settles.
     fn portal_ui(&mut self, client: ClientId, envelope: &Envelope) {
         let mut request = match wire::read_portal_ui(envelope.payload().unwrap_or(&[])) {
@@ -1115,16 +1167,16 @@ impl Dispatcher {
         }
     }
 
-    /// Offer a `portal.ui` request to the plugin that claimed the slot, in place of the built-in
-    /// dialog, or to the plugin that observes the built-in dialogs, before it. Returns whether it was offered.
+    /// Offer a `portal.ui` request to the plugin that claimed the slot, in place of the dialog
+    /// provider, or to the plugin that observes the dialogs, before it. Returns whether it was offered.
     ///
     /// The claimant draws the dialog and answers. An observer only sees the request for a short window
-    /// ([`OBSERVE_MS`]) and can refuse it; anything else it does leaves the request to the built-in dialog.
+    /// ([`OBSERVE_MS`]) and can refuse it; anything else it does leaves the request to the dialog provider.
     ///
-    /// Nothing is offered, and the built-in dialog serves the request, when no plugin holds either slot,
-    /// the holder is the requester itself or is gone, the session is locked (the built-in
+    /// Nothing is offered, and the dialog provider serves the request, when no plugin holds either slot,
+    /// the holder is the requester itself or is gone, the session is locked (the provider
     /// path refuses it as locked), or the request cannot be routed (an interface the compositor
-    /// does not know, an id already held, a timeout too short to leave the built-in a window).
+    /// does not know, an id already held, a timeout too short to leave the provider a window).
     fn route_to_portal_claimant(
         &mut self,
         client: ClientId,
@@ -1146,7 +1198,7 @@ impl Dispatcher {
             return false;
         };
         // The subject is the app id the relay verified from the bus, the same identity the
-        // built-in dialog shows. The request body never supplies it.
+        // dialog provider shows. The request body never supplies it.
         let subject = request.caller.app_id().as_bytes();
         let deliveries = if observing {
             let deadline = now.saturating_add(window.min(OBSERVE_MS));
@@ -1233,7 +1285,7 @@ impl Dispatcher {
     }
 
     /// Turn how the claimant's `portal.ui` offers ended into the replies their requesters wait
-    /// for, or into the built-in dialog when the claimant could not settle them.
+    /// for, or to the dialog provider when the claimant could not settle them.
     fn settle_portal_offers(&mut self) {
         let outcomes = self.requests.take_portal_outcomes();
         if outcomes.is_empty() {
@@ -2534,6 +2586,15 @@ impl Dispatcher {
                     self.power_call(client, envelope, object, verb, &arguments);
                 }
             }
+            (Some(ty), _, _, _)
+                if ty == "session"
+                    && matches!(
+                        method.as_str(),
+                        "relay_sleep" | "relay_lock" | "delay_sleep" | "release_sleep_delay"
+                    ) =>
+            {
+                self.sleep_call(client, envelope, object, &method, &arguments);
+            }
             (Some(ty), _, _, _) if ty == "idle" && (method == "inhibit" || method == "uninhibit") => {
                 self.idle_call(client, envelope, object, &method, &arguments);
             }
@@ -2758,6 +2819,87 @@ impl Dispatcher {
         };
         self.sync();
         self.finish(object, &operation, Some(outcome));
+    }
+
+    /// Serves the `session` members the services role relays logind through (`relay_sleep`, `relay_lock`) and the sleep
+    /// delays (`delay_sleep`, `release_sleep_delay`), for the session owner's connections only. A relay raises the plugins'
+    /// signal and decides nothing else. `relay_sleep(true)`'s operation is the one that waits: [`SleepGate`] finishes it
+    /// once no delay stands and no lock is between states, which [`Dispatcher::settle_sleep`] checks after every change.
+    fn sleep_call(
+        &mut self,
+        client: ClientId,
+        envelope: &Envelope,
+        object: gnoblin_types::ObjectId,
+        method: &str,
+        arguments: &gnoblin_model::Fields,
+    ) {
+        if !self.is_owner(client) {
+            self.refuse(
+                client,
+                envelope,
+                wire::code::DENIED,
+                &format!("`session.{method}` needs the session owner's connection, which this connection is not"),
+            );
+            return;
+        }
+        let operation = match self.store.graph_mut().call(object, method, arguments.clone()) {
+            Ok(operation) => operation,
+            Err(error) => {
+                let code = refusal_code(&error);
+                self.refuse(client, envelope, code, &error.to_string());
+                return;
+            }
+        };
+        self.reply_with_operation(client, envelope, &operation);
+        let flag = |name: &str| matches!(arguments.get(name), Some(gnoblin_model::Value::Bool(true)));
+        match method {
+            "relay_sleep" if flag("starting") => {
+                self.store.relay(Relayed::BeforeSleep);
+                if let Some(superseded) = self.sleep.wait(operation) {
+                    self.finish(superseded.object(), &superseded, Some(OperationOutcome::Done));
+                }
+                self.settle_sleep();
+                return;
+            }
+            "relay_sleep" => {
+                if let Some(open) = self.sleep.end() {
+                    log::warn!(area = "ipc", holders = ?self.sleep.holders(),
+                        lock = ?self.store.lock_state(),
+                        "the machine slept before the session was ready for it: logind's delay ran out first"
+                    );
+                    self.finish(open.object(), &open, Some(OperationOutcome::Done));
+                }
+                self.store.relay(Relayed::AfterSleep);
+            }
+            "relay_lock" if flag("locking") => self.store.relay(Relayed::LockRequested),
+            "relay_lock" => self.store.relay(Relayed::UnlockRequested),
+            _ => {
+                let delaying = method == "delay_sleep";
+                let outcome = match text_argument(arguments, "holder") {
+                    Some(holder) if delaying => match self.sleep.delay(client, &holder) {
+                        Ok(()) => OperationOutcome::Done,
+                        Err(_) => OperationOutcome::Failed(TOO_MANY_SLEEP_DELAYS),
+                    },
+                    Some(holder) => {
+                        self.sleep.release(client, &holder);
+                        OperationOutcome::Done
+                    }
+                    None => OperationOutcome::Failed(MISSING_HOLDER),
+                };
+                self.finish(object, &operation, Some(outcome));
+                self.settle_sleep();
+                return;
+            }
+        }
+        self.finish(object, &operation, Some(OperationOutcome::Done));
+    }
+
+    /// Finishes the announced sleep's operation once the session may sleep: no delay stands and the published lock is not
+    /// between states. Called after every change either depends on: a snapshot, a delay released, a connection gone.
+    fn settle_sleep(&mut self) {
+        if let Some(ready) = self.sleep.ready(self.store.lock_state()) {
+            self.finish(ready.object(), &ready, Some(OperationOutcome::Done));
+        }
     }
 
     /// Serves `input_devices.set` and `input_devices.clear` for the session owner's connections: the entry is recorded under the
@@ -3261,7 +3403,7 @@ impl Dispatcher {
         self.apply_secret_actions(actions);
     }
 
-    /// Opens the built-in dialog for the requests the request layer handed to it and closes it for those that
+    /// Opens the compositor's own dialog for the requests the request layer handed to it and closes it for those that
     /// ended, however they ended.
     fn settle_secret_prompts(&mut self) {
         for request in self.requests.take_secret_ended() {
@@ -3291,7 +3433,7 @@ impl Dispatcher {
         }
     }
 
-    /// Finishes the requests the built-in dialogs ended: an answer goes to the host that asked, a decline ends the
+    /// Finishes the requests the compositor's own dialogs ended: an answer goes to the host that asked, a decline ends the
     /// request with no answer. A polkit authentication is answered with the identity polkit's helper authenticated,
     /// and only the dialog that ran the helper can say so.
     fn apply_secret_actions(&mut self, actions: Vec<SecretAction>) {
@@ -3329,6 +3471,7 @@ impl Dispatcher {
                 );
             }
         }
+        self.settle_sleep();
     }
 
     /// Moves every queued observation into the outbox of every subscribed client, and drops the connections that cannot
@@ -3351,6 +3494,7 @@ impl Dispatcher {
                 dropped.push((*client, reason));
             }
         }
+        let closed = !dropped.is_empty();
         for (client, reason) in dropped {
             if reason.is_a_stall() {
                 log::warn!(area = "ipc", client = client.get(), %reason, "a client that does not read is dropped");
@@ -3360,6 +3504,11 @@ impl Dispatcher {
             // The peer may be alive, so both halves are shut: a reader thread that is blocked on a client that neither
             // reads nor writes returns, and the dispatcher that joins it does not wait for the client.
             self.close(client, true);
+        }
+        // Ending a connection publishes what it held (its slots, its devices), and an idle session has no sweep to
+        // deliver that: the clients that remain are served now. Each pass removes connections, so this ends.
+        if closed {
+            self.flush();
         }
     }
 
@@ -3383,6 +3532,9 @@ impl Dispatcher {
         self.deliver_replies(replies);
         self.consent.departed(client, &self.control);
         self.control.release_idle_holds_of(client);
+        self.sleep.departed(client);
+        self.settle_sleep();
+        self.publish_slots();
         if self.devices.departed(client) {
             self.publish_device_entries();
             self.sync();
@@ -3407,6 +3559,9 @@ impl Dispatcher {
         self.deliver_replies(replies);
         self.consent.departed(client, &self.control);
         self.control.release_idle_holds_of(client);
+        self.sleep.departed(client);
+        self.settle_sleep();
+        self.publish_slots();
         if self.devices.departed(client) {
             self.publish_device_entries();
             self.sync();
@@ -3744,6 +3899,13 @@ const TOO_MANY_INHIBITORS: ErrorCode = ErrorCode::from_static("too-many-inhibito
 /// The code an idle hold call completes with when the compositor is not serving the idle state.
 const IDLE_UNAVAILABLE: ErrorCode = ErrorCode::from_static("idle-unavailable");
 
+/// The code a `session.delay_sleep` call completes with when the delay cap is full.
+const TOO_MANY_SLEEP_DELAYS: ErrorCode = ErrorCode::from_static("too-many-sleep-delays");
+
+/// The code a sleep delay call completes with when it names no holder. The schema types the argument, so only a caller
+/// that bypasses it sees this.
+const MISSING_HOLDER: ErrorCode = ErrorCode::from_static("internal");
+
 /// The code an `input_devices.set` call completes with when its device test or its settings cannot be read.
 const INVALID_DEVICE_SETTINGS: ErrorCode = ErrorCode::from_static("invalid-device-settings");
 
@@ -3771,7 +3933,7 @@ mod tests {
     use gnoblin_client::wire;
 
     use super::{
-        DEADLINE_TICK, DeadlineClock, IpcEvent, capture_refusal, events, requires_owner, virtual_output_code,
+        IpcEvent, POLL_TICK, SweepClock, capture_refusal, events, requires_owner, virtual_output_code,
         virtual_output_request, wake,
     };
     use gnoblin_capture::still::Refusal;
@@ -3781,28 +3943,76 @@ mod tests {
     #[test]
     fn events_faster_than_the_tick_still_make_a_sweep_due() {
         let start = Instant::now();
-        let mut clock = DeadlineClock::new(start);
+        let mut clock = SweepClock::new(start);
         let step = Duration::from_millis(10);
         let mut now = start;
         let mut sweeps = 0;
         for _ in 0..100 {
             now += step;
-            if clock.due(now) {
+            // A dialog is open, so the dispatcher polls.
+            let owed = clock.owed(None, true);
+            if clock.due(owed, now) {
                 sweeps += 1;
             }
         }
         // One event every 10 ms for a second: a sweep every tick, never starved.
-        assert_eq!(sweeps, 1000 / DEADLINE_TICK.as_millis() as usize);
+        assert_eq!(sweeps, 1000 / POLL_TICK.as_millis() as usize);
     }
 
     #[test]
-    fn a_quiet_loop_waits_out_the_tick_then_sweeps_once() {
+    fn events_faster_than_a_deadline_do_not_postpone_it() {
         let start = Instant::now();
-        let mut clock = DeadlineClock::new(start);
-        assert_eq!(clock.wait(start), DEADLINE_TICK);
-        assert!(!clock.due(start + DEADLINE_TICK - Duration::from_millis(1)));
-        assert!(clock.due(start + DEADLINE_TICK));
-        assert!(!clock.due(start + DEADLINE_TICK), "one sweep per tick");
+        let mut clock = SweepClock::new(start);
+        let deadline = start + Duration::from_millis(7_005);
+        let step = Duration::from_millis(10);
+        let mut now = start;
+        let mut swept_at = Vec::new();
+        for _ in 0..800 {
+            now += step;
+            // The deadline is what is owed until a sweep ends what it belongs to.
+            let owed = clock.owed(swept_at.is_empty().then_some(deadline), false);
+            if clock.due(owed, now) {
+                swept_at.push(now);
+            }
+        }
+        // 100 events a second for eight seconds: one sweep, at the first event that finds the deadline passed.
+        assert_eq!(swept_at, vec![start + Duration::from_millis(7_010)]);
+    }
+
+    #[test]
+    fn a_session_with_nothing_held_owes_no_sweep() {
+        let start = Instant::now();
+        let mut clock = SweepClock::new(start);
+        assert_eq!(clock.owed(None, false), None, "the dispatcher sleeps until an event");
+        let much_later = start + Duration::from_secs(3_600);
+        assert!(!clock.due(None, much_later), "no sweep is due however long it has been");
+        assert_eq!(clock.owed(None, false), None);
+    }
+
+    #[test]
+    fn the_earliest_of_a_deadline_and_the_poll_tick_is_what_is_owed() {
+        let start = Instant::now();
+        let mut clock = SweepClock::new(start);
+        let soon = start + POLL_TICK / 5;
+        let late = start + POLL_TICK * 40;
+        assert_eq!(
+            clock.owed(Some(soon), true),
+            Some(soon),
+            "a deadline before the next poll"
+        );
+        assert_eq!(
+            clock.owed(Some(late), true),
+            Some(start + POLL_TICK),
+            "a poll before the deadline"
+        );
+        assert_eq!(clock.owed(Some(late), false), Some(late), "no poll without a dialog");
+        let owed = clock.owed(None, true);
+        assert_eq!(owed, Some(start + POLL_TICK));
+        assert!(!clock.due(owed, start + POLL_TICK - Duration::from_millis(1)));
+        assert!(clock.due(owed, start + POLL_TICK));
+        let next = clock.owed(None, true);
+        assert!(!clock.due(next, start + POLL_TICK), "one sweep per tick");
+        assert_eq!(next, Some(start + POLL_TICK * 2), "the next is a tick after this one");
     }
 
     #[test]

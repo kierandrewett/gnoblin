@@ -31,7 +31,9 @@ use pipewire::spa::utils::dict::DictRef;
 use pipewire::types::ObjectType;
 
 use super::graph::{AudioGraph, Props};
-use super::{AudioCommand, Flow, Reading, Reply, Volumes, confirm_write, linear, publish_raw};
+use super::{
+    AudioCommand, Flow, Reading, Reply, Volumes, confirm_write, linear, props_reported, publish_raw, write_sent,
+};
 use crate::backend::Reason;
 
 /// How long the client waits before it connects again after a failure.
@@ -178,6 +180,7 @@ impl PipewireClient {
                     .and_then(|held| props_pod(channels, volumes.as_ref(), muted).map(|pod| (held, pod)).ok())
                     .map(|(held, pod)| {
                         if let Some(pod) = Pod::from_bytes(&pod) {
+                            write_sent(id, serial);
                             held.node.set_param(ParamType::Props, 0, pod);
                         }
                     })
@@ -409,6 +412,7 @@ fn bind(session: &Rc<PipewireClient>, registry: &RegistryRc, global: &GlobalObje
                         }
                         if let Some(pod) = pod {
                             let (channels, muted) = read_props(pod);
+                            props_reported(id);
                             param.graph.borrow_mut().node_props(id, channels, muted);
                             param.publish();
                         }

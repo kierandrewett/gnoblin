@@ -178,8 +178,9 @@ pub use gnoblin_types::{OutputId, PointF, Rect, RectF, Scale, Transform, Unsuppo
 pub use matrix::Mat4;
 /// A node drawn as a grid of moved vertices, and its limits.
 pub use mesh::{MAX_MESH_CELLS, MAX_MESH_OFFSET, Mesh};
-/// The node tree, its node kinds, the bands a node is drawn in, hit results and the scene error type.
-pub use scene::{Band, DEFAULT_DAMAGE_RECT_LIMIT, Hit, Node, NodeKind, NodeSpec, Scene, SceneError};
+/// The node tree, its node kinds, the bands a node is drawn in, hit results, the scene error type and what the scene hands
+/// over of a buffer's picture.
+pub use scene::{Band, DEFAULT_DAMAGE_RECT_LIMIT, Hit, Node, NodeKind, NodeSpec, PixelsUpdate, Scene, SceneError};
 /// Who may create, move and destroy a node: the compositor or the plugin.
 pub use scene_ids::Actor;
 /// Animation tracks: the player, its specs and its terminal reports.

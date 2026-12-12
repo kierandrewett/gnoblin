@@ -6,6 +6,9 @@
 //! plugin -> std -> core.
 
 fn main() {
-    gnoblin_std_abi::build_support::link_std();
+    // A program plugin (feature `program`) is served std's classes over its bridge and links no std library.
+    if std::env::var_os("CARGO_FEATURE_PROGRAM").is_none() {
+        gnoblin_std_abi::build_support::link_std();
+    }
     gnoblin_sdkgen::emit_for_build(&["object-api"]);
 }

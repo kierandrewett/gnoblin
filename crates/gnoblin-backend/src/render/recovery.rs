@@ -87,6 +87,14 @@ impl Recovery {
         self.retry_at.is_some_and(|at| now >= at)
     }
 
+    /// How long from `now` until a lost renderer may be rebuilt, [`Duration::ZERO`] when that is due, or [`None`] when
+    /// the renderer is not lost. A backend answers [`crate::Backend::next_wake`] with it, since nothing else wakes the
+    /// loop for a rebuild that waits for time.
+    #[must_use]
+    pub fn retry_in(&self, now: Instant) -> Option<Duration> {
+        self.retry_at.map(|at| at.saturating_duration_since(now))
+    }
+
     /// The renderer was rebuilt: the host is asked to draw the whole output, and the loop is woken for it.
     pub fn rebuilt(&mut self) {
         self.retry_at = None;
@@ -180,5 +188,37 @@ mod tests {
         assert_eq!(woken.load(Ordering::SeqCst), 1, "the loop is woken for the redraw");
         assert!(recovery.take_redraw(), "the host is asked to draw the whole output");
         assert!(!recovery.take_redraw(), "once");
+    }
+
+    /// Nothing wakes the loop for a rebuild that waits for time, so the backend says how long to sleep: no answer while the
+    /// renderer is fine, none left when the rebuild is due, and the rest of the paced wait while it is not.
+    #[test]
+    fn a_lost_renderer_says_how_long_until_its_rebuild() {
+        let mut recovery = Recovery::default();
+        assert_eq!(
+            recovery.retry_in(Instant::now()),
+            None,
+            "a renderer that is not lost waits for nothing"
+        );
+
+        recovery.note(&Err::<(), _>(RenderError::Lost));
+        let now = Instant::now();
+        assert_eq!(
+            recovery.retry_in(now),
+            Some(Duration::ZERO),
+            "the first rebuild is due at once"
+        );
+
+        let wait = recovery.rebuild_failed(now);
+        assert_eq!(recovery.retry_in(now), Some(wait));
+        assert_eq!(recovery.retry_in(now + wait / 2), Some(wait / 2));
+        assert_eq!(
+            recovery.retry_in(now + wait * 2),
+            Some(Duration::ZERO),
+            "a rebuild that is overdue is due now"
+        );
+
+        recovery.rebuilt();
+        assert_eq!(recovery.retry_in(now), None);
     }
 }

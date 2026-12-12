@@ -48,4 +48,6 @@ mod power;
 mod privacy;
 mod table;
 
-pub use exports::{gnoblin_services_abi_version, gnoblin_services_get_api, gnoblin_services_last_error};
+pub use exports::{
+    gnoblin_services_abi_version, gnoblin_services_get_api, gnoblin_services_last_error, gnoblin_services_object_api,
+};

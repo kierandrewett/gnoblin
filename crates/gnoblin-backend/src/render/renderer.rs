@@ -575,6 +575,26 @@ impl AnyRenderer {
         }
     }
 
+    /// [`AnyRenderer::copy_frame_into_dmabuf`] for a reader in another process that waits on a fence: the answer is a
+    /// sync file that signals once the copy is complete, or `None` when the copy was waited for and the buffer is complete
+    /// already (Vulkan, and a GLES driver that makes no native fence).
+    ///
+    /// # Errors
+    ///
+    /// As [`AnyRenderer::copy_frame_into_dmabuf`].
+    pub fn copy_frame_into_dmabuf_fenced(
+        &mut self,
+        dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf,
+        copy: crate::DmabufCopy,
+        with_cursor: bool,
+    ) -> Result<Option<std::os::fd::OwnedFd>, RenderError> {
+        match self {
+            #[cfg(feature = "gles")]
+            Self::Gles(gles) => gles.copy_frame_into_dmabuf_fenced(dmabuf, copy.region, copy.from, with_cursor),
+            _ => self.copy_frame_into_dmabuf(dmabuf, copy, with_cursor).map(|()| None),
+        }
+    }
+
     /// Writes a picture the CPU holds into a client's GPU buffer.
     ///
     /// # Errors

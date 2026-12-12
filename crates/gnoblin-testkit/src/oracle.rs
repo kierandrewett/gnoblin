@@ -199,6 +199,7 @@ impl Writes {
                 json!({ "op": "insert", "node": self.node(*node), "parent": self.node(*parent), "index": index })
             }
             TxOp::Destroy { node } => json!({ "op": "destroy", "node": self.node(*node) }),
+            TxOp::Placed { node } => json!({ "op": "placed", "node": self.node(*node) }),
             TxOp::Call { node, method, args, .. } => {
                 json!({ "op": "call", "node": self.node(*node), "method": method, "args": hex(args) })
             }

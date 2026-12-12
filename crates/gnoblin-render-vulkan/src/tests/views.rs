@@ -982,7 +982,7 @@ fn an_identity_view_and_matrix_draw_exactly_as_no_view_does() {
     let identity = vulkan.screenshot().expect("a readback");
     assert_eq!(plain.data(), identity.data());
     assert!(
-        !vulkan.filtered,
+        !vulkan.magnified && vulkan.filter.is_none(),
         "an idle view does not make the next frame repaint the whole output"
     );
     assert_eq!(
@@ -1000,7 +1000,7 @@ fn turning_the_view_off_repaints_the_whole_output_unfiltered() {
     let mut frame = quarters(size);
     frame.set_view(View::new(2.0, 16.0, 12.0));
     vulkan.draw(&frame, Scale::IDENTITY).expect("magnified");
-    assert!(vulkan.filtered);
+    assert!(vulkan.magnified);
     // A frame that damages only a corner, without the view: the rest of the output was magnified and must be painted again.
     let mut next = quarters(size);
     next.clear();
@@ -1011,7 +1011,7 @@ fn turning_the_view_off_repaints_the_whole_output_unfiltered() {
     solid(&mut next, Rect::new(0, 24, 32, 24), colour(0, 0, 255, 255));
     solid(&mut next, Rect::new(32, 24, 32, 24), colour(255, 255, 0, 255));
     vulkan.draw(&next, Scale::IDENTITY).expect("unfiltered");
-    assert!(!vulkan.filtered);
+    assert!(!vulkan.magnified);
     let image = vulkan.screenshot().expect("a readback");
     assert_eq!(
         pixel(&image, 60, 4),
@@ -1019,6 +1019,124 @@ fn turning_the_view_off_repaints_the_whole_output_unfiltered() {
         "a pixel outside the damage is the unfiltered picture again"
     );
     assert_eq!(pixel(&image, 60, 44), [255, 255, 0, 255]);
+    clean(&vulkan);
+}
+
+/// A warm colour matrix with cross terms and an offset, like a night light's.
+fn warm(blue: f32) -> ColourMatrix {
+    ColourMatrix::new([
+        [1.0, 0.05, 0.0, 0.0, 0.0],
+        [0.0, 0.8, 0.05, 0.0, 0.01],
+        [0.0, 0.0, blue, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0],
+    ])
+    .expect("a finite matrix")
+}
+
+/// Four quarters of the given colours, top left first, damaged only at `damage` and tinted by `matrix`.
+fn quarters_in(size: Size, damage: &[Rect], colours: [Color; 4], matrix: ColourMatrix) -> OutputFrame {
+    let mut frame = quarters(size);
+    frame.clear();
+    frame.set_background(Color::BLACK);
+    for rect in damage {
+        frame.push_damage(*rect);
+    }
+    let (w, h) = (size.width / 2, size.height / 2);
+    for ((x, y), paint) in [(0, 0), (w, 0), (0, h), (w, h)].into_iter().zip(colours) {
+        solid(&mut frame, Rect::new(x as i32, y as i32, w, h), paint);
+    }
+    frame.set_colour_matrix(Some(matrix));
+    frame
+}
+
+/// The colours of [`quarters`].
+fn quarter_colours() -> [Color; 4] {
+    [
+        colour(255, 0, 0, 255),
+        colour(0, 255, 0, 255),
+        colour(0, 0, 255, 255),
+        colour(255, 255, 0, 255),
+    ]
+}
+
+#[test]
+fn a_frame_that_keeps_the_colour_matrix_repaints_and_tints_only_its_damage() {
+    // Rule: the matrix is applied pixel by pixel, so a frame drawn with the same matrix as the last one repaints its damage
+    // alone and tints each of its pixels once, even where two damaged rectangles overlap.
+    let size = Size::new(64, 48);
+    let whole = [Rect::new(0, 0, 64, 48)];
+    let Some(mut vulkan) = renderer(size) else { return };
+    vulkan
+        .draw(
+            &quarters_in(size, &whole, quarter_colours(), warm(0.55)),
+            Scale::IDENTITY,
+        )
+        .expect("tinted");
+    let first = vulkan.screenshot().expect("a readback");
+    // The same picture again, damaged in two overlapping rectangles: nothing may change.
+    let overlapping = [Rect::new(4, 4, 30, 20), Rect::new(20, 10, 30, 20)];
+    vulkan
+        .draw(
+            &quarters_in(size, &overlapping, quarter_colours(), warm(0.55)),
+            Scale::IDENTITY,
+        )
+        .expect("tinted again");
+    assert_eq!(
+        vulkan.screenshot().expect("a readback").data(),
+        first.data(),
+        "every pixel is tinted once: the overlap of the two rectangles too, and none outside them again"
+    );
+    // A new picture damaged at one corner only: the rest keeps the earlier frame, so it was not repainted.
+    let grey = [colour(128, 128, 128, 255); 4];
+    vulkan
+        .draw(
+            &quarters_in(size, &[Rect::new(0, 0, 4, 4)], grey, warm(0.55)),
+            Scale::IDENTITY,
+        )
+        .expect("a corner");
+    let image = vulkan.screenshot().expect("a readback");
+    assert_eq!(
+        pixel(&image, 60, 4),
+        pixel(&first, 60, 4),
+        "outside the damage the earlier frame stays"
+    );
+    let mut reference = software(size);
+    reference
+        .draw(&quarters_in(size, &whole, grey, warm(0.55)), Scale::IDENTITY)
+        .expect("the software frame");
+    let tinted_grey = pixel(&reference.screenshot().expect("a software readback"), 1, 1);
+    for (got, want) in pixel(&image, 1, 1).into_iter().zip(tinted_grey) {
+        assert!(
+            got.abs_diff(want) <= BLEND,
+            "inside the damage the new picture is tinted: {got} against {want}"
+        );
+    }
+    clean(&vulkan);
+}
+
+#[test]
+fn changing_the_colour_matrix_repaints_the_whole_output() {
+    let size = Size::new(64, 48);
+    let Some(mut vulkan) = renderer(size) else { return };
+    vulkan
+        .draw(
+            &quarters_in(size, &[Rect::new(0, 0, 64, 48)], quarter_colours(), warm(0.55)),
+            Scale::IDENTITY,
+        )
+        .expect("tinted");
+    let grey = [colour(128, 128, 128, 255); 4];
+    vulkan
+        .draw(
+            &quarters_in(size, &[Rect::new(0, 0, 4, 4)], grey, warm(0.4)),
+            Scale::IDENTITY,
+        )
+        .expect("tinted anew");
+    let image = vulkan.screenshot().expect("a readback");
+    assert_eq!(
+        pixel(&image, 60, 44),
+        pixel(&image, 1, 1),
+        "a new matrix repaints everything, so the corner the frame damaged and the far one agree"
+    );
     clean(&vulkan);
 }
 

@@ -143,6 +143,9 @@ pub(crate) struct Session {
     stage: Option<SessionStageMark>,
     /// The plugin's writes of nodes' `effects`.
     effects: EffectsWrites,
+    /// The windows the compositor announced as ready that the host has not said are placed: it holds each out of the picture until
+    /// it hears so (see [`Session::flush`]).
+    owed: Vec<NodeId>,
     clock: Arc<dyn Clock>,
     /// Where the plugin's reports to the guardian go, if the host has a guardian to tell.
     reports: Option<Arc<dyn PluginReports>>,
@@ -173,6 +176,7 @@ impl Default for Session {
             next_timer: 0,
             flush_waiters: Vec::new(),
             next_flush: 0,
+            owed: Vec::new(),
             refusals: Vec::new(),
             told: Vec::new(),
             state: BTreeMap::new(),
@@ -437,6 +441,7 @@ impl Session {
                     self.tree = None;
                     self.claims.clear();
                     self.flush_waiters.clear();
+                    self.owed.clear();
                     return Err(error.to_string());
                 }
             };
@@ -446,9 +451,22 @@ impl Session {
                 self.refusals.extend(pumped.effects.diagnostics.iter().cloned());
             }
             for change in pumped.changes {
+                if let NodeEvent::Destroyed { node, .. } = &change {
+                    self.owed.retain(|owed| owed != node);
+                }
                 events.extend(node_notices(change).into_iter().map(PluginEvent::Node));
             }
             for message in pumped.incoming {
+                if let TreeIncoming::Event(event) = &message
+                    && event.kind == "ready"
+                {
+                    log::debug!(
+                        area = "window",
+                        node = event.node,
+                        "the plugin host heard that the window is ready"
+                    );
+                    self.owed.push(event.node);
+                }
                 events.extend(plugin_event(message));
             }
             if !self.flush_waiters.is_empty() && tree.is_settled() {
@@ -471,19 +489,44 @@ impl Session {
 
     /// Sends what the tick wrote, as one transaction when the gate allows.
     ///
+    /// When `quiet` (the host has nothing left to run: the callbacks that heard of the windows the compositor announced have run, and
+    /// so have the posts and the timers they made) the windows still owed are said placed in the same transaction, after the writes
+    /// those callbacks made. The compositor applies the transaction whole, so it shows each window where the writes put it. The
+    /// word is kept for the next flush while the gate holds the transaction back.
+    ///
     /// # Errors
     ///
     /// The link failed: the tree is dropped and the reason returned.
-    pub(crate) fn flush(&mut self) -> Result<bool, String> {
+    pub(crate) fn flush(&mut self, quiet: bool) -> Result<bool, String> {
         let Some(tree) = self.tree.as_mut() else {
             return Ok(false);
         };
+        let saying = quiet && !self.owed.is_empty();
+        if saying {
+            // A window that has left the tree has nothing to be said of.
+            self.owed.retain(|node| tree.placed(*node).is_ok());
+        }
         match tree.flush() {
-            Ok(sent) => Ok(sent),
+            Ok(sent) => {
+                if sent && !self.owed.is_empty() {
+                    log::debug!(
+                        area = "window",
+                        said_placed = saying,
+                        quiet,
+                        owed = self.owed.len(),
+                        "the plugin host sent a transaction while windows wait for it"
+                    );
+                }
+                if sent && saying {
+                    self.owed.clear();
+                }
+                Ok(sent)
+            }
             Err(error) => {
                 self.tree = None;
                 self.claims.clear();
                 self.flush_waiters.clear();
+                self.owed.clear();
                 Err(error.to_string())
             }
         }
@@ -556,6 +599,14 @@ impl Session {
             .filter(|timer| active(timer.owner))
             .map(|timer| timer.due.saturating_sub(now))
             .min()
+    }
+
+    /// Whether a timer of an active generation is due now: the host has work.
+    pub(crate) fn has_due_timer(&self, active: impl Fn(GenerationId) -> bool) -> bool {
+        let now = self.clock.now();
+        self.timers
+            .values()
+            .any(|timer| timer.due <= now && active(timer.owner))
     }
 
     /// The monotonic clock in milliseconds: what `gnoblin.now` reads.

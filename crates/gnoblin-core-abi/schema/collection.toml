@@ -73,6 +73,77 @@ since = "0.2.0"
 default = 0.0
 unit = "px"
 
+# The sizes a window's client says it can be drawn at, in logical pixels. A size the client draws in steps is the base plus a whole
+# number of steps on each axis, inside the least and most size. 0 is no limit, and a step of 0 is any whole pixel.
+[[object]]
+name = "size_hints"
+since = "0.2.0"
+kind = "record"
+
+# The least width the client is drawn at; 0 for no limit.
+[[object.property]]
+name = "min_width"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The least height the client is drawn at; 0 for no limit.
+[[object.property]]
+name = "min_height"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The most width the client is drawn at; 0 for no limit.
+[[object.property]]
+name = "max_width"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The most height the client is drawn at; 0 for no limit.
+[[object.property]]
+name = "max_height"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The width the steps are counted from: an X11 client's base width, else its least width.
+[[object.property]]
+name = "base_width"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The height the steps are counted from: an X11 client's base height, else its least height.
+[[object.property]]
+name = "base_height"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The width of one step (a character cell); 0 for any whole pixel.
+[[object.property]]
+name = "width_step"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
+# The height of one step (a character cell); 0 for any whole pixel.
+[[object.property]]
+name = "height_step"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "px"
+
 # A pointer edge on a window: where, in the window's own coordinates, and which button (0 for the others).
 [[object]]
 name = "pointer_event"

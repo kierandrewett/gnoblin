@@ -1,0 +1,707 @@
+//! Windows that size in steps, as terminals do, driven with the virtual pointer and keyboard in a session of the bundled plugins.
+//!
+//! A Wayland terminal commits the largest size in whole character cells that fits its configure, unless the configure says it is
+//! maximised, fullscreen or tiled on an edge, where it fills the size and pads its cells. An X11 terminal states its base size, its
+//! least size and its cell (`WM_NORMAL_HINTS`) and expects to be sized in cells. The test client draws in cells of 6 by 13
+//! ([`Mapper::answer_in_cells`]); foot and xterm, when they are installed, are run for real.
+//!
+//! # Failure modes
+//!
+//! 1. **The window keeps a size its client never drew.** A terminal acknowledges a configure and keeps its size until the next cell:
+//!    the window node held the size the plugin wrote, so the frame, the effects and every plugin that reads the window used a size
+//!    nobody drew. Covered by `a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_what_it_drew` and
+//!    `foot_resized_from_its_top_left_holds_its_far_corner_and_has_the_size_it_drew`.
+//! 2. **The held side jitters within a cell.** A drag that moves the left or top side moved the window with the pointer while the
+//!    terminal kept its size, so the far side drawn moved by up to a cell. Covered by the first test: within a cell the window's
+//!    corner stays where it is.
+//! 3. **A snapped terminal is smaller than its zone.** A snap was configured as a floating window, so the terminal rounded down.
+//!    Covered by `a_terminal_snapped_to_the_left_half_is_told_its_outer_edges_are_tiled_and_fills_the_zone`.
+//! 4. **An X11 terminal is resized off its cells, below its least size.** Its hints never reached the plugins. Covered by
+//!    `an_x11_terminal_resized_by_a_drag_lands_on_its_cells_and_stops_at_its_least_size` and
+//!    `xterm_resized_by_a_drag_lands_on_its_cells`.
+
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use x11rb::connection::Connection as _;
+use x11rb::properties::WmSizeHints;
+use x11rb::protocol::xproto::{
+    AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, Window as XWindowId, WindowClass,
+};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+use crate::support::native_plugin::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
+use crate::support::{Mapper, Watcher, snapshot};
+
+use super::bundled_plugins::FOUR;
+use super::client_dnd::{placed, x11_session};
+use super::desktop_windows::{NO_PINGS, SCREEN, cursor_shape, open, rect_of, wait_focused, window_of};
+
+/// The right pointer button.
+const BUTTON_RIGHT: u32 = 0x111;
+/// The left pointer button.
+const BUTTON_LEFT: u32 = 0x110;
+
+/// The character cell the test client draws in.
+const CELL: (i32, i32) = (6, 13);
+
+/// `xdg_toplevel.state` values.
+const TILED_LEFT: u32 = 5;
+const TILED_RIGHT: u32 = 6;
+const TILED_TOP: u32 = 7;
+const TILED_BOTTOM: u32 = 8;
+
+type Rect4 = (f64, f64, f64, f64);
+
+/// A session of the bundled plugins with the workspaces `1` to `4`, waited on until its last plugins run.
+fn start() -> (Prefix, Gnoblin) {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", &format!("{NO_PINGS}{FOUR}"));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    for plugin in ["media-keys", "window-state", "workspace-switcher"] {
+        session.wait_log(&format!("the plugin {plugin} runs"), |line| {
+            line.contains(&format!("the plugin {plugin} runs from "))
+        });
+    }
+    (prefix, session)
+}
+
+/// The width of the titlebar `window-frames` draws over the window of `app`: the plugin's buffer under the window's node, above it.
+fn titlebar_width(session: &Gnoblin, app: &str) -> Option<f64> {
+    let window = window_of(session, app)?;
+    let value = |node: &gnoblin_proto::tree::snapshot_node::Properties, key: &str| {
+        node.props
+            .iter()
+            .find(|prop| prop.key == key)
+            .map(|prop| prop.value_double)
+    };
+    snapshot(&session.ipc())
+        .into_iter()
+        .find(|node| node.class == "buffer" && node.parent == window.id && value(node, "y").is_some_and(|y| y < 0.0))
+        .and_then(|node| value(&node, "width"))
+}
+
+/// Moves the pointer to `at`, lets the terminal answer what it is configured, and waits until the window of `app` has the size the
+/// terminal drew with its far corner at `far`. `drawn` is what it drew last, and becomes what it draws now. Returns the rectangle.
+fn step_to(
+    session: &mut Gnoblin,
+    client: &mut Mapper,
+    pointer: &mut Pointer,
+    at: (u32, u32),
+    far: (f64, f64),
+    drawn: &mut (i32, i32),
+) -> Rect4 {
+    pointer.move_to(at.0, at.1);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(size) = client.answer_in_cells(0, CELL) {
+            *drawn = size;
+        }
+        let rect = rect_of(session, "cells").expect("the window");
+        if (rect.2, rect.3) == (f64::from(drawn.0), f64::from(drawn.1)) && (rect.0 + rect.2, rect.1 + rect.3) == far {
+            return rect;
+        }
+        assert!(
+            Instant::now() < deadline && session.exited().is_none(),
+            "the window never had the size the terminal drew ({drawn:?}) with its far corner at {far:?}, with the pointer at \
+             {at:?}: it is at {rect:?}, configured {:?}",
+            client.configure_log(0).last()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_what_it_drew() {
+    // gnoblin-743: a terminal that kept its size until the next cell left the window node at the size the drag asked for, so the
+    // titlebar was wider than what it drew, and the window moved with the pointer while the terminal did not grow: its right and
+    // bottom sides jittered by up to a cell.
+    let (_prefix, mut session) = start();
+    let mut client = open(&mut session, "cells", (420, 260));
+    wait_focused(&mut session, "cells");
+    let (x, y, width, height) = rect_of(&session, "cells").expect("the window");
+    let far = (x + width, y + height);
+    let mut drawn = (420, 260);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let press = ((x + 30.0) as u32, (y + 30.0) as u32);
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_RIGHT, true);
+    // Up and to the left a pixel at a time, into the next column: the window grows by a cell once the terminal draws one.
+    for travel in 1..=7 {
+        step_to(
+            &mut session,
+            &mut client,
+            &mut pointer,
+            (press.0 - travel, press.1 - travel),
+            far,
+            &mut drawn,
+        );
+    }
+    assert_eq!(drawn, (426, 260), "seven pixels are one more column and no more rows");
+    let corner = rect_of(&session, "cells").expect("the window");
+    // Four more pixels stay within that column and row: the terminal draws the same size, and the window never moves.
+    let watcher = Watcher::attach(&session.ipc());
+    for travel in 8..=11 {
+        step_to(
+            &mut session,
+            &mut client,
+            &mut pointer,
+            (press.0 - travel, press.1 - travel),
+            far,
+            &mut drawn,
+        );
+    }
+    let moved: Vec<Rect4> = watcher
+        .shapes("cells")
+        .into_iter()
+        .filter(|shape| (shape.0, shape.1) != (corner.0, corner.1))
+        .collect();
+    assert!(
+        moved.is_empty(),
+        "the window moved while the pointer stayed in one cell: {moved:?}"
+    );
+    pointer.button(BUTTON_RIGHT, false);
+    keys.release_super();
+    session.wait_for("the titlebar is as wide as what the terminal drew", |session| {
+        // The terminal answers whatever the release configures, as it would.
+        if let Some(size) = client.answer_in_cells(0, CELL) {
+            drawn = size;
+        }
+        titlebar_width(session, "cells") == Some(f64::from(drawn.0))
+    });
+    assert_eq!(
+        rect_of(&session, "cells"),
+        Some((far.0 - 426.0, far.1 - 260.0, 426.0, 260.0)),
+        "the window ends with the size the terminal drew, its far corner where it was"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_terminal_snapped_to_the_left_half_is_told_its_outer_edges_are_tiled_and_fills_the_zone() {
+    // gnoblin-743: a window snapped to a screen edge was configured as a floating one, so a terminal rounded the zone down to whole
+    // cells and left a gap at its right and bottom. It is told the zone's edges that lie on the work area's are tiled, so it fills
+    // the zone; dragged away, it is told none.
+    let (_prefix, mut session) = start();
+    let mut client = open(&mut session, "cells", (420, 260));
+    wait_focused(&mut session, "cells");
+    let (x, y, width, _) = rect_of(&session, "cells").expect("the window");
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let press = ((x + width / 2.0) as u32, (y + 40.0) as u32);
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(press.0 - (press.0 - 1) * step / 10, press.1);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    keys.release_super();
+    let mut zone = None;
+    session.wait_for("the snapped terminal fills the left half of the work area", |session| {
+        client.answer_in_cells(0, CELL);
+        let Some(&(width, height, ref states)) = client.configure_log(0).last() else {
+            return false;
+        };
+        zone = Some((width, height, states.clone()));
+        rect_of(session, "cells").is_some_and(|rect| {
+            rect.0 == 0.0
+                && (rect.2, rect.3) == (f64::from(width), f64::from(height))
+                && rect.2 == (f64::from(SCREEN.0) / 2.0).floor()
+        })
+    });
+    let (_, _, states) = zone.expect("the snap's configure");
+    for edge in [TILED_LEFT, TILED_TOP, TILED_BOTTOM] {
+        assert!(
+            states.contains(&edge),
+            "an edge on the work area's is tiled: {states:?}"
+        );
+    }
+    assert!(
+        !states.contains(&TILED_RIGHT),
+        "the edge beside the other half is not told tiled: {states:?}"
+    );
+
+    // Dragged away by its middle, the window floats again and is told no tiled edge.
+    let (x, y, width, _) = rect_of(&session, "cells").expect("the window");
+    let press = ((x + width / 2.0) as u32, (y + 40.0) as u32);
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(press.0 + 20 * step, press.1 + 10 * step);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    keys.release_super();
+    session.wait_for("the window dragged away is told no tiled edge", |_| {
+        client.answer_in_cells(0, CELL);
+        client
+            .states(0)
+            .iter()
+            .all(|state| !matches!(state, TILED_LEFT..=TILED_BOTTOM))
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// An X11 window that states its sizes as a terminal does (`WM_NORMAL_HINTS`): base 4 by 4, cells of 6 by 13, at least 64 by 30.
+struct CellWindow {
+    connection: RustConnection,
+    window: XWindowId,
+}
+
+impl CellWindow {
+    fn map(display: &str, name: &str, size: (u16, u16)) -> Self {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (connection, screen) = loop {
+            match RustConnection::connect(Some(display)) {
+                Ok(connected) => break connected,
+                Err(error) => {
+                    assert!(Instant::now() < deadline, "no X11 connection to {display}: {error}");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        };
+        let screen = &connection.setup().roots[screen];
+        let (root, white) = (screen.root, screen.white_pixel);
+        let window = connection.generate_id().expect("a window id");
+        connection
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                window,
+                root,
+                0,
+                0,
+                size.0,
+                size.1,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &CreateWindowAux::new().background_pixel(white),
+            )
+            .expect("a window");
+        let class = format!("{name}\0{name}\0");
+        connection
+            .change_property8(
+                PropMode::REPLACE,
+                window,
+                AtomEnum::WM_CLASS,
+                AtomEnum::STRING,
+                class.as_bytes(),
+            )
+            .expect("its class");
+        let mut hints = WmSizeHints::new();
+        hints.min_size = Some((64, 30));
+        hints.base_size = Some((4, 4));
+        hints.size_increment = Some((6, 13));
+        hints
+            .set_normal_hints(&connection, window)
+            .expect("its size hints")
+            .check()
+            .expect("the size hints are set");
+        connection.map_window(window).expect("a map");
+        connection.flush().expect("a flush");
+        Self { connection, window }
+    }
+
+    /// The window's size as the X server holds it.
+    fn size(&self) -> (u16, u16) {
+        let geometry = self
+            .connection
+            .get_geometry(self.window)
+            .expect("a geometry request")
+            .reply()
+            .expect("the geometry");
+        (geometry.width, geometry.height)
+    }
+}
+
+/// Whether `size` is the base plus a whole number of cells on both axes.
+fn on_cells((width, height): (u16, u16)) -> bool {
+    (width - 4) % 6 == 0 && (height - 4) % 13 == 0
+}
+
+/// A Super+right-drag of the window under `press` by `travel`, a pixel at a time.
+fn super_right_drag(session: &Gnoblin, press: (u32, u32), travel: (i32, i32)) {
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_RIGHT, true);
+    let steps = travel.0.abs().max(travel.1.abs()).max(1);
+    for step in 1..=steps {
+        let along = |total: i32, origin: u32| {
+            (i64::from(origin) + i64::from(total) * i64::from(step) / i64::from(steps)) as u32
+        };
+        pointer.move_to(along(travel.0, press.0), along(travel.1, press.1));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pointer.button(BUTTON_RIGHT, false);
+    keys.release_super();
+}
+
+#[test]
+fn an_x11_terminal_resized_by_a_drag_lands_on_its_cells_and_stops_at_its_least_size() {
+    // gnoblin-743: an X11 terminal's `WM_NORMAL_HINTS` never reached the plugins, so a drag sized it off its cells (the terminal then
+    // pads a part of a cell) and below the least size it states.
+    let Some((_prefix, mut session, display)) = x11_session() else {
+        return;
+    };
+    let x11 = CellWindow::map(&display, "x11cells", (424, 264));
+    let window = placed(&mut session, "x11cells");
+    assert_eq!(x11.size(), (424, 264));
+    // The node says the hints, in the order its \`size_hints\` holds them.
+    session.wait_for("the window's node holds its size hints", |session| {
+        snapshot(&session.ipc()).iter().any(|node| {
+            node.id == window.id
+                && node.props.iter().any(|prop| {
+                    prop.key == "size_hints" && prop.value_list == [64.0, 30.0, 0.0, 0.0, 4.0, 4.0, 6.0, 13.0]
+                })
+        })
+    });
+    // From its bottom-right quarter, 23 pixels out on both axes: the nearest cells are 448 by 290.
+    let press = (
+        (window.x + window.width - 30.0) as u32,
+        (window.y + window.height - 30.0) as u32,
+    );
+    super_right_drag(&session, press, (23, 23));
+    session.wait_for("the drag lands on the terminal's cells", |_| x11.size() == (448, 290));
+    assert!(on_cells(x11.size()));
+    session.wait_for("the window node has the X11 window's size", |session| {
+        rect_of(session, "x11cells").is_some_and(|rect| (rect.2, rect.3) == (448.0, 290.0))
+    });
+    // Pushed far in, it stops at the least size it states, not at the desktop's own floor of 100 by 80.
+    let window = window_of(&session, "x11cells").expect("the window");
+    let press = (
+        (window.x + window.width - 20.0) as u32,
+        (window.y + window.height - 20.0) as u32,
+    );
+    super_right_drag(&session, press, (-400, -260));
+    session.wait_for("the drag stops at the least size the terminal states", |_| {
+        x11.size() == (64, 30)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Whether `program` is on `PATH`.
+fn installed(program: &str) -> bool {
+    let path = std::env::var("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+}
+
+/// A client process the test started, killed when the test ends.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts `program` with `args` as a client of `session`: its Wayland socket, or its X11 `display` when one is given.
+fn run_client(session: &Gnoblin, display: Option<&str>, program: &str, args: &[&str]) -> Started {
+    let mut command = Command::new(program);
+    for (key, value) in session.home().environment() {
+        command.env(key, value);
+    }
+    match display {
+        Some(display) => command.env("DISPLAY", display).env_remove("WAYLAND_DISPLAY"),
+        None => command.env("WAYLAND_DISPLAY", session.wayland()).env_remove("DISPLAY"),
+    };
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Started(
+        command
+            .spawn()
+            .unwrap_or_else(|error| panic!("{program} starts: {error}")),
+    )
+}
+
+/// The size of the toplevel surface node under the window of `app`: what its client drew.
+fn surface_size(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
+    let window = window_of(session, app)?;
+    let value = |node: &gnoblin_proto::tree::snapshot_node::Properties, key: &str| {
+        node.props
+            .iter()
+            .find(|prop| prop.key == key)
+            .map_or(0.0, |prop| prop.value_double)
+    };
+    snapshot(&session.ipc())
+        .into_iter()
+        .find(|node| node.class == "surface" && node.parent == window.id)
+        .map(|node| (value(&node, "width"), value(&node, "height")))
+}
+
+/// The edges the window of `app` tells its client are tiled (its node's `tiled_edges`).
+fn tiled_edges(session: &Gnoblin, app: &str) -> Vec<String> {
+    let Some(window) = window_of(session, app) else {
+        return Vec::new();
+    };
+    snapshot(&session.ipc())
+        .into_iter()
+        .find(|node| node.id == window.id)
+        .and_then(|node| node.props.into_iter().find(|prop| prop.key == "tiled_edges"))
+        .map(|prop| prop.value_texts)
+        .unwrap_or_default()
+}
+
+/// Waits until the window of `app` has the size its client drew (its node and its surface node agree), its titlebar is as wide, and
+/// `settled` holds for its rectangle, all of it unchanged for 300 ms: a drag's last motions may still be on their way. Fails naming
+/// `what`, the rectangle, the surface's size and the titlebar's width.
+fn wait_drawn(session: &mut Gnoblin, app: &str, what: &str, settled: impl Fn(Rect4) -> bool) -> Rect4 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut held: Option<(Rect4, Instant)> = None;
+    loop {
+        let rect = rect_of(session, app);
+        let surface = surface_size(session, app);
+        let titlebar = titlebar_width(session, app);
+        if let Some(rect) = rect
+            && surface == Some((rect.2, rect.3))
+            && titlebar == Some(rect.2)
+            && settled(rect)
+        {
+            match held {
+                Some((was, since)) if was == rect => {
+                    if since.elapsed() >= Duration::from_millis(300) {
+                        return rect;
+                    }
+                }
+                _ => held = Some((rect, Instant::now())),
+            }
+        } else {
+            held = None;
+        }
+        assert!(
+            Instant::now() < deadline && session.exited().is_none(),
+            "never reached: {what}: the window is at {rect:?}, its client drew {surface:?}, its titlebar is {titlebar:?} wide"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A drag of `button` from `press` by `travel`, a pixel at a time, with `Super` held when `with_super` says. A press on a frame's
+/// resize handle (`on_handle`) waits until the handle shows its resize cursor.
+fn drag(session: &Gnoblin, button: u32, with_super: bool, on_handle: bool, press: (u32, u32), travel: (i32, i32)) {
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    pointer.move_to(press.0.saturating_add(40), press.1);
+    pointer.move_to(press.0, press.1);
+    if with_super {
+        keys.hold_super();
+    }
+    if on_handle {
+        // The handle has the pointer once it shows its resize cursor. A motion a pixel either way inside the handle asks again, as a
+        // hand on a mouse does, should the frame have been laid out again under a still pointer.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut nudge = 0;
+        while !cursor_shape(session).contains("resize") {
+            assert!(
+                Instant::now() < deadline,
+                "the handle at {press:?} never took the pointer"
+            );
+            nudge = 1 - nudge;
+            pointer.move_to(press.0 + nudge, press.1);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        pointer.move_to(press.0, press.1);
+    }
+    pointer.button(button, true);
+    let steps = travel.0.abs().max(travel.1.abs()).max(1);
+    for step in 1..=steps {
+        let along = |total: i32, origin: u32| {
+            (i64::from(origin) + i64::from(total) * i64::from(step) / i64::from(steps)) as u32
+        };
+        pointer.move_to(along(travel.0, press.0), along(travel.1, press.1));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pointer.button(button, false);
+    if with_super {
+        keys.release_super();
+    }
+}
+
+#[test]
+fn foot_resized_from_each_edge_and_a_corner_snapped_and_unsnapped_has_the_size_it_drew() {
+    // gnoblin-743, with the real terminal: foot draws whole cells and asks for the desktop's titlebar. Each resize holds the sides it
+    // does not move and leaves the window at the size foot drew; a snap fills the left half, told its edges on the work area are
+    // tiled; dragged away, it floats at its size again, told none.
+    if !installed("foot") {
+        eprintln!("skipping: foot is not on PATH");
+        return;
+    }
+    let (_prefix, mut session) = start();
+    let _foot = run_client(
+        &session,
+        None,
+        "foot",
+        &["-c", "/dev/null", "-a", "footcells", "-W", "60x16", "sleep", "600"],
+    );
+    let window = placed(&mut session, "footcells");
+    // Into the middle of the screen, so every side has room.
+    drag(
+        &session,
+        BUTTON_LEFT,
+        true,
+        false,
+        ((window.x + 60.0) as u32, (window.y + 60.0) as u32),
+        (200, 150),
+    );
+    let start = wait_drawn(&mut session, "footcells", "foot is moved into the middle", |rect| {
+        rect.0 >= 150.0 && rect.1 >= 150.0
+    });
+    // The frame's handles: the left, the right and the bottom side, and the top one above the titlebar.
+    let mut rect = start;
+    for (side, travel) in [
+        ("left", (-23, 0)),
+        ("right", (23, 0)),
+        ("bottom", (0, 23)),
+        ("top", (0, -23)),
+    ] {
+        let before = rect;
+        let press = match side {
+            "left" => (before.0 - 3.0, before.1 + before.3 / 2.0),
+            "right" => (before.0 + before.2 + 3.0, before.1 + before.3 / 2.0),
+            "bottom" => (before.0 + before.2 / 2.0, before.1 + before.3 + 3.0),
+            _ => (before.0 + before.2 / 2.0, before.1 - 31.0),
+        };
+        drag(
+            &session,
+            BUTTON_LEFT,
+            false,
+            true,
+            (press.0 as u32, press.1 as u32),
+            travel,
+        );
+        rect = wait_drawn(
+            &mut session,
+            "footcells",
+            &format!("foot grows from its {side} side, the others held"),
+            |now| {
+                let (left, top, right, bottom) = (now.0, now.1, now.0 + now.2, now.1 + now.3);
+                let was = (before.0, before.1, before.0 + before.2, before.1 + before.3);
+                match side {
+                    "left" => left < was.0 && (top, right, bottom) == (was.1, was.2, was.3),
+                    "right" => right > was.2 && (left, top, bottom) == (was.0, was.1, was.3),
+                    "bottom" => bottom > was.3 && (left, top, right) == (was.0, was.1, was.2),
+                    _ => top < was.1 && (left, right, bottom) == (was.0, was.2, was.3),
+                }
+            },
+        );
+    }
+    // Super and a right drag from the top-left quarter: the bottom-right corner stays.
+    let before = rect;
+    let watcher = Watcher::attach(&session.ipc());
+    drag(
+        &session,
+        BUTTON_RIGHT,
+        true,
+        false,
+        ((before.0 + 30.0) as u32, (before.1 + 30.0) as u32),
+        (-17, -17),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let what = format!(
+        "foot grows from its top-left corner {before:?}, the far corner held; published {:?}",
+        watcher.shapes("footcells")
+    );
+    let floating = wait_drawn(&mut session, "footcells", &what, |now| {
+        now.2 > before.2
+            && now.3 > before.3
+            && (now.0 + now.2, now.1 + now.3) == (before.0 + before.2, before.1 + before.3)
+    });
+
+    // Snapped to the left half by a Super+drag to the left edge: foot fills the zone under its titlebar.
+    let press = ((floating.0 + floating.2 / 2.0) as u32, (floating.1 + 40.0) as u32);
+    drag(&session, BUTTON_LEFT, true, false, press, (1 - press.0 as i32, 0));
+    let half = (f64::from(SCREEN.0) / 2.0).floor();
+    wait_drawn(&mut session, "footcells", "foot fills the left half", |now| {
+        now.0 == 0.0 && now.2 == half && now.1 + now.3 == f64::from(SCREEN.1)
+    });
+    assert_eq!(
+        tiled_edges(&session, "footcells"),
+        ["left", "top", "bottom"],
+        "its edges on the work area are tiled"
+    );
+
+    // Dragged away by its titlebar, it floats at the size it had, told no tiled edge.
+    let snapped = rect_of(&session, "footcells").expect("the window");
+    drag(
+        &session,
+        BUTTON_LEFT,
+        false,
+        false,
+        ((snapped.0 + 100.0) as u32, (snapped.1 - 14.0) as u32),
+        (200, 40),
+    );
+    wait_drawn(
+        &mut session,
+        "footcells",
+        "foot floats again at the size it had",
+        |now| (now.2, now.3) == (floating.2, floating.3),
+    );
+    assert!(
+        tiled_edges(&session, "footcells").is_empty(),
+        "no edge is tiled once it floats"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn xterm_resized_by_a_drag_lands_on_its_cells() {
+    // gnoblin-743, with the real X11 terminal: xterm states its base size and cell in `WM_NORMAL_HINTS`.
+    if !installed("xterm") {
+        eprintln!("skipping: xterm is not on PATH");
+        return;
+    }
+    let Some((_prefix, mut session, display)) = x11_session() else {
+        return;
+    };
+    let _xterm = run_client(
+        &session,
+        Some(&display),
+        "xterm",
+        &[
+            "-name",
+            "xtcells",
+            "-class",
+            "xtcells",
+            "-geometry",
+            "70x20",
+            "-e",
+            "sleep",
+            "600",
+        ],
+    );
+    let window = placed(&mut session, "xtcells");
+    let hints = snapshot(&session.ipc())
+        .into_iter()
+        .find(|node| node.id == window.id)
+        .and_then(|node| node.props.into_iter().find(|prop| prop.key == "size_hints"))
+        .map(|prop| prop.value_list)
+        .unwrap_or_default();
+    assert_eq!(hints.len(), 8, "xterm states its hints: {hints:?}");
+    let (base, cell) = ((hints[4], hints[5]), (hints[6], hints[7]));
+    assert!(cell.0 > 1.0 && cell.1 > 1.0, "xterm states a cell: {hints:?}");
+    let press = (
+        (window.x + window.width - 30.0) as u32,
+        (window.y + window.height - 30.0) as u32,
+    );
+    super_right_drag(&session, press, (23, 23));
+    session.wait_for("the drag leaves xterm on its cells, larger", |session| {
+        rect_of(session, "xtcells").is_some_and(|rect| {
+            rect.2 > window.width
+                && ((rect.2 - base.0) / cell.0).fract() == 0.0
+                && ((rect.3 - base.1) / cell.1).fract() == 0.0
+        })
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

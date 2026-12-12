@@ -1,0 +1,54 @@
+
+wlcs v1.8.1: the persistent pointer constraint reselect tests expect the constraint back within one round trip.
+
+when_surface_is_reselected_persistent_locked_pointer_gets_notifications and the confined variant destroy the surface that
+took the keyboard, then expect `locked` (or `confined`) after one wl_display.sync. pointer-constraints says a persistent
+constraint is activated again when its surface gets focus, and which surface gets focus when another goes is the
+compositor's policy. wl_display.sync only says the requests before it were handled; it does not order events the
+compositor sends later in answer to them, as a compositor whose window policy runs apart from its protocol code does.
+
+Each round now dispatches until the constraint is activated again, with dispatch_until's own deadline, and still expects
+exactly one activation per round. The expectations are unchanged.
+
+Applied by scripts/wlcs.sh with `git apply`; drop it when wlcs fixes the tests upstream.
+
+diff --git a/tests/pointer_constraints.cpp b/tests/pointer_constraints.cpp
+--- a/tests/pointer_constraints.cpp
++++ b/tests/pointer_constraints.cpp
+@@ -176,15 +176,16 @@
+ 
+     for (auto i = 3; i-- != 0;)
+     {
++        bool back = false;
+         {
+             EXPECT_CALL(*locked_ptr, unlocked()).Times(1);
+             // A new surface will be given focus
+             Surface a_new_surface{client.create_visible_surface(any_width, any_height)};
+             setup_sync();
+ 
+-            EXPECT_CALL(*locked_ptr, locked()).Times(1);
++            EXPECT_CALL(*locked_ptr, locked()).WillOnce([&back]() { back = true; });
+         }
+-        client.roundtrip();
++        client.dispatch_until([&back]() { return back; });
+     }
+ }
+ 
+@@ -288,14 +289,15 @@
+ 
+     for (auto i = 3; i-- != 0;)
+     {
++        bool back = false;
+         {
+             EXPECT_CALL(*confined_ptr, unconfined()).Times(1);
+             // A new surface will be given focus
+             Surface a_new_surface{client.create_visible_surface(any_width, any_height)};
+             setup_sync();
+ 
+-            EXPECT_CALL(*confined_ptr, confined()).Times(1);
++            EXPECT_CALL(*confined_ptr, confined()).WillOnce([&back]() { back = true; });
+         }
+-        client.roundtrip();
++        client.dispatch_until([&back]() { return back; });
+     }
+ }

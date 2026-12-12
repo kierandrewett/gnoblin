@@ -84,6 +84,11 @@ pub trait UiProvider: Send {
 
     /// Moves the clock. Animations advance and the open request's deadline is checked; a request past its deadline
     /// settles `cancelled(timeout)`.
+    ///
+    /// The compositor ticks a provider only while it holds work a tick can change: a request it was given and has not
+    /// settled, an open dialog, or a request waiting for its turn. A provider with none of these is not ticked, so it
+    /// must not need the clock to finish anything once it reports no open dialog and nothing waiting. A request that
+    /// starts work again carries its own time ([`UiProvider::submit`]).
     fn tick(&mut self, now: Tick);
 
     /// The open dialog rasterised, but only when its pixels changed since the last frame returned. `None` when nothing is

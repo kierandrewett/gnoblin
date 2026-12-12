@@ -27,6 +27,11 @@ impl TreeSchema {
     pub(super) fn none() -> Self {
         Self(Arc::new(NoSchema))
     }
+
+    /// The classes of the schema.
+    pub(super) fn classes(&self) -> &dyn ClassInfo {
+        self.0.as_ref()
+    }
 }
 
 impl fmt::Debug for TreeSchema {

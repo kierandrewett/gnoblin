@@ -6,42 +6,50 @@ in [config.kdl](/guides/configuration-files), and every edit applies when you sa
 
 ## Bundled plugins
 
-These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, `wobbly`, `cube`,
-`wallpaper` and `night-light`, which run only when `config.kdl` has a section for them. The name is the one you write in
+These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The name is the one you write in
 `config.kdl`.
 
-| Plugin                | What it does                                                                                                                                                                        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces) its block declares, none without one; `Super+1` to `Super+9` show one                                                                    |
-| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                                                                                              |
-| `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys                                                                                   |
-| `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags |
-| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                        |
-| `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                  |
-| `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                               |
-| `input-devices`       | Gives single [devices](/guides/input-devices#settings-for-one-device) settings of their own, by name or vendor:product                                                              |
-| `alerts`              | Shows Wait and Force quit over a window that stopped answering                                                                                                                      |
-| `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                         |
-| `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                       |
-| `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                       |
-| `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                  |
-| `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                              |
-| `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                          |
-| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password                                                                                    |
-| `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                                                                                                 |
-| `idle`                | [Locks and switches the monitors off](/guides/lock-screen#lock-and-blank-after-a-time-without-input) after idle time                                                                |
-| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export                                                                                    |
-| `blur`                | Blurs behind its [block](/guides/window-effects#blur-behind-windows)'s windows and clients' blur regions                                                                            |
-| `touchpad-gestures`   | The [touchpad gestures](/guides/input-devices#touchpad-gestures) of its block run a command                                                                                         |
-| `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                           |
-| `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                    |
-| `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
-| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) when they move, resize or open                                                 |
-| `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
-| `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                    |
-| `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |
-| `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                    |
-| `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                      |
+Some run only when `config.kdl` has a section for them:
+
+- `visual-bell`
+- `wobbly`
+- `cube`
+- `wallpaper`
+- `night-light`
+
+| Plugin                | What it does                                                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces) its block declares, none without one; `Super+1` to `Super+9` show one                                                                                     |
+| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                                                                                                               |
+| `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys                                                                                                    |
+| `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags                  |
+| `safe-areas`          | Off until you write `safe-areas true`: keeps windows [inside the monitor and clear of bars](/guides/safe-areas)                                                                                      |
+| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                                         |
+| `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                                   |
+| `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                                                |
+| `input-devices`       | Gives single [devices](/guides/input-devices#settings-for-one-device) settings of their own, by name or vendor:product                                                                               |
+| `alerts`              | Shows Wait and Force quit over a window that stopped answering                                                                                                                                       |
+| `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                                          |
+| `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                                        |
+| `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                                        |
+| `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                                   |
+| `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                                               |
+| `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                                           |
+| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password                                                                                                     |
+| `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                                                                                                                  |
+| `idle`                | [Locks and switches the monitors off](/guides/lock-screen#lock-and-blank-after-a-time-without-input) after idle time, and [locks before sleep](/guides/lock-screen#lock-before-sleep-and-on-request) |
+| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export                                                                                                     |
+| `blur`                | Blurs behind its [block](/guides/window-effects#blur-behind-windows)'s windows and clients' blur regions                                                                                             |
+| `touchpad-gestures`   | The [touchpad gestures](/guides/input-devices#touchpad-gestures) of its block run a command                                                                                                          |
+| `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                                            |
+| `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                                     |
+| `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                                          |
+| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) while a pointer drags them, and when they resize or open                                       |
+| `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                                         |
+| `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                                     |
+| `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                                    |
+| `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                                     |
+| `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                                       |
 
 More about what some of them do:
 
@@ -98,11 +106,13 @@ A relative `path` is read from the directory the session started in. Write an ab
 
 ## Add a plugin
 
-A plugin is a native library, a `.so` file. To add one:
+A plugin is a native library or a program. A native library, a `.so` file, runs inside the compositor. A program, such
+as a Python or TypeScript file, runs as a process of its own: Gnoblin starts it, connects it to the session and starts it
+again when it crashes. To add one:
 
-1. Copy the file, or a symlink to it, into `~/.config/gnoblin/plugins/`.
-2. Check that it loads: `gnoblinctl plugin check FILE` loads it in a dry run, without a session, and prints `ok` or the
-   reason it cannot load.
+1. Copy the file or directory, or a symlink to it, into `~/.config/gnoblin/plugins/`.
+2. For a native plugin, check that it loads: `gnoblinctl plugin check FILE` loads it in a dry run, without a session,
+   and prints `ok` or the reason it cannot load.
 3. Turn it on in `config.kdl` with its name:
 
 ```kdl
@@ -121,8 +131,17 @@ Gnoblin looks for a plugin in these directories, in order, and the first that ha
    `/usr/share/gnoblin/plugins/`, when the variable is unset.
 4. The bundled plugins: `gnoblin/plugins/` beside the Gnoblin libraries, such as `/usr/lib64/gnoblin/plugins/`.
 
-In a directory, the plugin `my-osd` is `libmy_osd.so` or `my-osd.so`. `-` and `_` are the same. Two of those files in one
-directory are an error that names both.
+In a directory, the plugin `my-osd` is one of these. `-` and `_` are the same, so `my_osd.py` is `my-osd` too.
+
+| File or directory                                                                  | Kind         | Gnoblin runs it with                                 |
+| ---------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------- |
+| `libmy_osd.so` or `my-osd.so`                                                      | `native`     | The compositor, which loads it                       |
+| `my-osd.py`, or a directory `my-osd/` with `__main__.py`                           | `python`     | `.venv/bin/python` beside the plugin, else `python3` |
+| `my-osd.js`, `.mjs`, `.ts` or `.mts`, or a directory `my-osd/` with `package.json` | `node`       | `node`, which runs TypeScript without a build step   |
+| `my-osd` with a `#!` line or the execute bit                                       | `executable` | The file itself, such as a compiled program          |
+
+A file whose first line is a `#!` line runs with the program that line names, whatever its kind. A program starts in
+its own directory. Two plugins of one name in one directory are an error that names both.
 
 A file with a bundled plugin's name in your own directory replaces the bundled plugin. The log says which file it replaced.
 
@@ -171,32 +190,35 @@ gnoblinctl plugin list
 ```
 
 ```text
-workspace-switcher  running   bundled    /usr/lib64/gnoblin/plugins/libworkspace_switcher.so  generation 1
+workspace-switcher  running   native      bundled    /usr/lib64/gnoblin/plugins/libworkspace_switcher.so  generation 1
     generation 1 is running
     0 reload(s) committed, 0 failed
 launcher            disabled
-osd                 running   path       /home/me/plugins/libosd.so  generation 1
+osd                 running   native      path       /home/me/plugins/libosd.so  generation 1
     generation 1 is running
     0 reload(s) committed, 0 failed
     exports: osd::show
 ```
 
-Each row has the plugin's name, its state, where its file came from, the file and the running generation. A generation is
-one load of the plugin's file: each reload starts a new one. An error, when there is one, ends the row.
+Each row has the plugin's name, its state, its kind, where its file came from, the file and the running generation. A
+generation is one load of the plugin, or one run of a program: each reload starts a new one. An error, when there is
+one, ends the row.
 
 | State      | Meaning                                                                          |
 | ---------- | -------------------------------------------------------------------------------- |
+| `starting` | A program was started and has not said it is ready yet                           |
 | `running`  | Loaded and serving                                                               |
 | `disabled` | Turned off in `config.kdl`                                                       |
 | `missing`  | No file was found for it; the error says where Gnoblin looked                    |
 | `failed`   | Its file did not load or start, or it was degraded too often; the error says why |
 | `degraded` | It was too slow, so it was stopped; it starts again by itself                    |
+| `crashed`  | A program ended without being asked to; it starts again by itself                |
 | `stopped`  | It asked to stop; it loads again when its block in `config.kdl` changes          |
 
 The source is `bundled`, `user` (your config directory), `installed` (a data directory) or `path` (the block's `path`).
 
 The indented lines count the plugin's reloads and list its exports. `--json` prints one object per plugin with the members
-`name`, `state`, `source`, `path`, `generation`, `error` and `status`.
+`name`, `state`, `kind`, `source`, `path`, `generation`, `error` and `status`.
 
 ## Reload a plugin
 
@@ -205,11 +227,24 @@ fails leaves the running generation serving, and the plugin's row keeps the reas
 
 A plugin reloads when:
 
-- Its file changes, such as when you rebuild it or install a new version.
+- Its file changes, such as when you rebuild it or install a new version. For a program that is a directory, any file
+  in it counts, except under `__pycache__`, `.venv`, `node_modules`, `.git` and `target`.
 - You change its `path` in `config.kdl`.
 - It was `failed`, `stopped` or `degraded` and you edit its block in `config.kdl`, its own settings included.
 
 The other plugins are not touched.
+
+A program's reload starts the new program beside the running one. The new one takes over when it says it is ready, and
+the old one is stopped. A new program that fails, or is not ready within 5 seconds, leaves the old one serving.
+
+## When a program crashes
+
+A program that ends without being asked to is `crashed`, and everything it registered is removed. It starts again
+after 1 second, then 2, then 4. The third crash within 30 seconds makes it `failed`, and it stays stopped until its file
+changes or you edit its block in `config.kdl`.
+
+A program that hangs does not hang the session: Gnoblin never waits for it. A call to one of its exports that gets no
+answer within 2 seconds fails, and three of those within 30 seconds stop the program.
 
 ## Call a plugin's functions
 

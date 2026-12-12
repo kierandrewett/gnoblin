@@ -43,7 +43,7 @@
           "kind": "method",
           "name": "titlebar_gesture",
           "support": "partial",
-          "note": "handed to the plugin as the window request titlebar_double_click, titlebar_middle_click or titlebar_right_click; std answers it as window_state.titlebar_* says (the bundled window-state plugin sets them from its block): toggle-maximize, minimize, lower and the window menu are performed, while the horizontal and vertical maximise have no window request and do nothing. With no plugin the window manager's fallback maximises on a double click, lowers on a middle click and logs a right click as unavailable"
+          "note": "handed to the plugin as the window request titlebar_double_click, titlebar_middle_click or titlebar_right_click; std answers it as window_state.titlebar_* says (the bundled window-state plugin sets them from its block): toggle-maximize, minimize, lower and the window menu are performed, while the horizontal and vertical maximise have no window request and do nothing. With no plugin to answer it the gesture is reported unavailable and nothing happens"
         },
         {
           "kind": "method",

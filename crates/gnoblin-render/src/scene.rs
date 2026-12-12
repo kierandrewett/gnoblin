@@ -208,6 +208,26 @@ impl NodeSpec {
     }
 }
 
+/// What a node holds of a picture written and not yet taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PendingPixels {
+    /// The picture was cleared: the node shows nothing.
+    Cleared,
+    /// The whole picture (header, damage, rows).
+    Picture(std::sync::Arc<Vec<u8>>),
+}
+
+/// What [`Scene::take_pixels`] hands over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PixelsUpdate {
+    /// Nothing was written to the node's `pixels` since the last call: the picture taken before still stands.
+    Unchanged,
+    /// The picture was cleared.
+    Cleared,
+    /// A new picture, whole: the header, the damage rectangles and the rows ([`crate::pixels::decode`] reads it).
+    Picture(Vec<u8>),
+}
+
 /// A node as the scene stores it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
@@ -218,6 +238,9 @@ pub struct Node {
     effects: Effects,
     kind: NodeKind,
     visible: bool,
+    /// Whether the compositor keeps the node and its subtree out of the picture and out of hits for now, whatever `visible`
+    /// says. It is not a tree value: the plugin neither reads nor writes it.
+    held: bool,
     clip: bool,
     input: bool,
     /// A rectangle beyond `bounds` the node also takes hits over, in its local plane.
@@ -244,9 +267,9 @@ pub struct Node {
     /// How many byte values (a `buffer`'s `pixels`) the tree has written to this node. A renderer that keeps a
     /// picture made from the bytes compares it to know the picture is stale.
     content_revision: u64,
-    /// A `buffer`'s whole picture (its `pixels`, rows included); `values` holds what the tree echoes of it. Shared, so
-    /// the working copy a transaction makes of the scene does not copy every picture.
-    pixels: Option<std::sync::Arc<[u8]>>,
+    /// A `buffer`'s picture written since the composer last took it ([`Scene::take_pixels`]); `values` holds what the
+    /// tree echoes of it. Shared, so the working copy a transaction makes of the scene does not copy every picture.
+    pixels: Option<PendingPixels>,
 }
 
 impl Node {
@@ -286,10 +309,10 @@ impl Node {
         self.kind
     }
 
-    /// Whether the node and its subtree are drawn and hit.
+    /// Whether the node and its subtree are drawn and hit: the node is `visible` and the compositor does not hold it.
     #[must_use]
     pub const fn visible(&self) -> bool {
-        self.visible
+        self.visible && !self.held
     }
 
     /// Whether child hits are clipped to this node's rectangle.
@@ -683,6 +706,7 @@ impl Scene {
             mesh: None,
             behind: false,
             framed: true,
+            held: false,
             band: Band::Normal,
             owner: actor,
             parented_by: spec.parent.map(|_| actor),
@@ -1018,6 +1042,16 @@ impl Scene {
         Ok(())
     }
 
+    /// Holds a node and its subtree out of the picture and out of hits, or lets it back, without changing its `visible`. The
+    /// compositor holds a window's node while it waits for the plugin to place it. Where the subtree was, or is, is damaged.
+    pub fn set_held(&mut self, id: NodeId, held: bool) -> Result<(), SceneError> {
+        if !self.nodes.contains_key(&id) {
+            return Err(SceneError::UnknownNode(id));
+        }
+        self.change(id, |node| node.held = held);
+        Ok(())
+    }
+
     /// Draws a node and its subtree through `mesh`, over the node's rectangle, or flat for `None`. Where the bent subtree was
     /// and where it is now become damage.
     pub fn set_mesh(&mut self, id: NodeId, mesh: Option<Mesh>) -> Result<(), SceneError> {
@@ -1311,22 +1345,26 @@ impl Scene {
 
     /// Store the picture the tree accepted for a `buffer`'s `pixels`, already checked by [`crate::pixels::decode`] (or
     /// empty). The node's `pixels` value is what the tree echoes ([`crate::pixels::echoed`]: the header and the damage);
-    /// the rows are kept for [`Scene::pixels`]. It bumps the node's [`Scene::content_revision`] and damages what changed:
-    /// only the picture's damage rectangles, mapped onto the node's rectangle, when the picture keeps its size, names
-    /// damage and the node is drawn flat with no effects; the node's whole area otherwise.
+    /// the rows are held for [`Scene::take_pixels`] until the composer takes them. It bumps the node's
+    /// [`Scene::content_revision`] and damages what changed: only the picture's damage rectangles, mapped onto the
+    /// node's rectangle, when the picture keeps its size, names damage and the node is drawn flat with no effects; the
+    /// node's whole area otherwise.
     pub fn set_pixels(&mut self, id: NodeId, bytes: Vec<u8>) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
-        let size_of = |bytes: &[u8]| {
-            crate::pixels::decode(bytes)
-                .ok()
-                .map(|picture| (picture.width, picture.height))
+        let kept_size = match node.values.get("pixels") {
+            Some(TreeValue::Bytes(echoed)) => {
+                crate::pixels::echoed_size(echoed).is_some_and(|size| Some(size) == crate::pixels::echoed_size(&bytes))
+            }
+            _ => false,
         };
-        let kept_size =
-            size_of(node.pixels.as_deref().unwrap_or_default()).is_some_and(|size| Some(size) == size_of(&bytes));
         node.values
             .insert("pixels".to_owned(), TreeValue::Bytes(crate::pixels::echoed(&bytes)));
         node.content_revision += 1;
-        node.pixels = (!bytes.is_empty()).then(|| std::sync::Arc::from(bytes));
+        node.pixels = Some(if bytes.is_empty() {
+            PendingPixels::Cleared
+        } else {
+            PendingPixels::Picture(std::sync::Arc::new(bytes))
+        });
         let partial = self.partial_damage(id, kept_size);
         match partial {
             Some(rects) => self.pending.extend(rects),
@@ -1345,7 +1383,10 @@ impl Scene {
     /// changed, the picture names no damage, the node has effects, or it is not drawn flat.
     fn partial_damage(&self, id: NodeId, kept_size: bool) -> Option<Vec<Rect>> {
         let node = self.nodes.get(&id)?;
-        let picture = crate::pixels::decode(node.pixels.as_deref()?).ok()?;
+        let PendingPixels::Picture(bytes) = node.pixels.as_ref()? else {
+            return None;
+        };
+        let picture = crate::pixels::decode(bytes).ok()?;
         if !kept_size || picture.damage.is_empty() || !node.effects.is_empty() {
             return None;
         }
@@ -1372,10 +1413,30 @@ impl Scene {
             .collect()
     }
 
-    /// A `buffer`'s whole picture as [`Scene::set_pixels`] stored it, or `None` when it holds none.
+    /// The picture [`Scene::set_pixels`] stored and [`Scene::take_pixels`] has not taken yet, whole (header, damage and
+    /// rows), or `None` when the node was not given one since, or was given none.
     #[must_use]
     pub fn pixels(&self, id: NodeId) -> Option<&[u8]> {
-        self.nodes.get(&id)?.pixels.as_deref()
+        match self.nodes.get(&id)?.pixels.as_ref()? {
+            PendingPixels::Picture(bytes) => Some(bytes.as_slice()),
+            PendingPixels::Cleared => None,
+        }
+    }
+
+    /// What was written to a `buffer`'s `pixels` since the last call, handed over for good: the scene keeps no copy of
+    /// a picture the renderer's side has taken, so the rows exist once (in the composer, which draws them) and not
+    /// twice. The tree still echoes the header and damage as the node's `pixels` value, and the size of the picture
+    /// is kept in it, so damage and a snapshot do not need the rows.
+    pub fn take_pixels(&mut self, id: NodeId) -> PixelsUpdate {
+        match self.nodes.get_mut(&id).and_then(|node| node.pixels.take()) {
+            None => PixelsUpdate::Unchanged,
+            Some(PendingPixels::Cleared) => PixelsUpdate::Cleared,
+            Some(PendingPixels::Picture(bytes)) => {
+                // Written by the transaction that applied it, and shared only with the working copy that transaction
+                // made, which is gone by now: the rows are moved out, not copied.
+                PixelsUpdate::Picture(std::sync::Arc::try_unwrap(bytes).unwrap_or_else(|shared| (*shared).clone()))
+            }
+        }
     }
 
     /// How many byte values the tree has written to a node, or `None` for an unknown node. It changes whenever a
@@ -1736,6 +1797,56 @@ impl Scene {
         }
     }
 
+    /// Damages parts of a node's own picture, `parts` in its local plane (its bounds' coordinates), where its world matrix
+    /// places them: what a client drew into part of its buffer. Returns `false` and damages nothing when part of the picture
+    /// cannot change alone, so the caller damages the whole node: a node or an ancestor that draws through a pass that reads
+    /// pixels around the one it draws ([`crate::Pass::reads_in_place`]) or through a mesh, a node a perspective places, and
+    /// a node that does not exist. A part with no area damages nothing.
+    pub fn damage_part(&mut self, id: NodeId, parts: &[RectF]) -> bool {
+        let Some(world) = self.world_matrix(id) else {
+            return false;
+        };
+        if world.m[3] != [0.0, 0.0, 0.0, 1.0] {
+            return false;
+        }
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            let Some(node) = self.nodes.get(&node_id) else {
+                return false;
+            };
+            if node.mesh.is_some() || !node.effects.passes().iter().all(crate::Pass::reads_in_place) {
+                return false;
+            }
+            current = node.parent;
+        }
+        let mut rects = Vec::with_capacity(parts.len());
+        for part in parts.iter().filter(|part| part.width > 0.0 && part.height > 0.0) {
+            let Some(rect) = project_bounds(&world, *part) else {
+                return false;
+            };
+            rects.push(rect.to_pixel());
+        }
+        self.pending.extend(rects);
+        true
+    }
+
+    /// Where the nodes a mesh bends draw on the output plane: each node that carries a mesh and every node under it, their
+    /// projected bounds with the room the mesh moves them by. `None` when one of them cannot be placed (a corner lies
+    /// behind the eye).
+    #[must_use]
+    pub fn bent_areas(&self) -> Option<Vec<Rect>> {
+        let mut areas = Vec::new();
+        for (id, node) in &self.nodes {
+            if node.mesh.is_none() {
+                continue;
+            }
+            for member in self.subtree_ids(*id) {
+                areas.push(self.absolute_bounds(member)?);
+            }
+        }
+        Some(areas)
+    }
+
     /// Every declared output.
     #[must_use]
     pub fn outputs(&self) -> &BTreeMap<OutputId, Rect> {
@@ -1884,7 +1995,7 @@ impl Scene {
                 let Some(node) = self.nodes.get(child) else {
                     continue;
                 };
-                if !node.visible || node.transform.opacity <= 0.0 {
+                if !node.visible() || node.transform.opacity <= 0.0 {
                     continue;
                 }
                 let world = frame.mul(&node.local_matrix());
@@ -1940,6 +2051,53 @@ impl Scene {
             self.hit_walk(*root, &Mat4::IDENTITY, point, accept, &mut best);
         }
         best.map(|(_, hit)| hit)
+    }
+
+    /// Whether the hit test meets `a` before `b` where both are under a point: `a` is below `b`, or below a later sibling of
+    /// `b` or of one of `b`'s ancestors (a later root, at the top). It is the order [`Scene::hit_walk`] takes nodes in, for
+    /// nodes on one plane, which puts two nodes found by picks that each admit one of them in the order a single pick would.
+    /// `false` when `a` is `b` or either is unknown.
+    #[must_use]
+    pub fn hit_before(&self, a: NodeId, b: NodeId) -> bool {
+        if a == b || !self.contains(a) || !self.contains(b) {
+            return false;
+        }
+        let depth = |id: NodeId| std::iter::successors(self.parent(id), |node| self.parent(*node)).count();
+        let (mut a_at, mut b_at) = (a, b);
+        for _ in depth(b)..depth(a) {
+            a_at = self.parent(a_at).expect("a node deeper than another has a parent");
+        }
+        if a_at == b {
+            return true;
+        }
+        for _ in depth(a)..depth(b) {
+            b_at = self.parent(b_at).expect("a node deeper than another has a parent");
+        }
+        if b_at == a {
+            return false;
+        }
+        // Two nodes at one depth: their ancestors at each depth differ until they are siblings.
+        loop {
+            let (a_parent, b_parent) = (self.parent(a_at), self.parent(b_at));
+            if a_parent == b_parent {
+                let siblings = a_parent.and_then(|parent| self.children(parent)).unwrap_or(&self.roots);
+                let place = |id: NodeId| siblings.iter().position(|sibling| *sibling == id);
+                return place(a_at) > place(b_at);
+            }
+            match (a_parent, b_parent) {
+                (Some(a_parent), Some(b_parent)) => (a_at, b_at) = (a_parent, b_parent),
+                _ => return false,
+            }
+        }
+    }
+
+    /// Whether some output has damage waiting: [`Scene::take_damage`] would return something. Damage that lies off every
+    /// output is none.
+    #[must_use]
+    pub fn damage_pending(&self) -> bool {
+        self.outputs.iter().any(|(output, rect)| {
+            self.full.contains(output) || self.pending.iter().any(|pending| pending.intersection(*rect).is_some())
+        })
     }
 
     /// Take the accumulated damage, clipped and merged per output.
@@ -2136,7 +2294,7 @@ impl Scene {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        if !node.visible {
+        if !node.visible() {
             return;
         }
         let world = frame.mul(&node.local_matrix());
@@ -2278,7 +2436,7 @@ fn child_index(index: Option<usize>, len: usize) -> Result<usize, SceneError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effect::{Border, Pass, Shadow};
+    use crate::effect::{Border, FilterParams, Pass, Shadow};
 
     fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
         Rect::new(x, y, width, height)
@@ -2341,6 +2499,21 @@ mod tests {
         let output = damage.for_output(OutputId::new(0)).expect("output damage");
         assert!(output.covers(rect(0, 0, 100, 100)));
         assert!(output.covers(rect(500, 400, 100, 100)));
+    }
+
+    #[test]
+    fn damage_off_every_output_is_not_pending() {
+        let mut scene = scene_with_output();
+        scene.take_damage();
+        assert!(!scene.damage_pending(), "nothing changed since the last frame");
+        scene.damage_rect(rect(2000, 0, 10, 10));
+        assert!(!scene.damage_pending(), "damage right of the output");
+        scene.damage_rect(rect(1915, 0, 10, 10));
+        assert!(scene.damage_pending(), "damage that reaches the output");
+        scene.take_damage();
+        assert!(!scene.damage_pending(), "taken");
+        scene.damage_output(OutputId::new(0));
+        assert!(scene.damage_pending(), "the whole output");
     }
 
     #[test]
@@ -2508,6 +2681,37 @@ mod tests {
         assert!(matches!(error, SceneError::NonFinite { .. }));
     }
 
+    /// The order `hit_before` gives agrees with the hit test's: a child before its parent, a later sibling before an earlier one
+    /// and everything under it, a later root before an earlier one.
+    #[test]
+    fn hit_before_is_the_hit_tests_order() {
+        let mut scene = Scene::new();
+        let [first, second, under_first, deep, under_second] = [1, 2, 3, 4, 5].map(NodeId::new);
+        for root in [first, second] {
+            scene.insert(root, NodeSpec::new(rect(0, 0, 100, 100))).expect("a root");
+        }
+        for (node, parent) in [(under_first, first), (deep, under_first), (under_second, second)] {
+            let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+            spec.parent = Some(parent);
+            scene.insert(node, spec).expect("a child");
+        }
+        assert!(scene.hit_before(second, first), "a later root");
+        assert!(!scene.hit_before(first, second));
+        assert!(scene.hit_before(deep, first), "a node below another");
+        assert!(!scene.hit_before(first, deep));
+        assert!(scene.hit_before(under_second, deep), "below a later root");
+        assert!(!scene.hit_before(deep, under_second));
+        assert!(!scene.hit_before(first, first), "one node");
+        assert!(!scene.hit_before(first, NodeId::new(9)), "an unknown node");
+        // Each node, alone under the point, against the hit test of the two.
+        for (above, below) in [(second, first), (deep, first), (under_second, deep)] {
+            let hit = scene
+                .hit_test_where(PointF::new(50.0, 50.0), &|node| node == above || node == below)
+                .expect("a hit");
+            assert_eq!(hit.node, above);
+        }
+    }
+
     #[test]
     fn hit_testing_goes_through_the_inverse_transform() {
         let mut scene = Scene::new();
@@ -2543,6 +2747,47 @@ mod tests {
         // 0..100, so a point at the centre hits it and one just outside misses.
         assert!(scene.hit_test(PointF::new(50.0, 50.0)).is_some());
         assert_eq!(scene.hit_test(PointF::new(140.0, 50.0)), None);
+    }
+
+    #[test]
+    fn a_held_node_and_its_subtree_are_neither_drawn_nor_hit_and_its_visible_is_untouched() {
+        let mut scene = scene_with_output();
+        let parent = NodeId::new(1);
+        let child = NodeId::new(2);
+        scene
+            .insert(parent, NodeSpec::new(rect(0, 0, 200, 200)))
+            .expect("parent");
+        let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+        spec.parent = Some(parent);
+        scene.insert(child, spec).expect("child");
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 200, 200)),
+            "the new node's damage is taken"
+        );
+        scene.set_held(parent, true).expect("held");
+        assert!(
+            !scene.drawn(parent) && !scene.drawn(child),
+            "a held node's subtree is not drawn"
+        );
+        assert_eq!(scene.hit_test(PointF::new(50.0, 50.0)), None, "nor hit");
+        assert_eq!(
+            scene.subtree_extent(parent),
+            Some(rect(0, 0, 200, 200)),
+            "the node's own extent is what it would show"
+        );
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 200, 200)),
+            "holding a node damages where it was"
+        );
+        scene.set_visible(parent, true).expect("shown");
+        assert!(!scene.drawn(parent), "a node the plugin shows is still held");
+        scene.set_held(parent, false).expect("let go");
+        assert!(scene.drawn(child), "let go, the subtree is drawn");
+        assert_eq!(scene.hit_test(PointF::new(50.0, 50.0)).map(|hit| hit.node), Some(child));
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 200, 200)),
+            "and damages where it appears"
+        );
     }
 
     #[test]
@@ -2637,6 +2882,56 @@ mod tests {
         let damage = scene.take_damage();
         let output = damage.for_output(OutputId::new(0)).expect("output damage");
         assert!(output.covers(rect(100, 100, 130, 130)));
+    }
+
+    #[test]
+    fn a_damaged_part_of_a_node_damages_that_part_alone_unless_a_pass_reads_around_it() {
+        let mut scene = scene_with_output();
+        let parent = NodeId::new(1);
+        let node = NodeId::new(2);
+        scene
+            .insert(parent, NodeSpec::new(rect(0, 0, 1000, 1000)))
+            .expect("parent");
+        let mut spec = NodeSpec::new(rect(100, 100, 400, 300));
+        spec.parent = Some(parent);
+        spec.transform.base = gnoblin_types::Transform::translate(50.0, 0.0);
+        scene.insert(node, spec).expect("node");
+        // A drop shadow draws from the node's shape, so it does not widen a part of the pixels.
+        let mut effects = Effects::new();
+        effects
+            .push(Pass::Shadow(Shadow {
+                offset: Vec3::new(0.0, 4.0, 0.0),
+                blur: 20.0,
+                spread: 0.0,
+                opacity: 0.5,
+                color: gnoblin_types::Color::BLACK,
+                frame: false,
+                inset: false,
+            }))
+            .expect("shadow");
+        scene.set_effects(node, effects).expect("effects");
+        scene.take_damage();
+        let part = RectF::new(110.5, 120.0, 10.0, 10.0);
+        assert!(scene.damage_part(node, &[part, RectF::EMPTY]));
+        let damage = scene.take_damage();
+        let output = damage.for_output(OutputId::new(0)).expect("output damage");
+        assert_eq!(
+            output.rects,
+            vec![rect(160, 120, 11, 10)],
+            "the part, moved with the node, whole pixels"
+        );
+        // A blur on an ancestor reads around the part: the caller damages the whole node.
+        let mut blur = Effects::new();
+        blur.push(Pass::Filter(FilterParams {
+            blur: 4.0,
+            ..FilterParams::IDENTITY
+        }))
+        .expect("filter");
+        scene.set_effects(parent, blur).expect("effects");
+        scene.take_damage();
+        assert!(!scene.damage_part(node, &[part]));
+        assert!(scene.take_damage().outputs.is_empty(), "a refused part damages nothing");
+        assert!(!scene.damage_part(NodeId::new(9), &[part]));
     }
 
     /// A window at (100, 100) 200 by 200 with a 28 pixel titlebar child above its content.
@@ -2800,6 +3095,7 @@ mod tests {
                 mesh: None,
                 behind: false,
                 framed: true,
+                held: false,
                 band: Band::Normal,
                 owner: Actor::Compositor,
                 parented_by: None,
@@ -2827,6 +3123,7 @@ mod tests {
                 mesh: None,
                 behind: false,
                 framed: true,
+                held: false,
                 band: Band::Normal,
                 owner: Actor::Compositor,
                 parented_by: Some(Actor::Compositor),

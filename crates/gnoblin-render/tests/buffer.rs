@@ -10,7 +10,7 @@ use gnoblin_render::transaction::{
     ClassInfo, Code, MAX_BYTES, PropertyInfo, TreeChange, TreeOp, TreeTransaction, TreeValue, ValueType,
     validate_and_apply,
 };
-use gnoblin_render::{NodeSpec, OutputId, Scene};
+use gnoblin_render::{NodeSpec, OutputId, PixelsUpdate, Scene};
 use gnoblin_types::{NodeId, Rect};
 
 /// The schema: a `buffer` with `pixels` and a `node` with a bytes property that is not a picture.
@@ -120,6 +120,71 @@ fn a_picture_is_kept_whole_and_echoed_without_its_rows() {
         scene.bytes(id(10), "pixels"),
         Some(header.as_slice()),
         "a snapshot reads the header"
+    );
+}
+
+#[test]
+fn a_picture_is_handed_over_once_and_the_scene_keeps_no_copy_of_it() {
+    let mut scene = scene();
+    let mut ops = make(10, 4.0, 2.0);
+    let bytes = picture(8, 4, &[[1, 1, 2, 2]], 7);
+    ops.push(set(10, "pixels", TreeValue::Bytes(bytes.clone())));
+    apply(&mut scene, ops).expect("applies");
+    assert_eq!(
+        scene.take_pixels(id(10)),
+        PixelsUpdate::Picture(bytes.clone()),
+        "the whole picture, damage and rows"
+    );
+    assert_eq!(scene.pixels(id(10)), None, "nothing is held once it was taken");
+    assert_eq!(
+        scene.take_pixels(id(10)),
+        PixelsUpdate::Unchanged,
+        "and it is taken once"
+    );
+    let header_and_damage = bytes[..bytes.len() - 8 * 4 * 4].to_vec();
+    assert_eq!(
+        scene.bytes(id(10), "pixels"),
+        Some(header_and_damage.as_slice()),
+        "a snapshot still reads the header and the damage"
+    );
+    assert_eq!(
+        scene.take_pixels(id(99)),
+        PixelsUpdate::Unchanged,
+        "an unknown node has none"
+    );
+}
+
+#[test]
+fn a_cleared_picture_is_handed_over_as_cleared() {
+    let mut scene = scene();
+    let mut ops = make(10, 4.0, 2.0);
+    ops.push(set(10, "pixels", TreeValue::Bytes(picture(4, 2, &[], 3))));
+    apply(&mut scene, ops).expect("applies");
+    let _ = scene.take_pixels(id(10));
+    apply(&mut scene, vec![set(10, "pixels", TreeValue::Bytes(Vec::new()))]).expect("empty shows nothing");
+    assert_eq!(scene.take_pixels(id(10)), PixelsUpdate::Cleared);
+    assert_eq!(scene.take_pixels(id(10)), PixelsUpdate::Unchanged);
+}
+
+#[test]
+fn a_same_size_picture_still_damages_only_what_it_names_after_the_rows_were_taken() {
+    let mut scene = scene();
+    let mut ops = make(10, 20.0, 10.0);
+    ops.push(set(10, "pixels", TreeValue::Bytes(picture(40, 20, &[], 1))));
+    apply(&mut scene, ops).expect("applies");
+    let _ = scene.take_damage();
+    let _ = scene.take_pixels(id(10));
+    apply(
+        &mut scene,
+        vec![set(10, "pixels", TreeValue::Bytes(picture(40, 20, &[[4, 2, 8, 6]], 2)))],
+    )
+    .expect("applies");
+    let damage = scene.take_damage();
+    let rects: Vec<Rect> = damage.outputs.iter().flat_map(|output| output.rects.clone()).collect();
+    assert_eq!(
+        rects,
+        vec![Rect::new(2, 1, 4, 3)],
+        "the size the last picture had is read from what the tree echoes, not from rows the scene no longer holds"
     );
 }
 

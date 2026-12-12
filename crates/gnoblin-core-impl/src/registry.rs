@@ -67,6 +67,25 @@ pub(crate) fn new_context(module_path: &str, reload_count: u32) -> GnoblinCtx {
     encode(KIND_CTX, id)
 }
 
+/// Makes a staged context of the plugin `plugin`, as the loader does for a native module, owned by the calling thread: the generation a
+/// program plugin's process runs as, whose calls the bridge replays on this thread.
+pub(crate) fn new_plugin_context(
+    plugin: &gnoblin_plugin_host::generation::PluginRef,
+    module_path: &str,
+    reload_count: u32,
+) -> GnoblinCtx {
+    use gnoblin_plugin_host::generation::GenerationInfo;
+
+    let id = HOST.new_generation(GenerationInfo {
+        plugin: plugin.id,
+        plugin_name: plugin.name.clone(),
+        module_path: module_path.to_owned(),
+        state_dir: String::new(),
+        reload_count,
+    });
+    encode(KIND_CTX, id)
+}
+
 /// The plugin generation `id` belongs to; `None` once the host no longer knows the generation. Contexts the core makes for itself (the std
 /// host's, a test's) belong to plugin 0.
 pub(crate) fn plugin_of(id: u64) -> Option<gnoblin_plugin_host::generation::PluginId> {
@@ -564,6 +583,14 @@ fn pump_into_host(ctx: GnoblinCtx) -> Result<(), String> {
     Ok(())
 }
 
+/// Sends what the tick wrote. When the host has nothing left to run (no post, no queued event, no timer due), the windows the
+/// compositor announced and the host has not yet said are placed are said placed in the same transaction: whatever the plugins
+/// were going to do in reaction to them they have done, so the compositor may show the windows where they stand.
+fn flush_session(owner: u64) -> Result<bool, String> {
+    let quiet = !HOST.has_work(owner) && !session::with(|session| session.has_due_timer(is_active));
+    session::with(|session| session.flush(quiet))
+}
+
 /// One turn of the dispatch loop for every generation active on this thread, through the first of them (in load order). `None` when no
 /// generation is active here: the plugin host waits instead.
 pub(crate) fn dispatch_any(timeout_ms: u32) -> Option<i32> {
@@ -603,12 +630,13 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
             Ok(n) => called += n,
             Err(error) => return error.report("dispatch"),
         }
-        if let Err(text) = session::with(session::Session::flush) {
+        if let Err(text) = flush_session(owner) {
             log::error!(generation = owner, "the tree link failed: {text}");
             failure = Some(text);
         }
         let now = Instant::now();
-        if called > 0 || failure.is_some() || now >= deadline {
+        // A poke is the plugin host loop's: it has something to look at that is no callback (a request to reload, a stop).
+        if called > 0 || failure.is_some() || now >= deadline || wake::poked() {
             break;
         }
         // Nothing ran. Sleep until the first of the deadline and the next timer, or until something arrives.
@@ -635,7 +663,7 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
             Err(error) => return error.report("dispatch"),
         }
         if called > 0 {
-            if let Err(text) = session::with(session::Session::flush) {
+            if let Err(text) = flush_session(owner) {
                 log::error!(generation = owner, "the tree link failed: {text}");
                 failure = Some(text);
             }

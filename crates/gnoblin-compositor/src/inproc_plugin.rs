@@ -209,11 +209,23 @@ pub trait PluginControl: Send + Sync {
 /// How a call of an export is answered: run once on the plugin host thread with the outcome.
 pub type ExportAnswer = Box<dyn FnOnce(Result<String, String>) + Send>;
 
+/// What a plugin that sleeps until something wakes it asks to run when the compositor requests its stop.
+type StopHook = Arc<Mutex<Option<fn()>>>;
 /// A request, from the compositor, that the plugin stop. The plugin's link reports it too (its descriptor turns readable and
-/// its `poll` fails), so a plugin that sleeps on the link wakes without watching this.
-#[derive(Clone, Debug, Default)]
+/// its `poll` fails), so a plugin that sleeps on the link wakes without watching this; a plugin that sleeps elsewhere (it has no
+/// link yet) asks to be told with [`PluginStop::on_request`].
+#[derive(Clone, Default)]
 pub struct PluginStop {
     requested: Arc<AtomicBool>,
+    on_request: StopHook,
+}
+
+impl std::fmt::Debug for PluginStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginStop")
+            .field("requested", &self.requested())
+            .finish_non_exhaustive()
+    }
 }
 
 impl PluginStop {
@@ -221,6 +233,21 @@ impl PluginStop {
     #[must_use]
     pub fn requested(&self) -> bool {
         self.requested.load(Ordering::Acquire)
+    }
+
+    /// Runs `wake` on the thread that asks for the stop, once the request is recorded. A plugin that sleeps until something wakes it
+    /// says here how.
+    pub fn on_request(&self, wake: fn()) {
+        *self.on_request.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+    }
+
+    /// Records the request and tells whoever asked to be told.
+    fn request(&self) {
+        self.requested.store(true, Ordering::Release);
+        let wake = *self.on_request.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(wake) = wake {
+            wake();
+        }
     }
 }
 
@@ -729,7 +756,7 @@ impl InProcPlugin {
     /// joins it. A thread that does not end in time is abandoned, and the tree is detached for it. Returns how the plugin
     /// ended.
     pub(crate) fn stop(mut self) -> PluginEnd {
-        self.stop.requested.store(true, Ordering::Release);
+        self.stop.request();
         self.mailbox.close("the compositor is stopping");
         let deadline = Instant::now() + self.grace;
         let mut end = self.ended.end.lock().unwrap_or_else(PoisonError::into_inner);

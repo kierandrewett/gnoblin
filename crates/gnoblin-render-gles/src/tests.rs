@@ -13,6 +13,7 @@ use gnoblin_render::{Border, Effects, Mat4, Shadow, Vec3};
 use gnoblin_render_frame::frame::{Model, Solid};
 use gnoblin_render_software::Software;
 use gnoblin_types::Point;
+use std::sync::Arc;
 
 /// A renderer, or a printed reason when this machine cannot make a GLES context.
 pub(super) fn gles(physical: Size) -> Option<Gles> {
@@ -910,6 +911,83 @@ fn turning_the_view_off_repaints_the_pixels_it_left_behind() {
     );
 }
 
+/// A warm colour matrix with cross terms and an offset, like a night light's.
+fn warm(blue: f32) -> Option<ColourMatrix> {
+    ColourMatrix::new([
+        [1.0, 0.05, 0.0, 0.0, 0.0],
+        [0.0, 0.8, 0.05, 0.0, 0.01],
+        [0.0, 0.0, blue, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0],
+    ])
+}
+
+#[test]
+fn a_frame_that_keeps_the_colour_matrix_repaints_and_tints_only_its_damage() {
+    // Rule: the matrix is applied pixel by pixel, so a frame drawn with the same matrix as the last one repaints its damage
+    // alone and tints each of its pixels once, even where two damaged rectangles overlap.
+    let size = Size::new(64, 64);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    renderer
+        .draw(&view_scene(None, warm(0.55)), Scale::IDENTITY)
+        .expect("drawn");
+    let first = renderer.screenshot().expect("a readback");
+    let mut partial = view_scene_damaged(None, warm(0.55), Rect::new(10, 10, 20, 20));
+    partial.push_damage(Rect::new(20, 20, 20, 20));
+    renderer.draw(&partial, Scale::IDENTITY).expect("drawn");
+    assert_eq!(
+        renderer.damage,
+        [Rect::new(10, 10, 20, 20), Rect::new(20, 20, 20, 20)],
+        "the frame repaints its damage, not the whole output"
+    );
+    assert_eq!(
+        renderer.screenshot().expect("a readback").data(),
+        first.data(),
+        "every pixel is tinted once: the overlap of the two rectangles too, and none outside them again"
+    );
+}
+
+#[test]
+fn changing_or_dropping_the_colour_matrix_repaints_the_whole_output() {
+    let size = Size::new(64, 64);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    renderer
+        .draw(&view_scene(None, warm(0.55)), Scale::IDENTITY)
+        .expect("drawn");
+    renderer
+        .draw(
+            &view_scene_damaged(None, warm(0.4), Rect::new(0, 0, 1, 1)),
+            Scale::IDENTITY,
+        )
+        .expect("drawn");
+    let Some(mut changed) = gles(size) else {
+        return;
+    };
+    changed
+        .draw(&view_scene(None, warm(0.4)), Scale::IDENTITY)
+        .expect("drawn");
+    assert_eq!(
+        renderer.screenshot().expect("a readback").data(),
+        changed.screenshot().expect("a readback").data(),
+        "a new matrix is shown everywhere, not only where the frame damaged"
+    );
+    renderer
+        .draw(&view_scene_damaged(None, None, Rect::new(0, 0, 1, 1)), Scale::IDENTITY)
+        .expect("drawn");
+    let Some(mut plain) = gles(size) else {
+        return;
+    };
+    plain.draw(&view_scene(None, None), Scale::IDENTITY).expect("drawn");
+    assert_eq!(
+        renderer.screenshot().expect("a readback").data(),
+        plain.screenshot().expect("a readback").data(),
+        "no matrix is shown everywhere once it is dropped"
+    );
+}
+
 /// A `Dmabuf` no driver can import: its plane is `/dev/null`, which is not GPU memory. It has the
 /// shape of a real one (size, format, modifier, a plane), so everything before the driver accepts it.
 fn unimportable_dmabuf(width: i32, height: i32) -> smithay::backend::allocator::dmabuf::Dmabuf {
@@ -1388,4 +1466,180 @@ fn a_reset_loses_the_context_and_every_later_frame_says_so() {
         .expect("a renderer made again after a reset draws");
     let image = fresh.screenshot().expect("a readback");
     assert_eq!(probe(&image, 2, 2), [255, 255, 255, 255]);
+}
+
+/// A flat 4x4 picture layer at `dst`.
+fn picture_layer(dst: Rect, image: &Arc<Image>) -> Layer {
+    Layer::Surface(Surface {
+        source: SurfaceSource::Picture(Arc::clone(image)),
+        src: gnoblin_types::RectF::new(0.0, 0.0, 4.0, 4.0),
+        dst,
+        transform: smithay::utils::Transform::Normal,
+        opacity: 1.0,
+        tint: Color::WHITE,
+        corner_radius: 0.0,
+        silhouette: None,
+        effects: Effects::default(),
+        model: None,
+        secure: false,
+        content: None,
+    })
+}
+
+#[test]
+fn a_layer_the_damage_does_not_reach_is_not_imported() {
+    let size = Size::new(32, 32);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let white = Arc::new(Image::new(Size::new(4, 4), 16, vec![255; 64]).expect("a white 4x4"));
+    let frame = |damage: Rect| {
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::BLACK);
+        frame.push_damage(damage);
+        frame.push_layer(picture_layer(Rect::new(0, 0, 8, 8), &white));
+        frame.push_layer(picture_layer(Rect::new(20, 20, 8, 8), &white));
+        frame
+    };
+    renderer
+        .draw(&frame(Rect::new(0, 0, 32, 32)), Scale::IDENTITY)
+        .expect("drawn whole");
+    assert_eq!(renderer.surface_imports, 2);
+    renderer
+        .draw(&frame(Rect::new(2, 2, 2, 2)), Scale::IDENTITY)
+        .expect("drawn in part");
+    assert_eq!(
+        renderer.surface_imports, 3,
+        "only the layer under the damage is imported"
+    );
+    let image = renderer.screenshot().expect("a readback");
+    assert_eq!(probe(&image, 3, 3), [255, 255, 255, 255], "the damaged layer is drawn");
+    assert_eq!(
+        probe(&image, 24, 24),
+        [255, 255, 255, 255],
+        "the other keeps its pixels"
+    );
+}
+
+/// The key of surface `surface`'s commit `commit`, which changed `damage` (`None`: not known).
+fn content_key(surface: u64, commit: u64, damage: Option<Vec<Rect>>) -> Arc<ContentKey> {
+    Arc::new(ContentKey {
+        surface,
+        commit,
+        damage: damage.map(Into::into),
+    })
+}
+
+/// `layer` with its pixels named by `key`.
+fn keyed(mut layer: Layer, key: Arc<ContentKey>) -> Layer {
+    if let Layer::Surface(surface) = &mut layer {
+        surface.content = Some(key);
+    }
+    layer
+}
+
+#[test]
+fn a_kept_client_texture_is_written_where_the_next_commit_damaged_it() {
+    use gnoblin_render_frame::shm_client::{BufferSpec, ShmClient};
+
+    let size = Size::new(4, 4);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let client = ShmClient::new(vec![
+        BufferSpec::argb(4, 4, |_, _| [255, 0, 0, 255]),
+        BufferSpec::argb(4, 4, |_, _| [0, 0, 255, 255]),
+    ]);
+    let red = [255, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    let mut draw = |index: usize, key: Arc<ContentKey>| {
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::BLACK);
+        frame.push_damage(Rect::new(0, 0, 4, 4));
+        let mut layer = keyed(picture_layer(Rect::new(0, 0, 4, 4), &Arc::new(Image::blank(size))), key);
+        if let Layer::Surface(surface) = &mut layer {
+            surface.source = SurfaceSource::Buffer(client.buffer(index).into());
+        }
+        frame.push_layer(layer);
+        renderer.draw(&frame, Scale::IDENTITY).expect("the frame");
+        let image = renderer.screenshot().expect("a readback");
+        (image, renderer.uploads.whole, renderer.uploads.written)
+    };
+    let (image, whole, written) = draw(0, content_key(7, 1, None));
+    assert_eq!((probe(&image, 0, 0), probe(&image, 3, 3)), (red, red));
+    assert_eq!((whole, written), (1, 0), "the first commit is uploaded whole");
+    // The same commit again, in a buffer that holds other pixels: the kept texture is drawn, nothing is read.
+    let (image, whole, written) = draw(1, content_key(7, 1, None));
+    assert_eq!(probe(&image, 0, 0), red, "the commit's texture is kept");
+    assert_eq!((whole, written), (1, 0));
+    // The next commit damaged the top left quarter of the other buffer: only that is written.
+    let (image, whole, written) = draw(1, content_key(7, 2, Some(vec![Rect::new(0, 0, 2, 2)])));
+    assert_eq!(probe(&image, 1, 1), blue, "the damage is written");
+    assert_eq!(
+        (probe(&image, 2, 0), probe(&image, 3, 3)),
+        (red, red),
+        "the rest is kept"
+    );
+    assert_eq!((whole, written), (1, 1));
+    // A commit that was not drawn in order (3 is missing) is uploaded whole, whatever its damage says.
+    let (image, whole, written) = draw(1, content_key(7, 4, Some(vec![Rect::new(0, 0, 1, 1)])));
+    assert_eq!(probe(&image, 3, 3), blue, "the whole buffer is uploaded");
+    assert_eq!((whole, written), (2, 1));
+}
+
+#[test]
+fn a_kept_picture_is_uploaded_once_per_commit() {
+    let size = Size::new(32, 32);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let white = Arc::new(Image::new(Size::new(4, 4), 16, vec![255; 64]).expect("a white 4x4"));
+    let frame = |damage: Rect, first: u64, second: bool| {
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::BLACK);
+        frame.push_damage(damage);
+        frame.push_layer(keyed(
+            picture_layer(Rect::new(0, 0, 8, 8), &white),
+            content_key(1, first, None),
+        ));
+        if second {
+            frame.push_layer(keyed(
+                picture_layer(Rect::new(20, 20, 8, 8), &white),
+                content_key(2, 1, None),
+            ));
+        }
+        frame
+    };
+    let whole = Rect::new(0, 0, 32, 32);
+    renderer
+        .draw(&frame(whole, 1, true), Scale::IDENTITY)
+        .expect("drawn whole");
+    assert_eq!(renderer.uploads.whole, 2);
+    // The damage reaches the first picture only; the second is left alone and keeps its texture.
+    renderer
+        .draw(&frame(Rect::new(2, 2, 2, 2), 1, true), Scale::IDENTITY)
+        .expect("drawn in part");
+    assert_eq!(
+        renderer.uploads.held(),
+        2,
+        "a picture the damage skipped keeps its texture"
+    );
+    renderer
+        .draw(&frame(whole, 1, true), Scale::IDENTITY)
+        .expect("drawn whole again");
+    assert_eq!(renderer.uploads.whole, 2, "the same commits are not uploaded again");
+    renderer
+        .draw(&frame(whole, 2, true), Scale::IDENTITY)
+        .expect("a new picture");
+    assert_eq!(renderer.uploads.whole, 3, "a new commit is uploaded");
+    let image = renderer.screenshot().expect("a readback");
+    assert_eq!(probe(&image, 24, 24), [255, 255, 255, 255], "the kept picture is drawn");
+    renderer
+        .draw(&frame(whole, 2, false), Scale::IDENTITY)
+        .expect("without the second");
+    assert_eq!(
+        renderer.uploads.held(),
+        1,
+        "a picture the frame no longer shows is given back"
+    );
 }

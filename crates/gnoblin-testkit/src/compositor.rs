@@ -875,7 +875,7 @@ impl FakeCompositor {
                                 changed.contains(node)
                             }
                             TxOp::Insert { node, parent, .. } => changed.contains(node) || changed.contains(parent),
-                            TxOp::New { .. } => false,
+                            TxOp::New { .. } | TxOp::Placed { .. } => false,
                         })
                         .map_or(-1, |at| at as i64)
                 });
@@ -1519,6 +1519,18 @@ impl FakeCompositor {
                 scale,
                 rotation,
             }));
+    }
+
+    /// The compositor announces the window `node` as ready: it holds the window out of the picture until the plugin host says it is
+    /// placed.
+    pub fn ready(&self, node: u64) {
+        self.0.borrow_mut().queue.push(TreeIncoming::Event(TreeEvent {
+            frame: 0,
+            seq: 0,
+            node,
+            kind: "ready".to_owned(),
+            fields: EventFields::default(),
+        }));
     }
 
     /// The compositor's request of a window (`menu`), anchored at `x`, `y`.

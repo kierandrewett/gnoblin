@@ -1,4 +1,4 @@
-//! The symbols `libgnoblin-std.so.1` exports. Four of them; everything else is reached through the function table.
+//! The symbols `libgnoblin-std.so.1` exports. Five of them; everything else is reached through the function table.
 //!
 //! Nothing else in the library is visible to the dynamic linker: rustc's own export list for a cdylib is its `#[no_mangle]` items,
 //! and these are the only ones. `cargo xtask dist-check` compares the library's defined dynamic symbols with
@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use gnoblin_core_abi as abi;
 use gnoblin_std_abi::{
     ABI_MAJOR, ABI_MINOR, ABI_PATCH, GnoblinStdApi, StdAbiVersionFn, StdGetApiFn, StdInitFn, StdLastErrorFn,
+    StdObjectApiFn,
 };
 
 use crate::error::{Fail, last_text, record, set_last};
@@ -20,6 +21,7 @@ const _: StdAbiVersionFn = gnoblin_std_abi_version;
 const _: StdGetApiFn = gnoblin_std_get_api;
 const _: StdLastErrorFn = gnoblin_std_last_error;
 const _: StdInitFn = gnoblin_std_init;
+const _: StdObjectApiFn = gnoblin_std_object_api;
 
 /// `gnoblin_std_abi_version(major, minor, patch)`: the std ABI version of this library. Any pointer may be null.
 ///
@@ -96,11 +98,11 @@ pub unsafe extern "C" fn gnoblin_std_last_error(buf: *mut u8, cap: usize) -> usi
     .unwrap_or(0)
 }
 
-/// `gnoblin_std_init(ctx)`: registers std's default providers with the core on `ctx`: the window manager, the portal dialog UI and
-/// the configuration observer (`providers.rs`). A kind another registrant already holds is left to it.
+/// `gnoblin_std_init(ctx)`: registers std's default provider with the core on `ctx`: the configuration observer (`providers.rs`). It
+/// registers no window manager and no dialogs. A kind another registrant already holds is left to it.
 ///
-/// The compositor process calls it on a context of its own, so that the stock session has a window manager, dialogs and the
-/// visual settings with no plugin that links std; a plugin that uses std gets the same through `open`.
+/// The compositor process calls it on a context of its own, so that the session has the visual settings with no plugin that
+/// links std; a plugin that uses std gets the same through `open`.
 #[unsafe(no_mangle)]
 pub extern "C" fn gnoblin_std_init(ctx: abi::GnoblinCtx) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
@@ -120,4 +122,26 @@ pub extern "C" fn gnoblin_std_init(ctx: abi::GnoblinCtx) -> i32 {
         }
     }))
     .unwrap_or(abi::E_PANIC)
+}
+
+/// `gnoblin_std_object_api(ctx, namespace, out)`: the table's `open` of `ctx`, then its `object_api` of `namespace`. The compositor's
+/// bridge calls it, which cannot name `GnoblinStdApi`, to serve std's classes to a program plugin's generation.
+///
+/// # Safety
+///
+/// `namespace` must be readable for its length and `out` must be null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gnoblin_std_object_api(
+    ctx: abi::GnoblinCtx,
+    namespace: abi::GnoblinStr,
+    out: *mut *const abi::GnoblinObjectApi,
+) -> i32 {
+    // SAFETY: the table's own functions, each catching its panics, with the caller's arguments under the caller's guarantees.
+    unsafe {
+        let rc = (API.open)(ctx);
+        if rc < 0 {
+            return rc;
+        }
+        (API.object_api)(ctx, namespace, out)
+    }
 }

@@ -559,7 +559,7 @@ fn a_minimised_window_is_gone_until_super_shift_h_brings_it_back() {
 }
 
 /// The theme cursor the plugin shows over the desktop: the seat's `cursor_shape`, empty for none.
-fn cursor_shape(session: &Gnoblin) -> String {
+pub(super) fn cursor_shape(session: &Gnoblin) -> String {
     snapshot(&session.ipc())
         .into_iter()
         .filter(|node| node.class == "seat")

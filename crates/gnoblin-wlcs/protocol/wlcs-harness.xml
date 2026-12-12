@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="wlcs_harness_v1">
+  <copyright>
+    Part of Gnoblin's wlcs integration, a test fixture under the repository's licence. Only the wlcs session enables the plugin
+    that serves it.
+  </copyright>
+
+  <interface name="wlcs_harness_v1" version="1">
+    <description summary="what the conformance harness asks of the session's plugins">
+      The global the harness's plugin serves. The harness places a client's window where a wlcs test asks, on that client's own
+      connection, and waits until the plugins have answered everything the session sent them.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="the harness is done with the global"/>
+    </request>
+
+    <request name="place">
+      <description summary="moves the window of surface so its top left is at x, y">
+        The position is in the compositor's logical coordinates. A surface that is no window's is ignored.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </request>
+
+    <request name="settle">
+      <description summary="tells when the plugins have answered what the session sent them">
+        The event done of settled is sent once every write the plugins made in answer to what the compositor had sent them
+        when the request arrived is applied, and the writes those made in turn.
+      </description>
+      <arg name="settled" type="new_id" interface="wlcs_harness_settled_v1"/>
+    </request>
+  </interface>
+
+  <interface name="wlcs_harness_settled_v1" version="1">
+    <description summary="the answer to one settle"/>
+
+    <event name="done" type="destructor">
+      <description summary="the plugins have answered; the object is gone"/>
+    </event>
+  </interface>
+</protocol>

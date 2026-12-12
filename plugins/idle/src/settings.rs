@@ -1,26 +1,43 @@
 //! The plugin's block of `config.kdl` (`g.config()`, `g.on_config`): how long the session may go without input before it is
-//! locked and before the monitors are switched off. A key the block leaves out is off, and so is a key with a mistake or one
-//! written twice in one place, which is reported with its place.
+//! locked and before the monitors are switched off, and whether the session locks before the machine sleeps and when logind
+//! asks. A timer the block leaves out is off, and so is a timer with a mistake or one written twice in one place. A switch the
+//! block leaves out is on, and so is a switch with a mistake or one written twice: an unlocked machine going to sleep is the
+//! failure the switches guard against. Every mistake is reported with its place.
 
 use gnoblin::config::{Block, Node, Problem};
 
 /// Every key of the block.
-const KEYS: &[&str] = &["lock-after", "blank-after"];
+const KEYS: &[&str] = &["lock-after", "blank-after", "lock-before-sleep", "lock-on-request"];
 
 /// The longest time a key takes, in seconds: a day, the longest idle watch the core keeps.
 const MAX_SECONDS: f64 = 86_400.0;
 
 /// What the block says.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Settings {
     /// `lock-after`: the seconds without input after which the session is locked.
     pub(crate) lock_after: Option<f64>,
     /// `blank-after`: the seconds without input after which every monitor is switched off, until the next input.
     pub(crate) blank_after: Option<f64>,
+    /// `lock-before-sleep`: whether the session locks before the machine sleeps, and the sleep waits for the lock.
+    pub(crate) lock_before_sleep: bool,
+    /// `lock-on-request`: whether the session locks when logind asks for it (`loginctl lock-session`).
+    pub(crate) lock_on_request: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            lock_after: None,
+            blank_after: None,
+            lock_before_sleep: true,
+            lock_on_request: true,
+        }
+    }
 }
 
 /// The settings `block` says, and a problem for each mistake in it. A key written twice in one file (`Block::get`) is a problem
-/// and leaves its timer off; a later file that writes it again replaces it.
+/// and leaves that key at its default; a later file that writes it again replaces it.
 pub(crate) fn read(block: &Block) -> (Settings, Vec<Problem>) {
     let mut problems = block.unknown(KEYS);
     let mut settings = Settings::default();
@@ -30,6 +47,16 @@ pub(crate) fn read(block: &Block) -> (Settings, Vec<Problem>) {
     ] {
         match block.get(name).and_then(|found| found.map(seconds).transpose()) {
             Ok(value) => *slot = value,
+            Err(problem) => problems.push(problem),
+        }
+    }
+    for (name, slot) in [
+        ("lock-before-sleep", &mut settings.lock_before_sleep),
+        ("lock-on-request", &mut settings.lock_on_request),
+    ] {
+        match block.get(name).and_then(|found| found.map(Node::bool).transpose()) {
+            Ok(Some(value)) => *slot = value,
+            Ok(None) => {}
             Err(problem) => problems.push(problem),
         }
     }
@@ -76,30 +103,36 @@ mod tests {
     }
 
     #[test]
-    fn no_block_sets_no_timer() {
+    fn no_block_sets_no_timer_and_locks_before_sleep_and_on_request() {
         let (settings, problems) = read_text("idle true\n");
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(settings, Settings::default());
+        assert!(settings.lock_before_sleep && settings.lock_on_request);
     }
 
     #[test]
-    fn both_keys_are_read_in_seconds() {
-        let (settings, problems) = read_text("idle {\n    lock-after 300\n    blank-after 90.5\n}\n");
+    fn every_key_is_read() {
+        let (settings, problems) = read_text(
+            "idle {\n    lock-after 300\n    blank-after 90.5\n    lock-before-sleep false\n    lock-on-request false\n}\n",
+        );
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(
             settings,
             Settings {
                 lock_after: Some(300.0),
                 blank_after: Some(90.5),
+                lock_before_sleep: false,
+                lock_on_request: false,
             }
         );
     }
 
     #[test]
-    fn a_mistake_is_reported_at_its_line_and_leaves_that_timer_off() {
-        let (settings, problems) =
-            read_text("idle {\n    lock-after 0\n    blank-after \"soon\"\n    suspend-after 10\n}\n");
-        assert_eq!(problems.len(), 3, "{problems:?}");
+    fn a_mistake_is_reported_at_its_line_and_leaves_that_key_at_its_default() {
+        let (settings, problems) = read_text(
+            "idle {\n    lock-after 0\n    blank-after \"soon\"\n    suspend-after 10\n    lock-before-sleep \"no\"\n    lock-on-request 0\n}\n",
+        );
+        assert_eq!(problems.len(), 5, "{problems:?}");
         for (line, text) in [
             (
                 2,
@@ -107,6 +140,8 @@ mod tests {
             ),
             (3, "a number"),
             (4, "suspend-after"),
+            (5, "true or false"),
+            (6, "true or false"),
         ] {
             assert!(
                 problems
@@ -119,12 +154,15 @@ mod tests {
     }
 
     #[test]
-    fn a_key_written_twice_in_one_file_is_reported_with_both_lines_and_leaves_that_timer_off() {
-        let (settings, problems) = read_text("idle {\n    lock-after 300\n    blank-after 60\n    lock-after 600\n}\n");
+    fn a_key_written_twice_in_one_file_is_reported_with_both_lines_and_leaves_that_key_at_its_default() {
+        let (settings, problems) = read_text(
+            "idle {\n    lock-after 300\n    blank-after 60\n    lock-after 600\n    lock-before-sleep false\n    lock-before-sleep false\n}\n",
+        );
         assert_eq!(
             problems,
             [
-                "config.kdl:4: `lock-after` of this plugin's section is written twice, at config.kdl:2 and config.kdl:4; write it once"
+                "config.kdl:4: `lock-after` of this plugin's section is written twice, at config.kdl:2 and config.kdl:4; write it once",
+                "config.kdl:6: `lock-before-sleep` of this plugin's section is written twice, at config.kdl:5 and config.kdl:6; write it once"
             ]
         );
         assert_eq!(
@@ -132,6 +170,8 @@ mod tests {
             Settings {
                 lock_after: None,
                 blank_after: Some(60.0),
+                lock_before_sleep: true,
+                lock_on_request: true,
             }
         );
     }

@@ -20,6 +20,9 @@ pub const CONFIG_FILE_NAME: &str = "config.kdl";
 /// The directory of plugins under a `gnoblin` config, data or library directory.
 pub const PLUGINS_DIRECTORY: &str = "plugins";
 
+/// The directory of the language SDKs' homes beside the core in a build tree (`target/<profile>/sdk/`).
+const SDK_BUILD_DIRECTORY: &str = "sdk";
+
 /// The variable that names the configuration file of a session started with `gnoblin --config FILE`. The guardian sets it, to
 /// FILE made absolute, in the environment every child of the session inherits, and removes an inherited one when it was started
 /// without `--config`; it is how the file reaches the compositor, its plugin host and the services. A relative value is ignored.
@@ -112,6 +115,17 @@ impl Environment {
         self.core_libdir
             .as_ref()
             .map(|dir| dir.join(DIRECTORY_NAME).join(PLUGINS_DIRECTORY))
+    }
+
+    /// The home of the language SDK `language` (`python` or `node`), when the core's directory is known and the SDK is there:
+    /// `<core libdir>/gnoblin/<language>` in an install (`cargo xtask dist`), else `<core libdir>/sdk/<language>` in a build tree
+    /// (`cargo xtask stage`), where Cargo's binary `gnoblin` takes the name of the install's directory.
+    pub fn sdk_home(&self, language: &str) -> Option<PathBuf> {
+        let libdir = self.core_libdir.as_ref()?;
+        [DIRECTORY_NAME, SDK_BUILD_DIRECTORY]
+            .into_iter()
+            .map(|parent| libdir.join(parent).join(language))
+            .find(|home| home.is_dir())
     }
 
     /// `path` made absolute against the working directory, with `.` components removed. A path that is absolute already, or a

@@ -26,7 +26,8 @@
 //! compositor because they are the contract between two IPC peers: the guardian creates
 //! the descriptor, and the runtime and services role read it. [`report`] is the one-line
 //! channel a role child reports its readiness and its configuration commits on. [`tree_value`] is the tree's value codec:
-//! the one table of `value_kind` spellings, which both ends of the tree socket encode and decode through.
+//! the one table of `value_kind` spellings, which both ends of the tree socket encode and decode through. [`devkit_link`]
+//! is the display link between the developer viewer and the headless session it starts, over an inherited socket pair.
 
 mod envelope;
 mod error;
@@ -67,6 +68,7 @@ mod generated {
         include!(concat!(env!("OUT_DIR"), "/tree.rs"));
     }
 }
+pub mod devkit_link;
 pub mod guardian;
 mod handshake;
 pub mod privilege;

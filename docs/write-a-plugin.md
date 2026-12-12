@@ -6,6 +6,9 @@ A plugin is a Rust library that Gnoblin loads into your session. It runs beside 
 This page takes you from an empty folder to a plugin that runs in your session and reloads each time you rebuild it.
 Then it shows how to react to windows, use workspaces and services, and find out what went wrong.
 
+A plugin can also be a Python, JavaScript or TypeScript program: see
+[Write a plugin in Python, JavaScript or TypeScript](/write-a-plugin-in-python-or-javascript).
+
 ## Before you start
 
 You need:
@@ -166,6 +169,12 @@ from `g.bind` stays bound for as long as the plugin runs.
 
 Every plugin's code runs on one thread, between frames. Use the plugin's objects only from that thread, and keep
 callbacks short: a slow callback delays every plugin. See [Slow callbacks](#slow-callbacks).
+
+A new window is not drawn until the plugins have run what its arrival started: the listeners that hear of it, and the
+`after(0)` timers and posts they make. A place you write in one of those is the place of the window's first frame.
+
+A place you write later, from a timer with a delay, moves a window that is already on screen. A window waits for 300 ms
+at most, then appears where the tree has it.
 
 ## Use workspaces, layouts and styles
 
@@ -400,7 +409,7 @@ before it decides:
 | ------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `g.host().input_filter`   | for each input event and each device joining or leaving the seat, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
 | `g.host().hit_test`       | each time the compositor asks what is under the pointer                               | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
-| `g.host().frame_hook`     | before each frame of an output and after it is presented                              | `true` to draw the next frame too                                          |
+| `g.host().frame_hook`     | before each frame of an output and after it is presented                              | `true` to draw the next frame too; may set a node's `mesh` for the frame   |
 | `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol                          | events and errors through the `ProtocolSender`                             |
 
 A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
@@ -408,6 +417,9 @@ crashes hangs or crashes the session.
 
 Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames, protocols) is logged with your plugin's
 name. Keep a hook to arithmetic and table lookups, and post longer work to the plugin thread with `g.host().poster()`.
+
+Before a compose, a frame hook's `frame.writer` reads where a node is in that frame and sets its `mesh` for it, with
+no frame of lag: [bend a window with a mesh](/guides/window-effects#animate-a-mesh-each-frame) shows it.
 
 A hook ends with your plugin's generation: turning the plugin off or reloading it removes it, after a call that is
 running returns.
@@ -571,6 +583,8 @@ A panic in a callback is caught and logged, and the next event still arrives. Th
 
 ## Next steps
 
+- [Write a plugin in Python, JavaScript or TypeScript](/write-a-plugin-in-python-or-javascript): the same API from a
+  program of its own, with no build step.
 - The [API reference](/reference) lists every class, member and event. Start with [Concepts](/reference/concepts).
   `rust-analyzer` shows the same documentation as you type.
 - The [examples](https://github.com/kierandrewett/gnoblin/tree/main/examples) are small plugins, grouped by what they

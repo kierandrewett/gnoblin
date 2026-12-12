@@ -72,6 +72,7 @@ pub const BUNDLED: &[&str] = &[
     "window-frames",
     "window-menu",
     "window-state",
+    "safe-areas",
     "window-rules",
     "layer-rules",
     "output-profiles",
@@ -103,8 +104,16 @@ pub const BUNDLED: &[&str] = &[
 /// The [bundled](BUNDLED) plugins that are off until their section exists: `visual-bell` turns on with `visual-bell true` or a
 /// block of its own, and stays off with no section, as the visual bell always did; `wobbly` and `cube` likewise, as looks the
 /// user asks for; `wallpaper` paints nothing until asked, so a wallpaper client the user runs is not covered; `night-light`
-/// changes the colours of every monitor, which nobody wants unasked.
-pub const OPT_IN: &[&str] = &["visual-bell", "wobbly", "cube", "wallpaper", "night-light"];
+/// changes the colours of every monitor, which nobody wants unasked; `safe-areas` keeps windows off the bars and inside the screen,
+/// which is a policy of the user's choosing: with no section nothing is taken off the monitors and no window is held inside them.
+pub const OPT_IN: &[&str] = &[
+    "visual-bell",
+    "wobbly",
+    "cube",
+    "wallpaper",
+    "night-light",
+    "safe-areas",
+];
 
 /// The keys of a plugin section that the host reads. Every other key belongs to the plugin, except a [removed](REMOVED_KEYS) one.
 pub const RESERVED_KEYS: &[&str] = &["enabled", "path"];

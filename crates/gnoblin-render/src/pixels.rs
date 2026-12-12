@@ -119,6 +119,18 @@ pub fn echoed(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
+/// The width and height a picture's header names, from the whole value or from [`echoed`]'s header and damage alone; `None`
+/// for bytes that do not start with a picture's header. The size is the one thing the tree needs of the last picture once the
+/// rows are gone.
+#[must_use]
+pub fn echoed_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let header = abi::BUFFER_HEADER_LEN as usize;
+    if bytes.len() < header || word(bytes, 0) != abi::BUFFER_MAGIC {
+        return None;
+    }
+    Some((word(bytes, 1), word(bytes, 2)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

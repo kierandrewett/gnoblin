@@ -222,6 +222,11 @@ pub fn to_op(op: &TxOp) -> op::Properties {
             node: *node,
             ..Default::default()
         },
+        TxOp::Placed { node } => op::Properties {
+            kind: "placed".to_owned(),
+            node: *node,
+            ..Default::default()
+        },
         TxOp::Call {
             node,
             method,

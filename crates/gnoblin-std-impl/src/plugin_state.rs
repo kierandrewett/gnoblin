@@ -31,7 +31,7 @@ use gnoblin_std_abi::{
 };
 
 use crate::error::Fail;
-use crate::floating::{Inset, grow, shrink};
+use crate::floating::{Inset, shrink};
 use crate::nodes;
 use crate::state::{ClientRec, NodeId, State};
 
@@ -83,10 +83,20 @@ pub(crate) fn tile_rect(zone: u32, area: &Rect) -> Option<Rect> {
     }
 }
 
-/// The rectangle `rect` becomes as a frame inside `area`: the frame (the content with `inset` round it) shrunk to fit and moved the
-/// least distance that puts all of it inside, then the content inside that.
-pub(crate) fn fit_content(rect: &Rect, inset: &Inset, area: &Rect) -> Rect {
-    shrink(&crate::fit::fit_into(&grow(rect, inset), area), inset)
+/// The edges of the zone `rect` that lie on the edges of `area`, as a window snapped there is told they are tiled (its node's
+/// `tiled_edges`): a terminal then fills the zone instead of rounding its size down to whole character cells. An edge the zone shares
+/// with the next zone is not told: nothing is known to be beside it.
+pub(crate) fn snap_edges(rect: &Rect, area: &Rect) -> Vec<String> {
+    [
+        ("left", rect.x == area.x),
+        ("right", rect.x + rect.width == area.x + area.width),
+        ("top", rect.y == area.y),
+        ("bottom", rect.y + rect.height == area.y + area.height),
+    ]
+    .into_iter()
+    .filter(|(_, on)| *on)
+    .map(|(edge, _)| edge.to_owned())
+    .collect()
 }
 
 /// The refusal of a value of a client's state that is not a number it can hold.
@@ -460,6 +470,7 @@ impl State {
             nodes::write_flag(&g, client, "maximised", false);
         }
         nodes::write_rect(&g, client, &shrink(&rect, &inset));
+        nodes::write_texts(&g, client, "tiled_edges", &snap_edges(&rect, area));
         true
     }
 
@@ -480,6 +491,7 @@ impl State {
         let Some(snap) = self.rec.get_mut(&client).and_then(|rec| rec.state.take_snap()) else {
             return false;
         };
+        nodes::write_texts(&self.g.clone(), client, "tiled_edges", &[]);
         if !forget {
             nodes::write_rect(&self.g.clone(), client, &snap.floating);
         }
@@ -562,15 +574,6 @@ mod tests {
         for (zone, wanted) in zones {
             assert_eq!(tile_rect(zone, &area), Some(wanted), "zone {zone}");
         }
-    }
-
-    #[test]
-    fn a_frame_stays_inside_the_area() {
-        let inset = inset(30.0, 2.0, 2.0, 2.0);
-        let area = Rect::new(0.0, 0.0, 1000.0, 800.0);
-        let content = fit_content(&Rect::new(-50.0, -50.0, 300.0, 200.0), &inset, &area);
-        assert_eq!(grow(&content, &inset).x, 0.0);
-        assert_eq!(grow(&content, &inset).y, 0.0);
     }
 
     #[test]

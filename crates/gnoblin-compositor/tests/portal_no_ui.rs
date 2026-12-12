@@ -88,9 +88,12 @@ fn a_consent_request_to_a_provider_whose_host_hangs_is_refused_and_the_composito
     let reply = owner.receive().expect("the refusal arrives");
     assert_eq!(reply.request_id, 1);
     assert_eq!(reply.error_code(), Some("provider-failed"), "refused, never granted");
+    // The compositor's clock counts whole milliseconds since it started, so the request's submission is stamped up to
+    // one millisecond before it was read, and its deadline can pass that much early on this test's clock.
+    let elapsed = started.elapsed();
     assert!(
-        started.elapsed() >= Duration::from_millis(timeout_ms + GRACE_MS),
-        "refused at its deadline, not before"
+        elapsed + Duration::from_millis(1) >= Duration::from_millis(timeout_ms + GRACE_MS),
+        "refused at its deadline, not before: after {elapsed:?}"
     );
     drop(session);
 }

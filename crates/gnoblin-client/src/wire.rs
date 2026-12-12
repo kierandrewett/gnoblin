@@ -471,7 +471,7 @@ pub fn plugin_list(request_id: u64) -> Envelope {
 pub struct PluginRow {
     /// Its name: the name of its block in `config.kdl`, or of its file for one named on the command line.
     pub name: String,
-    /// `running`, `failed`, `missing` or `disabled`.
+    /// `running`, `starting`, `degraded`, `crashed`, `failed`, `stopped`, `missing` or `disabled`.
     pub state: String,
     /// Where its file was found: `bundled`, `user`, `installed` or `path`; empty when it was not looked for.
     pub source: String,
@@ -485,6 +485,9 @@ pub struct PluginRow {
     /// failed, the retired libraries kept mapped, a waiting reload, the last reload's outcome and the last failed build. Empty
     /// when the plugin was never loaded.
     pub status: String,
+    /// What its file is: `native` (a library the plugin host loads), or a program plugin's `python`, `node` or `executable`; empty when
+    /// it was not found.
+    pub kind: String,
 }
 
 /// Encode the answer to `plugin.list`.
@@ -499,6 +502,7 @@ pub fn plugin_list_payload(rows: &[PluginRow]) -> Vec<u8> {
         writer.u64(row.generation);
         writer.text(&row.error);
         writer.text(&row.status);
+        writer.text(&row.kind);
     }
     writer.finish()
 }
@@ -517,6 +521,7 @@ pub fn read_plugin_list(payload: &[u8]) -> Result<Vec<PluginRow>, WireError> {
             generation: reader.u64()?,
             error: reader.text()?,
             status: reader.text()?,
+            kind: reader.text()?,
         });
     }
     reader.done()?;
@@ -2336,15 +2341,17 @@ mod tests {
                 generation: 3,
                 error: String::new(),
                 status: "generation 3 is running\n2 reload(s) committed, 0 failed\n".to_owned(),
+                kind: "native".to_owned(),
             },
             PluginRow {
-                name: "broken".to_owned(),
-                state: "failed".to_owned(),
+                name: "clock".to_owned(),
+                state: "crashed".to_owned(),
                 source: "path".to_owned(),
-                path: "/x/libbroken.so".to_owned(),
+                path: "/x/clock.py".to_owned(),
                 generation: 0,
-                error: "/x/libbroken.so: not a gnoblin plugin".to_owned(),
+                error: "it exited with code 1; starting again in 1 s".to_owned(),
                 status: String::new(),
+                kind: "python".to_owned(),
             },
         ];
         assert_eq!(

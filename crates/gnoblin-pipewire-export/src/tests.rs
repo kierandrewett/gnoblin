@@ -724,7 +724,8 @@ impl PlaneSource for TickedSource {
 }
 
 /// A stream is paced by its target's pictures: a picture is sent once however often the stream is pumped, and the
-/// next goes when the next picture is drawn.
+/// next goes when the next picture is drawn. The first frame the consumer gets after it linked is sent once more, in
+/// case the daemon dropped it, and only that one.
 #[test]
 fn a_picture_is_sent_once_and_the_next_when_one_is_drawn() {
     let daemon = Daemon::start();
@@ -748,10 +749,11 @@ fn a_picture_is_sent_once_and_the_next_when_one_is_drawn() {
         Duration::from_millis(500),
         pump_of(&mut export, &mut table, &mut source),
     );
-    assert_eq!(
-        consumer.frames().len(),
-        1,
-        "a still picture is sent once, however often the stream is pumped"
+    let first = consumer.frames().len();
+    assert!(
+        (1..=2).contains(&first),
+        "a still picture is sent once, and the first one again for the consumer that just linked, however often the \
+         stream is pumped: {first} frames"
     );
 
     source.drawn = Tick::new(2);
@@ -765,7 +767,7 @@ fn a_picture_is_sent_once_and_the_next_when_one_is_drawn() {
         Duration::from_millis(300),
         pump_of(&mut export, &mut table, &mut source),
     );
-    assert_eq!(consumer.frames().len(), 2, "the new picture is sent once too");
+    assert_eq!(consumer.frames().len(), first + 1, "the new picture is sent once");
 }
 
 /// A target drawn faster than the stream's rate is cast at that rate, not faster; a picture drawn before the interval

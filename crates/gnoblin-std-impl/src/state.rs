@@ -14,7 +14,7 @@
 
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -84,7 +84,17 @@ pub(crate) struct ClientRec {
     /// When the window last took the keyboard, as a count of the times any window took it (`State::focus_count`); 0 when it never has.
     /// Showing a workspace gives the keyboard to its window with the highest.
     pub(crate) focused_at: u64,
+    /// The window's `toplevel_id`, read when it arrived: the node has left the tree by the time its close is heard.
+    pub(crate) toplevel_id: String,
+    /// Whether the window is an X11 client's, read when it arrived: an X11 window's id is used again by another window.
+    pub(crate) xwayland: bool,
+    /// Where the toplevel floated when it last unmapped ([`State::remembered`]): the floating layout places it there again.
+    pub(crate) returns_to: Option<(f64, f64)>,
 }
+
+/// How many toplevels [`State::remembered`] keeps a place for. The tree tells an unmap and a close apart in no way (each takes the
+/// window's node away), so a place is kept for every floating window that leaves, and the oldest goes first.
+pub(crate) const REMEMBERED_PLACES: usize = 64;
 
 /// The edges a pointer resize holds: the right edge when the drag moves the left one, the bottom edge when it moves the top one.
 ///
@@ -101,7 +111,17 @@ pub(crate) struct ResizeAnchor {
     pub(crate) at: (f64, f64),
     /// The drag is over: each edge is held once more, for the size the client draws for the last step, and then let go.
     pub(crate) ended: bool,
+    /// The widths and heights the drag asked for last, newest first: a client that draws one of them draws what it is asked.
+    pub(crate) asked: [(f64, f64); ASKED_KEPT],
+    /// The size the client drew last (the window node's `committed_size`), once it is known.
+    pub(crate) drawn: Option<(f64, f64)>,
+    /// The client drew a size the drag never asked for: it draws its own (a terminal's whole character cells), so each step holds the
+    /// edges from what it drew last and the window does not move while the pointer stays within one cell.
+    pub(crate) steps: bool,
 }
+
+/// How many of the sizes a resize asked for [`ResizeAnchor`] keeps.
+pub(crate) const ASKED_KEPT: usize = 8;
 
 /// A change that is waiting to be told to the plugin's listeners.
 #[derive(Debug, Clone)]
@@ -212,8 +232,8 @@ pub(crate) struct State {
     pub(crate) outputs: Vec<NodeId>,
     /// The output profiles and the displays, and what reconciles them with the outputs (`displays.rs`).
     pub(crate) disp: crate::displays::Displays,
-    /// The room the plugin's own bars take from the top and the bottom of each output (`output_set_insets`).
-    pub(crate) insets: HashMap<NodeId, (f64, f64)>,
+    /// What each plugin reserved along the edges of each output (`desks.reserve`), kept apart; their sum is the screen's `reserve`.
+    pub(crate) reserves: crate::reservations::Reservations,
     /// The added workspaces, in order.
     pub(crate) workspaces: Vec<Id>,
     pub(crate) ws: HashMap<Id, Workspace>,
@@ -231,6 +251,10 @@ pub(crate) struct State {
     /// Where each window a slide is carrying off its output rests: its `x` before that slide moved it a screen's width away. The
     /// slide's end, a slide that brings it back, or a move to another workspace gives it that place again.
     pub(crate) slide_rest: HashMap<NodeId, f64>,
+    /// Where each floating toplevel that left the tree last floated, by its `toplevel_id`, oldest first, at most
+    /// [`REMEMBERED_PLACES`]: a client that maps the same toplevel again (a window it hid, a dialog it shows again) gets it back
+    /// where the user left it. xdg-shell leaves that place to the compositor; only the origin is kept, never the size or a state.
+    pub(crate) remembered: VecDeque<(String, (f64, f64))>,
     pub(crate) policy: Policy,
     /// The window management settings a plugin gave (`focus_policy.settings`, `window_state.edge_tiling` and the rest): one value that
     /// every plugin's policy and titlebar reads.
@@ -334,6 +358,8 @@ impl Std {
             if notices.is_empty() && !had_graveyard {
                 break;
             }
+            // A generation that began to keep the windows' `Client`s while the state was borrowed takes them before it is told anything.
+            crate::object::client::sync(self);
             for notice in notices {
                 self.deliver(&notice);
                 crate::workspace_objects::announce(self, &notice);

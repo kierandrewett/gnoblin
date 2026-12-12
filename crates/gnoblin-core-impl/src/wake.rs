@@ -27,6 +27,7 @@
 
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -77,6 +78,42 @@ pub(crate) fn signal() {
     if let Some(Ok(wake)) = WAKE.get() {
         wake.signal();
     }
+}
+
+/// Whether the plugin host thread's loop runs, so a [`poke`] has a loop to end the sleep of.
+static HOSTED: AtomicBool = AtomicBool::new(false);
+/// Set by a [`poke`] and cleared by [`take_poke`]: the host loop has something to look at, and the dispatch that sleeps returns.
+static POKED: AtomicBool = AtomicBool::new(false);
+
+/// The plugin host thread's loop starts or ends: a poke made while it does not run is no more than a [`signal`], so a stale one does
+/// not cut a later sleep short.
+pub(crate) fn host_loop(running: bool) {
+    HOSTED.store(running, Ordering::Release);
+    POKED.store(false, Ordering::Release);
+}
+
+/// Tells the plugin host loop that something happened it has to look at (a stop, a request to reload, a plugin the budget degraded, an
+/// export to call, a read of the configuration): the dispatch it sleeps in returns, and so does a sleep with no generation to
+/// dispatch for. Any thread.
+pub(crate) fn poke() {
+    if HOSTED.load(Ordering::Acquire) {
+        POKED.store(true, Ordering::Release);
+        // A dispatch that sleeps on the mailbox (no link with a descriptor is attached yet) is ended there; one that sleeps on the set
+        // is ended by the signal.
+        crate::registry::HOST.nudge();
+    }
+    signal();
+}
+
+/// Whether a [`poke`] has not been taken yet: what a sleep looks at before it goes to sleep, and again when it wakes.
+pub(crate) fn poked() -> bool {
+    POKED.load(Ordering::Acquire)
+}
+
+/// Takes the pokes made so far. The host loop does this before it looks at what they were for, so a poke that lands while it looks
+/// ends the next sleep at once.
+pub(crate) fn take_poke() -> bool {
+    POKED.swap(false, Ordering::AcqRel)
 }
 
 /// Reads what woke the set, so it is quiet until something else does. Plugin thread, at the start of `dispatch`.

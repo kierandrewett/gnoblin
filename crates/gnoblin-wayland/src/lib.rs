@@ -227,7 +227,6 @@ mod frame_timing;
 mod glue;
 mod gpu_memory;
 mod hot_region;
-mod interactive;
 mod keyboard;
 mod layer_draw;
 mod layer_shell;
@@ -240,6 +239,7 @@ mod output_config;
 mod output_control;
 mod output_policy;
 mod output_sections;
+mod placement_hold;
 mod plugin_cursor;
 mod plugin_frames;
 mod plugin_hooks;
@@ -251,6 +251,7 @@ mod presentation;
 mod process;
 mod protocols;
 mod renderer_identity;
+mod request_drag;
 mod request_guard;
 mod request_tap;
 mod screen_switches;
@@ -269,6 +270,7 @@ mod touch_gesture;
 mod touchpad;
 mod tree_frame;
 mod view_capture;
+mod wake;
 mod window_request;
 mod x11_root;
 mod xwayland;
@@ -306,9 +308,9 @@ pub use observation::{PresentAnswer, WindowChange, WindowChangeRefusal, WindowVi
 pub use output_control::{NoOutputControl, OutputControl};
 /// Plugin hooks the compositor thread runs: input filters, hit tests, frame hooks and the protocols plugins serve.
 pub use plugin_hooks::{
-    AxisSource, FRAME_BUDGET, FilterContext, Filtered, FrameHook, FrameInfo, FramePhase, HIT_TEST_BUDGET, Hit,
-    HitTester, HookOwner, HookedInput, INPUT_BUDGET, InputFilter, PROTOCOL_BUDGET, PluginHooks, ScrollAxis,
-    ScrollFrame, Verdict, monotonic_ns, monotonic_us,
+    AxisSource, FRAME_BUDGET, FilterContext, Filtered, FrameHook, FrameInfo, FramePhase, FrameRefusal, FrameWriter,
+    HIT_TEST_BUDGET, Hit, HitTester, HookOwner, HookedInput, INPUT_BUDGET, InputFilter, PROTOCOL_BUDGET, PluginHooks,
+    ScrollAxis, ScrollFrame, Verdict, monotonic_ns, monotonic_us,
 };
 /// The protocols plugins serve.
 pub use plugin_protocols::{InArg, OutArg, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage};

@@ -45,6 +45,58 @@ name = "hibernate"
 since = "0.2.0"
 function = true
 
+# The services role relays logind's `PrepareForSleep`: `starting` is true before the machine sleeps and false once it has
+# woken. The compositor raises `before_sleep` or `after_sleep`, and decides nothing else: whether to lock is a plugin's
+# choice. For `starting` the operation finishes once the session may sleep: no connection holds a sleep delay
+# (`delay_sleep`) and no lock is going up or coming down (`lock_state` is not `covering`). The caller bounds that wait by
+# logind's own delay, so it holds the sleep inhibitor until then. Any later call finishes a wait that is still open. Only
+# the session owner's connections may call it; any other is refused `denied`.
+[[object.method]]
+name = "relay_sleep"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "starting"
+type = "bool"
+since = "0.2.0"
+
+# The services role relays logind's `Lock` (`locking` true) or `Unlock` (false) for this session: `loginctl lock-session`
+# and `unlock-session`. The compositor raises `lock_requested` or `unlock_requested` and locks or unlocks nothing itself.
+# Only the session owner's connections may call it; any other is refused `denied`.
+[[object.method]]
+name = "relay_lock"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "locking"
+type = "bool"
+since = "0.2.0"
+
+# Delays the machine's next sleep under `holder`, a name unique among the calling connection's holders, until
+# `release_sleep_delay` releases it: a `relay_sleep(true)` does not finish while a delay stands. Delaying again under a held
+# name changes nothing. A delay belongs to the connection that made it and ends with it, cleanly or not. The delays are
+# capped across all connections; past the cap the operation fails with `too-many-sleep-delays`. Only the session owner's
+# connections may call it.
+[[object.method]]
+name = "delay_sleep"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "holder"
+type = "string"
+since = "0.2.0"
+
+# Releases the sleep delay `holder` names on the calling connection. A name the connection holds nothing under is a no-op,
+# and the operation is `done` either way.
+[[object.method]]
+name = "release_sleep_delay"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "holder"
+type = "string"
+since = "0.2.0"
+
 # The IPC version the compositor serves, which is exactly the Gnoblin version.
 [[object.property]]
 name = "version"
@@ -206,6 +258,28 @@ name = "revision"
 type = "uint"
 since = "0.2.0"
 
+# logind said the machine is about to sleep (`relay_sleep(true)`). A reader that must finish something first holds a
+# sleep delay (`delay_sleep`) before this arrives and releases it when it is done.
+[[object.signal]]
+name = "before_sleep"
+since = "0.2.0"
+
+# logind said the machine has woken (`relay_sleep(false)`), or a sleep that was announced did not happen.
+[[object.signal]]
+name = "after_sleep"
+since = "0.2.0"
+
+# logind asked for this session to be locked (`loginctl lock-session`). Nothing is locked until a reader asks for it.
+[[object.signal]]
+name = "lock_requested"
+since = "0.2.0"
+
+# logind asked for this session to be unlocked (`loginctl unlock-session`). Only a lock screen's accepted password check
+# unlocks the session, so this changes nothing by itself.
+[[object.signal]]
+name = "unlock_requested"
+since = "0.2.0"
+
 # A client asked for a member this compositor does not serve. Returned instead of
 # silently ignoring the frame, so an old client reports what it needed.
 [[error]]
@@ -240,4 +314,10 @@ since = "0.2.0"
 # The power request failed for a reason none of the other codes names.
 [[error]]
 name = "internal"
+since = "0.2.0"
+
+# The session already holds the most sleep delays it can. The new delay was not recorded, and the machine may sleep as if
+# the caller had not asked.
+[[error]]
+name = "too-many-sleep-delays"
 since = "0.2.0"

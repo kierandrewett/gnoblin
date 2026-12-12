@@ -44,6 +44,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use futures_channel::mpsc::UnboundedReceiver;
 use futures_lite::StreamExt as _;
 
 use gnoblin_types::{RequestId, Tick};
@@ -64,8 +65,15 @@ pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.gnoblin";
 /// The path every interface is served at, which is the one the frontend calls.
 pub const PATH: &str = "/org/freedesktop/portal/desktop";
 
-/// How often the service loop fails the prompts that are past their deadline.
-pub const TICK: Duration = Duration::from_millis(200);
+/// How long to sleep until `wait` has passed: no time at all is a deadline that is due, and none to wait for is for ever.
+async fn sleep_for(wait: Option<Duration>) {
+    match wait {
+        Some(wait) => {
+            async_io::Timer::after(wait).await;
+        }
+        None => std::future::pending().await,
+    }
+}
 
 /// How long [`Portal::export`] waits for the answer to the `Ping` it sends its own connection
 /// before it sends another. The bus answers in milliseconds; this only has to be longer than
@@ -347,30 +355,38 @@ impl Portal {
     /// processes: the frontend connection disappearing is the only fact this backend gets
     /// about a caller that crashed, and a session that outlived its creator is the case
     /// the plan names.
+    ///
+    /// The loop sleeps until the earliest prompt deadline ([`Guard::next_deadline`]), and with no prompt waiting until a
+    /// caller leaves the bus or a prompt is asked ([`Guard::take_deadline_wakes`]): a quiet portal wakes for nothing.
     pub async fn run(self) {
+        let Some(mut wakes) = self.take_wakes() else {
+            log::error!("the portal's service loop was started twice; the second one serves nothing");
+            return;
+        };
         let mut owners = match bus::Owners::watch(&self.connection).await {
             Ok(owners) => owners,
             Err(error) => {
                 log::warn!(%error, "the name-owner watch cannot start; grants will outlive a crashed caller");
-                return self.expire_only().await;
+                return self.expire_only(wakes).await;
             }
         };
-        let mut ticker = async_io::Timer::interval(TICK);
         loop {
-            let due = {
-                let mut shared = self.lock();
-                let now = shared.now();
-                shared.guard.tick(now)
-            };
-            for request in due {
-                log::debug!(request = request.get(), "a consent prompt passed its deadline");
-            }
-            // Wake on whichever comes first: a caller left the bus, or the next tick. The
-            // tick expires prompts nobody answers, so it runs even on a quiet bus.
-            let departed = futures_lite::future::or(async { Some(owners.next().await) }, async {
-                ticker.next().await;
-                None
-            })
+            let wait = self.expire_due(&mut wakes);
+            // Wake on whichever comes first: a caller left the bus, the next deadline, or a prompt asked (whose deadline may
+            // be sooner than the one slept on). The deadline expires prompts nobody answers, so it runs even on a quiet bus.
+            let departed = futures_lite::future::or(
+                async { Some(owners.next().await) },
+                futures_lite::future::or(
+                    async {
+                        sleep_for(wait).await;
+                        None
+                    },
+                    async {
+                        wakes.next().await;
+                        None
+                    },
+                ),
+            )
             .await;
             if let Some(name) = departed {
                 let (sessions, capture, eis) = {
@@ -388,16 +404,39 @@ impl Portal {
     }
 
     /// Serve only the deadline, for a session where the bus watch failed.
-    async fn expire_only(self) {
-        let mut ticker = async_io::Timer::interval(TICK);
+    async fn expire_only(self, mut wakes: UnboundedReceiver<()>) {
         loop {
-            {
-                let mut shared = self.lock();
-                let now = shared.now();
-                shared.guard.tick(now);
-            }
-            ticker.next().await;
+            let wait = self.expire_due(&mut wakes);
+            futures_lite::future::or(sleep_for(wait), async {
+                wakes.next().await;
+            })
+            .await;
         }
+    }
+
+    /// Ends the prompts past their deadline and returns how long until the next one, or `None` when no prompt is waiting.
+    /// What was asked since the loop last looked is looked at now, so the wakes it queued are not needed again.
+    fn expire_due(&self, wakes: &mut UnboundedReceiver<()>) -> Option<Duration> {
+        while wakes.try_recv().is_ok() {}
+        let (due, wait) = {
+            let mut shared = self.lock();
+            let now = shared.now();
+            let due = shared.guard.tick(now);
+            let wait = shared
+                .guard
+                .next_deadline()
+                .map(|deadline| Duration::from_millis(deadline.get().saturating_sub(now.get())));
+            (due, wait)
+        };
+        for request in due {
+            log::debug!(request = request.get(), "a consent prompt passed its deadline");
+        }
+        wait
+    }
+
+    /// The receiving end of [`Guard::take_deadline_wakes`], which the one service loop takes.
+    fn take_wakes(&self) -> Option<UnboundedReceiver<()>> {
+        self.lock().guard.take_deadline_wakes()
     }
 
     /// Close every stream of a session and end its EIS connection, then forget it.

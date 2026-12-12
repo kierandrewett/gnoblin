@@ -7,7 +7,8 @@
 //!   pointer and each device that joins or leaves the seat before it is routed, and may rewrite it, drop it or inject others: a key
 //!   remapper, a debounce, a precision mode for the pointer, a gesture recogniser.
 //! - [`Host::hit_test`] answers what takes the pointer at a point: a window, a node of the plugin's tree, or nothing.
-//! - [`Host::frame_hook`] runs before each frame of an output is composed and after it is presented, with the frame's timing.
+//! - [`Host::frame_hook`] runs before each frame of an output is composed and after it is presented, with the frame's timing; before
+//!   a compose its [`FrameWriter`] reads where nodes are and sets their `mesh` for that frame.
 //! - [`Host::serve_protocol`] serves a Wayland protocol from its XML; [`ProtocolSender`] answers its clients from any thread, makes
 //!   the objects its events create ([`ProtocolSender::create`]) and names the compositor's own surfaces, toplevels, outputs and seats
 //!   by their tree nodes ([`Arg::Node`], [`EventArg::Node`]).
@@ -25,12 +26,13 @@ use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use gnoblin_core_abi::{
-    self as abi, GnoblinApi, GnoblinCtx, GnoblinFrameInfo, GnoblinHitQuery, GnoblinInputEvent, GnoblinInputSink,
-    GnoblinNode, GnoblinProtocolArg, GnoblinProtocolMessage, GnoblinStr,
+    self as abi, GnoblinApi, GnoblinCtx, GnoblinFrameInfo, GnoblinFrameRect, GnoblinFrameWriter, GnoblinHitQuery,
+    GnoblinInputEvent, GnoblinInputSink, GnoblinNode, GnoblinProtocolArg, GnoblinProtocolMessage, GnoblinStr,
 };
 
 use crate::error::{CoreError, ErrorKind, Result};
 use crate::gnoblin::{Host, Subscription, copy_str, drop_slot, last_text_or};
+use crate::tree::Rect;
 use crate::value::NodeId;
 
 /// What an [`InputEvent`] is.
@@ -475,7 +477,7 @@ pub enum FramePhase {
 }
 
 /// One frame of one output. With [`FramePhase::Presented`] the timing is this frame's; with [`FramePhase::BeforeCompose`] it is the
-/// last presented frame's (zero before the first) and `time_ns` is now.
+/// last presented frame's (zero before the first), `time_ns` is now and `writer` sets node values for the frame.
 #[derive(Clone, Copy, Debug)]
 pub struct FrameInfo<'a> {
     /// When the hook runs.
@@ -500,6 +502,81 @@ pub struct FrameInfo<'a> {
     /// drawing all along and the display showed the frame before twice. Never for an output's first frame or while
     /// `refresh_ns` is zero.
     pub missed: bool,
+    /// With [`FramePhase::BeforeCompose`]: where the hook reads nodes and sets their values for the frame about to be composed.
+    /// `None` with [`FramePhase::Presented`], and on a core built before frame hooks could write.
+    pub writer: Option<FrameWriter<'a>>,
+}
+
+/// Where a frame hook reads where nodes are and sets their `mesh` for the frame about to be composed, as a compositor's own
+/// effect does: no transaction, no reply, no turn of the plugin thread, and no frame of lag.
+///
+/// A value set here is the compositor's, not the tree's. The frame composed next draws it, and so does each later frame of
+/// the output whose hooks set it again; the first frame whose hooks do not set it draws the tree's value again. Your tree
+/// keeps the value a transaction last set, as it keeps the target of an animated write. So to animate a node, set its value
+/// in every frame until the animation ends, then stop: nothing is left to clean up, and a hook that stops with its plugin
+/// leaves the node as the tree has it.
+///
+/// A write is checked as a transaction's `set` of the same value is and fails at once with the reason; the hook's writes are
+/// applied when it returns, and those of a hook that panicked are dropped.
+#[derive(Clone, Copy)]
+pub struct FrameWriter<'a> {
+    raw: &'a GnoblinFrameWriter,
+}
+
+impl core::fmt::Debug for FrameWriter<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_struct("FrameWriter").finish_non_exhaustive()
+    }
+}
+
+impl FrameWriter<'_> {
+    /// Sets `node`'s `mesh` for this frame: the property's list, `[columns, rows, dx, dy, ...]`, or an empty list to draw the node
+    /// flat. A later write to the same node in the frame wins.
+    ///
+    /// # Errors
+    ///
+    /// The compositor does not hold `node` (`NoSuchNode`), its class has no `mesh` or a read-only one, the frame already took
+    /// 4096 writes, or `mesh` is not a mesh (the error says why). The write changed nothing.
+    pub fn set_mesh(&self, node: NodeId, mesh: &[f64]) -> Result<()> {
+        // SAFETY: the writer is the core's, valid for the hook's call, which this borrow cannot outlive; `mesh` is borrowed for it.
+        let rc = unsafe { (self.raw.set_mesh)(self.raw.writer, node.0, mesh.as_ptr(), mesh.len()) };
+        if rc == abi::E_OK {
+            return Ok(());
+        }
+        Err(CoreError::new(
+            ErrorKind::from_code(rc),
+            last_text_or("the mesh cannot be set"),
+        ))
+    }
+
+    /// `node`'s `x`, `y`, `width` and `height` as the frame about to be composed draws them: after this frame's transactions, part
+    /// way through an animated move or resize. Your tree has them a frame later, after the frame is published.
+    ///
+    /// # Errors
+    ///
+    /// The compositor does not hold `node` (`NoSuchNode`).
+    pub fn rect(&self, node: NodeId) -> Result<Rect> {
+        let mut out = GnoblinFrameRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        };
+        // SAFETY: as `set_mesh`; `out` is a live local.
+        let rc = unsafe { (self.raw.rect)(self.raw.writer, node.0, &raw mut out) };
+        if rc != abi::E_OK {
+            return Err(CoreError::new(
+                ErrorKind::NoSuchNode,
+                last_text_or("the node is not in the tree"),
+            ));
+        }
+        Ok(Rect {
+            x: out.x,
+            y: out.y,
+            width: out.width,
+            height: out.height,
+        })
+    }
 }
 
 /// What a protocol message is.
@@ -790,11 +867,21 @@ where
 {
     // SAFETY: as `input_tramp`, for `frame_hook`'s box.
     let f = unsafe { &*user.cast::<F>() };
-    // SAFETY: the core passes a pointer valid until this returns.
-    let Some(frame) = (unsafe { frame.as_ref() }) else {
+    if frame.is_null() {
         return 0;
-    };
+    }
+    // A core older than this SDK hands a shorter struct: only the bytes its `size` covers are read, and the fields past them read
+    // as zero (no writer).
+    // SAFETY: `frame` starts with its `size` and is readable for that many bytes, until this returns.
+    let given = (unsafe { frame.cast::<u32>().read() } as usize).min(size_of::<GnoblinFrameInfo>());
+    // SAFETY: every field of `GnoblinFrameInfo` is an integer, a borrowed string or a pointer, for which zero bytes are valid.
+    let mut copy: GnoblinFrameInfo = unsafe { core::mem::zeroed() };
+    // SAFETY: `given` bytes are readable at `frame` and fit in `copy`, whose layout is the current one.
+    unsafe { core::ptr::copy_nonoverlapping(frame.cast::<u8>(), (&raw mut copy).cast::<u8>(), given) };
+    let frame = &copy;
     let name = copy_str(&frame.name);
+    // SAFETY: the core's writer is valid until the hook returns, which `info` does not outlive.
+    let writer = unsafe { frame.writer.as_ref() }.map(|raw| FrameWriter { raw });
     let info = FrameInfo {
         phase: if frame.phase == abi::FRAME_PRESENTED {
             FramePhase::Presented
@@ -809,6 +896,7 @@ where
         interval_ns: frame.interval_ns,
         draw_ns: frame.draw_ns,
         missed: frame.missed != 0,
+        writer,
     };
     match catch_unwind(AssertUnwindSafe(|| f(&info))) {
         Ok(true) => abi::FRAME_REDRAW,

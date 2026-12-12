@@ -51,6 +51,9 @@ pub(super) const CLIENT_KEYS: &[&str] = &[
     "unresponsive",
     "linger_ms",
     "closed",
+    "size_hints",
+    "tiled_edges",
+    "committed_size",
 ];
 
 /// The properties an output keeps readable after it is gone.

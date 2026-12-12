@@ -50,4 +50,8 @@ abi_exports! {
     /// `size_t gnoblin_services_last_error(buf, cap)`: copies the text of the last failure of a services call on this thread, NUL
     /// terminated and truncated to `cap`, and returns its full length.
     ServicesLastErrorFn => gnoblin_services_last_error = unsafe extern "C" fn(buf: *mut u8, cap: usize) -> usize;
+    /// `int32_t gnoblin_services_object_api(ctx, namespace, out)`: writes the object protocol of `namespace` to `out`, as the table's
+    /// `object_api` does. For a host that cannot name the table's type: the compositor's bridge, which serves the services' classes to
+    /// a program plugin.
+    ServicesObjectApiFn => gnoblin_services_object_api = unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32;
 }

@@ -53,6 +53,7 @@ context.objects = [
         media.class = Audio/Sink
         audio.position = [ FL FR ]
         object.linger = true
+        node.cache-params = false
     } }
     { factory = adapter args = {
         factory.name = support.null-audio-sink
@@ -61,6 +62,7 @@ context.objects = [
         media.class = Audio/Sink
         audio.position = [ FL FR ]
         object.linger = true
+        node.cache-params = false
     } }
 ]
 "#;

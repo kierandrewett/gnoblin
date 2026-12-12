@@ -29,7 +29,6 @@ window-state {
 
     // Dragging
     edge-tiling true
-    constrain-drag-to-work-area true
 }
 
 window-management {
@@ -104,15 +103,15 @@ which hands its clicks to Gnoblin. Any other window that draws its own titlebar 
 
 ## Dragging
 
-| Setting                       | Accepted values | Default |
-| ----------------------------- | --------------- | ------- |
-| `edge-tiling`                 | `true`, `false` | `true`  |
-| `constrain-drag-to-work-area` | `true`, `false` | `true`  |
+| Setting       | Accepted values | Default |
+| ------------- | --------------- | ------- |
+| `edge-tiling` | `true`, `false` | `true`  |
 
 - `edge-tiling` snaps a window you drop on a screen edge; see [Snap to a screen edge](#snap-to-a-screen-edge). With
   `false`, a dropped window stays where you let it go.
-- `constrain-drag-to-work-area` keeps a dragged window inside the work area, the part of the monitor that bars and panels do
-  not reserve. With `false` a window can be dragged under a bar or partly off the screen.
+
+A dragged window goes wherever the pointer takes it, under a bar or partly off the screen. To hold windows inside the
+monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
 
 ## Move and resize windows
 
@@ -128,13 +127,29 @@ The [bundled plugins](/plugins#bundled-plugins) give every window these controls
 | `Alt+F8`                    | Resizes the focused window with the arrow keys               | `window-menu`   |
 | `Super+Shift+H`             | Brings back the last-opened minimised window, focused        | `window-state`  |
 
+With none of these plugins running, no drag and no request from the window itself moves or resizes it: the window stays
+where it is and keeps its size.
+
 A maximised or snapped window that you drag away gets back the size it had before.
+
+### Terminals and other windows that size in steps
+
+A terminal draws whole character cells, so it takes the largest size in cells that fits the size it is given. The
+window always has the size the app drew, and its titlebar and borders follow it:
+
+- A resize holds the edge or corner opposite the one you drag where it is. The window grows or shrinks a cell at a time
+  and does not move while the pointer stays within one cell.
+- An X11 app that states its cell size and its least and most size, as `xterm` does, is resized in whole cells between
+  those sizes. The least and most size a Wayland app states also stop a resize.
+- A snapped, tiled or maximised window is told to fill its space, so a terminal pads its last cell instead of leaving a
+  gap.
 
 ### Move and resize with the keyboard
 
 `Alt+F7` and `Alt+F8`, and the window menu's Move and Resize, put the focused window in a keyboard mode:
 
-- The arrow keys move the window by 16 pixels, or grow and shrink it for `Alt+F8`.
+- The arrow keys move the window by 16 pixels, or grow and shrink it for `Alt+F8`. A window that sizes in steps
+  changes by the whole number of steps nearest 16 pixels.
 - Return keeps the new place or size, and Escape puts the window back.
 - A window that is maximised, fullscreen or tiled is left alone.
 
@@ -156,8 +171,11 @@ With `edge-tiling true`, the default, a window you drag by its titlebar or with 
 | The right edge | The right half                 |
 | The top edge   | The whole work area            |
 
-Left and right win over top at a corner. Drag a snapped window away to get its size back. The work area leaves room for
-panels that reserve space, minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+Left and right win over top at a corner. The work area is the whole monitor, or what [Safe areas](/guides/safe-areas)
+leaves of it. Minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+
+A snapped window is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a
+gap. It keeps its resize handles. Drag a snapped window away to get its size back.
 
 ## Window keys
 
@@ -183,30 +201,30 @@ shortcuts {
 
 A `call` property is one string: the function's name, then its arguments, split as a `command` property is.
 
-| Function                    | What it does to the window that has the keyboard                                          |
-| --------------------------- | ----------------------------------------------------------------------------------------- |
-| `window-state::close`       | Asks it to close, as its close button does                                                |
-| `window-state::maximise`    | Maximises it, or gives a maximised window its size back                                   |
-| `window-state::fullscreen`  | Makes it fullscreen, or takes a fullscreen window back to its place                       |
-| `window-state::minimise`    | Hides it; `Super+Shift+H` brings it back                                                  |
-| `window-state::keep-above`  | Keeps it above the other windows of its workspace, or stops, as the window menu's item    |
-| `window-state::sticky`      | Takes it along when its monitor shows another workspace, or stops                         |
-| `window-state::snap ZONE`   | Tiles it to a part of its monitor's work area; see the zones below                        |
-| `window-state::restore`     | Leaves fullscreen, else leaves maximised, else takes it out of its snap zone              |
-| `window-state::centre`      | Floats it in the middle of its monitor's work area, at the size it has                    |
+| Function                   | What it does to the window that has the keyboard                                       |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `window-state::close`      | Asks it to close, as its close button does                                             |
+| `window-state::maximise`   | Maximises it, or gives a maximised window its size back                                |
+| `window-state::fullscreen` | Makes it fullscreen, or takes a fullscreen window back to its place                    |
+| `window-state::minimise`   | Hides it; `Super+Shift+H` brings it back                                               |
+| `window-state::keep-above` | Keeps it above the other windows of its workspace, or stops, as the window menu's item |
+| `window-state::sticky`     | Takes it along when its monitor shows another workspace, or stops                      |
+| `window-state::snap ZONE`  | Tiles it to a part of its monitor's work area; see the zones below                     |
+| `window-state::restore`    | Leaves fullscreen, else leaves maximised, else takes it out of its snap zone           |
+| `window-state::centre`     | Floats it in the middle of its monitor's work area, at the size it has                 |
 
 `window-state::sticky` also works on a window that a [window rule](/guides/window-rules) makes sticky: the key turns
 it off, and pressed again turns it back on. What you choose with the key wins over the rule until the window closes.
 
 The zones of `window-state::snap`:
 
-| Zone                          | Part of the work area                 |
-| ----------------------------- | ------------------------------------- |
-| `left`, `right`               | The left or right half                |
-| `top`, `bottom`               | The top or bottom half                |
-| `top-left`, `top-right`       | The top-left or top-right quarter     |
+| Zone                          | Part of the work area                   |
+| ----------------------------- | --------------------------------------- |
+| `left`, `right`               | The left or right half                  |
+| `top`, `bottom`               | The top or bottom half                  |
+| `top-left`, `top-right`       | The top-left or top-right quarter       |
 | `bottom-left`, `bottom-right` | The bottom-left or bottom-right quarter |
-| `full`                        | The whole work area                   |
+| `full`                        | The whole work area                     |
 
 A snapped window gets its size back with `window-state::restore`, or when you drag it away. These keys give the number
 pad the grid of Wayfire's `grid` plugin:

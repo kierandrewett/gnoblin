@@ -197,6 +197,9 @@ struct HostTables<E> {
     /// Each plugin's place in the load order ([`GenerationHost::set_order`]). A plugin that has none comes after every one that
     /// has, in the order its number says.
     ranks: BTreeMap<PluginId, u64>,
+    /// Set by [`GenerationHost::nudge`], taken by the dispatch it ends: the host thread has something to look at that no post or event
+    /// carries.
+    nudged: bool,
 }
 
 impl<E> HostTables<E> {
@@ -345,6 +348,7 @@ impl<E> GenerationHost<E> {
                 posts: VecDeque::new(),
                 in_flight: None,
                 ranks: BTreeMap::new(),
+                nudged: false,
             }),
             wake: Condvar::new(),
             callbacks: AtomicU64::new(0),
@@ -491,6 +495,16 @@ impl<E> GenerationHost<E> {
             .values()
             .filter(|registration| registration.owner == id && !registration.dead)
             .count()
+    }
+
+    /// The generation that owns the registration `id`, `None` once it is gone or dead: how a host that serves a plugin in another
+    /// process checks that a handle it is asked to remove is that plugin's own.
+    pub fn owner_of(&self, id: RegistrationId) -> Option<GenerationId> {
+        self.lock()
+            .registrations
+            .get(&id)
+            .filter(|registration| !registration.dead)
+            .map(|registration| registration.owner)
     }
 
     /// How many posts of a generation are waiting.
@@ -708,9 +722,27 @@ impl<E> GenerationHost<E> {
         self.wake.notify_all();
     }
 
+    /// Ends the wait of a dispatch, once, with nothing delivered: the host thread's loop has something to look at that is no post and
+    /// no event (a stop, a request to reload). Any thread.
+    pub fn nudge(&self) {
+        self.lock().nudged = true;
+        self.wake.notify_all();
+    }
+
     /// How many events are waiting.
     pub fn queued_events(&self) -> usize {
         self.lock().events.len()
+    }
+
+    /// Whether a dispatch of `owner` has something to run now: a post of `owner` or of a generation active on the calling thread, or
+    /// an event queued for the plugins (when `owner` is active).
+    pub fn has_work(&self, owner: GenerationId) -> bool {
+        let state = self.lock();
+        state
+            .posts
+            .iter()
+            .any(|post| post.owner == owner || state.active_here(post.owner))
+            || (state.owner_is_active(owner) && !state.events.is_empty())
     }
 
     /// Drops every event still queued and returns how many there were. Events belong to the host whose connections queued them: when
@@ -738,7 +770,7 @@ impl<E> GenerationHost<E> {
             loop {
                 let active = state.owner_is_active(owner);
                 let has_posts = state.posts.iter().any(|post| runs(&state, post));
-                if has_posts || (active && !state.events.is_empty()) {
+                if has_posts || (active && !state.events.is_empty()) || state.nudged {
                     break;
                 }
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -751,6 +783,7 @@ impl<E> GenerationHost<E> {
                     .unwrap_or_else(PoisonError::into_inner)
                     .0;
             }
+            state.nudged = false;
             let active = state.owner_is_active(owner);
             let (mine, rest): (VecDeque<Post>, VecDeque<Post>) = std::mem::take(&mut state.posts)
                 .into_iter()

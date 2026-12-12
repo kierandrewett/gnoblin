@@ -342,6 +342,8 @@ pub struct StdPlugins {
     pub std_root: PathBuf,
     /// Example 38: workspaces and output profiles made with the options record of their constructors.
     pub options: PathBuf,
+    /// The fixture whose own bar reserves the room its block of `config.kdl` names along the edges of every output.
+    pub reserve: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -390,6 +392,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-example-native-std-root",
             "-p",
             "gnoblin-example-native-options",
+            "-p",
+            "gnoblin-fixture-plugin-reserve",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -416,6 +420,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         clients: debug.join("libnative_clients.so"),
         std_root: debug.join("libnative_std_root.so"),
         options: debug.join("libnative_options.so"),
+        reserve: debug.join("libplugin_reserve.so"),
     })
 }
 
@@ -470,6 +475,50 @@ pub fn services_plugins() -> &'static ServicesPlugins {
     match &*PLUGINS {
         Ok(plugins) => plugins,
         Err(message) => panic!("{message}"),
+    }
+}
+
+/// The program plugins the tests run: binaries the compositor starts, each built in a workspace of its own (the SDK's `program`
+/// feature would switch a native plugin built beside it to the bridge).
+pub struct ProgramPlugins {
+    /// Example 49: binds a key that lines the windows up, exports `program-rust::count` and reads its block.
+    pub example: PathBuf,
+    /// The tests' program (`tests/program-fixture`): exports `fixture::ping`; `mode "hang"` and `mode "refused"`.
+    pub fixture: PathBuf,
+}
+
+/// The program plugins, built into a target directory of their own once per test binary.
+pub fn program_plugins() -> &'static ProgramPlugins {
+    static PROGRAMS: LazyLock<Result<ProgramPlugins, String>> = LazyLock::new(|| {
+        let root = repo_root();
+        let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("program-plugins");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        for manifest in [
+            "examples/49-program-rust/Cargo.toml",
+            "crates/gnoblin-bin/tests/program-fixture/Cargo.toml",
+        ] {
+            let output = Command::new(&cargo)
+                .current_dir(&root)
+                .args(["build", "--locked", "--offline", "--manifest-path"])
+                .arg(root.join(manifest))
+                .env("CARGO_TARGET_DIR", &target)
+                .output()
+                .map_err(|error| format!("cannot run cargo: {error}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "cargo build of {manifest} failed:\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+        }
+        Ok(ProgramPlugins {
+            example: target.join("debug/program-rust"),
+            fixture: target.join("debug/program-fixture"),
+        })
+    });
+    match &*PROGRAMS {
+        Ok(programs) => programs,
+        Err(message) => panic!("cannot build the program plugins: {message}"),
     }
 }
 

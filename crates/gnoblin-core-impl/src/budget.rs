@@ -451,6 +451,16 @@ impl<C: Clock> Restarts<C> {
         Some(due.saturating_sub(self.clock.now()))
     }
 
+    /// How long until the first restart that is due, if any is: the longest the plugin host may sleep.
+    pub fn next_due(&self) -> Option<Duration> {
+        let now = self.clock.now();
+        self.plugins
+            .values()
+            .filter_map(|backoff| backoff.due)
+            .min()
+            .map(|due| due.saturating_sub(now))
+    }
+
     /// The plugins whose back-off has passed, in plugin order; each is taken once.
     pub fn due_now(&mut self) -> Vec<PluginId> {
         let now = self.clock.now();
@@ -475,12 +485,15 @@ impl<C: Clock> Restarts<C> {
         }
     }
 
-    /// `config.kdl` was reloaded or saved: every degraded plugin loads again now, so no restart stays due, and the back-off starts
-    /// from [`BACKOFF_FIRST`] again. The degradations stay counted for the give-up rule.
-    pub fn config_reloaded(&mut self) {
-        for backoff in self.plugins.values_mut() {
-            backoff.due = None;
-            backoff.step = 0;
+    /// `config.kdl` was reloaded or saved: every degraded plugin but those in `waiting` loads again now, so no restart of theirs stays
+    /// due, and their back-off starts from [`BACKOFF_FIRST`] again. A plugin in `waiting` (a crashed program whose block did not
+    /// change) keeps its due restart and its back-off. The degradations stay counted for the give-up rule.
+    pub fn config_reloaded(&mut self, waiting: &[PluginId]) {
+        for (plugin, backoff) in &mut self.plugins {
+            if !waiting.contains(plugin) {
+                backoff.due = None;
+                backoff.step = 0;
+            }
         }
     }
 }
@@ -566,6 +579,8 @@ fn report(overrun: &BudgetOverrun) {
             "the plugin {name}: the {what} {overrun}; the plugin is degraded already, so this is not counted again"
         );
     } else if overrun.latched {
+        // The host loop retires the generation once the callback returns; a poke says it has something to look at.
+        crate::wake::poke();
         log::error!(
             plugin = name.as_str(),
             generation = overrun.generation,
@@ -935,7 +950,7 @@ mod tests {
         assert_eq!(restarts.degraded(1), RestartVerdict::RestartIn(secs(1)));
         assert_eq!(restarts.degraded(2), RestartVerdict::RestartIn(secs(1)));
         // A save of config.kdl: both load now, and no restart stays due.
-        restarts.config_reloaded();
+        restarts.config_reloaded(&[]);
         assert_eq!(restarts.until(1), None);
         clock.advance(secs(10));
         assert!(restarts.due_now().is_empty());
@@ -946,5 +961,21 @@ mod tests {
         assert_eq!(restarts.degraded(1), RestartVerdict::GiveUp);
         // Plugin 2 has its own count.
         assert_eq!(restarts.degraded(2), RestartVerdict::RestartIn(secs(1)));
+    }
+
+    #[test]
+    fn a_config_reload_leaves_a_waiting_plugin_its_due_restart_and_its_back_off() {
+        let clock = ManualClock::default();
+        let mut restarts = Restarts::new(clock.clone());
+        assert_eq!(restarts.degraded(1), RestartVerdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(2), RestartVerdict::RestartIn(secs(1)));
+        // Plugin 1 waits (a crashed program whose block did not change); plugin 2 loads now.
+        restarts.config_reloaded(&[1]);
+        assert_eq!(restarts.until(1), Some(secs(1)));
+        assert_eq!(restarts.until(2), None);
+        clock.advance(secs(1));
+        assert_eq!(restarts.due_now(), [1]);
+        // Its back-off went on: the next wait is two seconds.
+        assert_eq!(restarts.degraded(1), RestartVerdict::RestartIn(secs(2)));
     }
 }

@@ -48,6 +48,10 @@
 //! watches it and calls [`PipewireExport::dispatch`] when it turns readable, then pumps, sends the picture as soon as
 //! the format lands, without polling for it.
 //!
+//! The first frame a consumer is sent after it linked, took a new format or resumed is sent once more on the next
+//! interval. The daemon can drop that first buffer before the consumer's node runs in the graph, and a still target
+//! draws no next picture that would make up for it: the consumer would wait for a frame that never comes.
+//!
 //! A stream of an output may also offer GPU buffers ([`CastBuffers`]): dmabufs the caller allocated, which it fills on
 //! the GPU ([`PlaneSource::copy_into_buffer`]), so a frame costs no read-back, no copy on the CPU and no upload in a
 //! consumer that imports the buffer. The stream offers its format twice, first with the buffers' modifier and then
@@ -364,6 +368,10 @@ struct PipewireExportStream {
     negotiation: Rc<Cell<FixedFormat>>,
     /// The [`FixedFormat::count`] the stream has seen: `sent` counts only under that negotiation.
     negotiations_seen: u64,
+    /// Whether the next frame is the first since the consumer was linked, renegotiated or resumed. That frame is sent
+    /// again on the next interval: the daemon can drop the first buffer a newly linked consumer is given before the
+    /// consumer's node runs in the graph, and a still target draws no next picture to make up for it.
+    first_frame: bool,
     /// The GPU buffers the stream offers, with what its buffer callbacks share. Declared after the stream, so the fds
     /// and mappings outlive the buffers that name them.
     gpu: Option<Rc<GpuBuffers>>,
@@ -453,6 +461,7 @@ impl PipewireExportStream {
             // The daemon fixed the format again: the buffers it had are gone, and so may be the picture sent in one.
             self.negotiations_seen = negotiation.count;
             self.sent = None;
+            self.first_frame = true;
         }
         if now < self.next_frame || !self.has_new_picture(table, source) {
             return false;
@@ -473,6 +482,7 @@ impl PipewireExportStream {
             if self.stream.state() != StreamState::Streaming {
                 // Whatever the stream sent before it paused, the consumer that resumes it is sent the newest picture.
                 self.sent = None;
+                self.first_frame = true;
                 self.next_frame = now + self.interval;
                 return false;
             }
@@ -486,7 +496,10 @@ impl PipewireExportStream {
         }
         let sent = self.fill(table, tick, capture, source);
         if sent {
-            self.sent = drawn;
+            // The first frame for a consumer counts as not sent, so the same picture goes once more on the next
+            // interval ([`PipewireExportStream::first_frame`]).
+            self.sent = if self.first_frame { None } else { drawn };
+            self.first_frame = false;
             // The interval counts from when the last frame was due, not when it went, so a session that draws a little
             // slower than the stream's rate is still cast at its own rate; a stream that fell behind does not catch up
             // with a burst.
@@ -836,6 +849,7 @@ impl PipewireExport {
                 sent: None,
                 negotiation,
                 negotiations_seen: 0,
+                first_frame: true,
                 gpu,
             },
         );

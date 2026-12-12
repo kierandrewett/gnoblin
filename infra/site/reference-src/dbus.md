@@ -46,7 +46,10 @@ busctl --user call org.freedesktop.ScreenSaver /org/freedesktop/ScreenSaver org.
 
 When a caller leaves the bus, every hold it made is released, so a player that exits without calling `UnInhibit` does not keep the screen awake.
 
-Gnoblin also holds a logind sleep inhibitor. On `PrepareForSleep(true)` (suspend or hibernate) it locks the session while it still holds the inhibitor, then releases it. On resume it takes the inhibitor again without locking. A lock on the session's own logind object (`loginctl lock-session`) locks the session the same way as `Lock`.
+Gnoblin also holds a logind sleep inhibitor and tells plugins what logind says, as signals of the [session object](/reference/core/session). A plugin decides whether to lock: the bundled `idle` plugin locks in both cases unless its block turns that off ([lock before sleep](/guides/lock-screen#lock-before-sleep-and-on-request)).
+
+- `PrepareForSleep` (suspend or hibernate) is `before_sleep`, and the resume is `after_sleep`. The inhibitor is released once no plugin holds a sleep delay and no lock is going up, or shortly before logind's `InhibitDelayMaxSec` runs out.
+- `loginctl lock-session` and `unlock-session` for the session's own logind object are `lock_requested` and `unlock_requested`.
 
 ### Request a lock
 

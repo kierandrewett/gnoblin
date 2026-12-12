@@ -86,22 +86,7 @@ fn serve(directory: &Path) {
         .split(|byte| *byte == 0)
         .map(|entry| format!("{}\n", String::from_utf8_lossy(entry)))
         .collect();
-    let mut descriptors: Vec<(u32, String)> = std::fs::read_dir(proc.join("fd"))
-        .expect("the program's descriptors")
-        .map(|entry| {
-            let entry = entry.expect("a descriptor");
-            let number = entry
-                .file_name()
-                .to_string_lossy()
-                .parse()
-                .expect("a descriptor number");
-            let target = std::fs::read_link(entry.path())
-                .map_or_else(|error| error.to_string(), |path| path.display().to_string());
-            (number, target)
-        })
-        .collect();
-    descriptors.sort();
-    let descriptors: String = descriptors
+    let descriptors: String = settled_descriptors(&proc)
         .iter()
         .map(|(number, target)| format!("{number} -> {target}\n"))
         .collect();
@@ -109,6 +94,53 @@ fn serve(directory: &Path) {
     std::fs::write(directory.join("env"), environment).expect("the environment is kept");
     std::fs::write(directory.join("fds"), descriptors).expect("the descriptors are kept");
     session.stop().expect("the session stops");
+}
+
+/// The descriptors of the process at `proc` (`/proc/<pid>`), as `(number, target)`, once they have settled.
+///
+/// A program the test reads just after its `exec` is still being loaded: the dynamic loader opens a library (`libc.so.6`)
+/// as descriptor 3 and closes it again, and a read can catch it, or catch its number with the file already gone. What the
+/// program inherited stays open, so the list is read until two reads agree and every entry still resolves.
+fn settled_descriptors(proc: &Path) -> Vec<(u32, String)> {
+    let read = || -> Vec<(u32, std::io::Result<PathBuf>)> {
+        let mut descriptors: Vec<_> = std::fs::read_dir(proc.join("fd"))
+            .expect("the program's descriptors")
+            .map(|entry| {
+                let entry = entry.expect("a descriptor");
+                let number = entry
+                    .file_name()
+                    .to_string_lossy()
+                    .parse()
+                    .expect("a descriptor number");
+                (number, std::fs::read_link(entry.path()))
+            })
+            .collect();
+        descriptors.sort_by_key(|(number, _)| *number);
+        descriptors
+    };
+    let shown = |descriptors: Vec<(u32, std::io::Result<PathBuf>)>| -> Vec<(u32, String)> {
+        descriptors
+            .into_iter()
+            .map(|(number, target)| {
+                (
+                    number,
+                    target.map_or_else(|error| error.to_string(), |path| path.display().to_string()),
+                )
+            })
+            .collect()
+    };
+    let deadline = Instant::now() + PATIENCE;
+    let mut last = shown(read());
+    loop {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = read();
+        let resolved = now.iter().all(|(_, target)| target.is_ok());
+        let now = shown(now);
+        if (resolved && now == last) || Instant::now() > deadline {
+            return now;
+        }
+        last = now;
+    }
 }
 
 /// The variables a `NAME=value` list holds.

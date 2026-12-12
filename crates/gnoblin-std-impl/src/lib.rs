@@ -7,8 +7,8 @@
 //!
 //! What it holds, in the order a request meets it:
 //!
-//! - `providers`: what std registers with the core as the desktop's policy (the window manager, the portal dialogs and the
-//!   configuration observer) and `gnoblin_std_init`, which does it.
+//! - `providers`: what std registers with the core (the configuration observer; no window manager and no dialogs) and
+//!   `gnoblin_std_init`, which does it.
 //! - `table`: the C functions, each contained against a panic, each reading the caller's structs by their own `size`.
 //! - `state`: the object model of one generation (clients, outputs, workspaces, desks, collections, listeners) and the one rule
 //!   about callbacks: the library never runs a plugin callback inside a table call or while it holds a borrow of its state.
@@ -69,6 +69,7 @@ mod objects;
 mod plugin_state;
 mod policy;
 mod providers;
+mod reservations;
 mod runtime;
 mod scene;
 mod splits;
@@ -81,7 +82,9 @@ mod turn;
 mod workspace;
 mod workspace_objects;
 
-pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_init, gnoblin_std_last_error};
+pub use exports::{
+    gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_init, gnoblin_std_last_error, gnoblin_std_object_api,
+};
 
 /// What a test of the library may read and change (the notices it reported, the stock focus policy). Not part of the library's
 /// interface: it is built for this crate's own tests, which enable the feature through a development dependency on the crate itself.

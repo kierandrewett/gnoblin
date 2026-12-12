@@ -4,7 +4,7 @@
 //! filter** sees every keyboard, pointer, touch, touchpad gesture and tablet event, every scroll frame of a virtual pointer and every
 //! device that joins or leaves the seat before it is routed, and may rewrite it, drop it or inject others; a
 //! **hit test** answers what takes the pointer at a point; a **frame hook** runs before each frame of an output is composed and after
-//! it is presented. A plugin may also serve a **Wayland protocol** of its own ([`crate::plugin_protocols`]). These are the only places
+//! it is presented, and before the compose may set a node's `mesh` for that frame through a [`FrameWriter`]. A plugin may also serve a **Wayland protocol** of its own ([`crate::plugin_protocols`]). These are the only places
 //! plugin code runs on the compositor thread; every other plugin callback runs on the plugin host thread.
 //!
 //! Nothing can stop a hook that hangs or crashes: it hangs or crashes the compositor. Each call is timed, and one longer than its
@@ -27,6 +27,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::InputEvent;
+pub use gnoblin_backend::render::compose::FrameWriter;
+/// Why a [`FrameWriter`] refused a write: the code a transaction's refusal has.
+pub use gnoblin_render::transaction::Code as FrameRefusal;
 use gnoblin_types::OutputId;
 pub use gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::{ScrollAxis, ScrollFrame};
 pub use smithay::backend::input::AxisSource;
@@ -173,10 +176,11 @@ pub struct FrameInfo<'a> {
 }
 
 /// A frame hook. Its answer before a compose is whether the output should draw its next frame even when nothing on it changed; the
-/// answer after a presentation is ignored.
+/// answer after a presentation is ignored. Before a compose it is given the frame's [`FrameWriter`], to read where nodes are and set
+/// their `mesh` for the frame (`gnoblin-backend`'s `frame_values`); after a presentation it is given none.
 pub trait FrameHook: Send + Sync {
     /// Runs for one frame.
-    fn frame(&self, frame: &FrameInfo<'_>) -> bool;
+    fn frame(&self, frame: &FrameInfo<'_>, writer: Option<&mut FrameWriter<'_>>) -> bool;
 }
 
 /// Locks `mutex`, taking the data of a poisoned one: a hook's panic is caught at the ABI boundary, so poison can only come from a
@@ -438,6 +442,8 @@ impl PluginHooks {
             lists.frame = next;
             drop(lists);
             entry.entry.take();
+            // The next frame of its outputs ends the frame values it wrote.
+            self.wake();
             return;
         }
         drop(lists);
@@ -523,15 +529,16 @@ impl PluginHooks {
             .any(|entry| entry.output.as_deref().is_none_or(|output| output == name))
     }
 
-    /// Runs the frame hooks of `frame`'s output. Whether one of them asked for the output's next frame to be drawn. Compositor thread.
-    pub fn frame(&self, frame: &FrameInfo<'_>) -> bool {
+    /// Runs the frame hooks of `frame`'s output, each with `writer` (before a compose). Whether one of them asked for the output's next
+    /// frame to be drawn. Compositor thread.
+    pub fn frame(&self, frame: &FrameInfo<'_>, mut writer: Option<&mut FrameWriter<'_>>) -> bool {
         let list = Arc::clone(&lock(&self.shared.lists).frame);
         let mut redraw = false;
         for entry in list.iter() {
             if entry.output.as_deref().is_some_and(|output| output != frame.name) {
                 continue;
             }
-            redraw |= entry.entry.call(|hook| hook.frame(frame)) == Some(true);
+            redraw |= entry.entry.call(|hook| hook.frame(frame, writer.as_deref_mut())) == Some(true);
         }
         redraw
     }
@@ -765,7 +772,7 @@ mod tests {
 
     struct Every(Mutex<Vec<String>>);
     impl FrameHook for Every {
-        fn frame(&self, frame: &FrameInfo<'_>) -> bool {
+        fn frame(&self, frame: &FrameInfo<'_>, _writer: Option<&mut FrameWriter<'_>>) -> bool {
             lock(&self.0).push(frame.name.to_owned());
             frame.phase == FramePhase::BeforeCompose
         }
@@ -777,8 +784,8 @@ mod tests {
         let seen = Arc::new(Every(Mutex::new(Vec::new())));
         struct Shared(Arc<Every>);
         impl FrameHook for Shared {
-            fn frame(&self, frame: &FrameInfo<'_>) -> bool {
-                self.0.frame(frame)
+            fn frame(&self, frame: &FrameInfo<'_>, writer: Option<&mut FrameWriter<'_>>) -> bool {
+                self.0.frame(frame, writer)
             }
         }
         hooks.add_frame(
@@ -797,9 +804,9 @@ mod tests {
             draw_ns: 0,
             missed: false,
         };
-        assert!(hooks.frame(&frame("DP-1", FramePhase::BeforeCompose)));
-        assert!(!hooks.frame(&frame("DP-1", FramePhase::Presented)));
-        assert!(!hooks.frame(&frame("DP-2", FramePhase::BeforeCompose)));
+        assert!(hooks.frame(&frame("DP-1", FramePhase::BeforeCompose), None));
+        assert!(!hooks.frame(&frame("DP-1", FramePhase::Presented), None));
+        assert!(!hooks.frame(&frame("DP-2", FramePhase::BeforeCompose), None));
         assert!(hooks.has_frame_hooks("DP-1"));
         assert!(!hooks.has_frame_hooks("DP-2"));
         assert_eq!(*lock(&seen.0), vec!["DP-1".to_owned(), "DP-1".to_owned()]);

@@ -63,6 +63,7 @@ impl Composer {
             .advance_capping_new(&mut self.scene, elapsed_ms, first_step_ms);
         self.reap_motion_ends();
         self.expire_lingering();
+        self.expire_placing();
     }
 
     /// Forgets the tracks the player ended, finishing a closing window's fade and noting the end of each plugin write.
@@ -116,6 +117,13 @@ impl Composer {
     #[must_use]
     pub fn plugin_tracks_running(&self) -> usize {
         self.plugin_tracks.len()
+    }
+
+    /// Whether an animation is running, a window tween or a plugin's timed `set`. It moves only when the loop turns
+    /// ([`Composer::advance_motion_from_turn`]), so the loop keeps turning while this is `true`.
+    #[must_use]
+    pub fn motion_active(&self) -> bool {
+        self.motion.active() > 0
     }
 
     /// Ends the track the plugin's timed `set` started on `node`'s `property`, leaving the value where it is.

@@ -28,7 +28,6 @@ use std::rc::Rc;
 use gnoblin_core::host::{Rect, Subscription};
 use gnoblin_object::server::{Builder, PluginImpl};
 use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res, Val};
-use gnoblin_std_abi::{STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA};
 
 use super::drags::work_area;
 use super::stack::{self, alive, rect_in, rect_val};
@@ -122,6 +121,8 @@ pub(crate) struct WindowRequests {
     /// The `window_state` object, which owns what a request makes.
     owner: Option<Obj>,
     now: Option<Closure>,
+    /// `window_state.move_limit`: the plugin's answer to where a move may put a window.
+    move_limit: Option<Closure>,
     /// The listeners of every window, in the order they were added.
     all: Vec<HeldListener>,
     /// The listeners of one window.
@@ -152,6 +153,12 @@ fn clock(rt: &Runtime) -> f64 {
 /// Whether the answers run.
 pub(crate) fn started(rt: &Runtime) -> bool {
     rt.policy.borrow().requests.started
+}
+
+/// The plugin's answer to where a move may put a window (`window_state.move_limit`) in this generation, when it set one. Read without
+/// waiting on the policy's borrow: the generation whose code runs now may hold it, and its own answer is not asked for then.
+pub(super) fn move_limit(rt: &Runtime) -> Option<Closure> {
+    rt.policy.try_borrow().ok()?.requests.move_limit.clone()
 }
 
 /// The id of `request_listener.on_request`.
@@ -484,22 +491,15 @@ fn present(rt: &Rc<Runtime>, client: u64) -> bool {
 
 // ---- the drags a move or resize request starts -------------------------------------------------------------------------------------------
 
-/// The rules for a drag (`window_state.constrain_drag_to_work_area` and `edge_tiling`): how far a window may leave the work area, and
-/// whether the edges tile.
-pub(super) fn drag_rules(rt: &Runtime) -> (u32, bool) {
-    let settings = super::wm_settings(rt.ctx);
-    let constraint = if settings.constrain_drag {
-        STD_CONSTRAINT_WORK_AREA
-    } else {
-        STD_CONSTRAINT_MINIMUM_STRIP
-    };
-    (constraint, settings.edge_tiling)
+/// Whether the edges tile (`window_state.edge_tiling`) for a drag.
+pub(super) fn edge_tiling(rt: &Runtime) -> bool {
+    super::wm_settings(rt.ctx).edge_tiling
 }
 
 /// The step of a drag a request started, with the pointer at `at`.
 fn step(rt: &Runtime, client: u64, origin: Pt, at: Pt) -> DragCtx {
     let bounds = nodes::rect_of(&rt.g, client);
-    let (constraint, edge_tiling) = drag_rules(rt);
+    let edge_tiling = edge_tiling(rt);
     DragCtx {
         client: Some(client),
         position: at,
@@ -510,7 +510,6 @@ fn step(rt: &Runtime, client: u64, origin: Pt, at: Pt) -> DragCtx {
         }),
         button: 1,
         work_area: work_area(rt.ctx, Some(client)),
-        constraint,
         edge_tiling,
     }
 }
@@ -854,15 +853,22 @@ pub(super) fn register(builder: &mut Builder) {
                 Ok(())
             })
         })
-        .get("constrain_drag_to_work_area", |_, cx| {
-            Ok(Val::Bool(super::wm_settings(cx.ctx()).constrain_drag))
+        .get("move_limit", |_, cx| {
+            Ok(runtime_of(cx)?
+                .policy
+                .borrow()
+                .requests
+                .move_limit
+                .clone()
+                .map_or(Val::None, Val::Closure))
         })
-        .set("constrain_drag_to_work_area", |_, cx, value| {
-            let on = value.bool()?;
-            edit(cx.ctx(), |st| {
-                st.wm.constrain_drag = on;
-                Ok(())
-            })
+        .set("move_limit", |_, cx, value| {
+            runtime_of(cx)?.policy.borrow_mut().requests.move_limit = if value.is_none() {
+                None
+            } else {
+                Some(Rc::clone(value.closure()?))
+            };
+            Ok(())
         })
         .get("titlebar_double_click", |_, cx| {
             Ok(enumeration(super::wm_settings(cx.ctx()).double_click))

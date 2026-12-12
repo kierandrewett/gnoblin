@@ -251,6 +251,8 @@ pub(crate) struct WindowEntry {
     /// Whether the ask came through an `xdg-decoration` object, whose answer is part of the toplevel's configure. A
     /// KDE object's answer is its own `mode` event and changes nothing in the toplevel's state.
     pub(crate) xdg_decoration: bool,
+    /// The rectangle the window was drawn at when [`State::follow_popup_parents`] last looked, `None` before it first did.
+    pub(crate) popup_parent: Option<Rect>,
 }
 
 impl WindowEntry {
@@ -269,6 +271,7 @@ impl WindowEntry {
             tag: None,
             decoration_asked: None,
             xdg_decoration: false,
+            popup_parent: None,
         }
     }
 }
@@ -341,9 +344,10 @@ pub struct State {
     /// Whether a popup committed since the last frame, so its frame callbacks are answered at the end of this
     /// iteration even when no frame was drawn.
     pub(crate) callbacks_due: bool,
-    /// Whether this iteration's frame callbacks were answered already, before the frame was drawn: before the wait for
-    /// configured clients' commits ([`State::await_configured_commits`]) or when the first frame was described
-    /// ([`Host::frame`]), so neither answers them twice and the frame hook does not answer them again at its end.
+    /// Whether this iteration's frame callbacks were answered already, when the first frame was described
+    /// ([`Host::frame`]), so the frame hook does not answer them again at its end. The answer the commit wait sends
+    /// before it ([`State::await_configured_commits`]) does not count: what the wait takes after it is the frame's to
+    /// answer.
     pub(crate) frame_answered: bool,
     /// Whether a backend will draw this turn's frame if it changes: set by the frame path before the frame begins, so
     /// the frame waits for the plugin's answer to a drag only when that answer can reach the screen in this frame.
@@ -356,9 +360,6 @@ pub struct State {
     /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; from [`COMMIT_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`COMMIT_SKIPS`]).
     commit_misses: HashMap<WindowId, u8>,
-    /// A client's `move` or `resize` request went to the plugin while the press that asked for it still holds the pointer:
-    /// the plugin drags the window after the seat's pointer until that press is released.
-    request_drag: bool,
     /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; from [`FRAME_PARTS_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`FRAME_PARTS_SKIPS`]).
     frame_parts_misses: u8,
@@ -697,8 +698,6 @@ pub struct State {
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
-    /// The window an interactive move or resize is dragging, while the gesture lasts (`crate::interactive`).
-    pub(crate) dragged: Option<WindowId>,
 
     /// The plugins' synchronous hooks and protocols (`crate::plugin_hooks`): the one place plugin code runs on this thread.
     pub(crate) plugin_hooks: crate::PluginHooks,
@@ -727,6 +726,8 @@ pub struct State {
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
     /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
     pub(crate) linger_wake: crate::linger::LingerWake,
+    /// The timer that wakes the loop when a window held for its placement runs out of time: see [`crate::placement_hold`].
+    pub(crate) placement_wake: crate::placement_hold::PlacementWake,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
     pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
@@ -761,6 +762,9 @@ pub struct State {
 
     /// When the per-output memory numbers were last published (`gpu_memory.rs`).
     pub(crate) gpu_memory: crate::gpu_memory::Publisher,
+    /// A digest of the numbers last published, to tell whether the ones a quiet turn reads differ and wait for the next
+    /// publication.
+    pub(crate) gpu_memory_digest: u64,
     /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
     pub(crate) frame_stats: crate::gpu_memory::Publisher,
 
@@ -955,7 +959,6 @@ impl State {
             drag_answer: DragAnswer::Prompt,
             configured: Vec::new(),
             commit_misses: HashMap::new(),
-            request_drag: false,
             frame_parts_misses: 0,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
@@ -1072,7 +1075,6 @@ impl State {
             frame_timing: BTreeMap::new(),
             renderers: HashMap::new(),
             touch_points: HashMap::new(),
-            dragged: None,
             plugin_hooks: crate::PluginHooks::new(),
             plugin_globals: HashMap::new(),
             input_filtered: false,
@@ -1086,6 +1088,7 @@ impl State {
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
+            placement_wake: crate::placement_hold::PlacementWake::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
             seat_injector: None,
@@ -1096,6 +1099,7 @@ impl State {
             lock_auth,
             capture,
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
+            gpu_memory_digest: 0,
             frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),
@@ -1491,7 +1495,7 @@ impl State {
             let Some(entry) = self.windows.get(&window) else {
                 continue;
             };
-            if !entry.mapped || !self.window_shown(window) {
+            if !entry.mapped || !self.window_shown(window) || self.composer.window_placing(window) {
                 continue;
             }
             let Some(geometry) = self.geometry_of(window) else {
@@ -1898,11 +1902,7 @@ impl State {
     /// surface under it hears nothing.
     pub(crate) fn refresh_pointer_focus(&mut self) {
         // A gesture's grab holds the pointer's lock while it moves the window, and the pointer is not the client's then.
-        if !self.pointer_placed
-            || self.dragged.is_some()
-            || self.pointer.is_grabbed()
-            || self.active_modal().is_some()
-            || self.pointer_dragging()
+        if !self.pointer_placed || self.pointer.is_grabbed() || self.active_modal().is_some() || self.pointer_dragging()
         {
             return;
         }
@@ -1977,11 +1977,28 @@ impl State {
     pub(crate) fn window_closed(&mut self, window: WindowId) {
         let effects = self.with_seat(|wm, seat| wm.close(window, seat));
         if self.composer.holder_attached() {
+            // A closed window cannot keep the keyboard: the seat's focus follows the record, which is cleared here.
+            // Which window gets focus next is the plugin's choice.
             if self.focus == Some(window) {
-                self.focus = None;
+                self.move_focus(None);
             }
         } else {
             self.apply(effects);
+        }
+    }
+
+    /// A window its client unmapped cannot keep the keyboard: nobody sees what is typed into it. While its node fades out the
+    /// window stays the focused one, so it takes the keyboard back if it maps again before the node goes and nothing took the
+    /// focus meanwhile ([`State::toplevel_committed`]). A window whose node went is gone to the plugins, as a closed one is: the
+    /// focus is cleared, and which window has it next is the plugin's choice, or the window manager's.
+    fn window_unmapped(&mut self, window: WindowId) {
+        let holds_keyboard = self.keyboard_focus_window() == Some(window);
+        if self.composer.window_node(window).is_some() {
+            if holds_keyboard {
+                self.set_keyboard_focus(None);
+            }
+        } else if holds_keyboard || self.focus == Some(window) {
+            self.move_focus(None);
         }
     }
 
@@ -2593,6 +2610,7 @@ impl State {
                 decoration_asked: None,
                 xdg_decoration: false,
                 tag: None,
+                popup_parent: None,
             },
         );
         // The window is placed now and takes focus when it first maps; the activation is decided from
@@ -2731,12 +2749,12 @@ impl State {
             // wrote to the pending state. A toplevel that unmapped is configured afresh too, and its decoration
             // answer goes in again: Smithay's reset dropped it.
             self.pend_decoration(window);
-            // Its bounds are the work area of the output the record put it on, whoever places it: a plugin places a
-            // window from its node, after this configure, and with no bounds GTK 4 restored a saved size larger than
-            // the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706 output). A tiled window's bounds, which
-            // the plugin's node already wrote, stand.
+            // Its bounds are the area of the output the record put it on (what a plugin published for it, else the whole
+            // output), whoever places it: a plugin places a window from its node, after this configure, and with no bounds
+            // GTK 4 restored a saved size larger than the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706
+            // output). A tiled window's bounds, which the plugin's node already wrote, stand.
             let bounds = self
-                .work_area_of(window)
+                .area_of(window)
                 .map(|area| SmithaySize::from((area.width as i32, area.height as i32)));
             surface.with_pending_state(|pending| {
                 if pending.bounds.is_none() {
@@ -2744,11 +2762,19 @@ impl State {
                 }
             });
             surface.send_configure();
+            log::debug!(area = "window", %window, "the initial configure was sent");
         }
+        let unmapped = matches!(mapping_changed, Some((_, false)));
         if let Some((toplevel, mapped)) = mapping_changed {
             self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
+            log::debug!(area = "window", %window, "the first buffer was committed");
+            // A window that maps again on the node it kept while it faded out takes back the keyboard it left at the unmap,
+            // unless the focus moved meanwhile. One whose node went is a new window to the plugins, whose focus policy answers it.
+            if self.composer.window_node(window).is_some() {
+                self.focus_window_with_new_surface(window);
+            }
             // Whether a new window takes the focus is the window-manager provider's answer, asked with the default policy
             // (`prevent`: it takes the focus when nothing has it or it is a dialog of the focused window). With no plugin
             // the provider is `NullWm`, which focuses nothing. A plugin that holds the tree decides in its own
@@ -2766,6 +2792,26 @@ impl State {
         // Before the content, so a window's node is created already where its geometry puts it.
         self.follow_window_geometry(window, surface);
         self.sync_content(window, surface);
+        if let Some(toplevel) = self.toplevel_of(window) {
+            // The least and most size the client stated, as of this commit; an xdg toplevel states no base and no step.
+            let (min, max) = with_states(surface, |states| {
+                let mut cached = states
+                    .cached_state
+                    .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+                let current = cached.current();
+                (current.min_size, current.max_size)
+            });
+            let hints = [min.w, min.h, max.w, max.h, 0, 0, 0, 0].map(|hint| f64::from(hint.max(0)));
+            self.composer.set_window_size_hints(window, hints);
+            // A client that answered the newest configure drew its own size, which a terminal rounds down to whole character
+            // cells: the node takes it, whatever size the plugin wrote.
+            if self.composer.holder_attached() && answered_newest_configure(&toplevel) {
+                self.composer.follow_client_size(window);
+            }
+        }
+        if unmapped {
+            self.window_unmapped(window);
+        }
         self.publish();
         // The commit may have moved a subsurface, resized the surface or mapped it under a pointer that has not moved.
         self.refresh_pointer_focus();
@@ -2801,7 +2847,7 @@ impl State {
         let extent = (tree.size.w > 0 && tree.size.h > 0)
             .then(|| Rect::new(tree.loc.x, tree.loc.y, tree.size.w as u32, tree.size.h as u32));
         self.composer.set_window_hit_extent(window, extent);
-        if self.composer.holder_attached() || self.dragged == Some(window) || !has_buffer(surface) {
+        if self.composer.holder_attached() || !has_buffer(surface) {
             return;
         }
         let size = geometry
@@ -2832,12 +2878,18 @@ impl State {
         self.composer.set_window_surface_alpha(window, factor);
         match committed_content(surface) {
             Some((buffer, content)) => {
-                self.composer.set_window_content(window, Some(content));
                 // The scene holds the handle; Smithay keeps the object alive for as long as a
                 // frame can read it.
                 let damage = committed_damage(surface);
                 let source = crate::glue::wp_color_representation_v1::source_of(surface, buffer);
-                self.composer.set_window_buffer(window, Some((source, damage)));
+                let wants_frame = Self::frame_callbacks_pending(surface);
+                self.composer
+                    .commit_window(window, content, source, &damage, wants_frame);
+                // What the commit changed may lie off every output: no frame follows it, so its callback is answered at
+                // the end of the iteration, as a popup's is.
+                if wants_frame && !self.composer.damage_pending() {
+                    self.callbacks_due = true;
+                }
                 // The region's rectangles are clipped to the surface just committed, so they go with its content.
                 let region = crate::glue::ext_background_effect_v1::published_blur_region(surface);
                 self.composer.set_window_blur_region(window, region);
@@ -3051,33 +3103,34 @@ impl State {
         self.window_of(surface)
     }
 
-    /// Routes a client's window request to the plugin as an event on the window's node, and
-    /// returns true, when the plugin host holds the tree and the session is not locked: the plugin is
-    /// the policy authority, so the window manager does not act on the request. Otherwise
-    /// returns false and the request takes its usual path. A `move` or `resize` asked for while the client's press
-    /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
-    /// ([`State::pointer_dragging`]), and carries where that press went down: a client asks for a move only once the
-    /// pointer has left its drag threshold (GTK's is 8 px), and a drag started from where the pointer is then would
-    /// leave the window that far behind it for the whole drag.
-    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
+    /// Routes a client's window request to the plugin as an event on the window's node, when the plugin host holds the
+    /// tree and the session is not locked: the plugin is the policy authority. Without a plugin nothing answers the
+    /// request. A `move` or `resize` asked for while the client's press holds the pointer starts the plugin's drag of the
+    /// window, which the frames then treat as a drag ([`State::pointer_dragging`]), and carries where that press went
+    /// down: a client asks for a move only once the pointer has left its drag threshold (GTK's is 8 px), and a drag
+    /// started from where the pointer is then would leave the window that far behind it for the whole drag. The press is the
+    /// drag's from then on, so the client is told the pointer left (`crate::request_drag`).
+    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) {
         let Some(node) = self
             .window_of(surface)
             .and_then(|window| self.plugin_decides_for(window))
         else {
-            return false;
+            return;
         };
         let press = matches!(request, TreeRequest::Move | TreeRequest::Resize)
-            .then(|| self.pointer.grab_start_data())
+            .then(|| {
+                self.pointer
+                    .with_grab(|serial, grab| (serial, grab.start_data().clone()))
+            })
             .flatten();
         match press {
-            Some(press) => {
-                self.request_drag = true;
+            Some((serial, press)) => {
                 self.tree
                     .drag_request(node, request, (press.location.x, press.location.y), press.button);
+                self.hold_pointer_for_request_drag(serial, press);
             }
             None => self.tree.event(node, request),
         }
-        true
     }
 
     /// The window's node, when the plugin decides for the window ([`State::decider`]). `None` when the provider acts
@@ -3174,6 +3227,9 @@ impl State {
         // A window's frame parts the transactions wrote belong to the size they left its node at, whatever size a
         // client's commit gives the node before the frame is drawn.
         self.composer.note_frame_part_writes();
+        // The windows the plugin placed in these transactions.
+        let placed = self.tree.take_placed();
+        self.composer.release_placed(&placed);
         // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
         self.composer.apply_plugin_motion(motion);
@@ -3206,7 +3262,7 @@ impl State {
         !self.keyboard_tables.captures.is_empty()
             || self.plugin_grab.is_some()
             || self.pointer_grabbed()
-            || (self.request_drag && self.pointer.is_grabbed())
+            || self.request_drag_holds_pointer()
     }
 
     /// Waits for the plugin's answer to the drag motion the frame's drain published, and applies it in this frame.
@@ -3248,9 +3304,11 @@ impl State {
     ///
     /// The configures were flushed before. A turn whose frame is not drawn (a nested parent that has not finished the
     /// last one) keeps the configures it sent for the frame that is. Most clients (foot, GTK) draw for a configure only
-    /// when a frame callback tells them to, so the frame's callbacks go out before the wait rather than when the frame
-    /// is described after it; without them such a client cannot commit in time. The wait dispatches the clients'
-    /// requests as they arrive, until every configured window committed its configure (or a newer one) or
+    /// when a frame callback tells them to, so the callbacks waiting so far go out before the wait; without them such a
+    /// client cannot commit in time. That answer is not the frame's: the commit the wait takes comes with the callback
+    /// for the client's next frame, and a window whose hold ends in the frame's waits was skipped, so the frame answers
+    /// again when it is described ([`Host::frame`]), as a frame that waited for nothing does. The wait dispatches the
+    /// clients' requests as they arrive, until every configured window committed its configure (or a newer one) or
     /// [`COMMIT_WAIT`] passed; an X11 window has committed its configure once Xwayland commits its surface at the size
     /// it was sent. Only when a backend draws this frame. A window that misses the wait [`COMMIT_MISSES`]
     /// frames in a row is then waited for only once in [`COMMIT_SKIPS`] frames while the pointer stays in its drag, and
@@ -3275,6 +3333,7 @@ impl State {
             *misses >= COMMIT_MISSES.saturating_add(COMMIT_SKIPS)
         });
         let deadline = Instant::now() + COMMIT_WAIT;
+        let mut answered = false;
         loop {
             let misses = &mut self.commit_misses;
             waiting.retain(|(window, configure)| {
@@ -3287,9 +3346,10 @@ impl State {
             if waiting.is_empty() {
                 return;
             }
-            // A client that draws on its frame callback commits only once it has one: this frame's go out now, once.
-            if !self.frame_answered {
-                self.frame_answered = true;
+            // A client that draws on its frame callback commits only once it has one: the callbacks waiting now go out,
+            // once per wait.
+            if !answered {
+                answered = true;
                 self.send_frame_callbacks(crate::frame::frame_time());
                 self.flush();
             }
@@ -3493,6 +3553,10 @@ impl State {
                 if !entry.mapped {
                     continue;
                 }
+                // A window held until the plugin places it is not on screen yet, so it has drawn nothing for its client.
+                if self.composer.window_placing(*window) {
+                    continue;
+                }
                 let on_monitor = self.wm.window(*window).is_some_and(|managed| managed.output.is_some());
                 let in_view = self
                     .composer
@@ -3550,7 +3614,7 @@ impl State {
     }
 
     /// Whether the surface, its subsurfaces or its popups have a frame callback waiting for an answer.
-    fn frame_callbacks_pending(surface: &WlSurface) -> bool {
+    pub(crate) fn frame_callbacks_pending(surface: &WlSurface) -> bool {
         let mut pending = false;
         with_surface_tree_downward(
             surface,
@@ -4017,7 +4081,7 @@ impl State {
                     .composer
                     .landing_at(PointF::new(position.x, position.y), Band::Normal)
                 {
-                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Node(node, local)) => return self.uncovered_node(position, node, local),
                     Some(Landing::Window(..) | Landing::Nowhere) => return None,
                     None => self.below_windows_uncovered(position)?,
                 }
@@ -4027,6 +4091,17 @@ impl State {
             Over::Node(Landing::Node(node, local)) => Some((node, local)),
             Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
         }
+    }
+
+    /// The plugin's node of the `normal` band a ray landed on at a position, with the point in its local space, unless a window's
+    /// popup drawn above it is there: then the pointer is over the popup's client, and no node of the plugin's.
+    fn uncovered_node(
+        &self,
+        position: SmithayPoint<f64, Logical>,
+        node: NodeId,
+        local: PointF,
+    ) -> Option<(NodeId, PointF)> {
+        self.popup_over_node(position, node).is_none().then_some((node, local))
     }
 
     /// What the pointer finds under the windows at a position where nothing of the `normal` band is: nothing, when a
@@ -4070,7 +4145,6 @@ impl State {
     /// nothing. A pointer a press, a grab or a drag holds keeps what it holds.
     fn refresh_plugin_hover(&mut self) {
         if !self.pointer_placed
-            || self.dragged.is_some()
             || self.pointer.is_grabbed()
             || self.pointer_captured()
             || self.pointer_grabbed()
@@ -4354,7 +4428,7 @@ impl State {
                     .composer
                     .landing_at(PointF::new(position.x, position.y), Band::Normal)
                 {
-                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Node(node, local)) => return self.uncovered_node(position, node, local),
                     Some(Landing::Nowhere) => return None,
                     Some(Landing::Window(..)) => {
                         let (window, local) = self.window_pick(position)?;
@@ -4405,12 +4479,10 @@ impl State {
             Some(HookedPick::Node(..) | HookedPick::Nothing) => return None,
             None => {
                 if self.composer.holder_attached()
-                    && self
-                        .composer
-                        .plugin_node_at(PointF::new(position.x, position.y))
-                        .is_some()
+                    && let Some((node, _)) = self.composer.plugin_node_at(PointF::new(position.x, position.y))
                 {
-                    return None;
+                    // A popup drawn above the node covers it.
+                    return self.popup_over_node(position, node);
                 }
                 self.window_pick(position)
             }
@@ -4691,6 +4763,22 @@ impl PendingConfigure {
     }
 }
 
+/// Whether the toplevel's current commit answers the newest size it was sent: it acknowledged a configure, and every one sent after it
+/// asks the same size. A commit that answers an older size is the client lagging a size the plugin wrote since.
+fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
+    let Some(asked) = toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| acked.state.size))
+    else {
+        return false;
+    };
+    with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .and_then(|data| data.lock().ok())
+            .is_some_and(|role| role.pending_configures().iter().all(|sent| sent.state.size == asked))
+    })
+}
+
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.
 ///
 /// Read from the renderer's surface state for the same reason as `has_buffer`, so a lock
@@ -4883,6 +4971,7 @@ impl Host for State {
         // The compositor's own changes since the last frame lead the batch the drain publishes.
         self.record_compositor_changes();
         for node in self.composer.take_tree_ready() {
+            log::debug!(area = "window", %node, "the window is announced to the plugin as ready");
             self.tree.ready(node);
         }
         for node in self.composer.take_lock_requested() {
@@ -4925,6 +5014,8 @@ impl Host for State {
         self.follow_plugin_cursor();
         // The power and the black the plugin asked of each output in those transactions.
         self.follow_screen_switches();
+        // What the plugins reserved on each output in those transactions joins what its layer surfaces reserve.
+        self.refresh_reserved();
         // A closed window the plugin kept for its close animation goes when the session locks or the plugin host leaves.
         self.follow_lingering();
         // A corner that fired is released when the session locks or the plugin grabs the pointer.
@@ -4952,6 +5043,8 @@ impl Host for State {
         if placed || self.observed_workspaces() != self.published_workspaces {
             self.publish();
         }
+        // A window those transactions or the placement moved or resized has its reactive popups placed again.
+        self.follow_popup_parents();
         // Placement may have moved, made or removed what is under a pointer that has not moved (a window the plugin
         // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter.
         self.refresh_pointer_focus();
@@ -4968,6 +5061,9 @@ impl Host for State {
         let since = Instant::now();
         self.await_configured_commits();
         self.await_frame_parts(resized, since);
+        // The commit wait may have taken a commit of a subsurface or a popup, which reaches the picture only when its
+        // window's tree is built again. It is built now, so the frame draws every commit whose frame callback it answers.
+        self.flush_surface_trees();
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
@@ -5031,7 +5127,10 @@ impl Host for State {
         if changed {
             self.last_frame = Some((output, frame.damage().to_vec()));
             // The clients are told to draw their next frame as soon as this one is decided, before it is drawn, so a
-            // slow draw does not shorten the time they have for the next. Once per iteration, for every window shown.
+            // slow draw does not shorten the time they have for the next. Once per iteration, for every window shown,
+            // and also after the commit wait answered early: a commit that wait took asked for the client's next
+            // callback, and a window whose hold ended since was skipped, and this frame draws both. An answer takes the
+            // callbacks it answers, so none is answered twice.
             if !self.frame_answered {
                 self.frame_answered = true;
                 self.send_frame_callbacks(crate::frame::frame_time());
@@ -5162,18 +5261,14 @@ impl Host for State {
             } => {
                 // An observation of the buttons hears every edge, wherever it goes next.
                 self.observe_button(button, pressed);
-                // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
-                if pressed {
-                    self.request_drag = false;
-                }
                 // A button a claimed pointer chord matches is the plugin's: neither a client nor a plugin node
                 // hears it, and the plugin hears the drag it starts instead.
                 if self.route_pointer_button(device, button, pressed, time) {
                     return;
                 }
                 // A press or release over a plugin node, or over a window while the plugin host holds the tree, is an
-                // edge the plugin reads: its focus and raise policy follows the window's. Without a plugin the
-                // fallback focuses the window a press lands on.
+                // edge the plugin reads: its focus and raise policy follows the window's. Otherwise the window-manager
+                // provider decides what a press on a window does (`activate_at`).
                 //
                 // A press that lands on a node of the plugin's own holds it, as an implicit grab does, until that button
                 // is released: the node hears the motion and the release wherever the pointer has gone, so a drag that
@@ -5204,12 +5299,12 @@ impl Host for State {
                 if released_grab {
                     self.plugin_grab = None;
                 }
+                let request_drag = self.request_drag_holds_pointer();
                 let pointer = self.pointer.clone();
                 let serial = SERIAL_COUNTER.next_serial();
                 // A button serial is the one an application names in
                 // `xdg_activation_token.set_serial`, so it has to be remembered.
                 self.activation.remember_serial(u32::from(serial));
-                let dragging = self.dragged.is_some();
                 pointer.button(
                     self,
                     &ButtonEvent {
@@ -5223,9 +5318,13 @@ impl Host for State {
                         },
                     },
                 );
-                // A move or resize ends with the last button released. The window moved under a pointer that no client
-                // held, so the pointer is given the surface it is over now. So is a pointer a grab let go of.
-                if (dragging && self.dragged.is_none()) || released_grab {
+                // A pointer a grab let go of is given the surface it is over now.
+                if released_grab {
+                    self.move_pointer(self.pointer_position, time);
+                }
+                // A drag a client's request started ends with the last button released, and the pointer is given the
+                // surface it is over now.
+                if request_drag && !self.request_drag_holds_pointer() {
                     self.move_pointer(self.pointer_position, time);
                 }
                 // A press or release is a group of its own, and a client that bound `wl_pointer` at version 5 or

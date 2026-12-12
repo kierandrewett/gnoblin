@@ -943,6 +943,42 @@ fn unmap_and_remap_without_a_picture_keeps_one_entry() {
     assert_eq!(composer.windows.len(), 1, "one entry");
 }
 
+/// gnoblin #726: a window that maps again has what it holds published to the node it is given then: its size, which a plugin sizes
+/// a new window from, and its decoration, which a plugin frames it by. What the compositor had published was recorded per window and
+/// outlived the node it went to, so the new node read as 0 by 0 with a client's decoration.
+#[test]
+fn a_window_that_maps_again_publishes_what_it_holds_to_its_new_node() {
+    let mut composer = Composer::new();
+    composer.set_output(OutputId::new(0), Rect::new(0, 0, 800, 600));
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_decoration(window, DecorationWanted::Server, WindowDecoration::Server);
+    composer.set_window_content(window, Some(content()));
+    let first = composer.window_node(window).expect("the mapped window's node");
+    composer.unmap_window(window);
+    assert_eq!(
+        composer.window_node(window),
+        None,
+        "the unmapped window's node went at once"
+    );
+    composer.set_window_content(window, Some(content()));
+    let again = composer
+        .window_node(window)
+        .expect("the node of the window that mapped again");
+    assert_ne!(again, first, "the window has a new node");
+    let value = |key: &str| composer.scene.value(again, key).cloned();
+    assert_eq!(value(member::node::WIDTH), Some(TreeValue::Double(40.0)));
+    assert_eq!(value(member::node::HEIGHT), Some(TreeValue::Double(50.0)));
+    assert_eq!(
+        value(member::window::DECORATION),
+        Some(TreeValue::Text("server".to_owned()))
+    );
+    assert_eq!(
+        value(member::window::DECORATION_WANTED),
+        Some(TreeValue::Text("server".to_owned()))
+    );
+}
+
 // An unmap that arrives after a destroy must not turn the destroy into a hide: the window
 // still leaves when its fade ends.
 #[test]
@@ -1047,6 +1083,135 @@ fn a_commit_damages_the_window_it_drew_into() {
     assert!(
         rects.iter().any(|rect| rect.contains(Point::new(30, 40))),
         "a commit damages the window's rectangle: {rects:?}"
+    );
+}
+
+/// A composer that lands every change at once, with an output whose first frame is spent.
+fn still_screen() -> (Composer, OutputId) {
+    let mut composer = Composer::new();
+    let output = OutputId::new(0);
+    composer.set_output(output, Rect::new(0, 0, 800, 600));
+    composer.begin_frame();
+    composer.frame_asked(output);
+    composer.end_frame();
+    (composer, output)
+}
+
+#[test]
+fn a_commit_damages_only_what_the_client_drew_in_its_window() {
+    let (mut composer, output) = still_screen();
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    let source = SurfaceSource::Snapshot(picture());
+    let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
+    bag.add([buffer_rect(0, 0, 40, 50)]);
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), false);
+    assert!(
+        damage_of(&mut composer, output).is_some(),
+        "the window's first commit is drawn"
+    );
+    // The client draws a 4 by 4 square into the buffer it already showed.
+    bag.add([buffer_rect(10, 12, 4, 4)]);
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), false);
+    assert_eq!(
+        damage_of(&mut composer, output),
+        Some(vec![Rect::new(29, 41, 6, 6)]),
+        "the square and the pixel around it a filtered buffer is seen in, where the window shows it"
+    );
+    // The same commit again changed nothing.
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), false);
+    assert_eq!(damage_of(&mut composer, output), None);
+    // Unless it asks for a frame callback: the frame that answers it is drawn, so the window is damaged.
+    composer.commit_window(window, content(), source.clone(), &bag.snapshot(), true);
+    let rects = damage_of(&mut composer, output).expect("a commit that asks for a frame is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(20, 30, 40, 50).is_inside(*rect)),
+        "{rects:?}"
+    );
+    // A blur on the window reads around what changed: the commit damages the whole window.
+    let node = composer.window_node(window).expect("the window's node");
+    let mut blur = Effects::new();
+    blur.push(Pass::Filter(gnoblin_render::FilterParams {
+        blur: 4.0,
+        ..gnoblin_render::FilterParams::IDENTITY
+    }))
+    .expect("a blur");
+    composer.with_scene(|scene| scene.set_effects(node, blur).expect("the window's effects"));
+    damage_of(&mut composer, output);
+    bag.add([buffer_rect(10, 12, 4, 4)]);
+    composer.commit_window(window, content(), source, &bag.snapshot(), false);
+    let rects = damage_of(&mut composer, output).expect("the blurred window is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(20, 30, 40, 50).is_inside(*rect)),
+        "a blurred window is damaged whole: {rects:?}"
+    );
+}
+
+#[test]
+fn a_commit_of_new_content_or_unknown_damage_damages_the_whole_window() {
+    let (mut composer, output) = still_screen();
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    let source = SurfaceSource::Snapshot(picture());
+    let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
+    bag.add([buffer_rect(0, 0, 40, 50)]);
+    composer.commit_window(window, content(), source, &bag.snapshot(), false);
+    damage_of(&mut composer, output);
+    let whole = |rects: Option<Vec<Rect>>| {
+        rects.is_some_and(|rects| rects.iter().any(|rect| Rect::new(20, 30, 40, 50).is_inside(*rect)))
+    };
+    // A new buffer with no damage recorded: what changed is not known.
+    composer.commit_window(
+        window,
+        content(),
+        SurfaceSource::Snapshot(picture()),
+        &bag.snapshot(),
+        false,
+    );
+    assert!(whole(damage_of(&mut composer, output)), "a new buffer with no damage");
+    // The same size cropped elsewhere: every pixel shown is another.
+    let moved = Content {
+        src: RectF::new(2.0, 0.0, 38.0, 50.0),
+        ..content()
+    };
+    bag.add([buffer_rect(0, 0, 1, 1)]);
+    composer.commit_window(
+        window,
+        moved,
+        SurfaceSource::Snapshot(picture()),
+        &bag.snapshot(),
+        false,
+    );
+    assert!(whole(damage_of(&mut composer, output)), "a new crop");
+}
+
+#[test]
+fn a_frame_hook_has_what_a_mesh_bends_damaged_and_the_whole_output_when_nothing_is_bent() {
+    let (mut composer, output) = still_screen();
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    damage_of(&mut composer, output);
+    // Nothing is bent: the hook animates nothing the scene can place, so its frame repaints the output.
+    composer.damage_for_frame_hook(output);
+    assert_eq!(damage_of(&mut composer, output), Some(vec![Rect::new(0, 0, 800, 600)]));
+    // A wobbling window: the frame repaints what the mesh bends, as far as it moves it, and no more.
+    let node = composer.window_node(window).expect("the window's node");
+    let mut offsets = vec![[0.0_f32; 2]; 4];
+    offsets[3] = [6.0, 4.0];
+    let mesh = gnoblin_render::Mesh::new(1, 1, offsets).expect("a mesh");
+    composer.with_scene(|scene| scene.set_mesh(node, Some(mesh)).expect("the window's mesh"));
+    damage_of(&mut composer, output);
+    composer.damage_for_frame_hook(output);
+    let rects = damage_of(&mut composer, output).expect("the bent window is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(20, 30, 46, 54).is_inside(*rect)),
+        "the window and the reach of its mesh: {rects:?}"
+    );
+    assert!(
+        rects.iter().all(|rect| rect.width < 800 / 2),
+        "the rest of the output is not repainted: {rects:?}"
     );
 }
 
@@ -2622,6 +2787,27 @@ fn a_window_above_a_plugin_node_leaves_no_pick() {
     assert!(composer.plugin_node_at(PointF::new(10.0, 20.0)).is_none());
 }
 
+/// gnoblin #727: the plugin's root takes no input until the plugin gives it a size, as its tree values say it has none. A point
+/// where the plugin drew nothing is no node's, so the pointer reaches what is there (a popup that hangs past its window); a root
+/// the plugin sized is picked like any node of its own.
+#[test]
+fn the_root_takes_the_pointer_only_once_the_plugin_sizes_it() {
+    let (mut composer, _) = screen();
+    composer.with_scene(|scene| scene.set_holder_attached(true));
+    let corner = PointF::new(10.0, 20.0);
+    assert_eq!(
+        composer.plugin_node_at(corner),
+        None,
+        "a root nobody sized took the pointer"
+    );
+    let root = composer.with_scene(|scene| scene.root_ids()[0]);
+    composer
+        .with_scene(|scene| scene.set_bounds(root, Rect::new(0, 0, 800, 600)))
+        .expect("the root takes a size");
+    let (node, _) = composer.plugin_node_at(corner).expect("the sized root is picked");
+    assert_eq!(node, root);
+}
+
 /// A node the compositor created that no batch has published yet is not picked (F29): the
 /// pick falls through to the plugin node under it, and once the batch has taken the creation
 /// the node is picked.
@@ -3011,6 +3197,39 @@ fn a_buffer_draws_the_plugins_pixels_over_its_logical_rectangle() {
     assert!(
         canvas_layers(&mut composer, output).is_empty(),
         "an empty buffer draws nothing"
+    );
+}
+
+#[test]
+fn the_composer_holds_the_only_copy_of_a_picture_and_keeps_it_when_another_bytes_value_is_written() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let layers = canvas_layers(&mut composer, output);
+    assert_eq!(layers.len(), 1);
+    assert!(
+        composer.with_scene(|scene| scene.pixels(buffer).is_none()),
+        "the scene holds no copy of a picture the composer took"
+    );
+    let first = composer.canvas_picture(buffer).expect("drawn");
+
+    // Another bytes value moves the node's revision without a picture: the buffer is drawn from the image it has.
+    composer.with_scene(|scene| {
+        scene
+            .set_value(buffer, "blob", TreeValue::Bytes(vec![1, 2, 3]))
+            .expect("a bytes value")
+    });
+    let layers = canvas_layers(&mut composer, output);
+    assert_eq!(layers.len(), 1, "the buffer is still drawn");
+    assert_eq!(layers[0].2.pixel(Point::new(39, 19)), Some([0, 90, 0, 255]));
+    assert!(
+        Arc::ptr_eq(&first, &composer.canvas_picture(buffer).expect("drawn")),
+        "and from the same rows"
     );
 }
 
@@ -4817,6 +5036,12 @@ fn a_plugin_that_leaves_the_builtin_motion_on_still_gets_the_fade_in() {
         0.0,
         "a window starts transparent and fades in"
     );
+    assert!(
+        composer.tracks.is_empty(),
+        "a plugin holds the tree, so the window waits for its place and the fade starts when it is placed"
+    );
+    let node = composer.window_node(window).expect("the window has a node");
+    composer.release_placed(&[node]);
     assert!(!composer.tracks.is_empty());
 }
 
@@ -5339,13 +5564,47 @@ fn a_layer_surfaces_layer_has_a_key_that_follows_its_commits() {
     let source = SurfaceSource::Snapshot(picture());
     let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
     bag.add([buffer_rect(0, 0, 40, 50)]);
-    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))));
+    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))), false);
     let first = keys_of(&mut composer, output)[0].clone().expect("a key");
     bag.add([buffer_rect(1, 1, 3, 3)]);
-    composer.set_layer_content(node, Some((content(), source, Some(bag.snapshot()))));
+    composer.set_layer_content(node, Some((content(), source, Some(bag.snapshot()))), false);
     let second = keys_of(&mut composer, output)[0].clone().expect("a key");
     assert_eq!((second.surface, second.commit), (first.surface, first.commit + 1));
     assert_eq!(second.damage.as_deref(), Some(&[Rect::new(1, 1, 3, 3)][..]));
+}
+
+#[test]
+fn a_layer_surfaces_commit_damages_only_what_its_client_drew() {
+    let (mut composer, output) = still_screen();
+    let info = LayerNodeInfo {
+        namespace: "bar".to_owned(),
+        layer: LayerBand::Top,
+        anchor: vec!["top".to_owned()],
+        margin: [0.0; 4],
+        requested: [0.0, 30.0],
+        zone: 30.0,
+        mapped: true,
+    };
+    let node = composer.add_layer_node(&info).expect("a node");
+    composer.update_layer_node(node, &info, Rect::new(100, 0, 40, 50), false);
+    let source = SurfaceSource::Snapshot(picture());
+    let mut bag: DamageBag<i32, BufferCoord> = DamageBag::new(4);
+    bag.add([buffer_rect(0, 0, 40, 50)]);
+    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))), false);
+    assert!(
+        damage_of(&mut composer, output).is_some(),
+        "the surface's first commit is drawn"
+    );
+    bag.add([buffer_rect(20, 5, 2, 2)]);
+    composer.set_layer_content(node, Some((content(), source.clone(), Some(bag.snapshot()))), false);
+    assert_eq!(damage_of(&mut composer, output), Some(vec![Rect::new(119, 4, 4, 4)]));
+    // A commit whose damage is not known damages the whole surface.
+    composer.set_layer_content(node, Some((content(), source, None)), false);
+    let rects = damage_of(&mut composer, output).expect("the surface is drawn again");
+    assert!(
+        rects.iter().any(|rect| Rect::new(100, 0, 40, 50).is_inside(*rect)),
+        "{rects:?}"
+    );
 }
 
 /// A tree schema with one class, `window`, whose `title` it declares a flag, so the client's text title is the wrong
@@ -5880,4 +6139,339 @@ fn a_perspective_camera_node_places_its_children_in_perspective() {
             .expect("the projection")
     });
     assert!(composer.model(card, output).is_none());
+}
+
+/// A composer with a window that has content and a picture, made while a plugin host `holds` the tree. The window fades in when `fades`.
+fn window_made_while(holds: bool, fades: bool) -> (Composer, OutputId, WindowId, NodeId) {
+    let (mut composer, output) = screen();
+    composer.set_reduced_motion(!fades);
+    composer.with_scene(|scene| scene.set_holder_attached(holds));
+    composer.follow_placement();
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    let node = composer.window_node(window).expect("the window has a node");
+    (composer, output, window, node)
+}
+
+#[test]
+fn a_window_made_while_a_plugin_holds_the_tree_is_held_out_of_the_picture_and_out_of_hits_until_it_is_placed() {
+    let (mut composer, output, window, node) = window_made_while(true, false);
+    assert!(composer.window_placing(window));
+    assert_eq!(surfaces_drawn(&mut composer, output), 0, "a held window is not drawn");
+    assert!(
+        composer.window_at(PointF::new(30.0, 40.0), &|_| true).is_none(),
+        "and takes no pointer"
+    );
+    composer.release_placed(&[node]);
+    assert!(!composer.window_placing(window));
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        1,
+        "placed, it is drawn in the next frame"
+    );
+    assert!(composer.window_at(PointF::new(30.0, 40.0), &|_| true).is_some());
+}
+
+#[test]
+fn a_window_made_with_no_plugin_holding_the_tree_is_drawn_at_once() {
+    let (mut composer, output, window, _) = window_made_while(false, false);
+    assert!(!composer.window_placing(window));
+    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+}
+
+#[test]
+fn a_held_window_appears_when_the_wait_for_the_plugin_runs_out() {
+    let (mut composer, output, window, _) = window_made_while(true, false);
+    composer.advance_motion(u32::try_from(PLACEMENT_HOLD_MS - 1).expect("a short wait"));
+    assert!(
+        composer.window_placing(window),
+        "one millisecond before the end it is still held"
+    );
+    assert_eq!(composer.next_placing_end_ms(), Some(1));
+    composer.advance_motion(1);
+    assert!(!composer.window_placing(window));
+    assert_eq!(composer.next_placing_end_ms(), None);
+    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+}
+
+#[test]
+fn a_held_window_appears_when_the_plugin_host_lets_go_of_the_tree() {
+    let (mut composer, output, window, _) = window_made_while(true, false);
+    composer.with_scene(|scene| scene.set_holder_attached(false));
+    composer.follow_placement();
+    assert!(!composer.window_placing(window));
+    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+}
+
+#[test]
+fn the_map_fade_of_a_held_window_starts_when_the_hold_ends() {
+    let (mut composer, _output, window, node) = window_made_while(true, true);
+    composer.advance_motion(100);
+    composer.release_placed(&[node]);
+    let opacity = composer.with_scene(|scene| scene.transform(node).map(|t| t.opacity));
+    assert_eq!(opacity, Some(0.0), "the fade begins from transparent at the release");
+    composer.advance_motion(MOTION_MS + 16);
+    let opacity = composer.with_scene(|scene| scene.transform(node).map(|t| t.opacity));
+    assert_eq!(opacity, Some(1.0), "and runs its course");
+    assert!(!composer.window_placing(window));
+}
+
+/// The schema of the frame-value tests: a `buffer` has a `mesh` anyone may set, a `lock` a read-only one and a `seat` none.
+struct MeshSchema;
+
+impl ClassInfo for MeshSchema {
+    fn has_class(&self, class: &str) -> bool {
+        matches!(class, "node" | "buffer" | "lock" | "seat")
+    }
+
+    fn property(&self, class: &str, key: &str) -> Option<gnoblin_render::transaction::PropertyInfo> {
+        (key == "mesh" && class != "seat").then_some(gnoblin_render::transaction::PropertyInfo {
+            kind: gnoblin_render::transaction::ValueType::ListDouble,
+            readonly: class == "lock",
+            animated: false,
+        })
+    }
+
+    fn has_method(&self, _class: &str, _method: &str) -> bool {
+        false
+    }
+}
+
+/// A composer that checks writes against [`MeshSchema`], with one output and a drawn `buffer` node on it.
+fn meshed_screen() -> (Composer, OutputId, NodeId) {
+    let mut composer = Composer::with_tree(Arc::new(MeshSchema));
+    let output = OutputId::new(0);
+    composer.set_output(output, Rect::new(0, 0, 800, 600));
+    let canvas = NodeId::new(2);
+    add_canvas(
+        &mut composer,
+        canvas,
+        None,
+        Rect::new(100, 100, 40, 30),
+        Some(fill_list(40.0, 30.0, 77)),
+    );
+    // The first frame, which draws the canvas, is not these tests' subject.
+    composer.begin_frame();
+    composer.compose(output, &mut OutputFrame::new());
+    composer.end_frame();
+    (composer, output, canvas)
+}
+
+/// A one-cell mesh that moves every corner `dx` to the right.
+fn shifted(dx: f64) -> Vec<f64> {
+    vec![1.0, 1.0, dx, 0.0, dx, 0.0, dx, 0.0, dx, 0.0]
+}
+
+/// One frame of `output` whose frame hooks run `hooks` with the frame's writer: the mesh each surface layer it draws
+/// carries, or `None` when the frame draws nothing.
+fn frame_with(
+    composer: &mut Composer,
+    output: OutputId,
+    hooks: impl FnOnce(&mut FrameWriter<'_>),
+) -> Option<Vec<Option<Mesh>>> {
+    composer.begin_frame();
+    hooks(&mut composer.frame_writer());
+    composer.apply_frame_values(output);
+    let mut frame = OutputFrame::new();
+    let changed = composer.compose(output, &mut frame);
+    composer.end_frame();
+    changed.then(|| {
+        frame
+            .layers()
+            .iter()
+            .filter_map(|layer| match layer {
+                Layer::Surface(surface) => Some(surface.effects.mesh().cloned()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// The scene's own mesh of `node`.
+fn scene_mesh(composer: &mut Composer, node: NodeId) -> Option<Mesh> {
+    composer.with_scene(|scene| scene.mesh(node).cloned())
+}
+
+/// A mesh a frame hook sets is drawn in the frame it is set for, not the next one, and it is the compositor's: no change
+/// is published for the tree.
+#[test]
+fn a_mesh_a_frame_hook_sets_is_drawn_in_the_same_frame() {
+    let (mut composer, output, canvas) = meshed_screen();
+    composer.take_tree_changes();
+    let drawn = frame_with(&mut composer, output, |writer| {
+        writer.set_mesh(canvas, &shifted(5.0)).expect("the canvas takes a mesh");
+    });
+    let drawn = drawn.expect("the frame the mesh is set for is drawn");
+    assert!(
+        matches!(drawn.as_slice(), [Some(_)]),
+        "the canvas's layer is bent in that frame: {drawn:?}"
+    );
+    assert!(
+        !composer
+            .take_tree_changes()
+            .iter()
+            .any(|change| matches!(change, TreeChange::Set { key, .. } if key == "mesh")),
+        "a frame value is not published"
+    );
+}
+
+/// Nothing a hook set outlives the frames it sets it in: the first frame that does not set it draws the tree's value, and a
+/// value set the same each frame draws nothing new.
+#[test]
+fn a_frame_value_lasts_while_the_hooks_set_it() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let set = |writer: &mut FrameWriter<'_>| writer.set_mesh(canvas, &shifted(5.0)).expect("the mesh");
+    assert!(frame_with(&mut composer, output, set).is_some());
+    assert_eq!(
+        frame_with(&mut composer, output, set),
+        None,
+        "the same value again changes nothing on screen, so a steady hook draws no frame"
+    );
+    assert!(scene_mesh(&mut composer, canvas).is_some());
+    let drawn = frame_with(&mut composer, output, |_| {}).expect("the end of a frame value is drawn");
+    assert_eq!(
+        drawn,
+        vec![None],
+        "the first frame without the value draws the tree's: flat"
+    );
+    assert_eq!(scene_mesh(&mut composer, canvas), None);
+    assert_eq!(
+        frame_with(&mut composer, output, |_| {}),
+        None,
+        "and nothing is left to draw"
+    );
+}
+
+/// A mesh the tree sets while a frame value shows is the node's value once the frame value ends.
+#[test]
+fn a_mesh_the_tree_sets_meanwhile_shows_when_the_frame_value_ends() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let set = |writer: &mut FrameWriter<'_>| writer.set_mesh(canvas, &shifted(5.0)).expect("the mesh");
+    frame_with(&mut composer, output, set);
+    let tree = Mesh::from_list(&shifted(9.0)).expect("a mesh").expect("not flat");
+    // As a transaction of this iteration does, before the frame.
+    composer.with_scene(|scene| scene.set_mesh(canvas, Some(tree.clone())).expect("the tree's mesh"));
+    frame_with(&mut composer, output, set);
+    assert_eq!(
+        scene_mesh(&mut composer, canvas),
+        Mesh::from_list(&shifted(5.0)).expect("a mesh"),
+        "the hook's value is drawn while it sets it"
+    );
+    frame_with(&mut composer, output, |_| {});
+    assert_eq!(
+        scene_mesh(&mut composer, canvas),
+        Some(tree),
+        "then the tree's own value, not the one before it"
+    );
+}
+
+/// The writer refuses what a transaction's `set` of `mesh` is refused, and a refused write changes nothing.
+#[test]
+fn the_frame_writer_refuses_what_a_transaction_is_refused() {
+    use gnoblin_render::transaction::Code;
+    let (mut composer, output, canvas) = meshed_screen();
+    let (lock, seat) = (NodeId::new(3), NodeId::new(4));
+    composer.with_scene(|scene| {
+        for (node, class) in [(lock, "lock"), (seat, "seat")] {
+            scene
+                .insert(node, NodeSpec::new(Rect::new(0, 0, 10, 10)))
+                .expect("a node");
+            scene.set_class(node, Some(class.to_owned())).expect("its class");
+        }
+    });
+    let drawn = frame_with(&mut composer, output, |writer| {
+        assert_eq!(writer.set_mesh(NodeId::new(99), &shifted(5.0)), Err(Code::UnknownNode));
+        assert_eq!(writer.set_mesh(seat, &shifted(5.0)), Err(Code::UnknownMember));
+        assert_eq!(writer.set_mesh(lock, &shifted(5.0)), Err(Code::ReadOnly));
+        assert_eq!(writer.set_mesh(canvas, &[1.0, 1.0, 5.0]), Err(Code::BadValue));
+        assert_eq!(writer.set_mesh(canvas, &shifted(f64::NAN)), Err(Code::NotFinite));
+        assert_eq!(writer.set_mesh(canvas, &shifted(1e9)), Err(Code::BadValue));
+        assert_eq!(writer.set_mesh(canvas, &vec![0.0; 5000]), Err(Code::TooLarge));
+        assert_eq!(writer.rect(NodeId::new(99)), None);
+    });
+    assert!(
+        drawn.unwrap_or_default().iter().all(Option::is_none),
+        "no refused write reached the frame"
+    );
+    assert_eq!(scene_mesh(&mut composer, canvas), None);
+}
+
+/// A mesh a frame hook sets is what the hook's next frame repaints, as a mesh the tree sets is: the frame value is in the scene
+/// until it ends, so `damage_for_frame_hook` finds the bent node and repaints it, not the output.
+#[test]
+fn a_frame_hooks_next_frame_repaints_the_mesh_it_set_and_not_the_output() {
+    let (mut composer, output, canvas) = meshed_screen();
+    composer.begin_frame();
+    composer
+        .frame_writer()
+        .set_mesh(canvas, &shifted(6.0))
+        .expect("the mesh");
+    composer.apply_frame_values(output);
+    composer.compose(output, &mut OutputFrame::new());
+    composer.damage_for_frame_hook(output);
+    composer.end_frame();
+    let rects = damage_of(&mut composer, output).expect("the hook's next frame is drawn");
+    assert!(
+        rects.iter().any(|rect| Rect::new(100, 100, 46, 30).is_inside(*rect)),
+        "the canvas and the reach of its frame's mesh: {rects:?}"
+    );
+    assert!(
+        rects.iter().all(|rect| rect.width < 800 / 2),
+        "the rest of the output is not repainted: {rects:?}"
+    );
+}
+
+/// The writes of a hook that panicked are forgotten; the hooks' later writes stand.
+#[test]
+fn the_writes_of_a_hook_that_panicked_are_forgotten() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let drawn = frame_with(&mut composer, output, |writer| {
+        let mark = writer.mark();
+        writer.set_mesh(canvas, &shifted(5.0)).expect("the mesh");
+        writer.forget_since(mark);
+    });
+    assert_eq!(drawn, None);
+    assert_eq!(scene_mesh(&mut composer, canvas), None);
+}
+
+/// The writer reads a node's place as the frame draws it: after what the iteration changed.
+#[test]
+fn the_frame_writer_reads_where_a_node_is_in_this_frame() {
+    let (mut composer, output, canvas) = meshed_screen();
+    composer.with_scene(|scene| {
+        scene
+            .set_property(canvas, VisualProperty::OffsetX, PropertyValue::Number(30.0))
+            .expect("x");
+    });
+    frame_with(&mut composer, output, |writer| {
+        assert_eq!(writer.rect(canvas), Some([130.0, 100.0, 40.0, 30.0]));
+    });
+}
+
+/// A value a hook of one output sets on a node another output shows is drawn there in the next iteration.
+#[test]
+fn a_frame_value_on_another_output_is_drawn_in_the_next_iteration() {
+    let (mut composer, output, canvas) = meshed_screen();
+    let other = OutputId::new(1);
+    composer.set_output(other, Rect::new(800, 0, 800, 600));
+    composer.begin_frame();
+    composer.frame_asked(other);
+    composer.end_frame();
+    composer.begin_frame();
+    composer
+        .frame_writer()
+        .set_mesh(canvas, &shifted(5.0))
+        .expect("the mesh");
+    // The hooks of the second output, on which the canvas is not, set it.
+    assert!(
+        composer.apply_frame_values(other),
+        "the damage on the canvas's output waits for the next iteration, which the caller wakes the loop for"
+    );
+    composer.end_frame();
+    assert!(
+        damage_of(&mut composer, output).is_some(),
+        "the canvas's output draws it next"
+    );
 }

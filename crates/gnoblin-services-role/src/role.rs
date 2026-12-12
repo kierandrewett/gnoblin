@@ -175,7 +175,7 @@ impl Role {
         reporter.ready(&[]);
         log::info!(slots = ?holding.iter().map(|slot| slot.name()).collect::<Vec<_>>(),
             polkit = agents.polkit.describe(),
-            screensaver = agents.screensaver.is_some(),
+            screensaver = agents.screensaver.as_ref().is_some_and(|(_, bus)| bus.is_some()),
             session_idle = agents.session_idle.is_some(),
             privacy = agents.privacy.is_some(),
             linked = agents.linked.len(),
@@ -202,7 +202,8 @@ impl Role {
 #[derive(Default)]
 struct Agents {
     polkit: PolkitSlot,
-    screensaver: Option<(ScreenSaver, Connection)>,
+    /// The logind watch and the ScreenSaver service, with the session-bus connection its names are served on when they are.
+    screensaver: Option<(ScreenSaver, Option<Connection>)>,
     /// Served on the ScreenSaver connection, so it exists only when that agent does.
     session_idle: Option<SessionIdle>,
     /// Served on the session bus by its own connection. Held so the object and its
@@ -221,12 +222,13 @@ impl Agents {
                 ..Agents::default()
             };
         }
-        let screensaver = gnoblin_service_screensaver::start(host);
+        let screensaver = Some(gnoblin_service_screensaver::start(host));
         // The idle object is read once here, which is the subscription that keeps its
         // observations coming on this connection; `dispatch` folds them from then on.
         let session_idle = screensaver
             .as_ref()
-            .and_then(|(_, connection)| gnoblin_service_sessionidle::serve(host, connection));
+            .and_then(|(_, connection)| connection.as_ref())
+            .and_then(|connection| gnoblin_service_sessionidle::serve(host, connection));
         let privacy = gnoblin_service_privacy::start();
         Agents {
             polkit: start_polkit(host, tick),
@@ -242,12 +244,16 @@ impl Agents {
         match event {
             gnoblin_client::Event::Model(observation) => {
                 // The services role mirrors object state only for the agents that serve
-                // it: the idle object feeds SessionIdle, and every linked agent hears the
-                // change to follow an object of its own (the dconf layer follows `settings`).
+                // it: the idle object feeds SessionIdle, the completion of a relayed sleep
+                // lets ScreenSaver's logind watch release its inhibitor, and every linked agent
+                // hears the change to follow an object of its own (the dconf layer follows `settings`).
                 if let Some(session_idle) = &self.session_idle
                     && let Some(activity) = session_idle.observe(&observation)
                 {
                     session_idle.publish(activity);
+                }
+                if let Some((service, _)) = &self.screensaver {
+                    service.observe_model(&observation);
                 }
                 for agent in &mut self.linked {
                     agent.observe(&observation);
@@ -257,6 +263,7 @@ impl Agents {
                 // The tree's lock node feeds ScreenSaver's `ActiveChanged`.
                 if let Some((service, connection)) = &self.screensaver
                     && let Some(active) = service.observe(state)
+                    && let Some(connection) = connection
                 {
                     ScreenSaver::publish(connection, active);
                 }

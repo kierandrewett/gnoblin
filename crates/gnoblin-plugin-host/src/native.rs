@@ -4,7 +4,8 @@
 //!
 //! 1. Refuse the load when the retire list is full ([`LoadError::TooManyRetained`]): retired native code is never unmapped,
 //!    so the number kept is bounded, and past the bound the user restarts.
-//! 2. Copy the module to a private path and `dlopen` the copy with `RTLD_NOW | RTLD_LOCAL`, then unlink the copy. Opening
+//! 2. Copy the module to a private path and `dlopen` the copy with `RTLD_NOW | RTLD_LOCAL`, then unlink the copy. The copy is
+//!    on disk, a reflink where the file system has them, and never in a tmpfs (`copies` has the reasons). Opening
 //!    the same path twice returns the same handle and shares statics, so a reload must be a different file. A plugin that lists
 //!    `libgnoblin-std.so.1` as `NEEDED` has std opened first, from beside the core ([`crate::std_library`]), because a plugin has
 //!    no run path and the loader's own path may not hold std; a plugin that does not list it never causes std to be opened.
@@ -21,10 +22,9 @@
 use core::ffi::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};
 use std::fmt;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -38,6 +38,8 @@ use crate::handle::{KIND_CTX, encode};
 use crate::log;
 use crate::retire::{Retained, RetainedStats, RetainedWhy, RetireList, RoomError};
 use crate::std_library;
+
+mod copies;
 
 unsafe extern "C" {
     fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
@@ -345,50 +347,10 @@ impl<E: 'static> NativeLoader<E> {
         })
     }
 
-    /// Makes the private directory copies live in: `$XDG_RUNTIME_DIR/gnoblin/<pid>` (the temp directory when there is
-    /// none), mode 0700 and owned by this user.
-    fn scratch_dir() -> Result<PathBuf, LoadError> {
-        let base = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join("gnoblin").join(std::process::id().to_string());
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&dir)
-            .map_err(|error| LoadError::Copy(format!("{}: {error}", dir.display())))?;
-        let meta = fs::metadata(&dir).map_err(|error| LoadError::Copy(format!("{}: {error}", dir.display())))?;
-        if meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o077 != 0 {
-            return Err(LoadError::Copy(format!(
-                "{} is not private to this user (owner {}, mode {:o}); refusing to load code from it",
-                dir.display(),
-                meta.uid(),
-                meta.mode() & 0o777
-            )));
-        }
-        Ok(dir)
-    }
-
-    /// Copies `path` to a fresh private file. `create_new` is `O_CREAT | O_EXCL`, so a planted file or symlink is an error.
+    /// Copies `path` to a fresh private file on disk (see `copies`). `create_new` is `O_CREAT | O_EXCL`, so a planted file or
+    /// symlink is an error.
     pub(crate) fn unique_copy(&self, path: &Path) -> Result<PathBuf, LoadError> {
-        let dir = Self::scratch_dir()?;
-        let name = path
-            .file_name()
-            .map_or_else(|| "module".to_owned(), |name| name.to_string_lossy().into_owned());
-        let target = dir.join(format!("gen-{}-{name}", self.copy_seq.fetch_add(1, Ordering::Relaxed)));
-        let copy = || -> io::Result<()> {
-            let mut source = File::open(path)?;
-            let mut destination = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o700)
-                .open(&target)?;
-            io::copy(&mut source, &mut destination)?;
-            Ok(())
-        };
-        copy().map_err(|error| LoadError::Copy(format!("{} -> {}: {error}", path.display(), target.display())))?;
-        Ok(target)
+        copies::make(path, self.copy_seq.fetch_add(1, Ordering::Relaxed))
     }
 
     /// Loads a native plugin module for `plugin` into a staged generation and runs its `init`.

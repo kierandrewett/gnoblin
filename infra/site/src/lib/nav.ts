@@ -48,6 +48,7 @@ export const NAV: NavSection[] = [
             { label: "Shortcuts", slug: "guides/shortcuts" },
             { label: "Workspaces", slug: "guides/workspaces" },
             { label: "Window management", slug: "guides/window-management" },
+            { label: "Safe areas", slug: "guides/safe-areas" },
             { label: "Window menu", slug: "guides/window-menu" },
             { label: "Window switcher and overview", slug: "guides/window-switcher" },
             { label: "X11 apps", slug: "guides/x11-apps" },
@@ -94,6 +95,10 @@ export const NAV: NavSection[] = [
         label: "Write plugins",
         items: [
             { label: "Write a plugin", slug: "write-a-plugin" },
+            {
+                label: "Write a plugin in Python, JavaScript or TypeScript",
+                slug: "write-a-plugin-in-python-or-javascript",
+            },
             { label: "Window rules", slug: "guides/window-rules" },
             { label: "Window effects", slug: "guides/window-effects" },
             { label: "Animations", slug: "guides/animations" },

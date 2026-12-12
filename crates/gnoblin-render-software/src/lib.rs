@@ -133,8 +133,10 @@ pub struct Software {
     /// both reused for the same reason.
     damage: Vec<Rectangle<i32, Physical>>,
     clipped: Vec<Rectangle<i32, Physical>>,
-    /// Whether the last frame left filtered pixels in the buffer.
-    filtered: bool,
+    /// The colour matrix the buffer's pixels were last filtered with, or `None` when they were not.
+    filter: Option<ColourMatrix>,
+    /// Whether the next frame repaints the whole buffer: the last one magnified it, or failed part way.
+    repaint: bool,
     /// The described surfaces' pixels converted into sRGB, kept per commit (`colour.rs`).
     conversions: colour::Conversions,
     /// What draws, for the output's screen node.
@@ -194,7 +196,8 @@ impl Software {
             scratch: Vec::new(),
             damage: Vec::new(),
             clipped: Vec::new(),
-            filtered: false,
+            filter: None,
+            repaint: false,
             conversions: colour::Conversions::default(),
             identity: RendererIdentity::software(),
         })
@@ -310,17 +313,20 @@ impl Software {
             return Ok(());
         }
 
-        // The magnifier and the colour matrix read and rewrite the whole buffer. A pixel
-        // that is not repainted would be filtered again on the next frame, and an unfiltered
-        // pixel left behind after a filter was turned off would stay wrong. So whenever the
-        // filter is on now or was on last frame, repaint the whole output.
+        // The magnifier reads and rewrites the whole buffer, so a frame drawn with it repaints all of it, and so does the
+        // first frame after it: a pixel left alone would keep the magnified picture. The colour matrix is applied pixel by
+        // pixel: a damaged pixel is painted plain and filtered once, and every other pixel keeps the colour the same matrix
+        // gave it before. So a frame that keeps the last frame's matrix repaints only its damage; one that turns the matrix
+        // on, changes it or turns it off repaints the whole buffer.
         let view = frame.view().filter(|view| view.zoom != 1.0);
         let matrix = frame.colour_matrix().filter(|matrix| *matrix != ColourMatrix::IDENTITY);
-        let filtering = view.is_some() || matrix.is_some();
-        if filtering || self.filtered {
+        if self.repaint || view.is_some() || matrix != self.filter {
             damage.clear();
             damage.push(bounds);
         }
+        // Until the frame is finished, the buffer holds pixels no matrix was applied to: a frame that fails part way
+        // leaves the next one to repaint everything.
+        self.repaint = true;
 
         // Textures first: importing needs the renderer mutably, and the frame
         // borrows it for the whole of the draw.
@@ -328,16 +334,72 @@ impl Software {
         let mut clipped = std::mem::take(&mut self.clipped);
         let result = self.paint(frame, scale, &damage, &mut clipped);
         self.clipped = clipped;
+        let filtered = result.and_then(|()| match (view, matrix) {
+            // The magnifier and the colour matrix act on painted pixels, so they run after the layers are painted. An
+            // identity view or matrix changes nothing, so it is dropped above: running it would still round-trip every
+            // pixel through a straight colour and could move its values by one.
+            (Some(_), _) => self.final_pass(view, matrix),
+            (None, Some(matrix)) => self.filter_damage(&damage, &matrix),
+            (None, None) => Ok(()),
+        });
         self.damage = damage;
-        result?;
-        // The magnifier and the colour matrix act on the whole buffer, so they run
-        // after the layers are painted. An identity view or matrix changes nothing, so
-        // it is dropped here: running it would still round-trip every pixel through a
-        // straight colour and could move its values by one.
-        if filtering {
-            self.final_pass(view, matrix)?;
+        filtered?;
+        self.filter = matrix;
+        self.repaint = view.is_some();
+        Ok(())
+    }
+
+    /// Applies the colour matrix to the pixels the frame painted, `damage`, and to the same pixels of what lies under the
+    /// cursor, which [`Software::capture`] puts back.
+    ///
+    /// Each pixel is filtered once, however many rectangles of `damage` hold it: the rectangles are split into ones
+    /// that do not overlap first.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when pixman cannot read or write the buffer.
+    fn filter_damage(&mut self, damage: &[Rectangle<i32, Physical>], matrix: &ColourMatrix) -> Result<(), RenderError> {
+        let mut parts: Vec<Rectangle<i32, Physical>> = Vec::with_capacity(damage.len());
+        for (index, rect) in damage.iter().enumerate() {
+            parts.extend(rect.subtract_rects(damage[..index].iter().copied()));
         }
-        self.filtered = filtering;
+        let Self {
+            renderer,
+            buffer,
+            physical,
+            cursor_under,
+            cursor_under_rect,
+            ..
+        } = self;
+        let output = PhysicalSize::from((physical.width as i32, physical.height as i32));
+        let mut target = renderer.bind(buffer).map_err(failed)?;
+        let mut canvas = layers::LayerCanvas {
+            renderer,
+            target: &mut target,
+            output,
+            damage: &parts,
+            scale: Scale::IDENTITY,
+        };
+        for part in &parts {
+            let mut patch = canvas.read(*part)?;
+            tint_pixels(&mut patch.bytes, matrix);
+            canvas.write(&patch, *part)?;
+        }
+        // What lies under the cursor was read from the frame's damage before the cursor was drawn, so its damaged
+        // pixels are as plain as the buffer's were; the rest were filtered in the frame that last painted them.
+        if let Some(cursor) = *cursor_under_rect {
+            let width = cursor.size.w as usize * 4;
+            for part in parts.iter().filter_map(|part| part.intersection(cursor)) {
+                let row = part.size.w as usize * 4;
+                let x = (part.loc.x - cursor.loc.x) as usize * 4;
+                for line in 0..part.size.h as usize {
+                    let start = ((part.loc.y - cursor.loc.y) as usize + line) * width + x;
+                    if let Some(pixels) = cursor_under.get_mut(start..start + row) {
+                        tint_pixels(pixels, matrix);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -765,13 +827,24 @@ fn tint_pixel(pixel: [u8; 4], matrix: &ColourMatrix) -> [u8; 4] {
     if pixel[3] == 0 {
         return pixel;
     }
-    let alpha = f32::from(pixel[3]) / 255.0;
-    let straight = [
-        (f32::from(pixel[0]) / 255.0 / alpha).min(1.0),
-        (f32::from(pixel[1]) / 255.0 / alpha).min(1.0),
-        (f32::from(pixel[2]) / 255.0 / alpha).min(1.0),
-        alpha,
-    ];
+    // An opaque pixel's straight colour is its premultiplied one: dividing by an alpha of exactly one would change no
+    // value, so it is skipped.
+    let straight = if pixel[3] == u8::MAX {
+        [
+            f32::from(pixel[0]) / 255.0,
+            f32::from(pixel[1]) / 255.0,
+            f32::from(pixel[2]) / 255.0,
+            1.0,
+        ]
+    } else {
+        let alpha = f32::from(pixel[3]) / 255.0;
+        [
+            (f32::from(pixel[0]) / 255.0 / alpha).min(1.0),
+            (f32::from(pixel[1]) / 255.0 / alpha).min(1.0),
+            (f32::from(pixel[2]) / 255.0 / alpha).min(1.0),
+            alpha,
+        ]
+    };
     let mut out = [0.0_f32; 4];
     for (row, channel) in matrix.rows.iter().zip(out.iter_mut()) {
         let value = row[0] * straight[0] + row[1] * straight[1] + row[2] * straight[2] + row[3] * straight[3] + row[4];
@@ -779,11 +852,29 @@ fn tint_pixel(pixel: [u8; 4], matrix: &ColourMatrix) -> [u8; 4] {
     }
     let new_alpha = out[3];
     [
-        (out[0] * new_alpha * 255.0).round() as u8,
-        (out[1] * new_alpha * 255.0).round() as u8,
-        (out[2] * new_alpha * 255.0).round() as u8,
-        (new_alpha * 255.0).round() as u8,
+        round_byte(out[0] * new_alpha * 255.0),
+        round_byte(out[1] * new_alpha * 255.0),
+        round_byte(out[2] * new_alpha * 255.0),
+        round_byte(new_alpha * 255.0),
     ]
+}
+
+/// [`f32::round`] of a value in `0..=255`, as a byte. `round` is a call into libm on a target without SSE 4.1, four of
+/// them a pixel; this truncates and compares the fraction instead, which is exact for a non-negative value this small.
+fn round_byte(value: f32) -> u8 {
+    let whole = value as u8;
+    if value - f32::from(whole) >= 0.5 {
+        whole.saturating_add(1)
+    } else {
+        whole
+    }
+}
+
+/// [`tint_pixel`] over packed RGBA pixels, in place.
+fn tint_pixels(pixels: &mut [u8], matrix: &ColourMatrix) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        *pixel = tint_pixel(*pixel, matrix);
+    }
 }
 
 /// Creates an offscreen buffer.
@@ -1594,6 +1685,115 @@ mod tests {
             first.data(),
             "a second magnified frame shows the same picture"
         );
+    }
+
+    /// A warm matrix with cross terms and an offset, like a night light's, and one that differs from it.
+    fn warm() -> ColourMatrix {
+        ColourMatrix::new([
+            [1.0, 0.05, 0.0, 0.0, 0.0],
+            [0.0, 0.8, 0.05, 0.0, 0.01],
+            [0.0, 0.0, 0.55, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0, 0.0],
+        ])
+        .expect("a finite matrix")
+    }
+
+    fn warmer() -> ColourMatrix {
+        let mut rows = warm().rows;
+        rows[2][2] = 0.4;
+        ColourMatrix::new(rows).expect("a finite matrix")
+    }
+
+    /// Opaque and translucent pixels, so both ways through `tint_pixel` are drawn.
+    fn mixed(x: i32, y: i32) -> Color {
+        Color::from_rgba8(
+            (x * 50) as u8,
+            (y * 50) as u8,
+            180,
+            if (x + y) % 2 == 0 { 255 } else { 140 },
+        )
+    }
+
+    /// The buffer a renderer shows after drawing `frame` alone, damaged all over.
+    fn drawn_once(frame: &OutputFrame, size: Size) -> Image {
+        let mut software = Software::new(size).expect("a software renderer");
+        software.draw(frame, Scale::IDENTITY).expect("drawn");
+        software.screenshot().expect("a readback")
+    }
+
+    #[test]
+    fn a_frame_that_keeps_the_colour_matrix_repaints_and_filters_only_its_damage() {
+        // Rule: the matrix is applied pixel by pixel, so a frame drawn with the same matrix as the last one repaints its
+        // damage alone and filters each of its pixels once, even where two damaged rectangles overlap.
+        let size = Size::new(5, 5);
+        let mut software = Software::new(size).expect("a software renderer");
+        let mut whole = pattern_frame(5, 5, mixed);
+        whole.set_colour_matrix(Some(warm()));
+        software.draw(&whole, Scale::IDENTITY).expect("drawn");
+        let first = software.screenshot().expect("a readback");
+        assert_eq!(first.data(), drawn_once(&whole, size).data());
+        let mut partial = pattern_frame_damaged(5, 5, Rect::new(0, 0, 3, 3), mixed);
+        partial.push_damage(Rect::new(1, 1, 3, 3));
+        partial.set_colour_matrix(Some(warm()));
+        software.draw(&partial, Scale::IDENTITY).expect("drawn");
+        assert_eq!(
+            software.damage,
+            [
+                Rectangle::new((0, 0).into(), (3, 3).into()),
+                Rectangle::new((1, 1).into(), (3, 3).into())
+            ],
+            "the frame repaints its damage, not the whole buffer"
+        );
+        assert_eq!(
+            software.screenshot().expect("a readback").data(),
+            first.data(),
+            "every pixel is filtered once: the overlap of the two rectangles too, and none outside them again"
+        );
+    }
+
+    #[test]
+    fn changing_or_dropping_the_colour_matrix_repaints_the_whole_buffer() {
+        let size = Size::new(4, 4);
+        let mut software = Software::new(size).expect("a software renderer");
+        let mut whole = pattern_frame(4, 4, mixed);
+        whole.set_colour_matrix(Some(warm()));
+        software.draw(&whole, Scale::IDENTITY).expect("drawn");
+        let mut changed = pattern_frame_damaged(4, 4, Rect::new(0, 0, 1, 1), mixed);
+        changed.set_colour_matrix(Some(warmer()));
+        software.draw(&changed, Scale::IDENTITY).expect("drawn");
+        let mut expected = pattern_frame(4, 4, mixed);
+        expected.set_colour_matrix(Some(warmer()));
+        assert_eq!(
+            software.screenshot().expect("a readback").data(),
+            drawn_once(&expected, size).data(),
+            "a new matrix is shown everywhere, not only where the frame damaged"
+        );
+        software
+            .draw(
+                &pattern_frame_damaged(4, 4, Rect::new(0, 0, 1, 1), mixed),
+                Scale::IDENTITY,
+            )
+            .expect("drawn");
+        assert_eq!(
+            software.screenshot().expect("a readback").data(),
+            drawn_once(&pattern_frame(4, 4, mixed), size).data(),
+            "no matrix is shown everywhere once it is dropped"
+        );
+    }
+
+    #[test]
+    fn round_byte_rounds_as_round_does() {
+        // Every value a quarter of a step apart, and the floats on both sides of each half.
+        for step in 0..=255 * 4 {
+            let value = step as f32 / 4.0;
+            assert_eq!(round_byte(value), value.round() as u8, "{value}");
+        }
+        for whole in 0..255_u16 {
+            let half = f32::from(whole) + 0.5;
+            for value in [half.next_down(), half, half.next_up()] {
+                assert_eq!(round_byte(value), value.round() as u8, "{value}");
+            }
+        }
     }
 
     #[test]

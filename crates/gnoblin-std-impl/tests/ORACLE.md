@@ -4,6 +4,10 @@ The fixtures record what the earlier TypeScript library did, as files the native
 frozen: nothing records them again and no test rewrites them. A recorded string can still name a file of that library;
 it is what the library said then.
 
+One exception, by hand: the compositor no longer holds a dragged window inside the screen (the safe-areas plugin does), so the
+rectangles of `tiling_pointer_move_resize.json` and `tiling_snap.json` after a drag past a screen edge are what the native
+compositor leaves, and the first script puts the window back after its `dragged_off` step.
+
 ## How it works
 
 A test reads a fixture through `gnoblin_testkit::oracle` (`Fixtures::read_json`, `Fixtures::read_bytes`), replays the

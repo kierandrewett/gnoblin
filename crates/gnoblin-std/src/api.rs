@@ -2,21 +2,27 @@
 //!
 //! `Std::open` finds the library's function table (`gnoblin_std_get_api`, which refuses another ABI major) and attaches the library to
 //! the generation. It is the one place the SDK meets the library's exports; a plugin never holds one, because the classes of
-//! [`objects`](crate::objects) are made from `gnoblin.objects()?.std()?` and carry their own handle.
+//! [`objects`](crate::objects) are made from `gnoblin.objects()?.std()?` and carry their own handle. In a program plugin (feature
+//! `program`) there is no library: the bridge serves std's object table, and the compositor attaches std to the generation when the
+//! program first asks for it.
 #![allow(unsafe_code)]
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin_core::host::{ErrorKind, Host};
-use gnoblin_core_abi::GnoblinCtx;
+use gnoblin_core_abi::{GnoblinCtx, GnoblinObjectApi, GnoblinStr};
+#[cfg(not(feature = "program"))]
 use gnoblin_std_abi::{ABI_MAJOR, ABI_MINOR, GnoblinStdApi};
 
 use crate::error::{Error, Result};
 use crate::sys;
 
+/// `object_api` of std's table: the object protocol of a namespace.
+pub(crate) type ObjectApiFn = unsafe extern "C" fn(GnoblinCtx, GnoblinStr, *mut *const GnoblinObjectApi) -> i32;
+
 struct Inner {
-    api: &'static GnoblinStdApi,
+    object_api: ObjectApiFn,
     ctx: GnoblinCtx,
 }
 
@@ -72,6 +78,19 @@ impl Std {
         {
             return Ok(std);
         }
+        let std = Std {
+            inner: Rc::new(Inner {
+                object_api: Self::attach(ctx)?,
+                ctx,
+            }),
+        };
+        OPENED.with(|opened| *opened.borrow_mut() = Some(std.clone()));
+        Ok(std)
+    }
+
+    /// Finds the installed library's table, attaches the library to the generation `ctx` and gives its `object_api`.
+    #[cfg(not(feature = "program"))]
+    fn attach(ctx: GnoblinCtx) -> Result<ObjectApiFn> {
         let mut table: *const GnoblinStdApi = core::ptr::null();
         // SAFETY: `gnoblin_std_get_api` writes one pointer through the pointer it is given, a live local.
         let rc = unsafe { sys::gnoblin_std_get_api(ABI_MAJOR, ABI_MINOR, &mut table) };
@@ -92,18 +111,23 @@ impl Std {
                 ),
             ));
         }
-        let std = Std {
-            inner: Rc::new(Inner { api, ctx }),
-        };
         // SAFETY: `open` takes only the context handle.
-        std.check(unsafe { (api.open)(ctx) })?;
-        OPENED.with(|opened| *opened.borrow_mut() = Some(std.clone()));
-        Ok(std)
+        let rc = unsafe { (api.open)(ctx) };
+        if rc < 0 {
+            return Err(Error::new(ErrorKind::from_code(rc), last_error_text()));
+        }
+        Ok(api.object_api)
     }
 
-    /// The function table of the installed library.
-    pub(crate) fn api(&self) -> &'static GnoblinStdApi {
-        self.inner.api
+    /// In a program plugin the bridge serves the object table, and the compositor attaches std to the generation with it.
+    #[cfg(feature = "program")]
+    fn attach(_ctx: GnoblinCtx) -> Result<ObjectApiFn> {
+        Ok(sys::program_object_api)
+    }
+
+    /// The library's `object_api`.
+    pub(crate) fn object_api(&self) -> ObjectApiFn {
+        self.inner.object_api
     }
 
     /// The generation's context handle: the first argument of every table function.

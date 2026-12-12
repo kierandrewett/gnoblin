@@ -77,6 +77,7 @@ use gnoblin_secret::SecretText;
 use gnoblin_types::{NodeId, Rect};
 
 use crate::effect::{EffectError, Effects, MAX_SHADERS, MAX_SINGLE, MAX_STACKED, Pass};
+use crate::mesh::Mesh;
 use crate::scene::{Band, NodeSpec, Scene, SceneError};
 use crate::scene_ids::Actor;
 
@@ -326,6 +327,13 @@ pub enum TreeOp {
         /// The input itself, in the window's own coordinates.
         input: PointerInput,
     },
+    /// The plugin host has said where a new window goes, or that it will not say: it has made every write it will make for the
+    /// window in reaction to the window's arrival. It changes nothing in the scene. The compositor holds a new window out of the
+    /// picture until it hears this (or its wait runs out), so no frame shows the window anywhere but where it was put.
+    Placed {
+        /// The window node.
+        node: NodeId,
+    },
     /// TreeCall a method on a node.
     TreeCall {
         /// The target node.
@@ -558,6 +566,8 @@ pub struct TreeApplied {
     pub calls: Vec<TreeCall>,
     /// Pointer inputs, for the compositor to deliver to clients in op order.
     pub inputs: Vec<SeatInput>,
+    /// The window nodes the plugin host has placed, in op order, each as often as it said so.
+    pub placed: Vec<NodeId>,
 }
 
 /// Validate every op of `transaction` as `actor` against `scene` and, when all pass,
@@ -609,6 +619,7 @@ fn apply_op(
         TreeOp::Insert { node, parent, index } => insert_node(work, actor, node, parent, index, applied),
         TreeOp::Destroy { node } => destroy_node(work, actor, node, applied),
         TreeOp::Input { node, seat, input } => pointer_input(work, actor, node, seat, input, applied),
+        TreeOp::Placed { node } => placed_window(work, actor, node, applied),
         TreeOp::TreeCall {
             node,
             method,
@@ -750,6 +761,19 @@ fn pointer_input(
         return Err(Code::NotFinite);
     }
     applied.inputs.push(SeatInput { node, seat, input });
+    Ok(())
+}
+
+fn placed_window(work: &Scene, actor: Actor, node: NodeId, applied: &mut TreeApplied) -> Result<(), Code> {
+    if actor != Actor::Plugin {
+        return Err(Code::NotOwner);
+    }
+    match work.class(node) {
+        None => return Err(Code::UnknownNode),
+        Some("window") => {}
+        Some(_) => return Err(Code::WrongType),
+    }
+    applied.placed.push(node);
     Ok(())
 }
 
@@ -981,6 +1005,23 @@ pub fn compositor_set(
         key: key.to_owned(),
         value,
     }))
+}
+
+/// The check a frame hook's write of a node's `mesh` meets, for the frame about to be composed: the checks a
+/// transaction's `set` of `mesh` meets, against the scene as that frame has it. The node exists (`unknown-node`), its
+/// class has a `mesh` (`unknown-member`) that is not read-only (`read-only`), the list is within [`MAX_LIST`]
+/// (`too-large`), every number is finite (`not-finite`) and the list is a mesh the scene draws (`bad-value`).
+///
+/// Returns the mesh, or `None` for the empty list, which draws the node flat.
+///
+/// # Errors
+///
+/// Returns the refusal's code.
+pub fn frame_mesh(scene: &Scene, classes: &dyn ClassInfo, node: NodeId, values: &[f64]) -> Result<Option<Mesh>, Code> {
+    check_writable(scene, classes, node, "mesh", &BTreeSet::new())?;
+    size_within(values.len(), MAX_LIST)?;
+    values.iter().try_for_each(|value| finite(*value))?;
+    Mesh::from_list(values).map_err(|_| Code::BadValue)
 }
 
 /// Set the keyboard focus of a seat node to a window node, or clear it with null. The target
@@ -1222,6 +1263,13 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::BadValue);
     }
+    if let ("tiled_edges", TreeValue::ListText(edges)) = (key, value)
+        && edges
+            .iter()
+            .any(|edge| !matches!(edge.as_str(), "left" | "right" | "top" | "bottom"))
+    {
+        return Err(Code::BadValue);
+    }
     if let ("frame_rate", TreeValue::Double(rate)) = (key, value)
         && !(*rate > 0.0 && *rate <= MAX_FRAME_RATE)
     {
@@ -1271,6 +1319,16 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     // A screen's colour transform is four rows of five, or nothing.
     if let ("colour_matrix", TreeValue::ListDouble(numbers)) = (key, value)
         && !(numbers.is_empty() || (numbers.len() == 20 && numbers.iter().all(|number| number.is_finite())))
+    {
+        return Err(Code::BadValue);
+    }
+    // A screen's area is a rectangle (x, y, width, height) of at least a pixel each way, or nothing: the whole output.
+    if let ("area", TreeValue::ListDouble(numbers)) = (key, value)
+        && !(numbers.is_empty()
+            || (numbers.len() == 4
+                && numbers.iter().all(|number| number.is_finite())
+                && numbers[2] >= 1.0
+                && numbers[3] >= 1.0))
     {
         return Err(Code::BadValue);
     }

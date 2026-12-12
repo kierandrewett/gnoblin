@@ -6,6 +6,9 @@
 //! plugin -> services -> core.
 
 fn main() {
-    gnoblin_services_abi::build_support::link_services();
+    // A program plugin (feature `program`) is served the services' classes over its bridge and links no services library.
+    if std::env::var_os("CARGO_FEATURE_PROGRAM").is_none() {
+        gnoblin_services_abi::build_support::link_services();
+    }
     gnoblin_sdkgen::emit_for_build(&["object-api"]);
 }

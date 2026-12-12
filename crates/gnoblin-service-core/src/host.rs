@@ -5,13 +5,15 @@
 //! connection. [`Host`] is that connection behind a lock, and [`LinkedAgent`] is what the
 //! role asks of an agent it starts.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use gnoblin_client::unix::UnixTransport;
 use gnoblin_client::{Client, ClientError};
 
-use gnoblin_model::{Fields, Filter, Observation, OperationOutcome, RequestId, RequestOutcome, Snapshot, Tick};
+use gnoblin_model::{
+    Fields, Filter, Observation, OperationId, OperationOutcome, RequestId, RequestOutcome, Snapshot, Tick, TypeKey,
+};
 use gnoblin_types::ObjectId;
 
 use crate::agent::{Offerer, Proposition, Refusal};
@@ -27,6 +29,8 @@ use crate::log;
 pub struct Host {
     client: Arc<Mutex<Client<UnixTransport>>>,
     deadline: Duration,
+    /// The compositor's `session` object, once [`Host::session_object`] found it.
+    session: Arc<OnceLock<ObjectId>>,
 }
 
 impl Host {
@@ -35,6 +39,7 @@ impl Host {
         Host {
             client: Arc::new(Mutex::new(client)),
             deadline,
+            session: Arc::new(OnceLock::new()),
         }
     }
 
@@ -96,6 +101,36 @@ impl Host {
         let mut client = self.lock();
         let operation = client.call(object, method, arguments)?;
         client.await_operation(operation)
+    }
+
+    /// Calls a declared method with `arguments` and returns its operation without waiting: the completion arrives through
+    /// [`Host::next_event`] as an [`Observation::Finished`], once a subscription covers the object.
+    pub fn call(&self, object: ObjectId, method: &str, arguments: &Fields) -> Result<OperationId, ClientError> {
+        self.lock()
+            .call(object, method, arguments)
+            .map(|operation| operation.id())
+    }
+
+    /// The compositor's `session` object. The first call finds it with a subscription to the whole graph, which stays: it is
+    /// what brings the completions of the calls made on the object to [`Host::next_event`]. `None` when the compositor
+    /// publishes no session object, or the connection failed.
+    pub fn session_object(&self) -> Option<ObjectId> {
+        if let Some(session) = self.session.get() {
+            return Some(*session);
+        }
+        let snapshot = match self.snapshot() {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                log::warn!(area = "services", %error, "cannot read the compositor's session object");
+                return None;
+            }
+        };
+        let session = snapshot
+            .objects()
+            .iter()
+            .find(|view| view.ty() == &TypeKey::gnoblin("session"))?
+            .id();
+        Some(*self.session.get_or_init(|| session))
     }
 
     /// Claim a request this role was offered, so it can end it.

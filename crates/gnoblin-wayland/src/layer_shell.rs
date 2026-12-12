@@ -257,7 +257,11 @@ impl State {
                     let source = crate::glue::wp_color_representation_v1::source_of(surface.wl_surface(), buffer);
                     (content, source, Some(damage))
                 });
-                self.composer.set_layer_content(node, content);
+                let wants_frame = Self::frame_callbacks_pending(surface.wl_surface());
+                self.composer.set_layer_content(node, content, wants_frame);
+                if wants_frame && !self.composer.damage_pending() {
+                    self.callbacks_due = true;
+                }
             }
         }
         self.layer_output_follows(index, mapped);
@@ -397,28 +401,27 @@ impl State {
             .or_else(|| self.layers.focused_on_demand())
     }
 
-    /// Recomputes the reserved insets of every output, publishes them on the output's screen node (`reserved`, which std's
-    /// work area reads) and tells the window record.
+    /// Recomputes what is reserved on every output, publishes it on the output's screen node (`reserved`, the one fact of what
+    /// is taken off the output's edges) and tells the window record.
     ///
-    /// It runs after every layer change and every destruction, so the answer is always
-    /// the sum over the surfaces that exist now: nothing has to be un-reserved
-    /// separately, which is what makes a dead bar's strip come back.
-    fn refresh_reserved(&mut self) {
+    /// Every reserver adds to the same total: each layer surface by its exclusive zone (or the `reserve` a plugin gave it), and the
+    /// plugins by what the std library wrote on the screen node (`reserve`: it keeps each plugin's share apart and writes their sum).
+    /// It runs after every layer change, every destruction and every frame's plugin writes, so the answer is always the sum over the
+    /// reservers that exist now: nothing has to be un-reserved separately, which is what makes a dead bar's strip, or a stopped
+    /// plugin's, come back.
+    pub(crate) fn refresh_reserved(&mut self) {
         let mut totals: std::collections::BTreeMap<OutputId, Insets> = std::collections::BTreeMap::new();
         for entry in &self.layers.entries {
             let Some(output) = entry.output else {
                 continue;
             };
-            let insets = entry.reserve();
             let total = totals.entry(output).or_insert(Insets::ZERO);
-            total.top = total.top.saturating_add(insets.top);
-            total.right = total.right.saturating_add(insets.right);
-            total.bottom = total.bottom.saturating_add(insets.bottom);
-            total.left = total.left.saturating_add(insets.left);
+            *total = total.saturating_add(entry.reserve());
         }
         let outputs = self.output_ids();
         for output in &outputs {
-            let reserved = totals.remove(output).unwrap_or(Insets::ZERO);
+            let layers = totals.remove(output).unwrap_or(Insets::ZERO);
+            let reserved = layers.saturating_add(self.composer.screen_reserve(*output));
             // Written every time: a screen node made since the last change takes the strip too (an unchanged value is not
             // announced again).
             self.composer.set_output_reserved(*output, reserved);

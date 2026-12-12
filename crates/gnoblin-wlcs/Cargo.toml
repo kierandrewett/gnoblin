@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-wlcs"
-description = "The wlcs integration: a shared library that runs the Rust compositor headless for Canonical's Wayland Conformance Suite."
+description = "The wlcs integration: a shared library that runs the shipped compositor headless, with its window-management plugins, for Canonical's Wayland Conformance Suite."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,18 +21,22 @@ unsafe_code = "deny"
 all = { level = "deny", priority = -1 }
 
 [dependencies]
-# The session the conformance suite runs against: the same engine the compositor serves clients with.
-gnoblin-wayland = { path = "../gnoblin-wayland" }
-# The window manager the suite's session runs: the stock one, as on the desktop (a conformance run is the default desktop).
-gnoblin-std-wm = { path = "../gnoblin-std-wm" }
-# The headless backend (one virtual output, the software renderer) and the input events a device injects.
-gnoblin-backend = { path = "../gnoblin-backend" }
-# Positions and output identities in the shared primitives.
-gnoblin-types.workspace = true
-# A private directory for the session's socket, so a run touches no shared one.
+# The session's IPC: the harness grants itself a remote desktop session, as the portal does once the user agreed.
+gnoblin-client = { path = "../gnoblin-client" }
+gnoblin-proto = { path = "../gnoblin-proto" }
+# The bundled plugins, so the session's `config.kdl` turns off every one the suite does not run.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
+# The EI client the session's input goes through.
+reis = { version = "0.7.1", default-features = false }
+# The harness's own Wayland connection, and the client side of the harness's protocol, generated from its XML.
+wayland-client.workspace = true
+wayland-scanner.workspace = true
+wayland-backend.workspace = true
+# Ending the session's process, and having it end with a harness that crashed.
+rustix = { workspace = true, features = ["process"] }
+# A private home for the session: its runtime directory, configuration and log.
 tempfile.workspace = true
 
 [dev-dependencies]
-# A real client that reads the registry, to prove the descriptor lists what the session advertises.
-wayland-client.workspace = true
+# A real client that reads the registry and maps windows, to prove the harness against the session.
 wayland-protocols = { version = "0.32.13", features = ["client"] }

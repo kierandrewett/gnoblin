@@ -78,6 +78,22 @@ fn renderer(size: Size) -> Option<Vulkan> {
     }
 }
 
+/// Whether the driver of `device` returns the whole header the specification puts first in a pipeline cache blob, for a cache
+/// with nothing in it. Mesa's lavapipe 26.2.4 to 26.2.6 returns 20 of the 32 bytes it writes (upstream commit ec071eb2,
+/// repaired in 26.2.7): there is no cache the renderer can keep on it, and it writes no file.
+#[allow(unsafe_code)]
+fn driver_returns_a_whole_header(device: &ash::Device) -> bool {
+    // SAFETY: the cache is made, read and destroyed here, on a device that is alive, by one thread.
+    unsafe {
+        let cache = device
+            .create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)
+            .expect("an empty pipeline cache");
+        let blob = device.get_pipeline_cache_data(cache);
+        device.destroy_pipeline_cache(cache, None);
+        blob.expect("the data of an empty pipeline cache").len() >= 32
+    }
+}
+
 /// Fails if the validation layer reported anything.
 fn clean(vulkan: &Vulkan) {
     let messages = vulkan.take_validation_messages();

@@ -15,10 +15,10 @@
 //! socket), and it is over before the handler starts waiting for the user's answer, which
 //! is the long wait and happens on the handler's own future.
 //!
-//! The loop polls its socket with a short read timeout, so a pending offer is serviced
-//! within one timeout even when nothing else arrives, and drains every request that has
-//! already arrived on each pass. It never spins: a read that times out is [`ClientError::Idle`],
-//! which is the loop's cue to look at the queue.
+//! The loop sleeps in `poll(2)` on its socket and on a wake descriptor that a handler pokes when it queues a command, so an
+//! idle portal makes no system calls and a pending offer is served as soon as it is queued. Each pass drains every command
+//! that has already arrived. Only work that found the portal's lock held is retried on a short clock
+//! ([`READ_TIMEOUT`]), since letting go of the lock wakes nobody.
 //!
 //! # Why the provider's identity is a constant
 //!
@@ -38,6 +38,9 @@
 //! request, refuses — an unreadable answer never consents.
 
 use std::collections::{HashMap, VecDeque};
+use std::io::{Read as _, Write as _};
+use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_channel::{mpsc, oneshot};
@@ -60,12 +63,40 @@ const SLOT: &str = crate::consent::PORTAL_UI;
 /// so it is what a provider that does draw would show.
 const SECRET_TITLE: &str = "Application secret";
 
-/// How long one socket read waits before the loop looks at its queue.
+/// How long the loop waits before it looks again at work that found the portal's lock held, and the bound on a read made
+/// after the socket was seen to hold bytes.
 ///
-/// It is the loop's whole latency budget for a prompt that arrives while the compositor is
-/// quiet: 20 ms is below the threshold a person notices and far above the cost of a wake-up
-/// eight times a second.
+/// It is not a poll of the socket: an idle loop sleeps until the compositor sends something or a handler queues a command.
 const READ_TIMEOUT: Duration = Duration::from_millis(20);
+
+/// A one-byte poke from a handler to the loop's `poll(2)`: the handler queues its command and writes, the loop wakes, drains
+/// the pokes and looks at the queue.
+#[derive(Clone)]
+struct Wake(Option<Arc<UnixStream>>);
+
+impl Wake {
+    /// The sending end, and the end the loop waits on.
+    fn pair() -> (Wake, Option<UnixStream>) {
+        let Ok((tx, rx)) = UnixStream::pair() else {
+            log::warn!("a wake pair for the IPC loop could not be made; it will look at its queue on a clock");
+            return (Wake(None), None);
+        };
+        // A full pair is a loop that has pokes to read already, so a poke never waits.
+        if tx.set_nonblocking(true).is_err() || rx.set_nonblocking(true).is_err() {
+            return (Wake(None), None);
+        }
+        (Wake(Some(Arc::new(tx))), Some(rx))
+    }
+
+    fn poke(&self) {
+        if let Some(tx) = &self.0 {
+            let _ = (&**tx).write(&[1]);
+        }
+    }
+}
+
+/// The loop that serves commands has ended.
+struct LoopGone;
 
 /// One thing the connection's thread has to do.
 enum Command {
@@ -156,6 +187,7 @@ pub enum ConsentAnswer {
 #[derive(Clone)]
 pub struct IpcHost {
     commands: mpsc::UnboundedSender<Command>,
+    wake: Wake,
 }
 
 impl std::fmt::Debug for IpcHost {
@@ -173,17 +205,30 @@ impl IpcHost {
     #[must_use]
     pub fn pair<T: Transport>(client: Client<T>) -> (IpcHost, IpcLoop<T>) {
         let (commands, queue) = mpsc::unbounded();
+        let (wake, wake_rx) = Wake::pair();
         (
-            IpcHost { commands },
+            IpcHost {
+                commands,
+                wake: wake.clone(),
+            },
             IpcLoop {
                 client,
                 queue,
+                wake_rx,
+                _wake_tx: wake,
                 pending: HashMap::new(),
                 next_request: 0,
                 secrets: HashMap::new(),
                 deferred: VecDeque::new(),
             },
         )
+    }
+
+    /// Queue a command for the loop and wake it from its sleep. `LoopGone` when the loop has ended.
+    fn send(&self, command: Command) -> Result<(), LoopGone> {
+        self.commands.unbounded_send(command).map_err(|_| LoopGone)?;
+        self.wake.poke();
+        Ok(())
     }
 
     /// One still picture of the screen, as the PNG bytes the compositor sent. The loop's
@@ -194,7 +239,7 @@ impl IpcHost {
     /// A refusal the session gave by name, or a capture that never got an answer.
     pub fn capture_screen(&self) -> Result<Vec<u8>, ScreenshotError> {
         let (reply, answer) = oneshot::channel();
-        if self.commands.unbounded_send(Command::Capture { reply }).is_err() {
+        if self.send(Command::Capture { reply }).is_err() {
             return Err(capture_closed());
         }
         match futures_lite::future::block_on(answer) {
@@ -211,7 +256,7 @@ impl IpcHost {
     /// The compositor's refusal, with its code, or a connection that closed before the answer.
     pub fn consent(&self, call: ConsentCall) -> Result<ConsentAnswer, Unavailable> {
         let (reply, answer) = oneshot::channel();
-        if self.commands.unbounded_send(Command::Consent { call, reply }).is_err() {
+        if self.send(Command::Consent { call, reply }).is_err() {
             return Err(consent_closed());
         }
         futures_lite::future::block_on(answer).unwrap_or_else(|_| Err(consent_closed()))
@@ -226,7 +271,7 @@ impl Host for IpcHost {
             timeout,
             reply,
         };
-        if self.commands.unbounded_send(command).is_err() {
+        if self.send(command).is_err() {
             // The loop is gone, which means the connection is: nothing will ever draw a
             // prompt, so this is the same answer as a slot nobody claims.
             return Err(Refusal::NoProvider { slot: SLOT });
@@ -242,7 +287,7 @@ impl Host for IpcHost {
         // offer. A queued decline for a request the provider already answered is refused
         // by the compositor and logged there; the guard has already released the caller, so
         // nothing waits on it.
-        let _ = self.commands.unbounded_send(Command::Decline(request));
+        let _ = self.send(Command::Decline(request));
     }
 
     fn offer_secret(
@@ -258,7 +303,7 @@ impl Host for IpcHost {
             answer,
             reply,
         };
-        if self.commands.unbounded_send(command).is_err() {
+        if self.send(command).is_err() {
             return Err(Refusal::NoProvider { slot: SECRET_DERIVE });
         }
         match futures_lite::future::block_on(offered) {
@@ -323,6 +368,11 @@ fn portal_request(prompt: &Prompt, timeout: Duration) -> PortalRequest {
 pub struct IpcLoop<T: Transport> {
     client: Client<T>,
     queue: mpsc::UnboundedReceiver<Command>,
+    /// The end the handlers poke when they queue a command, which the loop sleeps on beside the socket. `None` when the
+    /// socket pair could not be made, and the loop then looks at its queue every [`READ_TIMEOUT`].
+    wake_rx: Option<UnixStream>,
+    /// The loop holds a sender too, so the other end of the pair never reads as hung up while the loop runs.
+    _wake_tx: Wake,
     /// The compositor's ticket for each prompt still awaiting an answer, and the request the guard knows it by.
     pending: HashMap<PortalTicket, RequestId>,
     /// The last request number this loop handed out.
@@ -391,6 +441,8 @@ impl<T: Transport> IpcLoop<T> {
     /// one state, and a delivered answer or a settings diff is applied on the loop's thread
     /// rather than from a handler that is already waiting on something else.
     pub fn run(mut self, portal: crate::iface::Portal) {
+        // A read is made only when the socket has bytes, so the timeout bounds the rest of a frame, and the wait inside
+        // `next_event` for a reply to a ticket that no event follows: the loop then looks at the outcome that was stashed.
         if let Err(error) = self.client.set_read_timeout(Some(READ_TIMEOUT)) {
             log::warn!(%error, "the IPC socket has no read timeout; offers will wait for an event");
         }
@@ -496,7 +548,7 @@ impl<T: Transport> IpcLoop<T> {
                     }
                 }
             }
-            match self.client.next_event() {
+            match self.next_event_when_ready() {
                 Ok(Event::Model(observation)) => {
                     self.deferred.push_back(Deferred::Observation(observation));
                 }
@@ -571,6 +623,47 @@ impl<T: Transport> IpcLoop<T> {
                     }
                 }
             }
+        }
+    }
+
+    /// The next event, or [`ClientError::Idle`] after the loop slept and was woken for something else.
+    ///
+    /// A read is made only when it will return at once: the socket holds bytes or the compositor hung up. Otherwise the
+    /// thread sleeps in `poll(2)` on the socket and the wake descriptor until either has something, so an idle portal makes
+    /// no system calls. A transport with no descriptor to wait on says it always has input and keeps the timed read.
+    fn next_event_when_ready(&mut self) -> Result<Event, ClientError> {
+        if self.client.has_input() {
+            return self.client.next_event();
+        }
+        self.sleep();
+        Err(ClientError::Idle)
+    }
+
+    /// Sleep until the compositor sends something, a handler queues a command, or, when applied work is waiting for the portal's
+    /// lock, [`READ_TIMEOUT`] has passed.
+    fn sleep(&mut self) {
+        // Work that found the lock held is retried on a short clock, because letting go of the lock wakes nobody. With
+        // none waiting the thread sleeps for good.
+        let timeout = if self.deferred.is_empty() && self.wake_rx.is_some() {
+            Duration::MAX
+        } else {
+            READ_TIMEOUT
+        };
+        let mut fds = Vec::with_capacity(2);
+        fds.extend(self.client.wait_fd());
+        fds.extend(self.wake_rx.as_ref().map(std::os::fd::AsFd::as_fd));
+        if fds.is_empty() {
+            std::thread::sleep(timeout);
+            return;
+        }
+        if let Err(error) = gnoblin_client::wait_readable(&fds, timeout) {
+            log::warn!(%error, "waiting for the IPC socket failed; the loop sleeps a moment instead");
+            std::thread::sleep(READ_TIMEOUT);
+        }
+        // Everything queued so far is looked at on the next pass, so the poke that announced it is spent.
+        if let Some(wake) = &mut self.wake_rx {
+            let mut spent = [0_u8; 64];
+            while wake.read(&mut spent).is_ok_and(|read| read > 0) {}
         }
     }
 

@@ -643,21 +643,34 @@ fn register_desks(builder: &mut Builder) {
             let output = args[0].uint()?;
             look(cx.ctx(), |st| output_desk(st, output))
         })
-        .method("set_insets", |_, cx, args| {
-            let (output, top, bottom) = (args[0].uint()?, args[1].double()?, args[2].double()?);
-            if !(top.is_finite() && bottom.is_finite() && top >= 0.0 && bottom >= 0.0) {
-                return Err(Fail::type_error(
-                    "the room bars take must be two finite numbers of at least 0",
-                ));
-            }
-            edit(cx.ctx(), |st| {
+        .method("reserve", |_, cx, args| {
+            let output = args[0].uint()?;
+            let sides = State::reserve_sides(args[1].uint()?, args[2].uint()?, args[3].uint()?, args[4].uint()?)?;
+            let owner = cx.ctx();
+            edit(owner, |st| {
                 if !st.tracks_output(output) {
                     return Err(crate::error::Fail::new(
                         abi::E_NO_SUCH_NODE,
                         format!("node {output} is not an output"),
                     ));
                 }
-                st.set_insets(output, top, bottom);
+                st.set_reserve(output, owner, sides);
+                Ok(())
+            })?;
+            Ok(Val::None)
+        })
+        .method("set_insets", |_, cx, args| {
+            let output = args[0].uint()?;
+            let sides = State::inset_sides(args[1].double()?, args[2].double()?)?;
+            let owner = cx.ctx();
+            edit(owner, |st| {
+                if !st.tracks_output(output) {
+                    return Err(crate::error::Fail::new(
+                        abi::E_NO_SUCH_NODE,
+                        format!("node {output} is not an output"),
+                    ));
+                }
+                st.set_reserve(output, owner, sides);
                 Ok(())
             })?;
             Ok(Val::None)

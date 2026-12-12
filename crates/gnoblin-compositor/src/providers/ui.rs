@@ -15,6 +15,8 @@
 //!   once the host has stopped answering for [`GRACE_MS`].
 //! - A lock settles every held request `error(locked)` here, whatever the provider does.
 //! - A provider that ends leaves no request waiting: each one it held settles `error(no-ui)`.
+//! - The provider's thread is woken for the clock only while the provider holds work a tick can change (a request the
+//!   compositor tracks, a dialog it reported open, requests it reported waiting). An idle session posts it no job.
 //!
 //! A hung host therefore holds no consent: it is never granted, and the compositor goes on.
 
@@ -186,6 +188,13 @@ impl UiState {
             return;
         }
         self.calls.push_back(call);
+    }
+
+    /// Whether the provider holds work a tick can change: a request the compositor still tracks, a dialog the provider
+    /// last reported open, or requests it reported waiting. The report is what the provider said after its last job, so
+    /// a provider that is still showing a dialog the compositor ended keeps being ticked until it says it has closed it.
+    fn provider_has_work(&self) -> bool {
+        !self.held.is_empty() || self.active.is_some() || self.waiting > 0
     }
 
     /// Refuses what is past its deadline.
@@ -566,12 +575,19 @@ impl UiProvider for SlotUi {
     }
 
     fn tick(&mut self, now: Tick) {
-        {
+        let wanted = {
             let mut state = self.0.lock();
             state.now = state.now.max(now);
             state.expire();
+            state.provider_has_work()
+        };
+        if wanted {
+            self.call(ProviderCall::Tick(now));
+        } else {
+            // Nothing the provider holds can change with the clock, so it is not woken for one. What `expire` queued
+            // (the cancel of a request it ended) still goes.
+            self.0.post();
         }
-        self.call(ProviderCall::Tick(now));
     }
 
     fn take_frame(&mut self) -> Option<DialogFrame> {
@@ -617,6 +633,7 @@ impl UiProvider for SlotUi {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     use gnoblin_dialog_api::testing::plain;
@@ -662,6 +679,83 @@ mod tests {
             true
         });
         (host, jobs)
+    }
+
+    /// A host that runs jobs on a thread of its own and counts how many it was given and how many have finished.
+    fn counted() -> (UiHost, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+        let (given, finished) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (count_given, count_finished) = (Arc::clone(&given), Arc::clone(&finished));
+        let thread = ui_thread();
+        let host: UiHost = Arc::new(move |job: UiJob| {
+            count_given.fetch_add(1, Ordering::SeqCst);
+            let count_finished = Arc::clone(&count_finished);
+            thread(Box::new(move || {
+                job();
+                count_finished.fetch_add(1, Ordering::SeqCst);
+            }))
+        });
+        (host, given, finished)
+    }
+
+    /// Waits, without ticking, until `done` says so, at most two seconds.
+    fn wait_for(mut done: impl FnMut() -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(2) {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        false
+    }
+
+    #[test]
+    fn a_provider_that_holds_nothing_is_not_woken_by_the_clock() {
+        let slots = ProviderSlots::new();
+        let mut ui = slots.ui_handle();
+        let (host, given, finished) = counted();
+        slots.set_ui(host, || Box::new(plain(640, 360))).expect("free");
+        assert!(
+            wait_for(|| finished.load(Ordering::SeqCst) == 1),
+            "the job that installs it runs"
+        );
+        let at_rest = given.load(Ordering::SeqCst);
+        for step in 0..200 {
+            ui.tick(Tick::new(step * 50));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(
+            given.load(Ordering::SeqCst),
+            at_rest,
+            "200 ticks of an idle session post no job to the provider's thread"
+        );
+
+        // The provider has a request: the clock reaches it, so its arm delay and its deadline can run.
+        submit(&mut ui, 1, 60_000, Tick::new(10_000)).expect("held");
+        assert!(wait_for(|| ui.active_request() == Some(RequestId::new(1))));
+        let quiet = || finished.load(Ordering::SeqCst) == given.load(Ordering::SeqCst);
+        assert!(wait_for(quiet));
+        let before = given.load(Ordering::SeqCst);
+        ui.tick(Tick::new(10_050));
+        assert_eq!(given.load(Ordering::SeqCst), before + 1, "a held request is ticked");
+
+        // The request ends and the provider says it shows nothing: ticks stop again.
+        assert!(ui.cancel(RequestId::new(1)));
+        assert!(wait_for(quiet));
+        assert!(
+            wait_for(|| !ui.0.lock().provider_has_work()),
+            "the provider reports no open dialog once the cancel ran"
+        );
+        let settled = given.load(Ordering::SeqCst);
+        for step in 0..200 {
+            ui.tick(Tick::new(20_000 + step * 50));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(
+            given.load(Ordering::SeqCst),
+            settled,
+            "an idle provider is left alone again"
+        );
     }
 
     #[test]

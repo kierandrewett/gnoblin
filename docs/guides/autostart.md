@@ -26,8 +26,7 @@ starts.
 ## Settings
 
 The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the entry across edits and in the
-log. `enabled`, `path`, `command` and `isolate` name settings of the plugin section itself, so they cannot name an
-entry.
+log. `enabled` and `path` name settings of the plugin section itself, so they cannot name an entry.
 
 Each setting of an entry is a property (`command="waybar"`) or a child (`command "waybar"`).
 

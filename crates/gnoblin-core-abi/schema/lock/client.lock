@@ -58,7 +58,9 @@ member | client.report_presented | property bool rw | 0.2.0
 member | client.rotation | property list<double> rw,animated | 0.2.0
 member | client.scale | property list<double> rw,animated | 0.2.0
 member | client.secure | property bool rw | 0.2.0
+member | client.size_hints | property object:size_hints ro | 0.2.0
 member | client.tiled | property bool rw | 0.2.0
+member | client.tiled_edges | property list<string> rw | 0.2.0
 member | client.title | property string ro | 0.2.0
 member | client.title_changed | signal (client:object:client, title:string) | 0.2.0
 member | client.unresponsive | property bool ro | 0.2.0

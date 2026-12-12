@@ -268,6 +268,11 @@ pub(crate) fn sharing(std: &Std) -> Vec<Rc<GenerationRecord>> {
 pub(crate) fn hold(ctx: GnoblinCtx, kind: Kind, key: u64, obj: Obj) {
     if let Ok(generation) = of(ctx) {
         generation.objects.insert(kind, key, obj);
+        // What tells of windows (a workspace, a collection of clients) is told with the `Client` of each, which the core hands out only
+        // while the window is open: the generation keeps them from now on.
+        if matches!(kind, Kind::Workspace | Kind::Collection) {
+            crate::object::client::track(ctx);
+        }
     }
 }
 
@@ -419,6 +424,8 @@ impl GenerationRecord {
             if std.st.borrow_mut().drop_insets_of(ctx) {
                 crate::turn::schedule(&std);
             }
+            // So does the room its bars reserved along the outputs' edges: the strips go back to the outputs now.
+            std.st.borrow_mut().drop_reserves_of(ctx);
         }
         self.objects.clear();
         let styles = std::mem::take(&mut *self.collection_styles.borrow_mut());
@@ -522,6 +529,10 @@ pub(crate) fn kept_for(ctx: GnoblinCtx) -> Vec<(&'static str, usize)> {
         (
             "layout objects",
             generation.as_ref().map_or(0, |one| one.layouts.borrow().len()),
+        ),
+        (
+            "reservations",
+            shared(ctx).map_or(0, |std| std.st.borrow().reserves.held_by(ctx)),
         ),
         ("clients held", some(|one| !one.clients.borrow().is_empty())),
         ("scene", some(|one| one.scene.borrow().is_some())),

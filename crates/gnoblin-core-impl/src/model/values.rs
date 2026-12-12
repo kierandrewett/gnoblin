@@ -148,6 +148,14 @@ impl OwnedValue {
             _ => Vec::new(),
         }
     }
+
+    /// The texts of a list.
+    pub(super) fn texts(&self) -> Vec<String> {
+        match self {
+            OwnedValue::Texts(values) => values.clone(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// A record of `class` (a class of this catalog) from fields given by name: the catalog says where each one goes.
@@ -194,6 +202,31 @@ pub(super) fn size(cx: &Cx<'_>, width: f64, height: f64) -> Res<Val> {
         cx,
         "size",
         vec![("width", Val::Double(width)), ("height", Val::Double(height))],
+    )
+}
+
+/// The fields of a `size_hints` record, in the order a window node's `size_hints` list holds them.
+const SIZE_HINTS: [&str; 8] = [
+    "min_width",
+    "min_height",
+    "max_width",
+    "max_height",
+    "base_width",
+    "base_height",
+    "width_step",
+    "height_step",
+];
+
+/// A `size_hints` from a window node's `size_hints` list: every field 0 that the list does not hold.
+pub(super) fn size_hints(cx: &Cx<'_>, numbers: &[f64]) -> Res<Val> {
+    record(
+        cx,
+        "size_hints",
+        SIZE_HINTS
+            .iter()
+            .enumerate()
+            .map(|(at, name)| (*name, Val::Double(numbers.get(at).copied().unwrap_or(0.0))))
+            .collect(),
     )
 }
 

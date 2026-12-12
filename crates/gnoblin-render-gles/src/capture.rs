@@ -47,6 +47,7 @@ use gnoblin_render_frame::frame::ClientDmabuf;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::yuv::{YuvEncoding, YuvPlanes};
 use gnoblin_types::{Point, Rect, Size};
+use std::os::fd::OwnedFd;
 
 use crate::gl::Texture;
 use crate::{Gles, flip_rows, log};
@@ -166,6 +167,26 @@ impl Gles {
         self.frame_into_texture(texture, dmabuf.y_inverted(), region, from, with_cursor)
     }
 
+    /// [`Gles::copy_frame_into_dmabuf`] without waiting for the copy: the commands are queued, and the answer is a sync
+    /// file (an `EGL_ANDROID_native_fence_sync` fence) that signals once they are complete, for a reader in another
+    /// process to wait on before it reads the buffer. A driver that makes no native fence has the copy waited for here,
+    /// as [`Gles::copy_frame_into_dmabuf`] does, and the answer is `None`: the buffer is complete when the call returns.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Gles::copy_frame_into_dmabuf`].
+    pub fn copy_frame_into_dmabuf_fenced(
+        &mut self,
+        dmabuf: &Dmabuf,
+        region: Rect,
+        from: Point,
+        with_cursor: bool,
+    ) -> Result<Option<OwnedFd>, RenderError> {
+        let (_held, texture) = self.client_texture(dmabuf)?;
+        self.queue_frame_into_texture(texture, dmabuf.y_inverted(), region, from, with_cursor)?;
+        self.device.native_fence()
+    }
+
     /// Writes `image`, a picture the CPU holds, into `dmabuf`, with the same meaning of `region` and `from` as
     /// [`Gles::copy_frame_into_dmabuf`].
     ///
@@ -206,11 +227,27 @@ impl Gles {
         from: Point,
         with_cursor: bool,
     ) -> Result<(), RenderError> {
+        self.queue_frame_into_texture(texture, inverted, region, from, with_cursor)?;
+        // The consumer of a client's buffer may read it as soon as it hears `ready`.
+        self.device.wait();
+        Ok(())
+    }
+
+    /// [`Gles::frame_into_texture`] without the wait: the copy is queued.
+    fn queue_frame_into_texture(
+        &mut self,
+        texture: Texture,
+        inverted: bool,
+        region: Rect,
+        from: Point,
+        with_cursor: bool,
+    ) -> Result<(), RenderError> {
         let (width, height) = texture.size();
         let buffer = Size::new(width.max(0) as u32, height.max(0) as u32);
         let plan = plan(region, from, buffer, self.physical).ok_or(RenderError::Failed)?;
         let (rows, reverse) = gl_rows(plan.dst, buffer.height, inverted);
-        self.device.blit_into(&self.target, texture, plan.src, rows, reverse)?;
+        self.device
+            .queue_blit_into(&self.target, texture, plan.src, rows, reverse)?;
         if with_cursor {
             return Ok(());
         }
@@ -230,7 +267,7 @@ impl Gles {
         // The kept pixels sit where they sat in the target, so they are copied as the frame was.
         let landed = over.translate(-from.x, -from.y);
         let (rows, reverse) = gl_rows(landed, buffer.height, inverted);
-        self.device.blit_into(under, texture, over, rows, reverse)
+        self.device.queue_blit_into(under, texture, over, rows, reverse)
     }
 
     /// [`Gles::copy_image_into_dmabuf`] for a texture of the context.

@@ -52,11 +52,13 @@
 //!    and carries the damage of every frame it never drew, so the retry draws what changed
 //!    and not an empty frame, which is a black screen:
 //!    `frame::tests::a_change_described_while_a_flip_is_in_flight_is_drawn_when_the_flip_completes`
-//!    and `frame::tests::a_refused_flip_retries_the_frame_that_was_described_not_an_empty_one`.
+//!    and `frame::tests::a_refused_flip_retries_the_frame_that_was_described_not_an_empty_one`. A refused flip is
+//!    retried every [`FLIP_RETRY`], which no event brings: [`Backend::next_wake`] says so while an output is refused.
 //! 7. **The Vulkan device is lost.** The output's renderer returns the loss and draws nothing more; the scan-out
 //!    buffers and framebuffers are not touched, so the screen keeps the last frame. [`Drm::render`] rebuilds the
-//!    renderer on a new device after 0 ms, 100 ms and 1 s, then every 5 s, wakes the loop for each wait, and draws the
-//!    output whole when it is back: `gnoblin_backend::render::recovery`'s `the_rebuilds_back_off_and_settle`.
+//!    renderer on a new device after 0 ms, 100 ms and 1 s, then every 5 s, tells the loop how long to sleep for
+//!    each wait ([`Backend::next_wake`]), and draws the output whole when it is back:
+//!    `gnoblin_backend::render::recovery`'s `the_rebuilds_back_off_and_settle`.
 //! 8. **An output cannot be driven in HDR10.** Its monitor's EDID, its connector's properties, its plane's formats or
 //!    its renderer say no: [`Backend::set_hdr`] refuses with the sentence that names which (`hdr`'s tests), before
 //!    anything is allocated or committed, and the output stays SDR. A new signal is a modeset of the connector, so it
@@ -101,7 +103,6 @@ use std::time::{Duration, Instant};
 
 use gnoblin_types::{Orientation, OutputId, Scale};
 use smithay::reexports::calloop::LoopHandle;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::drm::control::crtc;
 
 use crate::frame::{Presented, UndrawnFrame, present};
@@ -160,6 +161,10 @@ impl fmt::Display for DrmError {
 
 impl std::error::Error for DrmError {}
 
+/// How long an output whose flip the kernel refused waits before its frame is tried again. The refusal is no event, so
+/// the loop sleeps for this and not for ever ([`Backend::next_wake`]).
+const FLIP_RETRY: Duration = Duration::from_millis(100);
+
 /// The hardware backend.
 ///
 /// It exists so that the type is nameable; the session that opens it is `Drm::open`, and the
@@ -194,8 +199,6 @@ pub struct Drm {
     recovery: RebuildPacing,
     /// When the next rebuild of a lost renderer may happen, while one is waiting.
     retry_at: Option<Instant>,
-    /// Wakes the event loop after a delay, so a rebuild that has waited is noticed; set when the backend registers.
-    wake: Option<Box<dyn Fn(Duration)>>,
     /// How many frames were queued for a flip since the backend started, logged every 60 at debug level so a run can
     /// tell that frames keep completing.
     flipped: u64,
@@ -332,7 +335,6 @@ impl Drm {
             treatment,
             recovery: RebuildPacing::default(),
             retry_at: None,
-            wake: None,
             flipped: 0,
         })
     }
@@ -565,15 +567,6 @@ impl<S: Host + 'static> Backend<S> for Drm {
             libinput.set_screens(screens);
             libinput.register(loop_handle)?;
         }
-        // A lost renderer is rebuilt when its backoff has passed, which only a turn of the loop notices: a timer
-        // that does nothing wakes the loop for it.
-        let handle = loop_handle.clone();
-        self.wake = Some(Box::new(move |after| {
-            let timer = Timer::from_duration(after);
-            if let Err(error) = handle.insert_source(timer, |_, _, _| TimeoutAction::Drop) {
-                log::warn!(area = "render", %error, "the loop could not be woken for the renderer's rebuild");
-            }
-        }));
         Ok(())
     }
 
@@ -638,9 +631,6 @@ impl<S: Host + 'static> Backend<S> for Drm {
                     let wait = self.recovery.failed(now);
                     self.retry_at = Some(now + wait);
                     log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt; the output keeps its last frame");
-                    if let Some(wake) = &self.wake {
-                        wake(wait);
-                    }
                     return Ok(Present::Nothing);
                 }
             }
@@ -670,9 +660,6 @@ impl<S: Host + 'static> Backend<S> for Drm {
                     let wait = self.recovery.failed(now);
                     self.retry_at = Some(now + wait);
                     log::warn!(area = "render", output = %output, retry_ms = wait.as_millis(), "the GPU device or context was lost; the output keeps its last frame while the renderer is rebuilt");
-                    if let Some(wake) = &self.wake {
-                        wake(wait);
-                    }
                 } else if first {
                     log::warn!(area = "drm", output = %output, slot, %error, "a frame was refused; the output retries it");
                 }
@@ -687,6 +674,19 @@ impl<S: Host + 'static> Backend<S> for Drm {
             .iter()
             .find(|channel| channel.id == output)
             .is_some_and(|channel| channel.presenter.pending().is_none())
+    }
+
+    fn next_wake(&self) -> Option<Duration> {
+        // Neither a refused flip nor a lost renderer's rebuild is an event the loop watches: the loop sleeps until the
+        // retry is due.
+        let now = Instant::now();
+        let rebuild = self.retry_at.map(|at| at.saturating_duration_since(now));
+        let refused = self
+            .channels
+            .iter()
+            .any(|channel| channel.presenter.is_failing())
+            .then_some(FLIP_RETRY);
+        rebuild.into_iter().chain(refused).min()
     }
 
     /// The frame last drawn, read back from the output's target, which every renderer keeps: the frame is composed there

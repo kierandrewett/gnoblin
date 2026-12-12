@@ -740,10 +740,7 @@ impl Host {
     /// Turns the result of a registering function that was given no closure into a [`Subscription`].
     pub(crate) fn adopt_bare(&self, reg: GnoblinReg) -> Result<Subscription> {
         if reg == 0 {
-            Err(CoreError::new(
-                crate::host::ErrorKind::Failed,
-                last_text_or("the core refused the registration"),
-            ))
+            Err(refused_registration())
         } else {
             Ok(Subscription { g: self.clone(), reg })
         }
@@ -754,15 +751,24 @@ impl Host {
         if reg == 0 {
             // SAFETY: the core returned zero, so it has not adopted `slot` and nothing else owns the box.
             drop(unsafe { Box::from_raw(slot) });
-            Err(CoreError::new(
-                crate::host::ErrorKind::Failed,
-                last_text_or("the core refused the registration"),
-            ))
+            Err(refused_registration())
         } else {
             REGISTERED.fetch_add(1, Ordering::Relaxed);
             Ok(Subscription { g: self.clone(), reg })
         }
     }
+}
+
+/// The error of a registering function that returned zero: the core's last-error text, of the kind its `E_*` symbol names
+/// (`E_UNSUPPORTED: ...` is [`Unsupported`](crate::host::ErrorKind::Unsupported)), else `Failed`.
+fn refused_registration() -> CoreError {
+    let text = last_text_or("the core refused the registration");
+    let kind = text
+        .split_once(": ")
+        .map_or(crate::host::ErrorKind::Failed, |(symbol, _)| {
+            crate::host::ErrorKind::from_symbol(symbol)
+        });
+    CoreError::new(kind, text)
 }
 
 /// A handle that is `Send` and `Sync`: log from any thread, and post work to run on the plugin thread.

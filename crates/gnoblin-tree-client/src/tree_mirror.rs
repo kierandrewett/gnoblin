@@ -212,6 +212,11 @@ pub enum TxOp {
     Destroy {
         node: NodeId,
     },
+    /// The window `node` is placed: every write the plugin host will make for it in reaction to its arrival is sent, this
+    /// transaction's or an earlier one's.
+    Placed {
+        node: NodeId,
+    },
     Call {
         node: NodeId,
         method: String,
@@ -980,6 +985,7 @@ impl TxBuilder {
                 TxOp::New { id, .. } => named.push(*id),
                 TxOp::Set { node, .. } | TxOp::Destroy { node } | TxOp::Call { node, .. } => named.push(*node),
                 TxOp::Insert { node, parent, .. } => named.extend([*node, *parent]),
+                TxOp::Placed { .. } => {}
             }
         }
         self.held.clear();
@@ -1221,6 +1227,20 @@ impl TxBuilder {
             token,
             text,
         });
+        Ok(())
+    }
+
+    /// Says the window `node` is placed. The compositor holds a new window out of the picture until it hears this; a window this
+    /// tick has already said it of is not said of twice.
+    pub fn placed(&mut self, base: &TreeMirror, node: NodeId) -> Result<(), TxError> {
+        self.require(base, node)?;
+        if !self
+            .ops
+            .iter()
+            .any(|op| matches!(op, TxOp::Placed { node: said } if *said == node))
+        {
+            self.ops.push(TxOp::Placed { node });
+        }
         Ok(())
     }
 

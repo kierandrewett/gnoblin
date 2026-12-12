@@ -1,7 +1,7 @@
 //! The frame hook: one iteration of the compositor's loop.
 //!
 //! The loop that [`Server::run`](crate::Server::run) drives wakes for a client, a
-//! backend event, a control command or the loop's timeout. Every wake ends here, and
+//! backend event, a control command or the time that something is due (`wake.rs`). Every wake ends here, and
 //! here is where the frame path runs: the host takes
 //! the scene's damage once, each output asks for its frame, and an output with no
 //! damage draws nothing.
@@ -57,8 +57,8 @@ const MAX_PENDING_SHOTS: usize = 8;
 
 /// How long a screenshot waits for the loop to take it.
 ///
-/// It is generous because the loop's own timeout is 100 ms and a screenshot request
-/// is answered at the end of the next iteration; it is finite because a session that
+/// It is generous because a screenshot request is answered at the end of the next
+/// iteration, which the request's ping starts at once; it is finite because a session that
 /// has stopped must not leave a caller blocked for ever.
 pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -442,6 +442,8 @@ pub fn render(
     state.arm_shader_wake();
     // A closed window the plugin keeps goes when its time is up, on the same clock; the loop is woken for that time.
     state.arm_linger_wake();
+    // A window held until the plugin places it appears when the plugin has, or when its wait is over, on the same clock.
+    state.arm_placement_wake();
     // A popup that hangs wholly off every output is drawn nowhere, so its commit damages nothing and no frame
     // follows it; its client is answered all the same, because there is no frame of it to wait for. A window the
     // plugin throttles is answered when its interval has passed, which a still screen draws no frame for.

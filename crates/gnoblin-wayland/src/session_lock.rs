@@ -57,6 +57,12 @@
 //!    destroys its lock object; the backend destroys the object with the request, so
 //!    the next loop turn sees a lock that is gone, keeps the cover and lets a
 //!    replacement in: `abandoning_before_locked_keeps_the_cover`.
+//! 10. **An output that changes size while covered keeps its old frame, or shows a lock
+//!     surface made for the old size.** The lock state machine hears only the set of
+//!     outputs, so a mode change on a real monitor (or a resized nested window) is noticed
+//!     here: the cover is repainted at the new size on the next frame, the owner's
+//!     surfaces get a configure for it, and until the owner commits for that size the
+//!     output shows the bare cover: `a_resized_output_is_covered_at_its_new_size`.
 //!
 //! One mode stays with the slice that owns it: a configuration reload that withdraws
 //! the global ([`gnoblin_lock::Event::ProtocolDisabled`], config slice). The reason
@@ -164,6 +170,9 @@ pub(crate) struct ExtSessionLockV1Tables {
     /// The last cover generation each output was painted for, so an idle covered
     /// session draws nothing and a new generation repaints every output once.
     painted: HashMap<OutputId, u64>,
+    /// Each output's logical size when the layout was last reported, so a mode change that keeps the set of
+    /// outputs is still seen: the lock state machine hears only the set.
+    sizes: HashMap<OutputId, Size<u32, Logical>>,
     /// The identity this session gave each connection, so one locker is one
     /// subject across every request it makes.
     clients: HashMap<WaylandClientId, ClientId>,
@@ -468,11 +477,17 @@ impl State {
         // The owner's lock surface is the one thing drawn over the cover. It is sized to
         // the output and cropped from its committed buffer, so an uncommitted or unmapped
         // surface leaves the bare cover, which is what an unmapped lock surface must show.
+        // A surface whose buffer was made for another size (the output changed size and
+        // the client has not committed for the new configure yet) is not drawn either:
+        // the output shows the bare cover until the lock screen answers.
         if let Some(surface) = self.lock_surface_on(output)
-            && let Some((buffer, content)) = crate::state::committed_content(&surface)
+            && surface.with_committed_state(|state| state.and_then(|state| state.size))
+                == Some(Size::from((rect.width, rect.height)))
+            && let Some((buffer, content)) = crate::state::committed_content(surface.wl_surface())
         {
+            let surface = surface.wl_surface();
             frame.push_layer(Layer::Surface(Surface {
-                source: crate::glue::wp_color_representation_v1::source_of(&surface, buffer),
+                source: crate::glue::wp_color_representation_v1::source_of(surface, buffer),
                 src: content.src,
                 dst: Rect::new(0, 0, rect.width, rect.height),
                 transform: content.transform,
@@ -497,13 +512,13 @@ impl State {
     }
 
     /// The owner's first mapped lock surface on `output`, when there is one.
-    fn lock_surface_on(&self, output: OutputId) -> Option<WlSurface> {
+    fn lock_surface_on(&self, output: OutputId) -> Option<LockSurface> {
         let owner = self.lock.locker()?;
         self.lock_tables
             .surfaces
             .iter()
             .find(|entry| entry.locker == owner && entry.mapped && entry.output == output)
-            .map(|entry| entry.surface.wl_surface().clone())
+            .map(|entry| entry.surface.clone())
     }
 
     /// Every mapped lock surface the owner has, on every output. While the session is
@@ -546,11 +561,45 @@ impl State {
         self.apply_lock(effects);
     }
 
-    /// Tells the lock that the layout is exactly this set.
+    /// Tells the lock that the layout is exactly this set, and repaints the cover of every
+    /// output whose size changed while the session is covered.
+    ///
+    /// The state machine hears only the set, so a mode change that keeps it (a monitor
+    /// switching resolution, a nested window resized) is handled here: the output's cover
+    /// is drawn again at the new size on the next frame, without waiting for input, and the
+    /// owner's lock surfaces on it are configured to the new size. Until the lock screen
+    /// commits for that configure, the output shows the bare cover (see [`Self::cover_frame`]).
     pub(crate) fn report_outputs(&mut self) {
         let outputs = self.output_ids();
+        let sizes: HashMap<OutputId, Size<u32, Logical>> = outputs
+            .iter()
+            .filter_map(|output| Some((*output, self.output_size(*output)?)))
+            .collect();
+        let resized: Vec<OutputId> = outputs
+            .iter()
+            .copied()
+            .filter(|output| {
+                matches!((self.lock_tables.sizes.get(output), sizes.get(output)), (Some(old), Some(new)) if old != new)
+            })
+            .collect();
+        self.lock_tables.sizes = sizes;
         let effects = self.lock.apply(LockEvent::OutputsChanged { outputs });
+        let configured = effects
+            .iter()
+            .any(|effect| matches!(effect, LockEffect::ConfigureLockSurfaces { .. }));
         self.apply_lock(effects);
+        if resized.is_empty() || self.lock.state() == LockState::Unlocked {
+            return;
+        }
+        log::debug!(area = "lock", ?resized, "covered outputs changed size");
+        for output in &resized {
+            self.lock_tables.painted.remove(output);
+        }
+        self.damage_outputs();
+        // A changed set already configured every surface of the owner for the new layout.
+        if !configured && let Some(owner) = self.lock.locker() {
+            self.configure_lock_surfaces(owner, &resized);
+        }
     }
 
     /// A surface committed: a lock surface with a buffer is a destination for input.

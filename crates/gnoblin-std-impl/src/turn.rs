@@ -219,7 +219,7 @@ pub(crate) fn turn(std: &Rc<Std>) {
         crate::animation::objects::announce(ctx, settled);
     }
     // The layout pass and the drains told of closed windows, and what is queued holds what it names: their `Client`s go now.
-    crate::object::client::turn_ended(ctx);
+    crate::object::client::turn_over(ctx);
 }
 
 /// The passes of a turn that a staged transition runs against its staged state, so what they write is staged with the callback's:
@@ -373,6 +373,15 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
             .filter(|client| st.has_floating_bounds(*client))
             .collect()
     };
+    // A toplevel that maps again goes back where it floated when it unmapped.
+    let returning: HashMap<NodeId, (f64, f64)> = {
+        let st = std.st.borrow();
+        plan.news
+            .arrived
+            .iter()
+            .filter_map(|client| Some((*client, st.rec.get(client)?.returns_to?)))
+            .collect()
+    };
     for client in &plan.news.arrived {
         layout.client_added(
             g,
@@ -381,6 +390,7 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
             &crate::layout::Known {
                 insets: &insets,
                 floated: &floated,
+                returning: &returning,
             },
         );
     }
@@ -413,6 +423,12 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 .st
                 .borrow_mut()
                 .apply_placements(&run.tiled, &placements, &plan.cx.area),
+            Err(fail) if fail.code == gnoblin_core_abi::E_BUSY => {
+                // The layout has no answer yet (a program plugin's, which the host waits a bounded time for): the windows stay
+                // where they are, and the workspace computes again on the next turn, as it does when the layout's options change.
+                std.st.borrow_mut().invalidate_workspace(workspace);
+                schedule(std);
+            }
             Err(fail) => {
                 std.st.borrow_mut().compute_failed = Some(fail.message.clone());
                 // A transition that is committing answers the failure to the plugin that asked for it (`transaction::commit`), so it is

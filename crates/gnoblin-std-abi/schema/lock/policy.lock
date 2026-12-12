@@ -13,6 +13,7 @@ augment | core.client | members added to a class of the core catalog | 0.2.0
 augment | core.gnoblin | members added to a class of the core catalog | 0.2.0
 
 callback | gesture_run | (event:object:gesture_event) | 0.2.0
+callback | move_limit | (client:string, source:string, rect:object:layout_rect) -> object:layout_rect | 0.2.0
 
 enum | client_request_kind | values maximize unmaximize fullscreen unfullscreen minimize unminimize close raise lower activate move resize menu titlebar_double_click titlebar_middle_click titlebar_right_click | 0.2.0
 enum | focus_event_kind | values added enter motion leave press | 0.2.0
@@ -148,7 +149,6 @@ member | window_state.begin_frame_move | method (client:object:gnoblin.model.cli
 member | window_state.begin_frame_resize | method (client:object:gnoblin.model.client, x:double, y:double) -> bool | 0.2.0
 member | window_state.begin_move | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.begin_resize | method (client:object:gnoblin.model.client) -> bool | 0.2.0
-member | window_state.constrain_drag_to_work_area | property bool rw | 0.2.0
 member | window_state.drag_limit_ms | property double ro | 0.2.0
 member | window_state.dragging | property bool ro | 0.2.0
 member | window_state.edge_tiling | property bool rw | 0.2.0
@@ -160,6 +160,7 @@ member | window_state.leave_fullscreen | method (client:object:gnoblin.model.cli
 member | window_state.lower | method (client:object:gnoblin.model.client) | 0.2.0
 member | window_state.maximise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.minimise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
+member | window_state.move_limit | property callback:move_limit rw | 0.2.0
 member | window_state.now | property callback:time_source rw | 0.2.0
 member | window_state.present | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.raise | method (client:object:gnoblin.model.client) | 0.2.0

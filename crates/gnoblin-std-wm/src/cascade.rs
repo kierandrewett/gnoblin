@@ -1,9 +1,8 @@
-//! The placement of a floating window when no plugin publishes one.
+//! The placement of a floating window for the test window manager.
 //!
-//! Until a plugin publishes a position, a new window cascades from `(32, 32)` of its work area, moving
-//! 32 px further for each window already visible on that output and workspace. The positions wrap after
-//! 32 steps, and every position is clamped so the window sits inside the work area. The function is pure
-//! so the stock window manager and a test can both call it.
+//! A new window cascades from `(32, 32)` of its work area, moving 32 px further for each window already visible on that
+//! output and workspace. The positions wrap after 32 steps, and every position is clamped so the window sits inside the
+//! work area. The function is pure so the test window manager and a test can both call it.
 
 use gnoblin_types::{Rect, Size};
 

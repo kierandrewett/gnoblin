@@ -7,6 +7,15 @@
 //! `config.kdl` replaces the inode a file watch would be holding. Watching each directory on the way, rather than one directory
 //! recursively, is what sees a directory above a symlink's target replaced, and a file below a directory that cannot be listed.
 //!
+//! The directories that hold what the document reads (a file's directory, the nearest directory that exists where a file or
+//! directory is still to come, the directory that holds a symlink on the way, each directory a glob reads) are watched for their
+//! entries: a file made, written, removed or renamed. A directory that only lies on the way to those (the runtime directory above
+//! the directory of a session's configuration, the home directory above `.config`) is watched for its own removal or move: what
+//! changes the entry that leads on is that entry's own removal or move, which the watch below it sees ([`WatchSet::needs_entries`]).
+//! So the files other programs make and write in a busy directory far above the configuration cost nothing, and neither does opening
+//! or reading a file or listing a directory: the kernel is asked for changes only. The watches are entries on the process's one file
+//! watcher thread ([`gnoblin_plugin_host::dirwatch`]), beside the plugins' file watches.
+//!
 //! Two directories of the set may be one directory by two names (a symlinked configuration directory, `link -> .`, `conf.d` and
 //! `conf.d/sub/..`). The operating system keeps one watch per directory and reports every event under one name, so each
 //! directory is watched once, by its canonical path, and an event is mapped back to every name the set has for the directory
@@ -23,10 +32,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gnoblin_kdl::WatchSet;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use gnoblin_plugin_host::dirwatch::{Listener, Notice, Scope, Subscription};
 
 use super::server::IpcEvent;
 #[cfg(test)]
@@ -38,16 +47,39 @@ use crate::log;
 /// and an editor may write twice; one read follows the burst.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(150);
 
-/// A watcher over the directories of a [`WatchSet`].
+/// A watcher over the directories of a [`WatchSet`], on the process's one file watcher thread.
 pub(crate) struct ConfigWatcher {
-    watcher: RecommendedWatcher,
-    /// What an event is compared with, shared with the callback.
+    subscription: Subscription,
+    /// What an event is compared with, shared with the listener.
     watched: Arc<Mutex<Watched>>,
     /// The directories being watched now, by canonical path, each with the directory it was when its watch was placed.
     directories: HashMap<PathBuf, Option<DirectoryIdentity>>,
     /// The directories already reported as unwatchable: every reload places the watches again, and one report a session
     /// says it.
     reported: HashSet<PathBuf>,
+}
+
+/// What the watcher thread does with a notice: tells the dispatcher when a path of the set changed.
+struct Tell {
+    watched: Arc<Mutex<Watched>>,
+    events: Sender<IpcEvent>,
+}
+
+impl Listener for Tell {
+    fn notice(&mut self, notice: Notice, _now: Instant) {
+        let relevant = match notice {
+            Notice::Changed(path) => self
+                .watched
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .concerns(&path),
+            // The watcher lost events, so any of them may have mattered.
+            Notice::Rescan => true,
+        };
+        if relevant {
+            let _ = self.events.send(IpcEvent::ConfigChanged);
+        }
+    }
 }
 
 /// Which directory a path names: its device, inode number and birth time. A directory removed and made again at the same
@@ -103,6 +135,24 @@ impl Watched {
                         .is_ok_and(|rest| concerns(&self.set, &written.join(rest)))
             })
     }
+
+    /// The directories to watch, by canonical path, and how: for what is in them where the set needs their entries under any
+    /// name of the directory, and for the directory itself where it is only on the way.
+    fn wanted(&self) -> HashMap<PathBuf, Scope> {
+        let mut wanted: HashMap<PathBuf, Scope> = HashMap::new();
+        for (written, canonical) in &self.names {
+            let scope = if self.set.needs_entries(written) {
+                Scope::Entries
+            } else {
+                Scope::Itself
+            };
+            let slot = wanted.entry(canonical.clone()).or_insert(scope);
+            if scope == Scope::Entries {
+                *slot = Scope::Entries;
+            }
+        }
+        wanted
+    }
 }
 
 /// The directory a watch is placed on: the canonical path, or the path with each `name/..` taken out when it cannot be
@@ -116,32 +166,19 @@ impl ConfigWatcher {
     /// log line) when the operating system's watcher cannot be started: the session then reloads only when asked.
     pub(crate) fn start(events: Sender<IpcEvent>, set: &WatchSet) -> Option<Self> {
         let shared = Arc::new(Mutex::new(Watched::default()));
-        let seen = Arc::clone(&shared);
-        let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-            let relevant = match result {
-                Ok(event) => {
-                    if matches!(event.kind, EventKind::Access(_)) {
-                        return;
-                    }
-                    let watched = seen.lock().unwrap_or_else(PoisonError::into_inner);
-                    event.paths.iter().any(|path| watched.concerns(path))
-                }
-                // The backend lost events, so any of them may have mattered.
-                Err(_) => true,
-            };
-            if relevant {
-                let _ = events.send(IpcEvent::ConfigChanged);
-            }
-        });
-        let watcher = match watcher {
-            Ok(watcher) => watcher,
+        let tell = Tell {
+            watched: Arc::clone(&shared),
+            events,
+        };
+        let subscription = match Subscription::new(|_| tell) {
+            Ok(subscription) => subscription,
             Err(error) => {
                 log::warn!(area = "config", %error, "the configuration files cannot be watched, so edits are read only on `config reload`");
                 return None;
             }
         };
         let mut this = Self {
-            watcher,
+            subscription,
             watched: shared,
             directories: HashMap::new(),
             reported: HashSet::new(),
@@ -153,40 +190,57 @@ impl ConfigWatcher {
     /// Points the watcher at the directories of `set`, which a read of the files replaced: each directory once, by its
     /// canonical path, without recursion. Says whether a directory is watched now that was not before: a new path, or a
     /// directory made again at a path already watched.
+    ///
+    /// A directory that holds a file the set reads, or where one will appear, is watched for its entries (a file made, written,
+    /// removed or renamed). The directories above those are only on the way: each is watched for its own removal or move,
+    /// because a change of the entry that leads on is that entry's own removal or move, seen by the watch below. So a busy
+    /// directory far above the configuration (the runtime directory, the home directory) does not wake the watcher.
     pub(crate) fn update(&mut self, set: &WatchSet) -> bool {
         let watched = Watched::new(set);
-        let wanted: HashSet<PathBuf> = watched.names.iter().map(|(_, canonical)| canonical.clone()).collect();
+        let wanted = watched.wanted();
         *self.watched.lock().unwrap_or_else(PoisonError::into_inner) = watched;
         let gone: Vec<PathBuf> = self
             .directories
             .keys()
-            .filter(|known| !wanted.contains(*known))
+            .filter(|known| !wanted.contains_key(*known))
             .cloned()
             .collect();
         for gone in gone {
             // A directory that was deleted is already unwatched by the kernel.
-            let _ = self.watcher.unwatch(&gone);
+            self.subscription.unwatch(&gone);
             self.directories.remove(&gone);
         }
         let mut gained = false;
-        for path in wanted {
+        let mut failed = Vec::new();
+        for (path, scope) in &wanted {
             // A watch that already exists is replaced, which is how a directory that was removed and made again is watched
             // again. The directory is told apart from the one watched before by its identity, taken once the watch is placed.
-            match self.watcher.watch(&path, RecursiveMode::NonRecursive) {
+            match self.subscription.watch(path, *scope) {
                 Ok(()) => {
-                    let now = identity(&path);
-                    if self.directories.insert(path, now) != Some(now) {
+                    let now = identity(path);
+                    if self.directories.insert(path.clone(), now) != Some(now) {
                         gained = true;
                     }
                 }
                 Err(error) => {
                     // Whatever was watched at this path before is not watched now, so a later watch of it is a gain.
-                    self.directories.remove(&path);
-                    if !self.reported.contains(&path) {
+                    self.directories.remove(path);
+                    if !self.reported.contains(path) {
                         log::warn!(area = "config", directory = %path.display(), %error, "a configuration directory cannot be watched; this is reported once a session");
-                        self.reported.insert(path);
+                        self.reported.insert(path.clone());
                     }
+                    failed.push(path);
                 }
+            }
+        }
+        // A directory that cannot be watched cannot report its own removal or move: the directory above it is watched for its
+        // entries instead, which is what saw it before the directories on the way were told apart.
+        for path in failed {
+            if let Some(parent) = path.parent()
+                && wanted.get(parent) == Some(&Scope::Itself)
+                && self.directories.contains_key(parent)
+            {
+                let _ = self.subscription.watch(parent, Scope::Entries);
             }
         }
         gained
@@ -489,6 +543,65 @@ mod watch_tests {
         fs::create_dir_all(root.join("outside/profiles/work")).expect("another profile");
         fs::write(root.join("outside/profiles/work/10-a.kdl"), "a 2\n").expect("another drop-in");
         sees(&received, "the replaced profiles directory");
+    }
+
+    /// `root/run/session/config.kdl`: `root` and `root/run` are only on the way. What is made, written and removed in them is no
+    /// event: a directory like `/run/user/1000` has other programs' files coming and going all day.
+    #[test]
+    fn an_entry_made_in_a_directory_only_on_the_way_is_no_event() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path();
+        fs::create_dir_all(root.join("run/session")).expect("the session directory");
+        let main = root.join("run/session/config.kdl");
+        fs::write(&main, "a 1\n").expect("the file");
+        let set = read(&main, root);
+        assert!(!set.needs_entries(&root.join("run")), "`run` is only on the way");
+        let (events, received) = mpsc::channel();
+        let _watcher = ConfigWatcher::start(events, &set).expect("a watcher");
+        quiet(&received);
+        for way in [root.join("run"), root.to_path_buf()] {
+            fs::write(way.join("unrelated"), "x\n").expect("a file made");
+            fs::write(way.join("unrelated"), "y\n").expect("a file written");
+            fs::create_dir(way.join("pulse")).expect("a directory made");
+            fs::remove_file(way.join("unrelated")).expect("a file removed");
+            fs::remove_dir(way.join("pulse")).expect("a directory removed");
+        }
+        assert!(
+            received.recv_timeout(Duration::from_millis(600)).is_err(),
+            "nothing the document reads changed"
+        );
+        fs::write(&main, "a 2\n").expect("the file is edited");
+        sees(&received, "an edit of the file");
+    }
+
+    /// The same layout: a directory on the way moves, and that is an event though nothing watches its parent's entries. The reload
+    /// it asks for finds the file gone and watches the nearest directory that exists for entries, so a directory made where the old
+    /// one was is seen too.
+    #[test]
+    fn a_directory_on_the_way_that_moves_is_seen_and_the_one_made_in_its_place_after_the_reload() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path();
+        fs::create_dir_all(root.join("run/session")).expect("the session directory");
+        let main = root.join("run/session/config.kdl");
+        fs::write(&main, "a 1\n").expect("the file");
+        let (events, received) = mpsc::channel();
+        let mut watcher = ConfigWatcher::start(events, &read(&main, root)).expect("a watcher");
+        quiet(&received);
+        fs::rename(root.join("run"), root.join("old")).expect("`run` moves away");
+        sees(&received, "the move of a directory on the way");
+        quiet(&received);
+        // The reload the event asks for: the file is gone, so the directory where it will appear is the one watched for entries
+        // (the compositor adds the main file to every set it reads).
+        let mut set = read(&main, root);
+        set.add_file(&main);
+        watcher.update(&set);
+        quiet(&received);
+        fs::create_dir_all(root.join("run/session")).expect("another `run` made");
+        sees(&received, "the directory made where the old one was");
+        quiet(&received);
+        fs::remove_dir_all(root.join("old")).expect("the old directory is removed");
+        // Removing the moved directory is nothing the document reads.
+        assert!(received.recv_timeout(Duration::from_millis(600)).is_err());
     }
 
     /// A directory that already holds files, moved in where a deep glob reads: one event for the directory, none for its files.

@@ -52,18 +52,20 @@ Each `workspace` node is one workspace:
   while the plugin was off) is used as it is.
 - A connector that is not connected when the plugin starts is logged, and the workspace is shown where it would be with
   no `output`.
+- A tiling layout tells each window it places that it is tiled, so a terminal fills its tile instead of rounding its
+  size down to whole character cells.
 
 The core `workspaces` section of earlier versions is a removed section: it is logged as a warning that names the
 `workspace-switcher` block, and does nothing. Move its `workspace` nodes into the block as they are.
 
 ## Switch workspaces
 
-| Input                                   | What it does                                                               |
-| --------------------------------------- | -------------------------------------------------------------------------- |
-| `Super+1` to `Super+9`                  | Shows the workspace at that position, in the order the block declares them |
-| A three-finger swipe                    | Slides to the next or the previous workspace                               |
+| Input                                   | What it does                                                                                   |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Super+1` to `Super+9`                  | Shows the workspace at that position, in the order the block declares them                     |
+| A three-finger swipe                    | Slides to the next or the previous workspace                                                   |
 | `Super+Ctrl` and a left drag            | Turns the workspaces as a [cube](#turn-the-workspaces-as-a-cube), when the `cube` plugin is on |
-| The window menu's **Move to workspace** | Moves the window to another workspace                                      |
+| The window menu's **Move to workspace** | Moves the window to another workspace                                                          |
 
 The `workspace-switcher` plugin binds the keys and the `workspace-slide` plugin the swipe. Turn either off with
 `workspace-switcher false` or `workspace-slide false` in `config.kdl`.
@@ -94,16 +96,16 @@ shortcuts {
 }
 ```
 
-| Function                                | What it does                                                                       |
-| --------------------------------------- | ---------------------------------------------------------------------------------- |
-| `workspace-switcher::next`              | Shows the declared workspace after the one the monitor under the pointer shows     |
-| `workspace-switcher::previous`          | Shows the declared workspace before it                                             |
-| `workspace-switcher::go-to N`           | Shows the workspace at position `N`, as `Super+N` does                             |
-| `workspace-switcher::move-to N`         | Moves the window that has the keyboard to the workspace at position `N`            |
-| `workspace-switcher::move-next`         | Moves that window to the declared workspace after the one it is on                 |
-| `workspace-switcher::move-previous`     | Moves that window to the declared workspace before the one it is on                |
-| `workspace-switcher::focus-left`        | Gives the keyboard to the column left of the focused one on a `strip` workspace    |
-| `workspace-switcher::focus-right`       | Gives the keyboard to the column right of it                                       |
+| Function                            | What it does                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------- |
+| `workspace-switcher::next`          | Shows the declared workspace after the one the monitor under the pointer shows  |
+| `workspace-switcher::previous`      | Shows the declared workspace before it                                          |
+| `workspace-switcher::go-to N`       | Shows the workspace at position `N`, as `Super+N` does                          |
+| `workspace-switcher::move-to N`     | Moves the window that has the keyboard to the workspace at position `N`         |
+| `workspace-switcher::move-next`     | Moves that window to the declared workspace after the one it is on              |
+| `workspace-switcher::move-previous` | Moves that window to the declared workspace before the one it is on             |
+| `workspace-switcher::focus-left`    | Gives the keyboard to the column left of the focused one on a `strip` workspace |
+| `workspace-switcher::focus-right`   | Gives the keyboard to the column right of it                                    |
 
 - Positions count from 1 in the order the block declares the workspaces.
 - The move functions take a last argument `follow`: the window moves, its workspace is shown, and the window keeps the
@@ -230,9 +232,12 @@ windows to one. To place windows when they open, see the `workspace` setting in 
     - When the last monitor goes, the window on it that had the keyboard loses it.
     - A monitor that comes back to a workspace that waited hidden gives its first window the keyboard when no window has
       it.
-- Maximised, snapped and floating windows are refitted when a bar changes the work area.
+- Maximised and snapped windows are refitted when the work area changes, as when a bar appears with the
+  [safe-areas](/guides/safe-areas) plugin on. That plugin also moves floating windows back inside.
 - A reload keeps the desktop where you left it: which window is on which workspace, which workspace each monitor shows,
   where you left a floating window, its snap, and the rectangles that a maximised or fullscreen window returns to.
+- A floating window that an app hides and shows again goes back where you left it, at the size the app gives it. A dialog
+  is centred in its parent again instead, and a window whose place is on no monitor any more is placed like a new one.
 - A reload matches workspaces by id. A window stays on the workspace with its id and is not placed again. When the new
   generation does not declare a workspace, its windows go to the first one.
 - With several monitors, each display chooses its own workspace: set the content of each display's viewport to the

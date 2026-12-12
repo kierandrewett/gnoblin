@@ -7,7 +7,9 @@
 //! - When the session lock is taken (`lock.state` leaves `not-locked`) it puts up its lock screen and engages it, as the stock lock
 //!   screen does.
 //! - Every 50 ms a timer writes its count to `ticks` and looks for a command file: `hang` (the callback never returns; the plugin writes
-//!   `hanging` with the time first), `panic` (the callback panics once), `exit` (the plugin asks to exit with the code the file holds),
+//!   `hanging` with the time first), `panic` (the callback panics once), `slow` (the callback returns after the milliseconds the file
+//!   holds), `busy` (a timer due at once arms itself again for ever, so the plugin thread never has an idle turn), `chatter` (a thread
+//!   posts a job to the plugin thread every millisecond), `exit` (the plugin asks to exit with the code the file holds),
 //!   `authenticate` (the plugin sends the password the file holds to the compositor's check, as a lock screen does, and writes
 //!   `authenticating` with the token; the answer is written to `answered` as `TOKEN RESULT ERROR`).
 //! - A thread the plugin started waits for the generation to retire and then calls the core, writing what came back to `late-call`.
@@ -189,6 +191,7 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
 
     // The commands.
     let ticks = Rc::new(Cell::new(0u64));
+    let chattering = Cell::new(false);
     g.every(50, move |_| {
         if let Ok(password) = fs::read_to_string(dir.join("authenticate")) {
             let _ = fs::remove_file(dir.join("authenticate"));
@@ -219,6 +222,21 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
             std::thread::sleep(Duration::from_millis(ms));
             note(&dir, "slowed", &now_ms().to_string());
         }
+        if dir.join("busy").exists() {
+            let _ = fs::remove_file(dir.join("busy"));
+            note(&dir, "busying", &now_ms().to_string());
+            spin(g);
+        }
+        if dir.join("chatter").exists() && !chattering.replace(true) {
+            note(&dir, "chattering", &now_ms().to_string());
+            let poster = g.poster();
+            // The thread ends with the generation: a post to a retired one is refused.
+            std::thread::spawn(move || {
+                while poster.post(|_| {}).is_ok() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+        }
         if let Ok(text) = fs::read_to_string(dir.join("exit")) {
             let _ = fs::remove_file(dir.join("exit"));
             let code = text.trim().parse().unwrap_or(1);
@@ -229,6 +247,11 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
 
     note(&started, "started", &now_ms().to_string());
     Ok(())
+}
+
+/// Arms a timer that is due at once and arms itself again when it runs, so the plugin thread has work at every turn.
+fn spin(g: &gnoblin::host::Host) {
+    let _ = g.after(0, spin);
 }
 
 /// Puts up the lock screen: a buffer under the lock node, the keyboard on it, and the lock engaged.

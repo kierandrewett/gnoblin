@@ -26,17 +26,18 @@ use std::ffi::OsStr;
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 
-use gnoblin_proto::{privilege, report};
+use gnoblin_proto::{devkit_link, privilege, report};
 
 /// The variables the session's display server owns. The guardian forwards the same ones to every child it starts after the
 /// compositor published them.
 pub const SESSION_VARIABLES: [&str; 3] = ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"];
 
 /// The variables that name a descriptor a parent handed to this process for its own use.
-pub const DESCRIPTOR_VARIABLES: [&str; 4] = [
+pub const DESCRIPTOR_VARIABLES: [&str; 5] = [
     report::READY_VARIABLE,
     privilege::CONTROL_VARIABLE,
     privilege::FD_VARIABLE,
+    devkit_link::LINK_VARIABLE,
     "WAYLAND_SOCKET",
 ];
 

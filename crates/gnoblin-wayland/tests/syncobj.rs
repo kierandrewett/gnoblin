@@ -1254,7 +1254,9 @@ fn a_client_that_disconnects_mid_wait_signals_the_queued_release_points() {
 
 #[test]
 fn an_idle_session_releases_soon_after_the_gpu_retires() {
-    /// The loop's own timeout is 100 ms; a release that waits for it is slower than this.
+    /// A loop with nothing due sleeps until an event, and a retiring frame is none: a release point that waits for the GPU
+    /// makes it look again every 4 ms (`State::syncobj_poll`). A release that waited for any longer wake, such as the
+    /// idle count's second, is slower than this.
     const PROMPT: Duration = Duration::from_millis(60);
     const TRIALS: u32 = 11;
     let Some(worst) = drm_session(

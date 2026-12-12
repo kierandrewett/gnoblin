@@ -336,6 +336,11 @@ impl LayoutObj {
         }
     }
 
+    /// Whether this is the library's floating layout, which places a window once and leaves it where the user puts it.
+    pub(crate) fn is_floating(&self) -> bool {
+        matches!(self.kind, Kind::Floating { .. })
+    }
+
     /// Whether the layout has a hook for a client leaving, and so hands the keyboard on itself (a strip's columns are not in window
     /// order); without one the library gives the keyboard to the neighbour of a closed window.
     pub(crate) fn handles_removal(&self) -> bool {
@@ -488,6 +493,8 @@ pub(crate) struct Known<'a> {
     pub insets: &'a std::collections::HashMap<NodeId, Inset>,
     /// The clients the plugin gave floating bounds: the floating layout leaves them where they are.
     pub floated: &'a HashSet<NodeId>,
+    /// Where the clients whose toplevel mapped again floated when it unmapped ([`crate::state::ClientRec::returns_to`]).
+    pub returning: &'a std::collections::HashMap<NodeId, (f64, f64)>,
 }
 
 /// The floating layout's `onClientAdded`: places a newly added client once, unless this layout placed it already.
@@ -499,7 +506,11 @@ fn place_floating(
     placed: &RefCell<HashSet<NodeId>>,
     known: &Known<'_>,
 ) {
-    let Known { insets, floated } = *known;
+    let Known {
+        insets,
+        floated,
+        returning,
+    } = *known;
     // A window that came from a tiled layout is floating now, placed or not.
     if nodes::flag(g, client, "tiled") {
         nodes::write_flag(g, client, "tiled", false);
@@ -509,6 +520,19 @@ fn place_floating(
     }
     // Until the plugin writes the size, the properties hold what the client committed.
     let own = nodes::rect_of(g, client);
+    // A toplevel that maps again goes back where it floated, with the size it committed now, kept inside the work area at the top
+    // and left (a bar may have come since). Its workspace is the one on the output that place overlaps.
+    if let Some(&(x, y)) = returning.get(&client) {
+        let inset = insets.get(&client).copied().unwrap_or_default();
+        let mut frame = grow(&Rect::new(x, y, own.width, own.height), &inset);
+        if crate::floating::intersects(&frame, &cx.area) {
+            frame.x = frame.x.max(cx.area.x);
+            frame.y = frame.y.max(cx.area.y);
+            nodes::write_rect_all(g, client, &shrink(&frame, &inset));
+            placed.borrow_mut().insert(client);
+            return;
+        }
+    }
     let width = if own.width > 0.0 { own.width } else { DEFAULT_WIDTH };
     let height = if own.height > 0.0 { own.height } else { DEFAULT_HEIGHT };
     // A window is placed as a frame: the content with the room its frame takes on each side.

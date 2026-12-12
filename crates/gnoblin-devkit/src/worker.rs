@@ -1,39 +1,33 @@
-//! The session thread: the one owner of the IPC link and of the EI sender.
+//! The session thread: the one owner of the IPC link.
 //!
 //! Every [`DevkitLink`] call blocks until the session answers, so none runs on the window's thread. The window sends
-//! [`SessionCommand`]s (actions and input) and reads [`Update`]s; the thread keeps, for each output, a screen cast and its
-//! PipeWire receiver, and one EIS connection for all of them:
-//!
-//! - a cast is (re)started when its output appears or changes shape (mode, scale or logical size: a stream keeps the
-//!   shape it was started with), and again a few seconds after its receiver failed;
-//! - the EIS connection is made again whenever the layout changes, because its absolute regions are the outputs it was
-//!   connected with, and again a second after the session ended it;
-//! - while the stats overlay is shown, the session's configuration and plugins are read once a
-//!   [`gnoblin_devkit::status::POLL`] and sent when they changed ([`StatusWatch`]).
+//! [`SessionCommand`]s (actions) and reads [`Update`]s; the thread follows the session's outputs and plugins, and while
+//! the stats overlay is shown reads the session's configuration and plugins once a [`gnoblin_devkit::status::POLL`] and
+//! sends them when they changed ([`StatusWatch`]). The outputs' frames and the window's input do not pass through here:
+//! they go over the devkit link ([`gnoblin_devkit::display`]).
 //!
 //! The thread outlives one session: the window makes it let go of its session before a restart stops it
 //! ([`SessionWorker::detach`]) and hands it the next one ([`SessionWorker::attach`]), and a session whose connection
-//! breaks leaves it waiting for the next, so the host keyboard's sender stays good across restarts.
+//! breaks leaves it waiting for the next.
 
-use std::collections::BTreeMap;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 use gnoblin_client::wire::PluginRow;
-use gnoblin_devkit::input::EiSender;
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput, screenshot_path};
 use gnoblin_devkit::status::{SessionStatus, StatusWatch};
-use gnoblin_devkit::stream::CastReceiver;
 
-/// How long one turn waits for a command before it looks at the session again.
-const TURN: Duration = Duration::from_millis(8);
+/// The longest one wait lasts when nothing is due: the thread sleeps until the session sends something or the window
+/// sends a command ([`Wake`]), so this only bounds a wait the kernel would otherwise cut itself.
+const IDLE_WAIT: Duration = Duration::from_secs(3600);
 
-/// How long after a failure a cast or the EIS connection is tried again.
-const RETRY: Duration = Duration::from_secs(3);
+/// How long one wait lasts at most on a link with no descriptor to wait on, which then has to be looked at again.
+const NO_FD_TURN: Duration = Duration::from_millis(50);
 
 /// How long the plugin list is read again after a switch, waiting for the session to apply it: as long as the window
 /// waits before it fails the switch.
@@ -41,29 +35,6 @@ const PLUGIN_WATCH: Duration = gnoblin_devkit::switches::APPLY_TIMEOUT;
 
 /// How often the plugin list is read while it is watched.
 const PLUGIN_POLL: Duration = Duration::from_millis(250);
-
-/// One input event for the session, in its layout's logical coordinates.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SessionInput {
-    /// The pointer moved to `(x, y)`.
-    Motion { x: f64, y: f64 },
-    /// The evdev button `code` was pressed or released.
-    Button { code: u32, pressed: bool },
-    /// A smooth scroll by `(dx, dy)` logical pixels.
-    Scroll { dx: f64, dy: f64 },
-    /// A wheel scroll by `(dx, dy)` 120ths of a detent.
-    ScrollDiscrete { dx: i32, dy: i32 },
-    /// The end of a smooth scroll.
-    ScrollStop,
-    /// The evdev key `code` was pressed or released.
-    Key { code: u32, pressed: bool },
-    /// The emulated touch point went down at `(x, y)`.
-    TouchDown { x: f64, y: f64 },
-    /// The emulated touch point moved to `(x, y)`.
-    TouchMotion { x: f64, y: f64 },
-    /// The emulated touch point was lifted.
-    TouchUp,
-}
 
 /// What the window asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,8 +56,6 @@ pub enum SessionCommand {
         height: u32,
         scale_percent: u32,
     },
-    /// Send input.
-    Input(SessionInput),
     /// Turn a plugin on or off in `config.kdl`.
     SetPlugin { name: String, enabled: bool },
     /// Read the plugin list.
@@ -103,8 +72,6 @@ pub enum SessionCommand {
 pub enum Update {
     /// The session's outputs changed.
     Outputs(Vec<DevkitOutput>),
-    /// Output `number` has a new cast; the window shows this receiver's frames from now on.
-    Cast { number: u64, receiver: Arc<CastReceiver> },
     /// The plugin list, as the session reports it.
     Plugins(Vec<PluginRow>),
     /// The switch of plugin `name` to `enabled` was written to `config.kdl`, or why it was not.
@@ -113,8 +80,6 @@ pub enum Update {
         enabled: bool,
         result: Result<(), String>,
     },
-    /// Whether input reaches the session.
-    InputReady(bool),
     /// A line for the status bar (and the log).
     Message(String),
     /// The session's configuration and plugins changed, as the stats overlay shows them.
@@ -125,7 +90,7 @@ pub enum Update {
 
 /// A change of the session the thread serves.
 enum LinkChange {
-    /// Let go of the session (its casts and its input end), then answer on the sender; the thread waits for the next.
+    /// Let go of the session, then answer on the sender; the thread waits for the next.
     Detach(Sender<()>),
     /// Serve this session from now on.
     Attach(Box<DevkitLink>),
@@ -138,127 +103,118 @@ const DETACH_PATIENCE: Duration = Duration::from_secs(10);
 pub struct SessionWorker {
     commands: Option<Sender<SessionCommand>>,
     links: Option<Sender<LinkChange>>,
+    wake: Wake,
     thread: Option<JoinHandle<()>>,
 }
 
+/// An eventfd the window writes after it queues a command or a link change, so the session thread, which waits on it
+/// and the session's socket together, wakes for that and for nothing else.
+#[derive(Clone)]
+struct Wake(Arc<OwnedFd>);
+
+impl Wake {
+    fn new() -> std::io::Result<Self> {
+        let fd = rustix::event::eventfd(
+            0,
+            rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
+        )?;
+        Ok(Self(Arc::new(fd)))
+    }
+
+    /// Makes the descriptor readable until [`Wake::clear`].
+    fn ring(&self) {
+        // A counter at its maximum is already readable, which is all a failed write could mean.
+        let _ = rustix::io::write(&*self.0, &1u64.to_ne_bytes());
+    }
+
+    /// Makes the descriptor quiet again.
+    fn clear(&self) {
+        let mut count = [0u8; 8];
+        let _ = rustix::io::read(&*self.0, &mut count);
+    }
+}
+
 impl SessionWorker {
-    /// Starts the thread on `link`; `updates` reaches the window, which `ctx` repaints after each update. With `gpu`
-    /// (the window imports dmabufs) each output's cast takes the session's GPU buffers when it offers them.
-    pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>, gpu: bool) -> std::io::Result<Self> {
+    /// Starts the thread on `link`; `updates` reaches the window, which `ctx` repaints after each update.
+    pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>) -> std::io::Result<Self> {
         let (commands, received) = std::sync::mpsc::channel();
         let (links, changes) = std::sync::mpsc::channel();
+        let wake = Wake::new()?;
+        let waits_on = wake.clone();
         let thread = std::thread::Builder::new()
             .name("devkit-session".to_owned())
             .spawn(move || {
                 let mut state = SessionThread {
                     link,
                     ctx,
-                    gpu,
                     updates,
-                    casts: BTreeMap::new(),
-                    input: None,
-                    input_retry: None,
-                    input_ready: false,
-                    layout: Vec::new(),
                     outputs: Vec::new(),
                     plugin_watch: None,
                     next_plugin_poll: Instant::now(),
                     status: StatusWatch::default(),
                     status_shown: false,
                 };
-                state.run(&received, &changes);
+                state.run(&received, &changes, &waits_on);
             })?;
         Ok(Self {
             commands: Some(commands),
             links: Some(links),
+            wake,
             thread: Some(thread),
         })
     }
 
-    /// Makes the thread let go of its session (its casts and its input end) before the session is stopped, and waits
-    /// up to [`DETACH_PATIENCE`] for it; answers whether it did.
+    /// Makes the thread let go of its session before the session is stopped, and waits up to [`DETACH_PATIENCE`] for
+    /// it; answers whether it did.
     pub fn detach(&self) -> bool {
         let (ack, done) = std::sync::mpsc::channel();
         self.links
             .as_ref()
             .is_some_and(|links| links.send(LinkChange::Detach(ack)).is_ok())
-            && done.recv_timeout(DETACH_PATIENCE).is_ok()
+            && {
+                self.wake.ring();
+                done.recv_timeout(DETACH_PATIENCE).is_ok()
+            }
     }
 
-    /// Makes the thread serve the session `link` is connected to: its outputs, casts, input and plugin list start over.
-    /// Commands queued for the session it let go of are dropped.
+    /// Makes the thread serve the session `link` is connected to: its outputs and plugin list start over. Commands
+    /// queued for the session it let go of are dropped.
     pub fn attach(&self, link: DevkitLink) -> bool {
-        self.links
+        let sent = self
+            .links
             .as_ref()
-            .is_some_and(|links| links.send(LinkChange::Attach(Box::new(link))).is_ok())
-    }
-
-    /// A sender for commands, for the host keyboard's thread.
-    pub fn sender(&self) -> Option<Sender<SessionCommand>> {
-        self.commands.clone()
+            .is_some_and(|links| links.send(LinkChange::Attach(Box::new(link))).is_ok());
+        self.wake.ring();
+        sent
     }
 
     /// Queues `command`; answers whether the thread still runs.
     pub fn send(&self, command: SessionCommand) -> bool {
-        self.commands
+        let sent = self
+            .commands
             .as_ref()
-            .is_some_and(|commands| commands.send(command).is_ok())
+            .is_some_and(|commands| commands.send(command).is_ok());
+        self.wake.ring();
+        sent
     }
 }
 
 impl Drop for SessionWorker {
     fn drop(&mut self) {
-        // Every sender gone ends the thread's loop: the window's here, the key reader's when its thread ended first.
+        // Every sender gone ends the thread's loop.
         self.commands = None;
         self.links = None;
+        self.wake.ring();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
 }
 
-/// One output's cast.
-struct OutputCast {
-    session: String,
-    shape: CastShape,
-    receiver: Arc<CastReceiver>,
-    failed_at: Option<Instant>,
-}
-
-/// What a cast's stream is shaped by: it is started again when any of it changes.
-#[derive(Clone, Debug, PartialEq)]
-struct CastShape {
-    mode: String,
-    scale_percent: u32,
-    width: u32,
-    height: u32,
-}
-
-impl CastShape {
-    fn of(output: &DevkitOutput) -> Self {
-        Self {
-            mode: output.mode.clone(),
-            scale_percent: output.scale_percent(),
-            width: output.width,
-            height: output.height,
-        }
-    }
-}
-
-/// The layout as the EIS regions see it: an output's number, place and logical size.
-type Region = (u64, i64, i64, u32, u32);
-
 struct SessionThread {
     link: DevkitLink,
     ctx: egui::Context,
-    /// Whether the window imports dmabufs, so a cast takes GPU buffers.
-    gpu: bool,
     updates: Sender<Update>,
-    casts: BTreeMap<u64, OutputCast>,
-    input: Option<(String, EiSender)>,
-    input_retry: Option<Instant>,
-    input_ready: bool,
-    layout: Vec<Region>,
     outputs: Vec<DevkitOutput>,
     plugin_watch: Option<Instant>,
     next_plugin_poll: Instant,
@@ -276,12 +232,9 @@ enum Served {
 }
 
 impl SessionThread {
-    fn run(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>) {
+    fn run(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>, wake: &Wake) {
         loop {
-            let served = self.serve(commands, links);
-            self.shut_down();
-            self.set_input_ready(false);
-            match served {
+            match self.serve(commands, links, wake) {
                 Served::Quit => return,
                 Served::Detached(ack) => {
                     if let Some(ack) = ack {
@@ -309,15 +262,14 @@ impl SessionThread {
     /// Takes `link`'s session as the one served, with nothing of the one before kept.
     fn begin(&mut self, link: DevkitLink) {
         self.link = link;
-        self.layout.clear();
         self.outputs.clear();
-        self.input_retry = None;
         self.plugin_watch = None;
         self.status = StatusWatch::default();
     }
 
     /// Serves the session until the window is gone, asks to let go, or the session ends.
-    fn serve(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>) -> Served {
+    /// Between turns it sleeps until the session sends something, the window rings `wake`, or a read is due.
+    fn serve(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>, wake: &Wake) -> Served {
         self.reconcile();
         self.refresh_plugins();
         loop {
@@ -325,35 +277,41 @@ impl SessionThread {
                 Ok(LinkChange::Detach(ack)) => return Served::Detached(Some(ack)),
                 // A session handed over while one is served replaces it.
                 Ok(LinkChange::Attach(link)) => {
-                    self.shut_down();
-                    self.set_input_ready(false);
                     self.begin(*link);
                     self.reconcile();
                     self.refresh_plugins();
                 }
                 Err(_) => {}
             }
-            match commands.recv_timeout(TURN) {
-                Ok(command) => {
-                    self.handle(command);
-                    while let Ok(command) = commands.try_recv() {
-                        self.handle(command);
-                    }
+            loop {
+                match commands.try_recv() {
+                    Ok(command) => self.handle(command),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return Served::Quit,
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Served::Quit,
             }
+            self.watch_plugins();
+            self.watch_status();
+            // Last before the wait: the requests above may have queued changes, which the socket would not signal.
             match self.link.pump() {
                 Ok(true) => self.reconcile(),
-                Ok(false) => self.retry_failed(),
+                Ok(false) => {}
                 Err(error) => {
                     self.send(Update::Ended(error.to_string()));
                     return Served::Detached(None);
                 }
             }
-            self.pump_input();
-            self.watch_plugins();
-            self.watch_status();
+            let now = Instant::now();
+            let plugins_due = self.plugin_watch.map(|_| self.next_plugin_poll);
+            let status_due = self.status_shown.then(|| self.status.due().unwrap_or(now));
+            let wait = next_wait(now, plugins_due, status_due);
+            let session = self.link.fd();
+            let wait = if session.is_some() { wait } else { wait.min(NO_FD_TURN) };
+            let mut fds = vec![wake.0.as_fd()];
+            fds.extend(session);
+            // A failed wait (a descriptor gone) is seen by the next pump or channel read.
+            let _ = gnoblin_client::wait_readable(&fds, wait);
+            wake.clear();
         }
     }
 
@@ -379,12 +337,7 @@ impl SessionThread {
                 }
             }
             SessionCommand::Supersample { number, percent } => {
-                let Some(object) = self
-                    .outputs
-                    .iter()
-                    .find(|output| output.number == number)
-                    .map(|output| output.object)
-                else {
+                let Some(object) = self.object_of(number) else {
                     return;
                 };
                 if let Err(error) = self.link.set_supersample(object, f64::from(percent) / 100.0) {
@@ -397,19 +350,13 @@ impl SessionThread {
                 height,
                 scale_percent,
             } => {
-                let Some(object) = self
-                    .outputs
-                    .iter()
-                    .find(|output| output.number == number)
-                    .map(|output| output.object)
-                else {
+                let Some(object) = self.object_of(number) else {
                     return;
                 };
                 if let Err(error) = self.link.resize_output(object, width, height, scale_percent) {
                     self.message(error.to_string());
                 }
             }
-            SessionCommand::Input(input) => self.send_input(input),
             SessionCommand::SetPlugin { name, enabled } => {
                 let result = self.link.set_plugin(&name, enabled).map_err(|error| error.to_string());
                 match &result {
@@ -446,169 +393,20 @@ impl SessionThread {
         }
     }
 
-    /// Brings the casts and the EIS connection in line with the session's outputs.
+    /// The object of output `number`.
+    fn object_of(&self, number: u64) -> Option<gnoblin_model::ObjectId> {
+        self.outputs
+            .iter()
+            .find(|output| output.number == number)
+            .map(|output| output.object)
+    }
+
+    /// Tells the window the session's outputs when they changed.
     fn reconcile(&mut self) {
         let outputs = self.link.outputs();
         if outputs != self.outputs {
             self.outputs.clone_from(&outputs);
-            self.send(Update::Outputs(outputs.clone()));
-        }
-        let gone: Vec<u64> = self
-            .casts
-            .keys()
-            .copied()
-            .filter(|number| !outputs.iter().any(|output| output.number == *number))
-            .collect();
-        for number in gone {
-            if let Some(cast) = self.casts.remove(&number) {
-                let _ = self.link.end_cast(&cast.session);
-            }
-        }
-        for output in &outputs {
-            let shape = CastShape::of(output);
-            let current = self.casts.get(&output.number).map(|cast| &cast.shape);
-            if output.width > 0 && current != Some(&shape) {
-                self.start_cast(output.number, shape);
-            }
-        }
-        let layout: Vec<Region> = outputs
-            .iter()
-            .map(|output| (output.number, output.x, output.y, output.width, output.height))
-            .collect();
-        if layout != self.layout {
-            self.layout = layout;
-            self.connect_input();
-        }
-    }
-
-    /// Starts output `number`'s cast again: ends the old one, starts a new one and hands its receiver to the window.
-    fn start_cast(&mut self, number: u64, shape: CastShape) {
-        if let Some(old) = self.casts.remove(&number) {
-            let _ = self.link.end_cast(&old.session);
-        }
-        let (session, stream) = match self.link.start_cast(number) {
-            Ok(started) => started,
-            Err(error) => {
-                self.message(format!("output {number}: {error}"));
-                return;
-            }
-        };
-        let ctx = self.ctx.clone();
-        let wake = move || ctx.request_repaint_of(egui::ViewportId::ROOT);
-        let connected = if self.gpu {
-            CastReceiver::connect_taking_gpu(None, stream.node, wake)
-        } else {
-            CastReceiver::connect(None, stream.node, wake)
-        };
-        match connected {
-            Ok(receiver) => {
-                let receiver = Arc::new(receiver);
-                self.casts.insert(
-                    number,
-                    OutputCast {
-                        session,
-                        shape,
-                        receiver: Arc::clone(&receiver),
-                        failed_at: None,
-                    },
-                );
-                self.send(Update::Cast { number, receiver });
-            }
-            Err(error) => {
-                let _ = self.link.end_cast(&session);
-                self.message(format!("output {number}: the cast receiver could not start: {error}"));
-            }
-        }
-    }
-
-    /// Starts again a cast whose receiver failed [`RETRY`] ago, and the EIS connection when its retry is due.
-    fn retry_failed(&mut self) {
-        let now = Instant::now();
-        let mut restart = Vec::new();
-        for (number, cast) in &mut self.casts {
-            let Some(failure) = cast.receiver.failure() else {
-                continue;
-            };
-            match cast.failed_at {
-                None => {
-                    cast.failed_at = Some(now);
-                    restart.push((*number, None, Some(failure)));
-                }
-                Some(at) if now.duration_since(at) >= RETRY => restart.push((*number, Some(cast.shape.clone()), None)),
-                Some(_) => {}
-            }
-        }
-        for (number, shape, failure) in restart {
-            if let Some(failure) = failure {
-                self.message(format!(
-                    "output {number}: {failure}; trying again in {} s",
-                    RETRY.as_secs()
-                ));
-            }
-            if let Some(shape) = shape {
-                self.start_cast(number, shape);
-            }
-        }
-        if self.input_retry.is_some_and(|at| now >= at) {
-            self.connect_input();
-        }
-    }
-
-    /// Makes the EIS connection again, for the layout as it is now.
-    fn connect_input(&mut self) {
-        if let Some((session, _)) = self.input.take() {
-            let _ = self.link.end_input(&session);
-        }
-        self.input_retry = None;
-        self.set_input_ready(false);
-        match self.link.connect_input() {
-            Ok(connected) => self.input = Some(connected),
-            Err(error) => {
-                self.message(format!("{error}; trying again in {} s", RETRY.as_secs()));
-                self.input_retry = Some(Instant::now() + RETRY);
-            }
-        }
-    }
-
-    fn pump_input(&mut self) {
-        let Some((_, sender)) = &mut self.input else {
-            return;
-        };
-        sender.pump();
-        let ready = sender.is_ready();
-        if let Some(ended) = sender.ended().map(str::to_owned) {
-            if let Some((session, _)) = self.input.take() {
-                let _ = self.link.end_input(&session);
-            }
-            self.set_input_ready(false);
-            self.message(format!("{ended}; connecting again in {} s", RETRY.as_secs()));
-            self.input_retry = Some(Instant::now() + RETRY);
-            return;
-        }
-        self.set_input_ready(ready);
-    }
-
-    fn send_input(&mut self, input: SessionInput) {
-        let Some((_, sender)) = &mut self.input else {
-            return;
-        };
-        match input {
-            SessionInput::Motion { x, y } => sender.motion_absolute(x, y),
-            SessionInput::Button { code, pressed } => sender.button(code, pressed),
-            SessionInput::Scroll { dx, dy } => sender.scroll(dx, dy),
-            SessionInput::ScrollDiscrete { dx, dy } => sender.scroll_discrete(dx, dy),
-            SessionInput::ScrollStop => sender.scroll_stop(true, true),
-            SessionInput::Key { code, pressed } => sender.key(code, pressed),
-            SessionInput::TouchDown { x, y } => sender.touch_down(0, x, y),
-            SessionInput::TouchMotion { x, y } => sender.touch_motion(0, x, y),
-            SessionInput::TouchUp => sender.touch_up(0),
-        };
-    }
-
-    fn set_input_ready(&mut self, ready: bool) {
-        if ready != self.input_ready {
-            self.input_ready = ready;
-            self.send(Update::InputReady(ready));
+            self.send(Update::Outputs(outputs));
         }
     }
 
@@ -656,14 +454,55 @@ impl SessionThread {
             self.ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
     }
+}
 
-    /// Ends every cast and the EIS connection, so the session drops their grants.
-    fn shut_down(&mut self) {
-        for (_, cast) in std::mem::take(&mut self.casts) {
-            let _ = self.link.end_cast(&cast.session);
-        }
-        if let Some((session, _)) = self.input.take() {
-            let _ = self.link.end_input(&session);
-        }
+/// How long the thread may sleep at `now`: until the plugin list or the overlay's status is next due to be read (when
+/// they are watched), else until the session or the window has something.
+fn next_wait(now: Instant, plugins_due: Option<Instant>, status_due: Option<Instant>) -> Duration {
+    [plugins_due, status_due]
+        .into_iter()
+        .flatten()
+        .map(|due| due.saturating_duration_since(now))
+        .min()
+        .unwrap_or(IDLE_WAIT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{IDLE_WAIT, Wake, next_wait};
+
+    #[test]
+    fn nothing_watched_sleeps_until_woken() {
+        assert_eq!(next_wait(Instant::now(), None, None), IDLE_WAIT);
+    }
+
+    #[test]
+    fn the_wait_ends_when_the_first_read_is_due() {
+        let now = Instant::now();
+        let plugins = now + Duration::from_millis(250);
+        let status = now + Duration::from_secs(1);
+        assert_eq!(next_wait(now, Some(plugins), Some(status)), Duration::from_millis(250));
+        assert_eq!(next_wait(now, None, Some(status)), Duration::from_secs(1));
+        assert_eq!(
+            next_wait(now, Some(now - Duration::from_millis(5)), None),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn a_rung_wake_ends_the_wait_once() {
+        use std::os::fd::AsFd;
+        let wake = Wake::new().expect("an eventfd");
+        let quiet = |wake: &Wake| !gnoblin_client::wait_readable(&[wake.0.as_fd()], Duration::ZERO).expect("poll");
+        assert!(quiet(&wake));
+        wake.ring();
+        wake.ring();
+        let began = Instant::now();
+        assert!(gnoblin_client::wait_readable(&[wake.0.as_fd()], Duration::from_secs(5)).expect("poll"));
+        assert!(began.elapsed() < Duration::from_secs(1));
+        wake.clear();
+        assert!(quiet(&wake));
     }
 }

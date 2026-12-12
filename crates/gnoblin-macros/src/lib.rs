@@ -17,7 +17,12 @@
 //!
 //! The handle the function receives lives as long as the plugin's generation, so the macro reads `g: &Gnoblin` as
 //! `g: &'static Gnoblin`: a closure may keep `g` without cloning it. (A callback the plugin gives the root receives the root as its
-//! first argument, so it seldom needs to.) That is the one edit the macro makes to the function; everything else is left as written.
+//! first argument, so it seldom needs to.) That is the one edit the macro makes to the function's signature; everything else is left as
+//! written.
+//!
+//! The same source builds a program plugin: a binary crate whose `gnoblin` dependency turns on the `program` feature. There the macro
+//! also writes the program's `fn main`, which connects to the compositor and runs the entry function, so an entry function called
+//! `main` is renamed to make room for it.
 //!
 //! `#[gnoblin::export("name")]` turns a function into a `gnoblin::Export` of the same name, which the plugin registers with
 //! `g.export(f)` when it starts. A `call` shortcut in `config.kdl` and `gnoblinctl plugin call NAME [ARGS]` reach it by `name`.
@@ -173,18 +178,25 @@ fn tokens(source: &str) -> TokenStream {
     source.parse().unwrap_or_default()
 }
 
-/// Marks the function that starts a native plugin.
+/// Marks the function that starts a plugin.
 ///
 /// Exactly one function per plugin crate carries it. The generated entry point records the function, and the SDK calls it
-/// once per generation on the host thread with the generation's `Gnoblin` handle.
+/// once per generation on the host thread with the generation's `Gnoblin` handle. In a program plugin the macro also writes the
+/// program's `fn main` (through `::gnoblin::__program_main!`, which is empty for a native plugin).
 #[proc_macro_attribute]
 pub fn main(args: TokenStream, item: TokenStream) -> TokenStream {
     if !args.is_empty() {
         return compile_error("#[gnoblin::main] takes no arguments");
     }
-    let name = match function_name(&item) {
+    let written = match function_name(&item) {
         Ok(name) => name,
         Err(message) => return compile_error(message),
+    };
+    // A program's `fn main` is the program's: an entry function of that name moves aside.
+    let (name, item) = if written == "main" {
+        (ENTRY_MAIN.to_owned(), renamed(item, ENTRY_MAIN))
+    } else {
+        (written, item)
     };
     let generated = entry_source(&name);
     let mut output = static_handle(item);
@@ -193,6 +205,28 @@ pub fn main(args: TokenStream, item: TokenStream) -> TokenStream {
         Err(error) => return compile_error(&format!("#[gnoblin::main] generated invalid code: {error}")),
     }
     output
+}
+
+/// What an entry function called `main` is renamed to.
+const ENTRY_MAIN: &str = "__gnoblin_main";
+
+/// `item` with the name after its first `fn` replaced by `to`.
+fn renamed(item: TokenStream, to: &str) -> TokenStream {
+    let mut after_fn = false;
+    let mut done = false;
+    item.into_iter()
+        .map(|token| match token {
+            TokenTree::Ident(ident) if !done && after_fn => {
+                done = true;
+                TokenTree::Ident(Ident::new(to, ident.span()))
+            }
+            TokenTree::Ident(ident) if !done && ident.to_string() == "fn" => {
+                after_fn = true;
+                TokenTree::Ident(ident)
+            }
+            other => other,
+        })
+        .collect()
 }
 
 /// The name of the function the attribute is on, or why the attribute does not apply.
@@ -295,6 +329,8 @@ const _: () = {{
         &__GNOBLIN_ENTRY
     }}
 }};
+
+::gnoblin::__program_main!({name});
 "#
     )
 }

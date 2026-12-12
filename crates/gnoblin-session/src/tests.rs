@@ -1165,3 +1165,96 @@ fn a_plugin_with_no_document_leaves_the_revision_in_force() {
     guardian.apply(at(120, EventKind::ConfigAccepted { revision: 2 }));
     assert_eq!(guardian.recovery().config.last_good, Some(2));
 }
+
+// ---- the next deadline: what a caller that ticks only when the policy needs one sleeps until -------------------------------
+
+#[test]
+fn a_session_with_nothing_on_the_clock_has_no_deadline() {
+    let guardian = guardian();
+    assert_eq!(guardian.next_deadline(), None, "not started");
+    let mut guardian = up();
+    assert_eq!(
+        guardian.next_deadline(),
+        None,
+        "every child is up and none has a restart to count down: an idle session sleeps until an event"
+    );
+    stop_all(&mut guardian);
+    assert_eq!(guardian.next_deadline(), None, "ended");
+}
+
+#[test]
+fn a_starting_child_makes_its_readiness_deadline_the_next_one_and_a_tick_there_kills_it() {
+    let mut guardian = guardian();
+    guardian.apply(at(0, EventKind::Start));
+    ready(&mut guardian, COMPOSITOR, 1);
+    // The services role was spawned at tick 1 with ten seconds to report ready.
+    assert_eq!(guardian.next_deadline(), Some(Tick::new(10_001)));
+    assert!(
+        actions(tick(&mut guardian, 10_000)).is_empty(),
+        "nothing is due before it"
+    );
+    assert_eq!(kills(tick(&mut guardian, 10_001)), vec![SERVICES]);
+    // The kill has its own grace, after which the child is given up on.
+    assert_eq!(
+        guardian.next_deadline(),
+        Some(Tick::new(10_001 + rules().stop_grace.get()))
+    );
+}
+
+#[test]
+fn a_restart_in_back_off_is_the_next_deadline_and_its_spawn_arms_the_readiness_one() {
+    let mut guardian = up();
+    exited(&mut guardian, PORTAL, ExitStatus::Exited(1), 100);
+    assert_eq!(
+        guardian.next_deadline(),
+        Some(Tick::new(350)),
+        "the first restart waits 250 ms"
+    );
+    assert!(actions(tick(&mut guardian, 349)).is_empty());
+    assert_eq!(spawns(actions(tick(&mut guardian, 350))), vec![(PORTAL, 2)]);
+    assert_eq!(
+        guardian.next_deadline(),
+        Some(Tick::new(350 + 10_000)),
+        "the restarted child has ten seconds to report ready"
+    );
+}
+
+#[test]
+fn the_end_of_the_stable_period_is_a_deadline_and_a_tick_there_gives_the_budget_back() {
+    let mut guardian = up();
+    exited(&mut guardian, PORTAL, ExitStatus::Exited(1), 100);
+    tick(&mut guardian, 350);
+    ready(&mut guardian, PORTAL, 400);
+    assert_eq!(guardian.status(PORTAL).expect("portal").restarts, 1);
+    let stable = Backoff::guardian().stable_after.get();
+    assert_eq!(guardian.next_deadline(), Some(Tick::new(400 + stable)));
+    tick(&mut guardian, 400 + stable - 1);
+    assert_eq!(guardian.status(PORTAL).expect("portal").restarts, 1, "not yet");
+    tick(&mut guardian, 400 + stable);
+    assert_eq!(
+        guardian.status(PORTAL).expect("portal").restarts,
+        0,
+        "the budget is back"
+    );
+    assert_eq!(guardian.next_deadline(), None);
+}
+
+#[test]
+fn a_stopping_session_waits_on_the_grace_of_the_run_being_stopped() {
+    let mut guardian = up();
+    guardian.apply(at(
+        100,
+        EventKind::Shutdown {
+            reason: ShutdownReason::Logout,
+        },
+    ));
+    // The two programs are signalled first, with the grace of the rules.
+    let grace = rules().stop_grace.get();
+    assert_eq!(guardian.next_deadline(), Some(Tick::new(100 + grace)));
+    assert_eq!(kills(tick(&mut guardian, 100 + grace)), vec![SECOND_APP, FIRST_APP]);
+    assert_eq!(
+        guardian.next_deadline(),
+        Some(Tick::new(100 + 2 * grace)),
+        "then the grace of the kill"
+    );
+}

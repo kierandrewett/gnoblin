@@ -39,13 +39,11 @@ impl NullWm {
         }
     }
 
-    /// Where a window belongs on `output` for its state: the monitor when fullscreen, the work area when maximised and
-    /// the rectangle it already has otherwise.
+    /// Where a window belongs on `output` for its state: the monitor when fullscreen or maximised (nothing is taken off it for
+    /// what is reserved) and the rectangle it already has otherwise.
     fn fitted(window: &Window, output: &OutputRecord) -> Rect {
-        if window.state.fullscreen {
+        if window.state.fullscreen || window.state.maximised {
             output.rect
-        } else if window.state.maximised {
-            output.work_area()
         } else {
             window.geometry
         }
@@ -225,7 +223,11 @@ impl WindowManager for NullWm {
         let Some(window) = self.windows.get(&id) else {
             return Vec::new();
         };
-        let Some(area) = window.output.and_then(|output| self.work_area(output)) else {
+        let Some(area) = window
+            .output
+            .and_then(|output| self.output(output))
+            .map(|output| output.rect)
+        else {
             return Vec::new();
         };
         if window.state.fullscreen || window.state.maximised == on {
@@ -264,7 +266,7 @@ impl WindowManager for NullWm {
             }
             window.geometry = output.rect;
         } else if window.state.maximised {
-            window.geometry = output.work_area();
+            window.geometry = output.rect;
         } else {
             window.geometry = window.restore;
         }
@@ -394,12 +396,11 @@ impl WindowManager for NullWm {
     }
 
     fn reserve(&mut self, id: OutputId, reserved: Insets) -> Vec<WmEffect> {
-        let Some(output) = self.outputs.iter_mut().find(|output| output.id == id) else {
-            return Vec::new();
-        };
-        output.reserved = reserved;
-        let output = *output;
-        self.refit(&output)
+        // A fact the record keeps: no window is fitted to it.
+        if let Some(output) = self.outputs.iter_mut().find(|output| output.id == id) {
+            output.reserved = reserved;
+        }
+        Vec::new()
     }
 }
 
@@ -616,14 +617,14 @@ mod tests {
     }
 
     #[test]
-    fn a_maximised_window_follows_the_output_it_is_on() {
+    fn a_maximised_window_fills_the_output_it_is_on_whatever_layer_surfaces_reserve() {
         let mut wm = with_output();
         open(&mut wm, 1, None);
         wm.set_maximised(id(1), true);
         wm.reserve(OutputId::new(1), Insets::new(32, 0, 0, 0));
-        assert_eq!(wm.window(id(1)).expect("open").geometry, Rect::new(0, 32, 1920, 1048));
+        assert_eq!(wm.window(id(1)).expect("open").geometry, Rect::new(0, 0, 1920, 1080));
         wm.output_moved(OutputId::new(1), Rect::new(0, 0, 1280, 720));
-        assert_eq!(wm.window(id(1)).expect("open").geometry, Rect::new(0, 32, 1280, 688));
+        assert_eq!(wm.window(id(1)).expect("open").geometry, Rect::new(0, 0, 1280, 720));
     }
 
     #[test]

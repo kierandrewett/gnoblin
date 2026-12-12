@@ -353,6 +353,60 @@ fn plugin_writes_to_a_compositor_window_apply() {
     assert_eq!(scene.bounds(window), Some(rect(0, 0, 300, 100)));
 }
 
+/// A scene with the compositor's window node (class `window`, as the compositor names it) and a plugin node of no class.
+fn scene_with_window() -> (Scene, NodeId, NodeId) {
+    let mut scene = scene();
+    let root = id(ROOT);
+    let window = id(COMPOSITOR_ID_BASE | 2);
+    let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+    spec.parent = Some(root);
+    scene.insert_as(Actor::Compositor, window, spec).unwrap();
+    scene.set_class(window, Some("window".into())).unwrap();
+    let other = plugin_node(&mut scene, 1, root);
+    (scene, window, other)
+}
+
+#[test]
+fn a_placed_op_names_a_window_and_changes_nothing_in_the_scene() {
+    let (mut scene, window, _) = scene_with_window();
+    let before = tree_hash(&scene);
+    let applied = validate_and_apply(
+        &mut scene,
+        &Table,
+        Actor::Plugin,
+        TreeTransaction::new(vec![TreeOp::Placed { node: window }, TreeOp::Placed { node: window }]),
+    )
+    .expect("the plugin may say where a window is placed");
+    assert_eq!(
+        applied.placed,
+        vec![window, window],
+        "each word is reported, in op order"
+    );
+    assert!(applied.changes.is_empty() && applied.motion.is_empty() && applied.calls.is_empty());
+    assert_eq!(tree_hash(&scene), before, "and the scene is as it was");
+}
+
+#[test]
+fn a_placed_op_is_refused_for_a_node_that_is_not_a_live_window_and_for_the_compositor() {
+    let (mut scene, window, other) = scene_with_window();
+    let gone = id(COMPOSITOR_ID_BASE | 9);
+    assert_refused(
+        &refused(&mut scene, Actor::Plugin, vec![TreeOp::Placed { node: gone }]),
+        0,
+        Code::UnknownNode,
+    );
+    assert_refused(
+        &refused(&mut scene, Actor::Plugin, vec![TreeOp::Placed { node: other }]),
+        0,
+        Code::WrongType,
+    );
+    assert_refused(
+        &refused(&mut scene, Actor::Compositor, vec![TreeOp::Placed { node: window }]),
+        0,
+        Code::NotOwner,
+    );
+}
+
 #[test]
 fn f13_coordinate_beyond_2_pow_20_is_out_of_bounds() {
     let mut scene = scene();

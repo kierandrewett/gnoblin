@@ -54,11 +54,10 @@ fn a_plugin_reads_its_block_reports_a_wrong_key_at_its_line_and_hears_an_edit_wi
     session.wait_log("the plugin heard its block change", |line| {
         line.contains("config: greeting = bye at config.kdl:7")
     });
-    assert!(
-        session
-            .log_text()
-            .contains("the plugin native-config was told its keys in config.kdl changed")
-    );
+    // The host logs that it told the plugin after the plugin's `on_config` returns, so its line can follow the plugin's.
+    session.wait_log("the host told the plugin instead of reloading it", |line| {
+        line.contains("the plugin native-config was told its keys in config.kdl changed")
+    });
     assert_eq!(generation(&mut session, "native-config"), reader, "no reload");
     assert_eq!(
         generation(&mut session, "fault"),

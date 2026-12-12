@@ -8,7 +8,9 @@ swaylock, gtklock and waylock connect to that protocol.
 
 When no locker draws the lock, the bundled [lock-screen plugin](#the-lock-screen-plugin) does. Gnoblin binds no lock key,
 sets no timeout and starts no locker until you ask: a shortcut, the bundled
-[idle plugin](#lock-and-blank-after-a-time-without-input), another plugin or an idle daemon decides when to lock.
+[idle plugin](#lock-and-blank-after-a-time-without-input), another plugin or an idle daemon decides when to lock. The idle
+plugin also locks before the machine sleeps and when logind asks, unless you
+[turn that off](#lock-before-sleep-and-on-request).
 
 ## Lock the session
 
@@ -17,8 +19,8 @@ These ask for a lock:
 - `gnoblinctl lock`
 - `session.lock()` on the `Session` object of a [plugin](/write-a-plugin)
 - `org.freedesktop.ScreenSaver.Lock`, or `SetActive(true)`, on the session bus
-- `loginctl lock-session` for your graphical session. Gnoblin also locks before a suspend or hibernate, before the sleep
-  inhibitor is released.
+- `loginctl lock-session` for your graphical session, through the idle plugin's
+  [`lock-on-request`](#lock-before-sleep-and-on-request)
 
 To lock with a key of your own, add a [shortcut](/guides/shortcuts) to `config.kdl`:
 
@@ -91,6 +93,31 @@ idle {
 - With no `idle` block, or a block with neither setting, nothing is timed.
 - Saving the file applies the block at once, and the timers count from the save. A wrong value is logged with its file and
   line, and leaves that timer off.
+
+### Lock before sleep and on request
+
+The `idle` plugin also locks the session before the machine suspends or hibernates, and when `loginctl lock-session` asks
+for your session. Both are on unless the block turns them off:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+idle {
+    lock-before-sleep false
+    lock-on-request false
+}
+```
+
+| Setting             | Accepted values   | Default | Effect                                                             |
+| ------------------- | ----------------- | ------- | ------------------------------------------------------------------ |
+| `lock-before-sleep` | `true` or `false` | `true`  | Locks before a suspend or hibernate. The sleep waits for the lock. |
+| `lock-on-request`   | `true` or `false` | `true`  | Locks when `loginctl lock-session` asks for your session.          |
+
+- Before a sleep the machine waits until every monitor shows the lock, for at most logind's
+  [`InhibitDelayMaxSec`](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html#InhibitDelayMaxSec=).
+  A lock that is not shown by then does not hold the machine: it sleeps unlocked, and the journal says so.
+- With `lock-before-sleep false`, or the plugin turned off with `idle false`, the machine sleeps at once and nothing locks.
+- `loginctl unlock-session` does not unlock the session: only the lock screen's password check does.
+- Saving the file applies both at once. A wrong value is logged with its file and line, and leaves that setting on.
 
 ### Keep the session awake from a key
 

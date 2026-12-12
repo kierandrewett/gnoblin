@@ -1066,6 +1066,7 @@ pub(crate) static API: GnoblinStdApi = GnoblinStdApi {
     style_reset: crate::style::table::style_reset,
     object_api: crate::object::object_api,
     begin_desktop,
+    output_reserve: crate::objects::output_reserve,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };

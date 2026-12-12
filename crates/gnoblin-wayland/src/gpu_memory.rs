@@ -25,10 +25,13 @@
 
 use std::any::Any;
 use std::ffi::CString;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::Backend;
 use gnoblin_backend::render::compose::SessionMemory;
+use gnoblin_render_frame::footprint::Footprint;
+use gnoblin_types::OutputId;
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::__interfaces::WL_DISPLAY_INTERFACE;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
@@ -68,20 +71,36 @@ const NO_MEMORY: u32 = 2;
 /// tree change is a message to every observer.
 pub(crate) const DEFAULT_PERIOD: Duration = Duration::from_secs(1);
 
-/// When the next publication is due.
+/// When the next publication is due, and whether anything waits for it.
+///
+/// The loop sleeps while nothing is due, so a publication that waits for its period has to wake it: the caller says
+/// after each turn whether something waits ([`Publisher::set_pending`]) and the loop sleeps until the period is up
+/// ([`Publisher::wake`]). A session with nothing to publish sleeps for ever.
 #[derive(Debug)]
 pub(crate) struct Publisher {
     period: Duration,
     next: Option<Instant>,
+    /// Whether something changed since the last publication, which the next one carries.
+    pending: bool,
 }
 
 impl Publisher {
     /// A publisher that publishes every `period`, or never when it is zero.
     pub(crate) fn new(period: Duration) -> Self {
-        Self { period, next: None }
+        Self {
+            period,
+            next: None,
+            pending: false,
+        }
     }
 
-    /// Whether a publication is due at `now`. The first call starts the period and answers no.
+    /// Whether this publisher ever publishes: a zero period never does.
+    pub(crate) fn publishes(&self) -> bool {
+        !self.period.is_zero()
+    }
+
+    /// Whether a publication is due at `now`. The first call starts the period and answers no. A publication that is
+    /// due carries whatever waited, so nothing waits after it.
     pub(crate) fn due(&mut self, now: Instant) -> bool {
         if self.period.is_zero() {
             return false;
@@ -93,17 +112,36 @@ impl Publisher {
             }
             Some(next) if now >= next => {
                 self.next = Some(now + self.period);
+                self.pending = false;
                 true
             }
             Some(_) => false,
         }
     }
+
+    /// Records whether something waits for the next publication: the caller read it off after a turn in which no
+    /// publication was due.
+    pub(crate) fn set_pending(&mut self, pending: bool) {
+        self.pending = pending;
+    }
+
+    /// How long from `now` until the publication that something waits for is due: [`Duration::ZERO`] when its period is
+    /// up already, [`None`] when nothing waits or the publisher never publishes.
+    pub(crate) fn wake(&self, now: Instant) -> Option<Duration> {
+        if !self.pending || self.period.is_zero() {
+            return None;
+        }
+        self.next.map(|next| next.saturating_duration_since(now))
+    }
 }
 
 impl State {
     /// Publishes, for every output, the bytes its renderer holds and the bytes capture keeps of its last frame.
+    ///
+    /// A turn in which no publication is due only notes whether the figures differ from the last ones published, so the
+    /// loop is woken for the end of the period when they do and sleeps through it when they do not.
     pub(crate) fn publish_gpu_memory(&mut self, backend: &dyn Backend<State>) {
-        if !self.gpu_memory.due(Instant::now()) {
+        if !self.gpu_memory.publishes() {
             return;
         }
         let (clients, refused, evicted) = self.gpu_ledger.published();
@@ -113,9 +151,24 @@ impl State {
             refused,
             evicted,
         };
-        for output in self.output_ids() {
-            let footprint = backend.footprint(output);
-            let capture = self.capture_cache_bytes(output);
+        let figures: Vec<(OutputId, Footprint, u64)> = self
+            .output_ids()
+            .into_iter()
+            .map(|output| (output, backend.footprint(output), self.capture_cache_bytes(output)))
+            .collect();
+        let mut digest = DefaultHasher::new();
+        (session.clients, session.budget, session.refused, session.evicted).hash(&mut digest);
+        for (output, footprint, capture) in &figures {
+            let held = (footprint.target, footprint.scratch, footprint.staging, footprint.views);
+            (output, held, capture).hash(&mut digest);
+        }
+        let digest = digest.finish();
+        if !self.gpu_memory.due(Instant::now()) {
+            self.gpu_memory.set_pending(digest != self.gpu_memory_digest);
+            return;
+        }
+        self.gpu_memory_digest = digest;
+        for (output, footprint, capture) in figures {
             self.composer.set_output_memory(output, &footprint, capture, &session);
         }
     }
@@ -237,6 +290,46 @@ mod tests {
         for step in 0..5 {
             assert!(!publisher.due(start + Duration::from_secs(step * 10)));
         }
+    }
+
+    /// The loop sleeps through a quiet session: a publisher wakes it for the end of its period only while something waits
+    /// for it, and a publication that is made carries what waited.
+    #[test]
+    fn a_publisher_wakes_the_loop_only_while_something_waits_for_its_period() {
+        let mut publisher = Publisher::new(DEFAULT_PERIOD);
+        let start = Instant::now();
+        assert_eq!(publisher.wake(start), None, "nothing waits at the start");
+        assert!(!publisher.due(start));
+        assert_eq!(publisher.wake(start), None, "a period that began is no reason to wake");
+
+        publisher.set_pending(true);
+        assert_eq!(publisher.wake(start), Some(DEFAULT_PERIOD));
+        assert_eq!(
+            publisher.wake(start + Duration::from_millis(400)),
+            Some(Duration::from_millis(600))
+        );
+        assert_eq!(
+            publisher.wake(start + DEFAULT_PERIOD * 3),
+            Some(Duration::ZERO),
+            "a period that is up is a turn at once"
+        );
+
+        assert!(publisher.due(start + DEFAULT_PERIOD));
+        assert_eq!(
+            publisher.wake(start + DEFAULT_PERIOD),
+            None,
+            "the publication that was made carried what waited"
+        );
+        publisher.set_pending(false);
+        assert_eq!(publisher.wake(start + DEFAULT_PERIOD), None);
+    }
+
+    #[test]
+    fn a_zero_period_wakes_nothing_whatever_waits() {
+        let mut publisher = Publisher::new(Duration::ZERO);
+        publisher.set_pending(true);
+        assert!(!publisher.publishes());
+        assert_eq!(publisher.wake(Instant::now()), None);
     }
 
     /// A backend that reports what a renderer would hold, a frame to keep for capture, and counts what it is told to

@@ -45,6 +45,11 @@ impl FrameStats {
     pub(crate) fn published(&self) -> Option<FrameSummary> {
         self.published
     }
+
+    /// Whether the period that is running holds frames the next publication carries.
+    pub(crate) fn has_frames(&self) -> bool {
+        self.period.frames > 0
+    }
 }
 
 /// The frames of one period.
@@ -120,8 +125,17 @@ impl State {
 
     /// Publishes each output's figures for the period that ended, when one did: on the screen node, and in the session
     /// snapshot the IPC's `output` objects are made from.
+    ///
+    /// A turn in which no publication is due only notes whether frames wait for the end of the period, so the loop is
+    /// woken for it when they do and sleeps through it when none do.
     pub(crate) fn publish_frame_stats(&mut self) {
         if !self.frame_stats.due(Instant::now()) {
+            let waiting = self.frame_stats.publishes()
+                && self
+                    .output_ids()
+                    .into_iter()
+                    .any(|output| self.frame_stats_of(output).has_frames());
+            self.frame_stats.set_pending(waiting);
             return;
         }
         let mut published = false;
@@ -178,6 +192,18 @@ mod tests {
             (1, 4),
             "the totals run on"
         );
+    }
+
+    /// The loop is woken for a period's end only while the period holds frames: publishing them takes them, and a still
+    /// session has none to wake for.
+    #[test]
+    fn a_period_waits_for_its_publication_from_its_first_frame_until_it_is_taken() {
+        let mut stats = FrameStats::default();
+        assert!(!stats.has_frames());
+        stats.add(&frame(1, 2, None, false), false);
+        assert!(stats.has_frames());
+        stats.take();
+        assert!(!stats.has_frames(), "the publication took the frames");
     }
 
     #[test]

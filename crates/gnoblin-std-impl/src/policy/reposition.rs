@@ -13,10 +13,8 @@ use gnoblin_core::host::{NodeId, Rect};
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
-use super::drags::work_area;
 use super::stack::{self, alive, rect_val};
-use crate::bindings::steps::clamp_axis;
-use crate::floating::{grow, shrink};
+use crate::bindings::steps::SizeHints;
 use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
@@ -83,11 +81,6 @@ fn current(rt: &Runtime) -> Option<RepositionGrab> {
     rt.policy.borrow().reposition.current
 }
 
-/// `window_state.constrain_drag_to_work_area` as the rule's constraint.
-fn constraint(rt: &Runtime) -> u32 {
-    super::requests::drag_rules(rt).0
-}
-
 /// Makes the node that holds the keyboard while the mode runs: 1x1 at the top of the tree, secure when the window is. The windows that
 /// have no parent are given the root first, in the order they already have, because the tree stacks a parentless window after everything
 /// under the root.
@@ -146,6 +139,13 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
         return Ok(false);
     }
     let from = nodes::rect_of(&rt.g, client);
+    // A pointer resize that ended holds no edge of a window the keys now resize from its top-left corner.
+    edit(rt.ctx, |st| {
+        if let Some(rec) = st.rec.get_mut(&client) {
+            rec.anchor = None;
+        }
+        Ok(())
+    })?;
     let snapped = look(rt.ctx, |st| Ok(st.snap_of(client)))?;
     if snapped.is_some() {
         edit(rt.ctx, |st| Ok(st.unsnap_client(client, false)))?;
@@ -192,41 +192,39 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
     Ok(true)
 }
 
-/// One arrow key of the running mode: the window moves, or grows or shrinks, by `dx` and `dy`.
+/// One arrow key of the running mode: the window moves, or grows or shrinks, by `dx` and `dy`. A move goes where the plugin that limits
+/// moves (`window_state.move_limit`) lets it, and with none, where the keys say; nothing here keeps the window inside an area.
 fn step(rt: &Runtime, grab: &GrabPart, dx: f64, dy: f64) {
-    let Some(area) = work_area(rt.ctx, Some(grab.client)) else {
-        return;
-    };
     let at = nodes::rect_of(&rt.g, grab.client);
-    let inset = look(rt.ctx, |st| Ok(st.inset_of(grab.client))).unwrap_or_default();
     if grab.mode == MODE_MOVE {
-        // The frame is what stays inside the area: the window's frame lies round the content.
-        let rule = constraint(rt);
-        let frame = grow(&at, &inset);
-        let kept = Rect::new(
-            clamp_axis(frame.x + dx, frame.width, area.x, area.width, rule),
-            clamp_axis(frame.y + dy, frame.height, area.y, area.height, rule),
-            frame.width,
-            frame.height,
-        );
-        let content = shrink(&kept, &inset);
+        let moved = Rect::new(at.x + dx, at.y + dy, at.width, at.height);
         nodes::write_rect(
             &rt.g,
             grab.client,
-            &Rect::new(content.x, content.y, at.width, at.height),
+            &super::limit_move(rt.ctx, grab.client, "keyboard", moved),
         );
     } else {
-        // The frame's far edges are what reach the area's.
-        let widest = area.x + area.width - at.x - inset.right;
-        let tallest = area.y + area.height - at.y - inset.bottom;
+        // A client drawn in steps (a terminal's character cells) grows by the whole number of steps nearest a key's travel, at least
+        // one, between the least and the most size it states.
+        let hints = SizeHints::of(&nodes::numbers(&rt.g, grab.client, "size_hints"));
+        let by = |travel: f64, step: f64| {
+            if step > 1.0 && travel != 0.0 {
+                travel.signum() * (travel.abs() / step).round().max(1.0) * step
+            } else {
+                travel
+            }
+        };
+        let (width, height) = hints.snap(at.width + by(dx, hints.step.0), at.height + by(dy, hints.step.1));
+        let (min_width, min_height) = hints.min_or((MIN_WIDTH, MIN_HEIGHT));
+        let (max_width, max_height) = hints.max().unwrap_or((f64::INFINITY, f64::INFINITY));
         nodes::write_rect(
             &rt.g,
             grab.client,
             &Rect::new(
                 at.x,
                 at.y,
-                MIN_WIDTH.max((at.width + dx).min(widest)),
-                MIN_HEIGHT.max((at.height + dy).min(tallest)),
+                width.min(max_width).max(min_width),
+                height.min(max_height).max(min_height),
             ),
         );
     }
@@ -262,6 +260,17 @@ pub(crate) fn finish(rt: &Rc<Runtime>, keep: bool) -> bool {
                     }
                     Ok(())
                 });
+                // Snapped again, its client is told the zone's edges again.
+                if let Some(area) = super::drags::work_area(rt.ctx, Some(client))
+                    && let Some(zone) = crate::plugin_state::tile_rect(snap.zone, &area)
+                {
+                    nodes::write_texts(
+                        &rt.g,
+                        client,
+                        "tiled_edges",
+                        &crate::plugin_state::snap_edges(&zone, &area),
+                    );
+                }
             }
         }
     }

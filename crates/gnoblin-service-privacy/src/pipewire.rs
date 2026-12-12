@@ -3,8 +3,9 @@
 //! PipeWire, and it runs on the thread [`crate::start`] spawns.
 //!
 //! Every event ends in [`flush`], which publishes the tracker's activity only when it
-//! changed. A failed connection is retried after [`RECONNECT_DELAY`]; while it is down the
-//! published state is all-false, so a caller never sees a stale "in use".
+//! changed. A failed connection waits for the PipeWire socket to exist (see [`crate::socket`]) or backs off from
+//! [`RECONNECT_DELAY`] to [`RECONNECT_CEILING`]; while it is down the published state is all-false, so a caller never sees a
+//! stale "in use".
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,7 +22,7 @@ use pipewire::types::ObjectType;
 
 use crate::log;
 use crate::model::Tracker;
-use crate::{Privacy, RECONNECT_DELAY};
+use crate::{Privacy, RECONNECT_CEILING, RECONNECT_DELAY, socket};
 
 /// The core's object id. An error naming it means the whole connection is gone, not one node.
 const CORE_ID: u32 = 0;
@@ -63,13 +64,18 @@ impl PipewireSession {
 }
 
 /// Own the PipeWire thread's loop forever: connect, read until the connection is lost, then
-/// retry after [`RECONNECT_DELAY`].
+/// wait for the next attempt (see [`pause`]).
 pub fn run(service: &Privacy) {
     pipewire::init();
+    let socket = socket::path(|name| std::env::var_os(name));
     let mut logged_down = false;
+    let mut delay = RECONNECT_DELAY;
     loop {
         match run_once(service) {
-            Ok(()) => logged_down = false,
+            Ok(()) => {
+                logged_down = false;
+                delay = RECONNECT_DELAY;
+            }
             Err(error) => {
                 if !logged_down {
                     log::info!(
@@ -81,8 +87,35 @@ pub fn run(service: &Privacy) {
                 }
             }
         }
-        std::thread::sleep(RECONNECT_DELAY);
+        delay = pause(socket.as_deref(), delay);
     }
+}
+
+/// Waits for the next connection attempt and returns the backoff for the one after it.
+///
+/// With no socket there is no daemon, so the thread sleeps in an inotify wait until one is created and tries again a moment
+/// later, however long that is. With a socket that did not answer, or none that can be watched, it sleeps `delay` and doubles it
+/// up to [`RECONNECT_CEILING`].
+fn pause(socket: Option<&std::path::Path>, delay: std::time::Duration) -> std::time::Duration {
+    if let Some(socket) = socket
+        && !socket.exists()
+    {
+        match socket::wait_for(socket, socket::RECHECK) {
+            socket::Waited::Present => {
+                std::thread::sleep(socket::SETTLE);
+                return delay;
+            }
+            socket::Waited::TimedOut => return delay,
+            socket::Waited::Unwatchable => {}
+        }
+    }
+    std::thread::sleep(delay);
+    backed_off(delay)
+}
+
+/// The wait after `delay`: twice as long, up to [`RECONNECT_CEILING`].
+fn backed_off(delay: std::time::Duration) -> std::time::Duration {
+    (delay * 2).min(RECONNECT_CEILING)
 }
 
 /// One connection, from connect to loss. Returns an error only when the connection could not
@@ -212,4 +245,55 @@ fn bind_node(session: &Rc<PipewireSession>, registry: &RegistryRc, global: &Glob
         },
     );
     session.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Without a daemon the thread waits for its socket instead of retrying on a timer, and a daemon that starts later is tried
+    /// at once: the wait ends within a moment of the socket appearing, and the backoff is not spent on it.
+    #[test]
+    fn a_missing_socket_is_waited_for_and_tried_when_it_appears() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let socket = dir.path().join("pipewire-0");
+        let creator = {
+            let socket = socket.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(600));
+                std::fs::write(&socket, b"").expect("the socket");
+            })
+        };
+        let started = Instant::now();
+        // Longer than the whole wait: a retry on the backoff timer would not return in time.
+        let next = pause(Some(&socket), Duration::from_secs(30));
+        let took = started.elapsed();
+        creator.join().expect("the creator ends");
+        assert!(
+            took >= Duration::from_millis(600),
+            "tried before the socket existed: {took:?}"
+        );
+        assert!(took < Duration::from_secs(5), "did not notice the socket: {took:?}");
+        assert_eq!(
+            next,
+            Duration::from_secs(30),
+            "the backoff is for a socket that does not answer"
+        );
+    }
+
+    /// A socket that exists but does not answer is retried on the backoff, which doubles up to the ceiling.
+    #[test]
+    fn a_socket_that_does_not_answer_backs_off_to_the_ceiling() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let socket = dir.path().join("pipewire-0");
+        std::fs::write(&socket, b"").expect("the socket");
+        assert_eq!(
+            pause(Some(&socket), Duration::from_millis(10)),
+            Duration::from_millis(20)
+        );
+        assert_eq!(backed_off(RECONNECT_DELAY), RECONNECT_DELAY * 2);
+        assert_eq!(backed_off(RECONNECT_CEILING), RECONNECT_CEILING);
+    }
 }

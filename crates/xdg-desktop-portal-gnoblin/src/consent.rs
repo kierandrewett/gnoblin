@@ -70,6 +70,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_channel::oneshot;
 use gnoblin_authority::{Answer, Authority, Decision, Denial, Effect, Event, RequestId as PromptId, RequesterId};
 /// The grant vocabulary, re-exported so a frontend names the same capabilities the authority does.
@@ -524,6 +525,10 @@ pub struct Guard {
     /// How long a prompt stays open, in the tick the compositor counts.
     lifetime: u64,
     locked: bool,
+    /// Told when a prompt is asked, so the loop that ticks at the next deadline looks again.
+    deadline_wake: UnboundedSender<()>,
+    /// The receiving end of it, until the loop takes it.
+    deadline_wakes: Option<UnboundedReceiver<()>>,
 }
 
 impl fmt::Debug for Guard {
@@ -543,6 +548,7 @@ impl Guard {
     /// ticks to be answered.
     #[must_use]
     pub fn new(host: Box<dyn Host>, lifetime: u64) -> Guard {
+        let (deadline_wake, deadline_wakes) = unbounded();
         Guard {
             host,
             authority: Authority::new(),
@@ -552,6 +558,8 @@ impl Guard {
             waiting: BTreeMap::new(),
             lifetime,
             locked: false,
+            deadline_wake,
+            deadline_wakes: Some(deadline_wakes),
         }
     }
 
@@ -566,6 +574,26 @@ impl Guard {
     #[must_use]
     pub fn pending(&self) -> usize {
         self.waiting.len()
+    }
+
+    /// The earliest deadline of a prompt that is waiting, or `None` when none is: the first moment [`Guard::tick`] ends
+    /// anything. A caller that ticks then, and again when [`Guard::take_deadline_wakes`] says a prompt was asked, never lets a
+    /// prompt outlive its deadline and never ticks for nothing.
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<Tick> {
+        self.waiting.values().map(|waiting| waiting.deadline).min()
+    }
+
+    /// The receiver of a `()` the guard sends each time a new prompt is waiting, which is when [`Guard::next_deadline`] can have
+    /// moved earlier. A loop that sleeps until the next deadline is woken by it. There is one, so the first call has it and a later
+    /// one has `None`.
+    pub fn take_deadline_wakes(&mut self) -> Option<UnboundedReceiver<()>> {
+        self.deadline_wakes.take()
+    }
+
+    fn deadline_armed(&self) {
+        // A loop that has gone has nothing to wake.
+        let _ = self.deadline_wake.unbounded_send(());
     }
 
     /// Whether the session is covered.
@@ -799,6 +827,7 @@ impl Guard {
                 wake,
             },
         );
+        self.deadline_armed();
         log::info!(request = offer.request.get(),
         app = %session.owner.app_id,
         capability = capability.as_str(),
@@ -860,6 +889,7 @@ impl Guard {
                 wake,
             },
         );
+        self.deadline_armed();
         Ok(Pending::Asked {
             request: offer.request,
             answered,

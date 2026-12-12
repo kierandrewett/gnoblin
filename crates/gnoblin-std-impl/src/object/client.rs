@@ -31,9 +31,26 @@ const CORE: &str = "gnoblin.model";
 /// How many turns look for a window's `Client` before the library stops: the core lists a window from its next batch.
 const ARRIVAL_TRIES: u8 = 3;
 
+/// Whether a generation keeps the `Client` of every window the library tracks, so that it can tell of one that closed.
+///
+/// The generation that opened the model always does. A plugin's generation over the host's model starts to when it first holds an
+/// object that tells of windows (a workspace or a collection of clients): a window that closed before the plugin looked it up can no
+/// longer be handed out, because the core lists only the windows that are open.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Tracking {
+    #[default]
+    Off,
+    /// The generation holds such an object, and the windows already open are taken at the next [`sync`]: the library's state was borrowed
+    /// when it made the object.
+    Pending,
+    On,
+}
+
 /// The core's `Client` of each window the library tracks, for one generation: kept in its record (`generation/`).
 #[derive(Default)]
 pub(crate) struct HeldClients {
+    /// Whether the generation keeps the `Client`s of all the windows (see [`Tracking`]).
+    tracking: Tracking,
     /// Each window's `Client`, by node, held by one reference of the library's: a value that names it carries no reference, and each
     /// receiver takes its own from the core when the value is handed out (a queued signal holds its own until it is delivered).
     clients: HashMap<u64, Obj>,
@@ -197,6 +214,99 @@ fn look_up(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
         held.nodes.insert(obj, node);
     });
     Ok(obj)
+}
+
+/// The generation `ctx` holds an object that tells of windows: it keeps the `Client` of every window from now on. The windows that are
+/// open are taken at once, so one that closes before the library's next turn is still told of; when the library's state is borrowed
+/// they are taken by the next [`sync`].
+pub(crate) fn track(ctx: GnoblinCtx) {
+    let first = change(ctx, |held| {
+        let first = held.tracking == Tracking::Off;
+        if first {
+            held.tracking = Tracking::Pending;
+        }
+        first
+    });
+    if first != Some(true) {
+        return;
+    }
+    let windows = crate::generation::model_of(ctx)
+        .ok()
+        .flatten()
+        .and_then(|std| std.st.try_borrow().ok().map(|st| st.clients.clone()));
+    if let Some(windows) = windows {
+        take_windows(ctx, &windows);
+    }
+}
+
+/// The generation `ctx` starts to keep the `Client` of each of `windows`, the windows the library tracks: they are looked up now, while
+/// the core still lists them.
+fn take_windows(ctx: GnoblinCtx, windows: &[u64]) {
+    change(ctx, |held| {
+        held.tracking = Tracking::On;
+        for node in windows {
+            if !held.clients.contains_key(node) && !held.arriving.iter().any(|(one, _)| one == node) {
+                held.arriving.push((*node, 0));
+            }
+        }
+    });
+    look_up_arrivals(ctx);
+}
+
+/// The generations over the model the generation `opener` opened that keep the `Client` of every window: the opener, and each plugin's
+/// generation that holds an object telling of windows.
+fn tracking(opener: GnoblinCtx) -> Vec<GnoblinCtx> {
+    let mut found = vec![opener];
+    if let Some(model) = crate::generation::find(opener).and_then(|generation| generation.model()) {
+        for generation in crate::generation::sharing(&model) {
+            if generation.ctx() != opener && generation.clients.borrow().tracking == Tracking::On {
+                found.push(generation.ctx());
+            }
+        }
+    }
+    found
+}
+
+/// The windows the library tracks, for each plugin generation that began to keep their `Client`s while the library's state was borrowed
+/// ([`track`]). Outside any borrow of the library's state.
+pub(crate) fn sync(std: &crate::state::Std) {
+    let pending: Vec<GnoblinCtx> = crate::generation::sharing(std)
+        .into_iter()
+        .filter(|generation| generation.clients.borrow().tracking == Tracking::Pending)
+        .map(|generation| generation.ctx())
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
+    let windows = std.st.borrow().clients.clone();
+    for ctx in pending {
+        take_windows(ctx, &windows);
+    }
+}
+
+/// The library started tracking the window `node`, as the model `opener` opened: each generation that keeps the windows' `Client`s
+/// looks it up when the library's turn ends ([`turn_over`]).
+///
+/// It never reads the library's state, so it may be called while the state is borrowed.
+pub(crate) fn window_arrived(opener: GnoblinCtx, node: u64) {
+    for ctx in tracking(opener) {
+        client_arrived(ctx, node);
+    }
+}
+
+/// The library forgot the window `node` (it closed): each generation that keeps its `Client` lets it go when the library's turn ends.
+pub(crate) fn window_closed(opener: GnoblinCtx, node: u64) {
+    for ctx in tracking(opener) {
+        forget_client(ctx, node);
+    }
+}
+
+/// The library's turn ended: every generation that keeps the windows' `Client`s lets go of those of the windows that closed
+/// ([`turn_ended`]).
+pub(crate) fn turn_over(opener: GnoblinCtx) {
+    for ctx in tracking(opener) {
+        turn_ended(ctx);
+    }
 }
 
 /// The library started tracking the window `node`: its `Client` is looked up when the library's turn ends ([`turn_ended`]).

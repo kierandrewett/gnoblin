@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 use gnoblin_render_frame::frame::ContentKey;
 
 use super::*;
+use crate::context::CacheIdentity;
+use crate::pipeline::{decode_cache, encode_cache, save_cache_file};
 use crate::textures::{IDLE_FRAMES, disjoint};
 
 /// A device, or [`None`] with a printed reason when this machine has no Vulkan.
@@ -822,13 +824,23 @@ fn a_corrupt_pipeline_cache_is_ignored_and_replaced() {
     };
     let Some(first) = make().expect("a device") else { return };
     assert!(!first.stats().pipeline_cache_loaded, "no file yet");
-    let file = options
-        .pipeline_cache
-        .file(&first.context.cache_identity)
-        .expect("a file for the device");
+    let identity = first.context.cache_identity;
+    let file = options.pipeline_cache.file(&identity).expect("a file for the device");
+    let keeps_a_file = driver_returns_a_whole_header(&first.context.device);
     drop(first);
-    let written = std::fs::read(&file).expect("the device wrote its cache when it was dropped");
-    assert_eq!(&written[..4], b"GNVC", "the file starts with our header");
+    let written = if keeps_a_file {
+        let written = std::fs::read(&file).expect("the device wrote its cache when it was dropped");
+        assert_eq!(&written[..4], b"GNVC", "the file starts with our header");
+        written
+    } else {
+        // A driver whose blob is shorter than its header leaves nothing that a later run could read, so the renderer
+        // writes no file. The file such a driver would have written is made here, and the rest of the test is the same.
+        println!("note: this driver's pipeline cache data is shorter than its header, so no file is written");
+        assert!(!file.exists(), "a blob that is not a whole header is not written");
+        let intact = encode_cache(&blob_with_header(&identity, 32), &identity).expect("a blob that is a whole header");
+        std::fs::write(&file, &intact).expect("an intact file");
+        intact
+    };
     // A second run reads it back.
     let second = make().expect("a device").expect("a device");
     assert!(second.stats().pipeline_cache_loaded, "an intact file is used");
@@ -866,11 +878,29 @@ fn a_corrupt_pipeline_cache_is_ignored_and_replaced() {
         vulkan.draw(&ten_windows(1), Scale::IDENTITY).expect("a frame");
         drop(vulkan);
         drop(device);
-        let replaced = std::fs::read(&file).expect("the cache is written again");
-        assert_eq!(&replaced[..4], b"GNVC", "{what}: replaced by a good file");
-        let again = make().expect("a device").expect("a device");
-        assert!(again.stats().pipeline_cache_loaded, "{what}: and the new file is used");
+        if keeps_a_file {
+            let replaced = std::fs::read(&file).expect("the cache is written again");
+            assert_eq!(&replaced[..4], b"GNVC", "{what}: replaced by a good file");
+            let again = make().expect("a device").expect("a device");
+            assert!(again.stats().pipeline_cache_loaded, "{what}: and the new file is used");
+        } else {
+            assert!(
+                !file.exists(),
+                "{what}: and a blob that is not a whole header is not written in its place"
+            );
+        }
     }
+}
+
+/// A driver's blob of `length` bytes, which starts with its own header: size, version one, vendor, device, UUID.
+fn blob_with_header(identity: &CacheIdentity, length: usize) -> Vec<u8> {
+    let mut blob = vec![0_u8; length];
+    blob[0..4].copy_from_slice(&32_u32.to_le_bytes());
+    blob[4..8].copy_from_slice(&1_u32.to_le_bytes());
+    blob[8..12].copy_from_slice(&identity.vendor.to_le_bytes());
+    blob[12..16].copy_from_slice(&identity.device.to_le_bytes());
+    blob[16..32].copy_from_slice(&identity.uuid);
+    blob
 }
 
 #[test]
@@ -978,25 +1008,13 @@ fn damage_rectangles_are_disjoint() {
 
 #[test]
 fn a_cache_file_is_checked_against_the_device_that_reads_it() {
-    use crate::context::CacheIdentity;
-    use crate::pipeline::{decode_cache, encode_cache};
     let identity = CacheIdentity {
         vendor: 0x10de,
         device: 7,
         uuid: [3; vk::UUID_SIZE],
     };
-    // The driver's blob starts with its own header: size, version one, vendor, device, UUID.
-    let blob_for = |identity: &CacheIdentity| {
-        let mut blob = vec![0_u8; 48];
-        blob[0..4].copy_from_slice(&32_u32.to_le_bytes());
-        blob[4..8].copy_from_slice(&1_u32.to_le_bytes());
-        blob[8..12].copy_from_slice(&identity.vendor.to_le_bytes());
-        blob[12..16].copy_from_slice(&identity.device.to_le_bytes());
-        blob[16..32].copy_from_slice(&identity.uuid);
-        blob
-    };
-    let blob = blob_for(&identity);
-    let file = encode_cache(&blob);
+    let blob = blob_with_header(&identity, 48);
+    let file = encode_cache(&blob, &identity).expect("a good blob is kept");
     assert_eq!(
         decode_cache(&file, &identity),
         Ok(&blob[..]),
@@ -1030,6 +1048,39 @@ fn a_cache_file_is_checked_against_the_device_that_reads_it() {
         decode_cache(&file[..file.len() - 1], &identity).is_err(),
         "a file that lost its last byte"
     );
+    // A blob that the reading above would refuse is not written, so a run never deletes the file the run before wrote.
+    let mut another_version = blob.clone();
+    another_version[4..8].copy_from_slice(&2_u32.to_le_bytes());
+    let directory = tempfile::tempdir().expect("a directory");
+    let path = directory.path().join("cache.bin");
+    let cases = [
+        ("empty", Vec::new()),
+        // Mesa's lavapipe 26.2.4 to 26.2.6 returns this much of the 32 bytes of a header it wrote.
+        ("cut short in its header", blob[..20].to_vec()),
+        ("of another version", another_version),
+        (
+            "of another device",
+            blob_with_header(&CacheIdentity { device: 8, ..identity }, 48),
+        ),
+    ];
+    for (what, refused) in &cases {
+        assert!(
+            encode_cache(refused, &identity).is_err(),
+            "a blob {what} is not encoded"
+        );
+        save_cache_file(&path, refused, &identity).expect_err("a refused blob is not written");
+        assert!(!path.exists(), "a blob {what} leaves no file");
+    }
+    save_cache_file(&path, &blob, &identity).expect("a good blob is written");
+    for (what, refused) in &cases {
+        save_cache_file(&path, refused, &identity).expect_err("a refused blob is not written");
+        let kept = std::fs::read(&path).expect("the file is still there");
+        assert_eq!(
+            decode_cache(&kept, &identity),
+            Ok(&blob[..]),
+            "a blob {what} leaves the good file as it was"
+        );
+    }
 }
 
 #[test]

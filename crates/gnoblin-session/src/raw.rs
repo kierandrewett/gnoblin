@@ -8,7 +8,7 @@
 //!
 //! The readers never block the supervisor: each stream has its own thread, the lines go through
 //! one bounded channel, and a full channel drops the line and counts it. The drop count is
-//! logged once a second while it changes, so a flood is visible without slowing anything down.
+//! logged as the logger takes the lines that follow, so a flood is visible without slowing anything down.
 //!
 //! Which children are captured is decided by [`policy`]: an allowlist by role, so a role that is
 //! not listed is read and discarded. Each captured line is scrubbed of what looks like a secret
@@ -19,7 +19,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
 use gnoblin_log::redact::Redactor;
@@ -35,9 +35,6 @@ pub const TRUNCATED: &str = " [truncated]";
 
 /// How many raw lines may wait for the logger before new ones are dropped.
 const CAPACITY: usize = 1024;
-
-/// How often the logger reports a change in the drop count.
-const REPORT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The stream a raw line came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,21 +214,37 @@ fn is_role_and_component(word: &str) -> bool {
         .is_some_and(|(role, component)| name(role) && name(component))
 }
 
-/// Logs raw lines until every sender is gone, reporting drops once a second while they change.
+/// Logs raw lines until every sender is gone, reporting the lines dropped since the last report.
+///
+/// The logger sleeps until a line arrives: it has no clock. A line is only dropped while the channel is full, which is while
+/// the logger has lines to take, so the count is looked at after each one and a flood is reported as it goes. What was dropped
+/// after the last look is reported when the senders end.
 pub fn run_logger(receiver: &Receiver<RawLine>, dropped: &AtomicU64) {
+    serve(receiver, dropped, log_line, |count| {
+        raw_log::warn!("dropped {count} raw child lines");
+    });
+}
+
+/// [`run_logger`] with what it logs given as parameters.
+fn serve(
+    receiver: &Receiver<RawLine>,
+    dropped: &AtomicU64,
+    mut log_line: impl FnMut(&RawLine),
+    mut report: impl FnMut(u64),
+) {
     let mut reported = 0;
-    loop {
-        match receiver.recv_timeout(REPORT_INTERVAL) {
-            Ok(line) => log_line(&line),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
+    let mut look = |reported: &mut u64| {
         let total = dropped.load(Ordering::Relaxed);
-        if total != reported {
-            raw_log::warn!("dropped {} raw child lines", total - reported);
-            reported = total;
+        if total != *reported {
+            report(total - *reported);
+            *reported = total;
         }
+    };
+    while let Ok(line) = receiver.recv() {
+        log_line(&line);
+        look(&mut reported);
     }
+    look(&mut reported);
 }
 
 /// How long the guardian waits for the logger to print what the children wrote before exiting.
@@ -413,5 +426,72 @@ mod tests {
         assert_eq!(policy("services", true), RawPolicy::Redacted);
         assert_eq!(policy("front", true), RawPolicy::Off);
         assert_eq!(policy("guardian", true), RawPolicy::Off);
+    }
+
+    fn a_line(text: &str) -> RawLine {
+        RawLine {
+            role: "wm".to_owned(),
+            stream: OutputStream::Stdout,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_flood_is_reported_as_the_logger_takes_lines_and_what_is_left_when_the_senders_end() {
+        let (sink, receiver, dropped) = RawSink::channel();
+        for index in 0..CAPACITY + 3 {
+            sink.send(a_line(&index.to_string()));
+        }
+        assert_eq!(dropped.load(Ordering::Relaxed), 3);
+        let logged = std::sync::Mutex::new(0usize);
+        let reports = std::sync::Mutex::new(Vec::new());
+        let (logged, reports, dropped) = (&logged, &reports, &dropped);
+        std::thread::scope(|scope| {
+            let logger = scope.spawn(move || {
+                serve(
+                    &receiver,
+                    dropped,
+                    |_| *logged.lock().expect("lock") += 1,
+                    |count| reports.lock().expect("lock").push(count),
+                );
+            });
+            // The report of the first three comes with the first line; two more dropped after the last line is looked at are
+            // reported when the senders are gone.
+            while *logged.lock().expect("lock") < CAPACITY {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            dropped.fetch_add(2, Ordering::Relaxed);
+            drop(sink);
+            logger.join().expect("the logger ends with its senders");
+        });
+        assert_eq!(*logged.lock().expect("lock"), CAPACITY);
+        assert_eq!(*reports.lock().expect("lock"), vec![3, 2]);
+    }
+
+    #[test]
+    fn an_idle_logger_sleeps_until_a_line_arrives_and_ends_with_its_senders() {
+        let (sink, receiver, dropped) = RawSink::channel();
+        let lines = std::sync::Mutex::new(Vec::new());
+        let reports = std::sync::Mutex::new(Vec::new());
+        let (lines, reports, dropped) = (&lines, &reports, &dropped);
+        std::thread::scope(|scope| {
+            let logger = scope.spawn(move || {
+                serve(
+                    &receiver,
+                    dropped,
+                    |line| lines.lock().expect("lock").push(line.text.clone()),
+                    |count| reports.lock().expect("lock").push(count),
+                );
+            });
+            // Nothing is sent: the logger has nothing to do, and no clock to do it by.
+            std::thread::sleep(Duration::from_millis(250));
+            assert!(!logger.is_finished(), "an idle logger keeps waiting for its senders");
+            assert!(lines.lock().expect("lock").is_empty() && reports.lock().expect("lock").is_empty());
+            sink.send(a_line("late"));
+            drop(sink);
+            logger.join().expect("the logger ends with its senders");
+        });
+        assert_eq!(*lines.lock().expect("lock"), ["late"]);
+        assert!(reports.lock().expect("lock").is_empty());
     }
 }

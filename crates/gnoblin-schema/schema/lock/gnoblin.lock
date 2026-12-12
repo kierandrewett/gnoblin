@@ -76,12 +76,16 @@ member | request.claim | method (request:uint) | 0.2.0
 member | request.decline | method (request:uint) | 0.2.0
 member | request.finished | signal (request:uint, completion:string, reason:string) | 0.2.0
 member | request.offered | signal (request:uint, deadline:uint, slot:string, title:string, message:string, subject:bytes) | 0.2.0
+member | session.after_sleep | signal () | 0.2.0
 member | session.backend | property string rw | 0.2.0
+member | session.before_sleep | signal () | 0.2.0
 member | session.bell | signal (count:uint) | 0.2.0
 member | session.config_file | property string rw | 0.2.0
+member | session.delay_sleep | method (holder:string) | 0.2.0
 member | session.hibernate | function () | 0.2.0
 member | session.keyring_enabled | property bool rw | 0.2.0
 member | session.lock_available | property bool rw | 0.2.0
+member | session.lock_requested | signal () | 0.2.0
 member | session.lock_revision | property uint rw | 0.2.0
 member | session.lock_state | property string rw | 0.2.0
 member | session.lock_state_changed | signal (state:string, revision:uint) | 0.2.0
@@ -89,12 +93,16 @@ member | session.logout | function () | 0.2.0
 member | session.poweroff | function () | 0.2.0
 member | session.ready | signal () | 0.2.0
 member | session.reboot | function () | 0.2.0
+member | session.relay_lock | method (locking:bool) | 0.2.0
+member | session.relay_sleep | method (starting:bool) | 0.2.0
+member | session.release_sleep_delay | method (holder:string) | 0.2.0
 member | session.reload_requested | signal (generation:uint) | 0.2.0
 member | session.slot_auth_polkit | property string rw | 0.2.0
 member | session.slot_idle_policy | property string rw | 0.2.0
 member | session.slot_location_agent | property string rw | 0.2.0
 member | session.slot_prompt_secret | property string rw | 0.2.0
 member | session.suspend | function () | 0.2.0
+member | session.unlock_requested | signal () | 0.2.0
 member | session.version | property string rw | 0.2.0
 member | session.x11_display | property string rw | 0.2.0
 member | session.x11_pending | property bool rw | 0.2.0

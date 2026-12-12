@@ -1,4 +1,4 @@
-//! The symbols `libgnoblin-services.so.1` exports. Three of them; everything else is reached through the function table.
+//! The symbols `libgnoblin-services.so.1` exports. Four of them; everything else is reached through the function table.
 //!
 //! Nothing else in the library is visible to the dynamic linker: rustc's own export list for a cdylib is its `#[no_mangle]` items, and
 //! these are the only ones. `cargo xtask dist-check` compares the library's defined dynamic symbols with
@@ -11,6 +11,7 @@ use gnoblin_core_abi as abi;
 use gnoblin_object::Fail;
 use gnoblin_services_abi::{
     ABI_MAJOR, ABI_MINOR, ABI_PATCH, GnoblinServicesApi, ServicesAbiVersionFn, ServicesGetApiFn, ServicesLastErrorFn,
+    ServicesObjectApiFn,
 };
 
 use crate::error::{call, last_text};
@@ -20,6 +21,7 @@ use crate::table::API;
 const _: ServicesAbiVersionFn = gnoblin_services_abi_version;
 const _: ServicesGetApiFn = gnoblin_services_get_api;
 const _: ServicesLastErrorFn = gnoblin_services_last_error;
+const _: ServicesObjectApiFn = gnoblin_services_object_api;
 
 /// `gnoblin_services_abi_version(major, minor, patch)`: the services ABI version of this library. Any pointer may be null.
 ///
@@ -97,4 +99,20 @@ pub unsafe extern "C" fn gnoblin_services_last_error(buf: *mut u8, cap: usize) -
         text.len()
     }))
     .unwrap_or(0)
+}
+
+/// `gnoblin_services_object_api(ctx, namespace, out)`: the table's `object_api`. The compositor's bridge calls it, which cannot name
+/// `GnoblinServicesApi`, to serve the services' classes to a program plugin's generation.
+///
+/// # Safety
+///
+/// `namespace` must be readable for its length and `out` must be null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gnoblin_services_object_api(
+    ctx: abi::GnoblinCtx,
+    namespace: abi::GnoblinStr,
+    out: *mut *const abi::GnoblinObjectApi,
+) -> i32 {
+    // SAFETY: the table's own function, which catches its panics, with the caller's arguments under the caller's guarantees.
+    unsafe { (API.object_api)(ctx, namespace, out) }
 }

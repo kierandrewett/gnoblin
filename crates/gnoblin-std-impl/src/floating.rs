@@ -43,7 +43,7 @@ impl PlaceMode {
     }
 }
 
-fn intersects(a: &Rect, b: &Rect) -> bool {
+pub(crate) fn intersects(a: &Rect, b: &Rect) -> bool {
     // An empty rectangle overlaps nothing.
     a.width > 0.0
         && a.height > 0.0

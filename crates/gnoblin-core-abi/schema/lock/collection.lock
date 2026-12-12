@@ -140,6 +140,14 @@ member | rect.x | property double rw | 0.2.0
 member | rect.y | property double rw | 0.2.0
 member | size.height | property double rw | 0.2.0
 member | size.width | property double rw | 0.2.0
+member | size_hints.base_height | property double rw | 0.2.0
+member | size_hints.base_width | property double rw | 0.2.0
+member | size_hints.height_step | property double rw | 0.2.0
+member | size_hints.max_height | property double rw | 0.2.0
+member | size_hints.max_width | property double rw | 0.2.0
+member | size_hints.min_height | property double rw | 0.2.0
+member | size_hints.min_width | property double rw | 0.2.0
+member | size_hints.width_step | property double rw | 0.2.0
 
 object | client_collection | base none | 0.2.0
 object | client_collection_listener | base none interface | 0.2.0
@@ -152,3 +160,4 @@ object | output_query | base none record | 0.2.0
 object | pointer_event | base none record | 0.2.0
 object | rect | base none record | 0.2.0
 object | size | base none record | 0.2.0
+object | size_hints | base none record | 0.2.0

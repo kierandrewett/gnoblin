@@ -118,7 +118,8 @@ pub fn check_launcher(elf: &Elf) -> Vec<String> {
     problems
 }
 
-/// What every plugin must satisfy: no copy of the core, one entry symbol, and only symbols the core exports.
+/// What every plugin must satisfy: no copy of the core, one entry symbol, and only symbols the core exports (or std or the
+/// services library exports, when the plugin links that library).
 fn check_plugin_common(elf: &Elf) -> Vec<String> {
     let mut problems = Vec::new();
     if !elf.needed.iter().any(|needed| is_core(needed)) {
@@ -152,17 +153,20 @@ fn check_plugin_common(elf: &Elf) -> Vec<String> {
         ));
     }
     let exports = core_exports();
+    let services_exports: BTreeSet<&str> = gnoblin_services_abi::export_names().collect();
+    let needs_services = elf.needed.iter().any(|needed| needed == SERVICES_SONAME);
     for name in elf.undefined.iter().filter(|name| name.starts_with("gnoblin_")) {
-        if !exports.contains(name)
-            && !(name.starts_with("gnoblin_std_") && elf.needed.iter().any(|needed| is_std(needed)))
-        {
+        let std_name = name.starts_with("gnoblin_std_") && elf.needed.iter().any(|needed| is_std(needed));
+        let services_name = needs_services && services_exports.contains(name.as_str());
+        if !exports.contains(name) && !std_name && !services_name {
             problems.push(format!("references `{name}`, which the core does not export"));
         }
     }
     problems
 }
 
-/// A core-only plugin: the core, and nothing of the std tier.
+/// A core-only plugin: the core, and nothing of the std tier. The services library builds on the core only, so a core-only
+/// plugin may link it too.
 pub fn check_core_only_plugin(elf: &Elf) -> Vec<String> {
     let mut problems = check_plugin_common(elf);
     if let Some(std) = elf.needed.iter().find(|needed| is_std(needed)) {
@@ -170,10 +174,11 @@ pub fn check_core_only_plugin(elf: &Elf) -> Vec<String> {
     } else if let Some(other) = elf
         .needed
         .iter()
-        .find(|needed| needed.starts_with("libgnoblin") && !is_core(needed))
+        .find(|needed| needed.starts_with("libgnoblin") && !is_core(needed) && *needed != SERVICES_SONAME)
     {
         problems.push(format!(
-            "needs `{other}`: a core-only plugin links the core and no other gnoblin library"
+            "needs `{other}`: a core-only plugin links the core, and the services library when it uses it, and no other \
+             gnoblin library"
         ));
     }
     problems
@@ -275,12 +280,19 @@ pub fn check_glibc(files: &[(String, Elf)], ceiling: Option<(u32, u32)>) -> (Opt
 }
 
 /// The directories the dynamic loader searches for a library `file` needs, with `LD_LIBRARY_PATH` unset: the file's run
-/// path (`DT_RUNPATH`, else `DT_RPATH`) with `$ORIGIN` expanded to the directory the file really sits in, then `system_dirs`
-/// (the directories the loader searches by default, which for a staged `/usr` tree are its own library directory).
+/// path (`DT_RUNPATH`, else `DT_RPATH`) with `$ORIGIN` expanded, then `system_dirs` (the directories the loader searches by
+/// default, which for a staged `/usr` tree are its own library directory). glibc takes the origin of the executable from
+/// `/proc/self/exe`, which names the file the link points at, but the origin of a shared library from the path it opened
+/// that library by: a library reached through its SONAME link finds its neighbours beside the link, not beside the file the
+/// link points at. A file with a SONAME is taken to be a library.
 pub fn search_dirs(file: &Path, elf: &Elf, system_dirs: &[PathBuf]) -> Vec<PathBuf> {
-    let origin = fs::canonicalize(file)
-        .ok()
-        .and_then(|real| real.parent().map(Path::to_path_buf))
+    let opened = if elf.soname.is_some() {
+        std::path::absolute(file).ok()
+    } else {
+        fs::canonicalize(file).ok()
+    };
+    let origin = opened
+        .and_then(|path| path.parent().map(Path::to_path_buf))
         .unwrap_or_default()
         .display()
         .to_string();
@@ -1733,6 +1745,84 @@ mod tests {
         assert!(
             problems.iter().any(|problem| problem.contains("whose SONAME is")),
             "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn a_core_only_plugin_may_link_the_services_library_and_call_only_its_exports() {
+        // A bundled plugin such as notification-toasts: the core, the services library, and no std.
+        let service = gnoblin_services_abi::export_names()
+            .next()
+            .expect("the services library exports names");
+        let plugin = |undefined: &str| Elf {
+            needed: vec![
+                abi::SONAME.to_owned(),
+                SERVICES_SONAME.to_owned(),
+                "libc.so.6".to_owned(),
+            ],
+            defined: vec![abi::PLUGIN_ENTRY_SYMBOL.to_owned()],
+            undefined: vec!["gnoblin_get_api".to_owned(), undefined.to_owned()],
+            ..Elf::default()
+        };
+        assert_eq!(check_core_only_plugin(&plugin(service)), Vec::<String>::new());
+        let problems = check_core_only_plugin(&plugin("gnoblin_services_not_exported"));
+        assert!(
+            problems.len() == 1 && problems[0].contains("gnoblin_services_not_exported"),
+            "{problems:?}"
+        );
+        // Without the services library linked, its names are not the plugin's to call.
+        let mut unlinked = plugin(service);
+        unlinked.needed.retain(|needed| needed != SERVICES_SONAME);
+        assert_eq!(check_core_only_plugin(&unlinked).len(), 1);
+        // Any other gnoblin library is still refused.
+        let mut other = plugin(service);
+        other.needed.push("libgnoblin-extras.so.1".to_owned());
+        assert!(
+            check_core_only_plugin(&other)
+                .iter()
+                .any(|problem| problem.contains("libgnoblin-extras.so.1")),
+            "{:?}",
+            check_core_only_plugin(&other)
+        );
+    }
+
+    #[test]
+    fn a_library_reached_through_its_soname_link_finds_the_core_beside_the_link() {
+        // The layout `cargo xtask stage` makes: `libgnoblin-std.so.1` beside the core is a link to the file Cargo wrote in
+        // `deps/`, which holds no core. The loader expands the library's `$ORIGIN` to the link's directory.
+        let dir = scratch("library-origin");
+        let built = dir.join("built");
+        let deps = dir.join("deps");
+        fs::create_dir_all(&built).unwrap();
+        fs::create_dir_all(&deps).unwrap();
+        good_core(&built);
+        fs::copy(built.join("libgnoblin-core.so"), dir.join(abi::SONAME)).unwrap();
+        let search = built.display().to_string();
+        cc(
+            &deps,
+            "library.c",
+            "extern int gnoblin_get_api(unsigned, unsigned, const void **);\n\
+             void library(void) { gnoblin_get_api(1, 0, 0); }\n",
+            &[
+                "-shared",
+                "-fPIC",
+                "-L",
+                &search,
+                "-lgnoblin-core",
+                "-Wl,-soname,libgnoblin-std.so.1",
+                "-Wl,--enable-new-dtags,-rpath,$ORIGIN",
+                "-o",
+                "libgnoblin_std_impl.so",
+            ],
+        );
+        let link = dir.join(STD_SONAME);
+        std::os::unix::fs::symlink("deps/libgnoblin_std_impl.so", &link).unwrap();
+        let elf = elf::read(&link).unwrap();
+        let (found, problems) = check_resolution(&link, &elf, &[]);
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(
+            found,
+            [(abi::SONAME.to_owned(), fs::canonicalize(dir.join(abi::SONAME)).unwrap())]
         );
     }
 

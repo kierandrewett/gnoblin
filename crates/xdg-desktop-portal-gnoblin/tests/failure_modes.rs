@@ -133,6 +133,76 @@ fn unanswered_prompt_expires() {
     assert!(guard.consent(BUS, APP, PortalCapability::Capture).is_none());
 }
 
+/// A loop that ticks at the next deadline needs it: the earliest of the prompts that wait, and nothing when none does.
+#[test]
+fn the_next_deadline_is_the_earliest_prompt_and_none_when_nothing_waits() {
+    // Anonymous sessions never wait behind each other, so two prompts can be open at once.
+    let paths = [
+        "/org/freedesktop/portal/desktop/session/a",
+        "/org/freedesktop/portal/desktop/session/b",
+    ];
+    let mut guard = guard_with_anonymous_sessions(&paths);
+    assert_eq!(
+        guard.next_deadline(),
+        None,
+        "no prompt, no deadline: the loop sleeps until one is asked"
+    );
+
+    let Ok(Pending::Asked {
+        answered: _first_answered,
+        ..
+    }) = ask_path(&mut guard, 0, paths[0])
+    else {
+        panic!("the first prompt is offered");
+    };
+    assert_eq!(guard.next_deadline(), Some(Tick::new(LIFETIME_MS)));
+    let Ok(Pending::Asked {
+        request: second,
+        answered: _second_answered,
+    }) = ask_path(&mut guard, 300, paths[1])
+    else {
+        panic!("the second prompt is offered");
+    };
+    assert_eq!(
+        guard.next_deadline(),
+        Some(Tick::new(LIFETIME_MS)),
+        "the later prompt does not move the earlier deadline"
+    );
+
+    assert_eq!(
+        guard.tick(Tick::new(LIFETIME_MS)).len(),
+        1,
+        "the first ends at its deadline"
+    );
+    assert_eq!(guard.next_deadline(), Some(Tick::new(300 + LIFETIME_MS)));
+    guard
+        .answer(Tick::new(400), second, Some(b"allow"))
+        .expect("the second is answerable");
+    assert_eq!(guard.next_deadline(), None, "an answered prompt leaves no deadline");
+}
+
+/// A loop asleep on a later deadline, or on none, is told when a prompt is asked, because its deadline may be sooner.
+#[test]
+fn asking_a_prompt_wakes_the_loop_that_sleeps_until_the_next_deadline() {
+    let mut guard = guard_with_session();
+    let mut woken = guard.take_deadline_wakes().expect("the first call has the receiver");
+    assert!(guard.take_deadline_wakes().is_none(), "there is one receiver");
+    assert!(woken.try_recv().is_err(), "nothing asked, nothing sent");
+
+    let (request, _answered) = ask(&mut guard, 0);
+    woken.try_recv().expect("a prompt was asked");
+    assert!(woken.try_recv().is_err(), "one wake for one prompt");
+
+    guard.tick(Tick::new(LIFETIME_MS));
+    guard
+        .answer(Tick::new(1), request, None)
+        .expect_err("it already expired");
+    assert!(
+        woken.try_recv().is_err(),
+        "an expiry makes no deadline sooner, so it wakes nobody"
+    );
+}
+
 /// A requester that vanishes while its prompt is up releases the prompt as `Left`.
 #[test]
 fn requester_gone_releases_prompt() {

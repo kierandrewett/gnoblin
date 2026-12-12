@@ -178,6 +178,43 @@ fn an_autostart_entry_runs_once_per_session_and_a_save_does_not_start_it_again()
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// The descriptors of the process at `proc` (`/proc/<pid>`), as `(number, target)`, once they have settled.
+///
+/// A program read just after its `exec` is still being loaded: the dynamic loader opens a library (`libc.so.6`) as
+/// descriptor 3 and closes it again, and a read can catch it, or catch its number with the file already gone. What the
+/// program inherited stays open, so the list is read until two reads agree and every entry still resolves.
+fn settled_descriptors(proc: &std::path::Path) -> Vec<(u32, String)> {
+    let read = || -> Vec<(u32, Option<String>)> {
+        let mut descriptors: Vec<_> = std::fs::read_dir(proc.join("fd"))
+            .expect("the probe's descriptors")
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let number = entry.file_name().to_str()?.parse().ok()?;
+                let target = std::fs::read_link(entry.path())
+                    .ok()
+                    .map(|target| target.display().to_string());
+                Some((number, target))
+            })
+            .collect();
+        descriptors.sort();
+        descriptors
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut last = read();
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let now = read();
+        let resolved = now.iter().all(|(_, target)| target.is_some());
+        if (resolved && now == last) || std::time::Instant::now() > deadline {
+            return now
+                .into_iter()
+                .map(|(number, target)| (number, target.unwrap_or_else(|| "?".to_owned())))
+                .collect();
+        }
+        last = now;
+    }
+}
+
 /// An autostart program is an ordinary application of the session: it gets the session's display, not the display of whatever
 /// started the session, and only its standard streams: no report pipe, no privileged connection and no variable that names one.
 #[test]
@@ -212,16 +249,7 @@ fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_sessio
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
         })
         .collect();
-    let mut descriptors: Vec<(u32, String)> = std::fs::read_dir(proc.join("fd"))
-        .expect("the probe's descriptors")
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let number = entry.file_name().to_str()?.parse().ok()?;
-            let target = std::fs::read_link(entry.path()).map_or_else(|_| "?".to_owned(), |t| t.display().to_string());
-            Some((number, target))
-        })
-        .collect();
-    descriptors.sort();
+    let descriptors = settled_descriptors(&proc);
     // The probe is stopped here so a failed assertion below leaves nothing running.
     let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
 
@@ -453,7 +481,7 @@ fn path_without_xwayland(root: &std::path::Path) -> String {
         {
             let name = entry.file_name();
             let link = directory.join(&name);
-            if name != "Xwayland" && !link.exists() {
+            if name != "Xwayland" && std::fs::symlink_metadata(&link).is_err() {
                 std::os::unix::fs::symlink(entry.path(), link).expect("a link");
             }
         }
@@ -461,16 +489,23 @@ fn path_without_xwayland(root: &std::path::Path) -> String {
     directory.display().to_string()
 }
 
+/// The session's `PATH` when an `Xwayland` is on it, else none.
+fn path_with_xwayland() -> Option<String> {
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
+    std::env::split_paths(&path)
+        .any(|dir| dir.join("Xwayland").is_file())
+        .then_some(path)
+}
+
 /// With an Xwayland on `PATH` that runs, an autostart entry waits for the session's X server and is given its `DISPLAY`, not the
 /// host's.
 #[test]
 fn with_xwayland_an_autostart_entry_gets_the_session_display() {
-    let (mut session, display, _) = autostart_display(|_| {
-        format!(
-            "/home/node/xwl-e2efix/root/usr/bin:{}",
-            std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned())
-        )
-    });
+    let Some(path) = path_with_xwayland() else {
+        eprintln!("skipping: no `Xwayland` is on PATH, so there is no session X server to wait for (install xwayland)");
+        return;
+    };
+    let (mut session, display, _) = autostart_display(|_| path);
     let number = display.strip_prefix(':').and_then(|number| number.parse::<u32>().ok());
     assert!(
         number.is_some() && display != ":4242",

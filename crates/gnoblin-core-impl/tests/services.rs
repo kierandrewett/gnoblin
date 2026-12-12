@@ -611,6 +611,110 @@ fn the_sessions_and_the_configurations_signals_reach_their_listeners_in_order() 
 }
 
 #[test]
+fn what_logind_said_reaches_the_session_listeners_in_order() {
+    let rig = Rig::new();
+    let session = rig.service("session");
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let signals = ["before_sleep", "after_sleep", "lock_requested", "unlock_requested"];
+    for signal in signals {
+        rig.hear(session, signal, &log, signal);
+    }
+    for signal in signals {
+        host::publish_named("gnoblin.session", signal, 0, vec![]).expect(signal);
+    }
+    rig.settle();
+    assert_eq!(*log.borrow(), signals.map(|signal| format!("{signal}:object")).to_vec());
+}
+
+/// The holder names the plugin's `delay_sleep` and `release_sleep_delay` calls carried, in order.
+fn holders(rig: &Rig, method: &str) -> Vec<String> {
+    rig.owner
+        .calls(method)
+        .iter()
+        .filter_map(|call| match call.args.get("holder") {
+            Some(Value::Text(holder)) => Some(holder.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_sleep_delay_has_a_holder_of_its_own_and_is_released_once_and_a_refused_one_is_not_alive() {
+    let rig = Rig::new();
+    let session = rig.service("session");
+    let first = rig.object(rig.call(session, "delay_sleep", &[Val::Text("lock".to_owned())]));
+    let second = rig.object(rig.call(session, "delay_sleep", &[Val::Text("lock".to_owned())]));
+    assert_ne!(first, second, "two delays are two holds");
+    let taken = holders(&rig, "delay_sleep");
+    assert_eq!(taken.len(), 2);
+    assert_ne!(
+        taken[0], taken[1],
+        "every plugin shares the connection, so each delay needs a name of its own"
+    );
+    assert!(rig.flag(first, "alive"));
+    assert_eq!(rig.text_of(first, "reason"), "lock");
+
+    rig.call(first, "release", &[]);
+    rig.call(first, "release", &[]);
+    assert_eq!(holders(&rig, "release_sleep_delay"), vec![taken[0].clone()]);
+    assert!(!rig.flag(first, "alive"));
+
+    let token = rig.owner.calls("delay_sleep").last().expect("a call").token;
+    verbs::answered(
+        token,
+        Err(verbs::VerbFailure {
+            code: "too-many-sleep-delays".to_owned(),
+        }),
+    );
+    rig.settle();
+    assert!(!rig.flag(second, "alive"), "a refused delay holds nothing");
+    assert!(
+        rig.try_call(session, "delay_sleep", &[Val::Text(String::new())])
+            .is_err()
+    );
+}
+
+#[test]
+fn ending_the_generation_releases_every_sleep_delay() {
+    let rig = Rig::new();
+    let session = rig.service("session");
+    let kept = rig.object(rig.call(session, "delay_sleep", &[Val::Text("a".to_owned())]));
+    rig.call(session, "delay_sleep", &[Val::Text("b".to_owned())]);
+    let released = rig.object(rig.call(session, "delay_sleep", &[Val::Text("c".to_owned())]));
+    rig.call(released, "release", &[]);
+    assert!(rig.flag(kept, "alive"));
+    let taken = holders(&rig, "delay_sleep");
+    host::close_generation(rig.ctx);
+    assert_eq!(
+        holders(&rig, "release_sleep_delay"),
+        vec![taken[2].clone(), taken[0].clone(), taken[1].clone()]
+    );
+}
+
+#[test]
+fn a_lost_connection_ends_every_sleep_delay() {
+    let rig = Rig::new();
+    let session = rig.service("session");
+    let delay = rig.object(rig.call(session, "delay_sleep", &[Val::Text("lock".to_owned())]));
+    // The compositor recorded the delay long before the connection ends: its call is answered, so only the loss can end it.
+    let token = rig.owner.calls("delay_sleep").last().expect("a call").token;
+    verbs::answered(token, Ok(None));
+    rig.settle();
+    assert!(rig.flag(delay, "alive"));
+    verbs::owner_lost("the compositor went away");
+    rig.settle();
+    assert!(
+        !rig.flag(delay, "alive"),
+        "the compositor dropped the delay with the connection"
+    );
+    rig.call(delay, "release", &[]);
+    assert!(
+        holders(&rig, "release_sleep_delay").is_empty(),
+        "a delay the connection took with it is not released again"
+    );
+}
+
+#[test]
 fn version_is_the_build_identity_with_unknown_for_what_the_build_lacks() {
     let rig = Rig::new();
     let gnoblin = rig.service("gnoblin");
