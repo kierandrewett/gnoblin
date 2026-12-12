@@ -14,6 +14,7 @@
 //!
 //! - [`launch`]: start a headless session in a private runtime directory with a private D-Bus bus and the devkit link.
 //! - [`display`]: the devkit's end of the link: each output's frames, and the input sent back.
+//! - [`chords`]: the key chords the *Send keys* menu sends to the session.
 //! - [`link`]: the IPC connection and every action the menu has.
 //! - [`plugins`]: a plugin's switch as an edit of `config.kdl`.
 //! - [`switches`]: the plugin menu's rows, in alphabetical order, and their switches from pending to applied or failed.
@@ -25,6 +26,7 @@
 // The component the devkit's own lines log under; the binary installs the log (`gnoblin_log::init`).
 gnoblin_log::logger!(log = "devkit");
 
+pub mod chords;
 pub mod display;
 pub mod launch;
 pub mod link;

@@ -15,7 +15,7 @@
 //! - Top right, right-aligned, the system: `Renderer:`, `GPU:` and `Driver:` as the session reports them
 //!   (`renderer_*`); `CPU: 18% compositor  9% devkit` (shares of one core) and `Mem: 312 MB compositor  85 MB devkit`
 //!   (resident memory), read from `/proc` once a second while the overlay is shown; `Frames:` how frames reach the
-//!   window.
+//!   window; `Input grabbed`, or `Input grab refused` in yellow, while *Grab input* is on ([`stats::Grab`]).
 //! - Bottom left, the frame-time chart: one bar per frame the window showed, newest at the right, green on time, yellow
 //!   a refresh late, red two or more late ([`lateness`]), grey for a gap of a still session; lines at the refresh's
 //!   frame time and twice it, labelled `60 FPS` and `30 FPS` from the output's real refresh; `min`, `avg` and `max`
@@ -26,7 +26,8 @@
 //! A value that is not known is not shown, and a line with nothing known is absent. It is an overlay, not a window: it
 //! is painted on a layer of its own above the stream after the stream has taken its input and allocates no widget, so
 //! a press, a scroll or a key over it goes to the session as if it were not there. *Show stats* in the menu and
-//! Ctrl+Shift+F12 show and hide all of it; that is kept in `$XDG_STATE_HOME/gnoblin/devkit-panel` ([`PanelMemory`]).
+//! Ctrl+Shift+F12 show and hide all of it; that is kept in `$XDG_STATE_HOME/gnoblin/devkit-state`
+//! ([`stats::DevkitMemory`], which the window keeps).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -35,7 +36,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Stroke, Vec2};
 use gnoblin_client::wire::PluginRow;
 use gnoblin_devkit::launch;
-use gnoblin_devkit::stats::{self, CompositorFrames, CpuMeter, FrameHistory, PanelMemory, PanelState, RendererReport};
+use gnoblin_devkit::stats::{self, CompositorFrames, CpuMeter, FrameHistory, Grab, RendererReport};
 use gnoblin_devkit::status::{PluginState, SessionStatus};
 
 /// How often the CPU and memory are read while the overlay is shown.
@@ -244,6 +245,8 @@ pub struct HudView<'a> {
     /// Whether the devkit started the session asking for a GPU renderer (automatic, GLES or Vulkan), so software
     /// drawing is a fallback.
     pub gpu_asked: bool,
+    /// What *Grab input* came to.
+    pub grab: Grab,
 }
 
 /// What a value's colour says.
@@ -720,6 +723,15 @@ pub fn hud(view: &HudView<'_>) -> Hud {
     if let Some(path) = view.path {
         right.push(vec![key(label::FRAMES), plain(path.label())]);
     }
+    // A grab the desktop refused is yellow; none is shown while the grab is off.
+    if let Some(text) = view.grab.label() {
+        let tone = if view.grab == Grab::Asked {
+            Tone::Warn
+        } else {
+            Tone::Plain
+        };
+        right.push(vec![toned(text, tone)]);
+    }
     Hud { left, right }
 }
 
@@ -1052,51 +1064,24 @@ impl Cpu {
     }
 }
 
-/// The stats overlay's kept state and its CPU readings.
+/// The stats overlay's CPU readings.
+#[derive(Default)]
 pub struct StatsPanel {
-    memory: PanelMemory,
     cpu: Cpu,
 }
 
 impl StatsPanel {
-    /// The overlay as the last run left it ([`PanelState::path`]).
-    #[must_use]
-    pub fn load() -> Self {
-        Self {
-            memory: PanelMemory::load(PanelState::path()),
-            cpu: Cpu::default(),
-        }
-    }
-
-    #[must_use]
-    pub fn is_open(&self) -> bool {
-        self.memory.is_open()
-    }
-
-    #[must_use]
-    pub fn state(&self) -> PanelState {
-        self.memory.state()
-    }
-
-    pub fn toggle(&mut self) {
-        self.memory.toggle();
-    }
-
     /// The last CPU and memory readings.
     #[must_use]
     pub fn cpu(&self) -> &CpuShown {
         &self.cpu.shown
     }
 
-    /// Once a frame: while the overlay is shown, reads the CPU and memory (`root` is a started session's root
-    /// process) and has the window drawn again after [`REFRESH`]; keeps a changed state. Answers a line for the log
-    /// when the state could not be kept.
-    pub fn tick(&mut self, ctx: &egui::Context, now: Instant, root: Option<u32>) -> Option<String> {
-        if self.memory.is_open() {
-            self.cpu.sample(now, root);
-            ctx.request_repaint_after(REFRESH);
-        }
-        self.memory.save().err()
+    /// Once a frame while the overlay is shown: reads the CPU and memory (`root` is a started session's root process)
+    /// and has the window drawn again after [`REFRESH`].
+    pub fn tick(&mut self, ctx: &egui::Context, now: Instant, root: Option<u32>) {
+        self.cpu.sample(now, root);
+        ctx.request_repaint_after(REFRESH);
     }
 }
 
@@ -1156,7 +1141,34 @@ mod tests {
             frames: None,
             renderer: None,
             gpu_asked: false,
+            grab: Grab::Off,
         }
+    }
+
+    #[test]
+    fn the_grab_has_a_line_while_it_is_on_that_says_whether_the_desktop_refused_it() {
+        let none = CpuShown::default();
+        let now = Instant::now();
+        let (_, right) = hud(&view(None, &none, now)).plain();
+        assert_eq!(right, ["Frames: GPU buffers (dmabuf)"], "no line while the grab is off");
+        let kept = HudView {
+            grab: Grab::Kept,
+            ..view(None, &none, now)
+        };
+        let (_, right) = hud(&kept).plain();
+        assert_eq!(right.last().map(String::as_str), Some("Input grabbed"));
+        assert!(hud(&kept).toned(Tone::Warn).is_empty());
+        let asked = HudView {
+            grab: Grab::Asked,
+            ..view(None, &none, now)
+        };
+        let (_, right) = hud(&asked).plain();
+        assert_eq!(right.last().map(String::as_str), Some("Input grab refused"));
+        assert_eq!(
+            hud(&asked).toned(Tone::Warn),
+            ["Input grab refused"],
+            "a refused grab is yellow"
+        );
     }
 
     fn renderer() -> RendererReport {

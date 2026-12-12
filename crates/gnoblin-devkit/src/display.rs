@@ -283,6 +283,14 @@ impl DisplayHandle {
         self.send(&ToSession::Key { code, pressed }, None);
     }
 
+    /// The evdev keys `keys` pressed in order and released in the reverse order: a chord, as the keyboard would type
+    /// it ([`crate::chords::edges`]).
+    pub fn chord(&self, keys: &[u32]) {
+        for (code, pressed) in crate::chords::edges(keys) {
+            self.key(code, pressed);
+        }
+    }
+
     /// The pointer is at `(x, y)` in output `connector`'s logical coordinates.
     pub fn motion(&self, connector: &str, x: f64, y: f64) {
         self.send(
