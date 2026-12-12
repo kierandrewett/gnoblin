@@ -517,9 +517,11 @@ member | window.rotation | property list<double> rw,animated | 0.2.0
 member | window.scale | property list<double> rw,animated | 0.2.0
 member | window.secure | property bool rw | 0.2.0
 member | window.show_menu | method () | 0.2.0
+member | window.size_hints | property list<double> ro | 0.2.0
 member | window.skipped | property list<string> ro | 0.2.0
 member | window.tags | property list<string> rw | 0.2.0
 member | window.tiled | property bool rw | 0.2.0
+member | window.tiled_edges | property list<string> rw | 0.2.0
 member | window.title | property string ro | 0.2.0
 member | window.toplevel_id | property string ro | 0.2.0
 member | window.unresponsive | property bool ro | 0.2.0

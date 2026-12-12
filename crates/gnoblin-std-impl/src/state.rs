@@ -111,6 +111,11 @@ pub(crate) struct ResizeAnchor {
     pub(crate) at: (f64, f64),
     /// The drag is over: each edge is held once more, for the size the client draws for the last step, and then let go.
     pub(crate) ended: bool,
+    /// The width and height the drag last asked for.
+    pub(crate) asked: (f64, f64),
+    /// The width and the height the client drew when it was not the one asked for (a terminal draws whole character cells), else
+    /// `None`: the next step holds the edge from it, so the window does not move while the pointer stays within one cell.
+    pub(crate) drawn: (Option<f64>, Option<f64>),
 }
 
 /// A change that is waiting to be told to the plugin's listeners.

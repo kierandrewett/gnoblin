@@ -16,7 +16,7 @@ use gnoblin_std_abi::{
 
 use gnoblin_core::host::Rect;
 
-use super::steps::{ClientView, DragAnswer, DragInput, DragRule, Sides, SplitView, Tile};
+use super::steps::{ClientView, DragAnswer, DragInput, DragRule, Sides, SizeHints, SplitView, Tile};
 use super::{DragCtx, DragHandler, with_state};
 use crate::nodes;
 use crate::state::{NodeId, ResizeAnchor, State, Std};
@@ -57,6 +57,7 @@ fn view_of(std: &Std, client: NodeId) -> ClientView {
         inset: st.inset_of(client),
         min: rec.and_then(|rec| rec.state.min()),
         max: rec.and_then(|rec| rec.state.max()),
+        hints: SizeHints::of(&nodes::numbers(&st.g, client, "size_hints")),
     }
 }
 
@@ -136,18 +137,37 @@ impl RuleDrag {
             if outcome.forget_snap {
                 st.unsnap_client(client, true);
             }
-            if let Some(bounds) = outcome.bounds {
+            if let Some(mut bounds) = outcome.bounds {
+                let holds = resizes && (sides.moves_left() || sides.moves_top());
+                let drawn = st
+                    .rec
+                    .get(&client)
+                    .and_then(|rec| rec.anchor)
+                    .filter(|_| holds)
+                    .map_or((None, None), |anchor| anchor.drawn);
+                let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
+                // A client that draws its own size (whole character cells) keeps it until the pointer crosses into the next cell: the
+                // held side is placed from what it drew, so the window stays put while the pointer moves within a cell.
+                if sides.moves_left()
+                    && let Some(width) = drawn.0
+                {
+                    bounds.x = right - width;
+                }
+                if sides.moves_top()
+                    && let Some(height) = drawn.1
+                {
+                    bounds.y = bottom - height;
+                }
                 nodes::write_rect(&st.g, client, &bounds);
                 // The sides the drag does not move stay where it put them, whatever size the client draws.
-                if resizes
-                    && (sides.moves_left() || sides.moves_top())
-                    && let Some(rec) = st.rec.get_mut(&client)
-                {
+                if holds && let Some(rec) = st.rec.get_mut(&client) {
                     rec.anchor = Some(ResizeAnchor {
-                        right: sides.moves_left().then_some(bounds.x + bounds.width),
-                        bottom: sides.moves_top().then_some(bounds.y + bounds.height),
+                        right: sides.moves_left().then_some(right),
+                        bottom: sides.moves_top().then_some(bottom),
                         at: (bounds.x, bounds.y),
                         ended: false,
+                        asked: (bounds.width, bounds.height),
+                        drawn,
                     });
                 }
             }

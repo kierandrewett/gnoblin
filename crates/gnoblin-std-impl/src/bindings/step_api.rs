@@ -25,7 +25,8 @@ use gnoblin_std_abi::{
 use super::DragCtx;
 use super::gesture::way_past;
 use super::steps::{
-    ClientView, DragAnswer, DragInput, DragRule, MIN_SIZE, Sides, SplitView, Tile, clamp_axis, edge_zone, resized_rect,
+    ClientView, DragAnswer, DragInput, DragRule, MIN_SIZE, Sides, SizeHints, SplitView, Tile, clamp_axis, edge_zone,
+    resized_rect,
 };
 use crate::builtin::{Pt, read_set};
 use crate::error::{Fail, Res};
@@ -100,6 +101,7 @@ fn view_of(client_flags: u32, bounds: &GnoblinStdRect, state: Option<&GnoblinStd
         inset: Inset::default(),
         min: None,
         max: None,
+        hints: SizeHints::default(),
     };
     if let Some(state) = state {
         check_finite(
@@ -292,7 +294,14 @@ pub(crate) unsafe extern "C" fn drag_resize(
                 max = Some((state.max_width, state.max_height));
             }
         }
-        let resized = resized_rect(rect_in(start), Sides::from_flags(sides), Pt { x: dx, y: dy }, min, max);
+        let resized = resized_rect(
+            rect_in(start),
+            Sides::from_flags(sides),
+            Pt { x: dx, y: dy },
+            min,
+            max,
+            &SizeHints::default(),
+        );
         // SAFETY: the caller guarantees `out` is null or writable.
         unsafe { put(out, rect_out(&resized)) }?;
         Ok(abi::E_OK)

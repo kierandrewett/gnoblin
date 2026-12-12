@@ -52,6 +52,8 @@ Each `workspace` node is one workspace:
   while the plugin was off) is used as it is.
 - A connector that is not connected when the plugin starts is logged, and the workspace is shown where it would be with
   no `output`.
+- A tiling layout tells each window it places that it is tiled, so a terminal fills its tile instead of rounding its
+  size down to whole character cells.
 
 The core `workspaces` section of earlier versions is a removed section: it is logged as a warning that names the
 `workspace-switcher` block, and does nothing. Move its `workspace` nodes into the block as they are.

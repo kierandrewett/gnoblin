@@ -328,6 +328,31 @@ since = "0.2.0"
 default = []
 readonly = true
 
+# The sizes the window's client says it can be drawn at, as eight numbers in logical pixels: `min_width`, `min_height`,
+# `max_width`, `max_height`, `base_width`, `base_height`, `width_step` and `height_step`. A size the client draws in steps
+# is the base plus a whole number of steps (a terminal's character cells). 0 is no limit, and a step of 0 is any whole pixel.
+# An xdg toplevel states its least and most size (`xdg_toplevel.set_min_size`, `set_max_size`) and no base or step; an X11
+# window states all eight in `WM_NORMAL_HINTS`, and its base is its minimum when it states none. Empty (`[]`) until the
+# client states any. Written by the compositor, read-only to the plugin.
+[[object.property]]
+name = "size_hints"
+type = "list<double>"
+since = "0.2.0"
+default = []
+readonly = true
+
+# The edges of the window its client is told are tiled (the `xdg_toplevel` states `tiled_left`, `tiled_right`, `tiled_top`
+# and `tiled_bottom`): any of `left`, `right`, `top` and `bottom`. Any other text is refused `bad-value`. Written by the
+# plugin. A client then fills the size it is given on those edges instead of rounding it to whole character cells, and
+# drops the shadow and rounding it draws on them. Nothing else changes: unlike `tiled`, the window is not taken to sit in
+# a tiled layout. A window that is `tiled` is told all four whatever this holds. An X11 window has no such state and is
+# told nothing.
+[[object.property]]
+name = "tiled_edges"
+type = "list<string>"
+since = "0.2.0"
+default = []
+
 # Let a lingering window's node go now: the plugin's close animation is done. Does nothing for a window that is not
 # lingering.
 [[object.method]]

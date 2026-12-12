@@ -287,7 +287,7 @@ impl State {
                     }
                 }
                 if property == "width" || property == "height" {
-                    self.hold_resize_edge(id, property == "width");
+                    self.hold_resize_edge(id);
                 }
                 if property == "x" || property == "y" {
                     self.dialogs_follow(id);
@@ -323,10 +323,11 @@ impl State {
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
     }
 
-    /// The client drew a width (`width`) or a height: a window a pointer resize holds the opposite edge of moves so that edge stays where
-    /// the drag put it, whatever size the client chose ([`crate::state::ResizeAnchor`]). A window somebody else moved since the drag
-    /// wrote its corner is let go.
-    fn hold_resize_edge(&mut self, id: NodeId, width: bool) {
+    /// The client drew a width or a height: a window a pointer resize holds the opposite edges of moves so those edges stay where the drag
+    /// put them, whatever size the client chose ([`crate::state::ResizeAnchor`]). Both axes are held at once: a client that drew the
+    /// width it was asked for and another height changes only one of them. A window somebody else moved since the drag wrote its corner
+    /// is let go.
+    fn hold_resize_edge(&mut self, id: NodeId) {
         let now = nodes::rect_of(&self.g, id);
         let Some(rec) = self.rec.get_mut(&id) else {
             return;
@@ -338,40 +339,43 @@ impl State {
             rec.anchor = None;
             return;
         }
-        let held = if width { &mut anchor.right } else { &mut anchor.bottom };
-        let Some(edge) = *held else {
+        // The size the drag asked for is its own write coming back, or a client that drew exactly that: the drag placed the window for it
+        // already. Another size on either axis is what the client drew (whole character cells): the next steps hold the edges from it.
+        if (now.width, now.height) == anchor.asked && !anchor.ended {
             return;
-        };
+        }
+        for (size, asked, drawn) in [
+            (now.width, anchor.asked.0, &mut anchor.drawn.0),
+            (now.height, anchor.asked.1, &mut anchor.drawn.1),
+        ] {
+            if size != asked || drawn.is_some() {
+                *drawn = Some(size);
+            }
+        }
+        let place = (
+            anchor.right.map_or(now.x, |edge| edge - now.width),
+            anchor.bottom.map_or(now.y, |edge| edge - now.height),
+        );
         if anchor.ended {
-            *held = None;
+            // The drag is over: this was the size the client drew for its last step.
+            anchor.right = None;
+            anchor.bottom = None;
         }
-        let (key, place) = if width {
-            ("x", edge - now.width)
-        } else {
-            ("y", edge - now.height)
-        };
-        if width {
-            anchor.at.0 = place;
-        } else {
-            anchor.at.1 = place;
-        }
+        anchor.at = place;
         rec.anchor = (anchor.right.is_some() || anchor.bottom.is_some()).then_some(anchor);
-        let was = if width { now.x } else { now.y };
-        if place != was {
-            // The rectangle the window floats at, when the drag's end took it from here, moves with it.
-            rec.state.map_float_rect(|rect| {
-                let mut rect = *rect;
-                if (rect.x, rect.y) == (now.x, now.y) {
-                    if width {
-                        rect.x = place;
-                    } else {
-                        rect.y = place;
-                    }
-                }
-                rect
-            });
-            nodes::write_num(&self.g, id, key, place);
+        if place == (now.x, now.y) {
+            return;
         }
+        // The rectangle the window floats at, when the drag's end took it from here, moves with it.
+        rec.state.map_float_rect(|rect| {
+            let mut rect = *rect;
+            if (rect.x, rect.y) == (now.x, now.y) {
+                (rect.x, rect.y) = place;
+            }
+            rect
+        });
+        nodes::write_num(&self.g, id, "x", place.0);
+        nodes::write_num(&self.g, id, "y", place.1);
     }
 
     /// A dialog moves with its parent.

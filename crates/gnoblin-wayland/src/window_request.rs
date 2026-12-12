@@ -299,9 +299,16 @@ impl State {
         // A tiled window is told all four edges and is sent the area as its bounds, so its client drops the border and rounding
         // it draws for itself and fits the area. Every window's first configure carries the area too, from
         // `State::toplevel_committed`.
+        // The edges the plugin wrote to `tiled_edges` are told the same way, alone (a window snapped to a part of the work area fills
+        // it), with no bounds.
         let tiled = self.composer.plugin_window_tiled(window);
+        let edges = if tiled {
+            [true; 4]
+        } else {
+            self.composer.plugin_window_tiled_edges(window)
+        };
         let bounds = if tiled { self.area_of(window) } else { None };
-        if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {
+        if write_pending(&toplevel, state, size, edges, bounds) && toplevel.is_initial_configure_sent() {
             let serial = toplevel.send_configure();
             // The next drawn frame waits, briefly, for the client to commit it; a newer configure replaces an older one.
             self.configured.retain(|(configured, _)| *configured != window);
@@ -316,6 +323,7 @@ impl State {
             minimised = state.minimised,
             ?size,
             tiled,
+            ?edges,
             "configured from the plugin's node"
         );
     }
@@ -519,17 +527,20 @@ fn write_pending(
     toplevel: &ToplevelSurface,
     state: WindowState,
     size: Option<(u32, u32)>,
-    tiled: bool,
+    tiled: [bool; 4],
     bounds: Option<Rect>,
 ) -> bool {
     toplevel.with_pending_state(|pending| {
         let mut changed = false;
-        for edge in [
+        for (edge, tiled) in [
             xdg_toplevel::State::TiledLeft,
             xdg_toplevel::State::TiledRight,
             xdg_toplevel::State::TiledTop,
             xdg_toplevel::State::TiledBottom,
-        ] {
+        ]
+        .into_iter()
+        .zip(tiled)
+        {
             if pending.states.contains(edge) != tiled {
                 set_flag(&mut pending.states, edge, tiled);
                 changed = true;

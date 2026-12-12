@@ -120,9 +120,75 @@ impl Sides {
     }
 }
 
-/// `start` resized by `delta` with the `grip` sides following the pointer, never below `min` or above `max`; a side that is stopped
-/// by a limit leaves the opposite side where it was. An axis no side moves on keeps its size, whatever the limits say.
-pub(crate) fn resized_rect(start: Rect, grip: Sides, delta: Pt, min: (f64, f64), max: Option<(f64, f64)>) -> Rect {
+/// What a client says of its size (its window node's `size_hints`): the least and the most it is drawn at, and the steps it is drawn in
+/// (a terminal's character cells). 0 is no limit, and a step of 1 or less is any whole pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct SizeHints {
+    pub(crate) min: (f64, f64),
+    pub(crate) max: (f64, f64),
+    pub(crate) base: (f64, f64),
+    pub(crate) step: (f64, f64),
+}
+
+impl SizeHints {
+    /// The hints a window node's `size_hints` holds: `min_width`, `min_height`, `max_width`, `max_height`, `base_width`,
+    /// `base_height`, `width_step`, `height_step`. A missing or unusable number is 0.
+    pub(crate) fn of(numbers: &[f64]) -> SizeHints {
+        let at = |index: usize| {
+            numbers
+                .get(index)
+                .copied()
+                .filter(|number| number.is_finite() && *number > 0.0)
+                .unwrap_or(0.0)
+        };
+        SizeHints {
+            min: (at(0), at(1)),
+            max: (at(2), at(3)),
+            base: (at(4), at(5)),
+            step: (at(6), at(7)),
+        }
+    }
+
+    /// The least size a resize leaves: the client's own on each axis it states one, else `floor`'s.
+    pub(crate) fn min_or(&self, floor: (f64, f64)) -> (f64, f64) {
+        let pick = |own: f64, floor: f64| if own > 0.0 { own } else { floor };
+        (pick(self.min.0, floor.0), pick(self.min.1, floor.1))
+    }
+
+    /// The most size a resize leaves, when the client states one on either axis (an axis it states none on is unlimited).
+    pub(crate) fn max(&self) -> Option<(f64, f64)> {
+        let limit = |own: f64| if own > 0.0 { own } else { f64::INFINITY };
+        (self.max.0 > 0.0 || self.max.1 > 0.0).then(|| (limit(self.max.0), limit(self.max.1)))
+    }
+
+    /// `width` and `height` on the nearest size the client is drawn at: its base plus a whole number of steps, on each axis it
+    /// states a step on.
+    pub(crate) fn snap(&self, width: f64, height: f64) -> (f64, f64) {
+        let on_step = |size: f64, base: f64, step: f64| {
+            if step > 1.0 {
+                base + ((size - base) / step).round() * step
+            } else {
+                size
+            }
+        };
+        (
+            on_step(width, self.base.0, self.step.0),
+            on_step(height, self.base.1, self.step.1),
+        )
+    }
+}
+
+/// `start` resized by `delta` with the `grip` sides following the pointer, on the nearest size the client's `hints` say it is drawn at
+/// and never below `min` or above `max`; a side that is stopped by a step or a limit leaves the opposite side where it was. An axis no
+/// side moves on keeps its size, whatever the limits say.
+pub(crate) fn resized_rect(
+    start: Rect,
+    grip: Sides,
+    delta: Pt,
+    min: (f64, f64),
+    max: Option<(f64, f64)>,
+    hints: &SizeHints,
+) -> Rect {
     let mut r = start;
     if grip.left {
         r.x += delta.x;
@@ -136,15 +202,16 @@ pub(crate) fn resized_rect(start: Rect, grip: Sides, delta: Pt, min: (f64, f64),
     } else if grip.bottom {
         r.height += delta.y;
     }
+    let (width, height) = hints.snap(r.width, r.height);
     if grip.left || grip.right {
-        let limited = r.width.min(max.map_or(f64::INFINITY, |max| max.0)).max(min.0);
+        let limited = width.min(max.map_or(f64::INFINITY, |max| max.0)).max(min.0);
         if grip.left {
             r.x += r.width - limited;
         }
         r.width = limited;
     }
     if grip.top || grip.bottom {
-        let limited = r.height.min(max.map_or(f64::INFINITY, |max| max.1)).max(min.1);
+        let limited = height.min(max.map_or(f64::INFINITY, |max| max.1)).max(min.1);
         if grip.top {
             r.y += r.height - limited;
         }
@@ -266,9 +333,11 @@ pub(crate) struct ClientView {
     pub(crate) bounds: Rect,
     /// The room its frame takes round the content.
     pub(crate) inset: Inset,
-    /// The least and the most it may be resized to, when it says.
+    /// The least and the most the plugin says it may be resized to, which win over what its client says.
     pub(crate) min: Option<(f64, f64)>,
     pub(crate) max: Option<(f64, f64)>,
+    /// What its client says of its size.
+    pub(crate) hints: SizeHints,
 }
 
 /// A window that is not fullscreen and not maximised.
@@ -461,10 +530,15 @@ fn resize_step(grip: GripChoice, phase: u32, step: &DragInput) -> DragAnswer {
                 x: event.position.x - event.origin.x,
                 y: event.position.y - event.origin.y,
             };
-            // The window's own limits, else the smallest size every resize leaves.
-            let min = step.client.and_then(|client| client.min).unwrap_or(MIN_SIZE);
-            let max = step.client.and_then(|client| client.max);
-            DragAnswer::bounds(resized_rect(step.start, step.sides, delta, min, max))
+            // The limits the plugin gave the window, else the ones its client states, else the smallest size every resize leaves; on
+            // the steps the client is drawn in.
+            let hints = step.client.map(|client| client.hints).unwrap_or_default();
+            let min = step
+                .client
+                .and_then(|client| client.min)
+                .unwrap_or_else(|| hints.min_or(MIN_SIZE));
+            let max = step.client.and_then(|client| client.max).or_else(|| hints.max());
+            DragAnswer::bounds(resized_rect(step.start, step.sides, delta, min, max, &hints))
         }
         STD_DRAG_END => DragAnswer {
             floating: step.client.map(|client| client.bounds),
@@ -579,6 +653,7 @@ mod tests {
             inset: Inset::default(),
             min: None,
             max: None,
+            hints: SizeHints::default(),
         }
     }
 
@@ -634,12 +709,54 @@ mod tests {
         let start = rect(300.0, 200.0, 400.0, 300.0);
         let grip = Sides::from_flags(STD_SIDE_LEFT | STD_SIDE_BOTTOM);
         // Pulled left by 100: the left side follows. Pushed right by 1000: the left side stops at the minimum width.
-        let wider = resized_rect(start, grip, pt(-100.0, 0.0), MIN_SIZE, None);
+        let none = SizeHints::default();
+        let wider = resized_rect(start, grip, pt(-100.0, 0.0), MIN_SIZE, None, &none);
         assert_eq!((wider.x, wider.width), (200.0, 500.0));
-        let narrow = resized_rect(start, grip, pt(1000.0, 0.0), MIN_SIZE, None);
+        let narrow = resized_rect(start, grip, pt(1000.0, 0.0), MIN_SIZE, None, &none);
         assert_eq!((narrow.x, narrow.width), (600.0, 100.0));
-        let capped = resized_rect(start, grip, pt(-500.0, 0.0), MIN_SIZE, Some((600.0, 400.0)));
+        let capped = resized_rect(start, grip, pt(-500.0, 0.0), MIN_SIZE, Some((600.0, 400.0)), &none);
         assert_eq!((capped.x, capped.width), (100.0, 600.0));
+    }
+
+    #[test]
+    fn a_resize_of_a_client_drawn_in_steps_lands_on_a_step_and_holds_the_opposite_side() {
+        // An X11 terminal: base 4 by 4, cells of 6 by 13, at least 10 by 17 (`WM_NORMAL_HINTS`).
+        let hints = SizeHints::of(&[10.0, 17.0, 0.0, 0.0, 4.0, 4.0, 6.0, 13.0]);
+        assert_eq!(hints.max(), None);
+        let start = rect(300.0, 200.0, 424.0, 264.0);
+        let grip = Sides::from_flags(STD_SIDE_LEFT | STD_SIDE_TOP);
+        // 23 pixels to the left and up asks for 447 by 287; the nearest steps are 448 by 290.
+        let grown = resized_rect(
+            start,
+            grip,
+            pt(-23.0, -23.0),
+            hints.min_or(MIN_SIZE),
+            hints.max(),
+            &hints,
+        );
+        assert_eq!((grown.width, grown.height), (448.0, 290.0));
+        assert_eq!(
+            (grown.x + grown.width, grown.y + grown.height),
+            (724.0, 464.0),
+            "the far corner stays"
+        );
+        // Within half a cell of where it started, the size does not change.
+        let still = resized_rect(start, grip, pt(2.0, 6.0), hints.min_or(MIN_SIZE), hints.max(), &hints);
+        assert_eq!(still, start);
+        // The client's own least size, on its steps, stops the resize.
+        let least = resized_rect(
+            start,
+            grip,
+            pt(1000.0, 1000.0),
+            hints.min_or(MIN_SIZE),
+            hints.max(),
+            &hints,
+        );
+        assert_eq!((least.width, least.height), (10.0, 17.0));
+        // The most size it states caps it; an axis it states none on is unlimited.
+        let capped = SizeHints::of(&[0.0, 0.0, 400.0, 0.0]);
+        assert_eq!(capped.max(), Some((400.0, f64::INFINITY)));
+        assert_eq!(capped.min_or(MIN_SIZE), MIN_SIZE);
     }
 
     #[test]

@@ -134,6 +134,10 @@ pub mod window {
         CLOSED = "closed";
         /// The region its client asked to have blurred behind it.
         BLUR_REGION = "blur_region";
+        /// The sizes its client says it can be drawn at.
+        SIZE_HINTS = "size_hints";
+        /// The edges its client is told are tiled.
+        TILED_EDGES = "tiled_edges";
     }
 }
 

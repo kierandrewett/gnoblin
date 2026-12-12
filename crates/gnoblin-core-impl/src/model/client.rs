@@ -8,7 +8,7 @@ use gnoblin_object::server::{Builder, ClassBuilder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Res, Val};
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxAnimation};
 
-use super::values::{self, enum_name, fields_of, finite, nodes_of, rect, size};
+use super::values::{self, enum_name, fields_of, finite, nodes_of, rect, size, size_hints};
 use super::world::{ClientState, detached, gone, write_fail};
 use super::{handout, listener, properties, with_world};
 use crate::session;
@@ -16,6 +16,9 @@ use crate::stage;
 use crate::tree::{LINEAR, timed_animation};
 
 type Class<'a> = ClassBuilder<'a, ClientState>;
+
+/// The edges a client may be told are tiled (`tiled_edges`).
+const TILED_EDGES: [&str; 4] = ["left", "right", "top", "bottom"];
 
 impl ClientState {
     /// The failure for a member of a window that is gone.
@@ -305,6 +308,29 @@ pub(super) fn register(builder: &mut Builder) {
                 values::published(state.node, state.class, "width").number(),
                 values::published(state.node, state.class, "height").number(),
             )
+        })
+        .get("size_hints", |state, cx| {
+            size_hints(cx, &state.read("size_hints").numbers())
+        })
+        .get("tiled_edges", |state, _| {
+            Ok(Val::List(
+                state.read("tiled_edges").texts().into_iter().map(Val::Text).collect(),
+            ))
+        })
+        .set("tiled_edges", |state, cx, value| {
+            let target = format!("Client#{}.tiled_edges", state.node);
+            let mut edges = Vec::new();
+            for edge in value.list()? {
+                let edge = edge.text()?;
+                if !TILED_EDGES.contains(&edge) {
+                    return Err(Fail::refused(
+                        ErrorCode::InvalidArgument,
+                        format!("{target}: `{edge}` is not an edge: give `left`, `right`, `top` or `bottom`"),
+                    ));
+                }
+                edges.push(edge.to_owned());
+            }
+            state.write(cx, "tiled_edges", MirrorValue::Texts(edges))
         })
         .get("position", |state, _| {
             Ok(Val::List(
