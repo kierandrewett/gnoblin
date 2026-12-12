@@ -2,9 +2,13 @@ import ael
 import ael.impl
 import ael.ref
 
-# The dependency rules of `cargo xtask deps` (xtask/src/deps.rs). CI checks them over the Cargo graph, build
-# dependencies included and development dependencies exempt. The `forbids` in system.k cite these constraints and
-# check the same boundaries over source imports, where imports under `#[cfg(test)]` do not count.
+# Dependency rules of `cargo xtask deps` (xtask/src/deps.rs). CI checks them over the Cargo graph, build dependencies
+# included; whether a rule also checks development dependencies is stated in its doc comment there: the rules that guard
+# what ships (engine, std, services, impl, sdk, launcher, protocol) exempt them, most of the others count them. The
+# `forbids` in system.k cite these constraints and check the same boundaries over source imports, where imports under
+# `#[cfg(test)]` do not count. Not every rule is modelled: compat-host, dev-crates, log-features, cursor-isolation,
+# service-sessionidle-isolation, protocol-root and the package checks impl-unsafe and compat-naming have no constraint
+# here, and core-through-abi is folded into binary_roots.
 
 ael.Constraint("foundation_purity") {
     category = "policy"
@@ -30,7 +34,7 @@ ael.Constraint("client_side_isolation") {
 ael.Constraint("compat_isolation") {
     category = "policy"
     title = "Compat adapters stay apart"
-    statement = "Each compat adapter names gnoblin-compat-core, the client, the agent machinery and its own transport only, never another adapter or the engine."
+    statement = "A compat adapter names no other adapter and no engine or compositor crate; only the Wayland redirect adapters name gnoblin-wayland and only the XSETTINGS adapter names gnoblin-xwayland."
     scope = [ref.component("compat")]
 }
 
@@ -44,7 +48,7 @@ ael.Constraint("a11y_purity") {
 ael.Constraint("portal_crates") {
     category = "policy"
     title = "Dialog models are plain data"
-    statement = "gnoblin-portal-core and gnoblin-dialog-api name only the schema, secret and types crates, so no UI, paint or text library enters them."
+    statement = "gnoblin-portal-core names only the schema, secret and types crates and gnoblin-dialog-api only portal-core, secret and types, so no UI, paint or text library enters them."
     scope = [ref.component("dialog_models")]
 }
 
@@ -58,7 +62,7 @@ ael.Constraint("pipewire_export_isolation") {
 ael.Constraint("devkit_isolation") {
     category = "policy"
     title = "The devkit is a session client"
-    statement = "gnoblin-devkit names only the client, configuration, lookup, model and log crates, and its window stack reaches no other crate."
+    statement = "gnoblin-devkit names only the client, proto, configuration, KDL reader, lookup, model and log crates, and its window stack reaches no other crate."
     scope = [ref.component("devkit")]
 }
 
@@ -86,7 +90,7 @@ ael.Constraint("log_isolation") {
 ael.Constraint("keyring_isolation") {
     category = "policy"
     title = "Keyring crates are leaves"
-    statement = "The keyring store, service, hand-off and PAM module name only each other in one direction and the log facade, so login and keyring processes never load the compositor's graph."
+    statement = "Among workspace crates the PAM module names only the hand-off, the hand-off names none, the store names only the log facade, and the service names only the store, the hand-off and the log facade, so login and keyring processes never load the compositor's graph."
     scope = [ref.component("keyring")]
 }
 
@@ -121,7 +125,7 @@ ael.Constraint("sdkgen_isolation") {
 ael.Constraint("impl_sealed") {
     category = "policy"
     title = "Implementation libraries are sealed"
-    statement = "No crate links gnoblin-core-impl, gnoblin-std-impl or gnoblin-services-impl as a normal dependency; the loader opens them by file name."
+    statement = "No crate links gnoblin-core-impl, gnoblin-std-impl or gnoblin-services-impl as a normal or build dependency; the loader opens them by file name."
     scope = [ref.component("core_impl"), ref.component("std_impl"), ref.component("services_impl")]
 }
 
@@ -142,7 +146,8 @@ ael.Constraint("services_beside_std") {
 ael.Constraint("protocol_layering") {
     category = "policy"
     title = "Protocol crates stay below the engine"
-    statement = "Protocol crates name the api seam, the types crate, shared protocol crates and engine hubs only, and never the Wayland engine or composition root."
+    statement = "Protocol crates name the api seam, gnoblin-wayland-types, shared protocol crates, foundation crates, the engine hubs and external crates only, and never the Wayland engine or composition root; only gnoblin-wayland names the aggregate, and only the aggregate names a protocol crate."
+    description = "deps.rs checks the first half as protocol-layering and the second as protocol-root. ael resolves no import into the crates under crates/protocols/, so it enforces none of the forbids that cite this constraint and reports the declared uses into the tier as absences; cargo xtask deps is the check."
     scope = [ref.component("wayland_protocols")]
 }
 

@@ -10,7 +10,7 @@ ael.Component("ui_libraries") {
     external = True
     title = "UI and text libraries"
     statement = "Libraries that draw widgets, lay out text or rasterise 2D vectors, as xtask/src/no_ui.rs lists them in UI_LIBRARIES."
-    description = "resvg and png are not on the list: the cursor theme and capture need them, and neither lays out text or draws a widget. xtask also lists tiny-skia as a direct dependency, but gnoblin-cursor rasterises SVG cursors through resvg's re-export resvg::tiny_skia, so tiny_skia is not an import specifier here."
+    description = "resvg and png are not on the list: the cursor theme and capture need them, and neither lays out text or draws a widget. xtask also lists tiny-skia as a direct dependency, but gnoblin-cursor rasterises SVG cursors through resvg's re-export resvg::tiny_skia, so tiny_skia is not an import specifier here. no_ui.rs matches a whole family (an entry, or an entry followed by - or _); ael matches exact names, so the packages below add the family members Cargo.lock holds, and a new member must be added here too."
 }
 
 ael.Constraint("gnoblin_draws_no_ui") {
@@ -41,15 +41,15 @@ ael.Constraint("there_are_no_shells") {
 ael.Constraint("no_built_in_fallback") {
     category = "policy"
     title = "No built-in fallback behaviour"
-    statement = "With no provider registered, NullWm places each window at the first output's origin with no focus policy, and every portal dialog is refused no-ui."
-    description = "A provider whose host thread hangs is refused provider-failed at its deadline while the compositor serves everything else. The core builds with no std crate linked (just core-only), so the stock providers can only arrive through provider_register."
+    statement = "The core holds no window policy: with no provider registered, NullWm keeps the window record and puts each window at the first output's origin at the size it drew, with no cascade, tiling or focus policy, and every portal dialog is refused no-ui."
+    description = "A provider whose host thread hangs is refused provider-failed at its deadline while the compositor serves everything else. The core builds with no std crate linked (just core-only). std registers only the configuration observer through provider_register; placement, focus and the dialogs come from plugins."
     scope = [ref.component("desktop_policy"), ref.component("composition_root"), ref.component("provider_wire")]
 }
 
 ael.Constraint("config_kdl_is_the_only_control") {
     category = "policy"
     title = "config.kdl is the only control"
-    statement = "The plugin set comes only from config.kdl: bundled plugins without a block in bundled order, then every block in written order, and name false turns one off."
+    statement = "The plugin set comes only from config.kdl: bundled plugins without a block in bundled order, except the opt-in bundled plugins (gnoblin_kdl::OPT_IN), which need a block, then every block in written order, and name false turns one off."
     description = "gnoblinctl's plugin verbs are list, call and check; none of them starts, stops, enables or disables a plugin."
     scope = [ref.component("kdl_reader"), ref.component("plugin_host"), ref.component("ctl")]
 }
@@ -62,9 +62,12 @@ impl.Bind(ref.component("ui_libraries")) {
         "epaint_default_fonts"
         "iced"
         "iced_core"
+        "iced_debug"
+        "iced_futures"
         "iced_graphics"
         "iced_renderer"
         "iced_runtime"
+        "iced_tiny_skia"
         "iced_widget"
         "slint"
         "gtk"
