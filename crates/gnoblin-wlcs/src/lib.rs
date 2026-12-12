@@ -7,16 +7,20 @@
 //!
 //! # What runs
 //!
-//! Each wlcs test gets a [`ConformanceSession`]: the compositor's own [`gnoblin_wayland::Server`] on a headless backend, with
-//! its one virtual output and the software renderer, on a thread of its own and a socket in a private directory.
-//! Clients are adopted over socket pairs, input goes through the session's own input path, and
-//! `position_window_absolute` moves a window through the window manager's record, so what a test observes is the
-//! behaviour a real client sees, not a double of it.
+//! Each wlcs test gets a [`ConformanceSession`]: the shipped `gnoblin` binary as the compositor role, in a process of its own
+//! on the headless backend, with a `config.kdl` the harness writes. That file enables the bundled plugins that manage windows
+//! (`pointer-drags`, `window-state`) and the harness's own plugin (`plugin/`), and turns every other bundled plugin off, so
+//! the suite tests the window management a user's session ships with. Clients connect to the session's socket, input goes
+//! through the remote desktop path (an EI client the session granted), and `position_window_absolute` asks the harness's
+//! plugin to move the window, on the test client's own connection. Every call returns once the plugins have answered it, so
+//! what a test observes is the behaviour a real client sees, not a double of it.
 //!
 //! # Layout
 //!
-//! - [`harness`] is safe Rust: the session, its clients and the fake devices.
+//! - [`harness`] is safe Rust: the session, its process and the fake devices.
 //! - `ffi` is the C ABI over it and holds every `unsafe` block of the crate.
+//! - `plugin/` is the harness's plugin, a crate of its own (`gnoblin-wlcs-plugin`), and `protocol/wlcs-harness.xml` the protocol
+//!   it serves.
 //!
 //! wlcs is GPL-2.0 and is built and run by the script, never linked or shipped by this repository.
 
@@ -24,4 +28,4 @@ mod ffi;
 pub mod harness;
 
 pub use ffi::extensions;
-pub use harness::{ConformanceSession, Injector};
+pub use harness::{BUILD_DIR_VARIABLE, ConformanceSession, Injector, TouchPhase};

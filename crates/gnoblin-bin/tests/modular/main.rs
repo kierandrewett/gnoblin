@@ -22,6 +22,7 @@ mod exported_keys;
 mod idle;
 mod input_devices;
 mod layer_rules;
+mod move_requests;
 mod native_clients;
 mod native_config;
 mod native_displays;

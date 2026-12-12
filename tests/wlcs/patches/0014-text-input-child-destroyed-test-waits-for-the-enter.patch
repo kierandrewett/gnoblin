@@ -1,0 +1,37 @@
+
+wlcs v1.8.1: text_input_enters_parent_surface_after_child_destroyed expects the parent's enter within one round trip.
+
+The test destroys the child toplevel that had the keyboard and expects zwp_text_input_v3.enter on the parent after one
+wl_display.sync. text-input-v3 sends enter when the seat's keyboard focus moves to a surface; which surface gets the
+focus after the focused one goes, and when, is the compositor's policy, and wl_display.sync does not order events the
+compositor sends later in answer to the destruction.
+
+The test now dispatches until the parent's enter arrives, with dispatch_until's own deadline. The sequence and the
+expectations are unchanged.
+
+Applied by scripts/wlcs.sh with `git apply`; drop it when wlcs fixes the tests upstream.
+
+diff --git a/tests/text_input_v3_with_input_method_v2.cpp b/tests/text_input_v3_with_input_method_v2.cpp
+--- a/tests/text_input_v3_with_input_method_v2.cpp
++++ b/tests/text_input_v3_with_input_method_v2.cpp
+@@ -305,6 +305,7 @@
+ {
+     // As in text_input_enters_grabbing_popup, only the text input's own calls are ordered.
+     Sequence seq;
++    bool entered = false;
+     auto parent_surface = std::make_unique<wlcs::Surface>(app_client);
+     EXPECT_CALL(text_input, enter(parent_surface->wl_surface())).InSequence(seq);
+     auto parent_xdg_surface = std::make_shared<wlcs::XdgSurfaceStable>(app_client, *parent_surface);
+@@ -327,8 +328,10 @@
+         Mock::VerifyAndClearExpectations(&text_input);
+ 
+         EXPECT_CALL(text_input, leave(nullptr)).InSequence(seq); // Child surface will be destroyed by the time the message comes in
+-        EXPECT_CALL(text_input, enter(parent_surface->wl_surface())).InSequence(seq);
++        EXPECT_CALL(text_input, enter(parent_surface->wl_surface()))
++            .InSequence(seq)
++            .WillOnce([&entered](auto) { entered = true; });
+     }
+ 
+-    app_client.roundtrip();
++    app_client.dispatch_until([&entered]() { return entered; });
+ }

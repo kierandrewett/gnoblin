@@ -1,8 +1,10 @@
 name: wlcs conformance
 
-# Canonical's Wayland Conformance Suite against the Rust compositor, headless (crates/gnoblin-wlcs). The job runs only
-# the tests tests/wlcs/expected.toml lists as passing, so a regression in a protocol the compositor already serves
-# fails the job and a known failure never does. wlcs is GPL-2.0: it is built in the job's workspace, never shipped.
+# Canonical's Wayland Conformance Suite against the shipped compositor, headless, with the bundled window-management
+# plugins (crates/gnoblin-wlcs). scripts/wlcs.sh stages the core and the bundled plugins and builds `gnoblin` and the
+# harness's plugin, which every test's session runs. The job runs only the tests tests/wlcs/expected.toml lists as
+# passing, so a regression in a protocol the compositor already serves fails the job and a known failure never does.
+# wlcs is GPL-2.0: it is built in the job's workspace, never shipped.
 
 on:
   push:
@@ -13,6 +15,14 @@ on:
       - "crates/gnoblin-render*/**"
       - "crates/gnoblin-input/**"
       - "crates/gnoblin-model/**"
+      - "crates/gnoblin-bin/**"
+      - "crates/gnoblin-compositor/**"
+      - "crates/gnoblin-core-impl/**"
+      - "crates/gnoblin-std-impl/**"
+      - "crates/gnoblin-plugin-host/**"
+      - "crates/gnoblin-input-eis/**"
+      - "plugins/pointer-drags/**"
+      - "plugins/window-state/**"
       - "Cargo.lock"
       - "scripts/wlcs.sh"
       - "scripts/ci-install-system-libraries.sh"
@@ -27,6 +37,14 @@ on:
       - "crates/gnoblin-render*/**"
       - "crates/gnoblin-input/**"
       - "crates/gnoblin-model/**"
+      - "crates/gnoblin-bin/**"
+      - "crates/gnoblin-compositor/**"
+      - "crates/gnoblin-core-impl/**"
+      - "crates/gnoblin-std-impl/**"
+      - "crates/gnoblin-plugin-host/**"
+      - "crates/gnoblin-input-eis/**"
+      - "plugins/pointer-drags/**"
+      - "plugins/window-state/**"
       - "Cargo.lock"
       - "scripts/wlcs.sh"
       - "scripts/ci-install-system-libraries.sh"

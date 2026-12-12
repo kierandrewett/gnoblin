@@ -1,0 +1,19 @@
+[package]
+name = "gnoblin-wlcs-plugin"
+description = "Test fixture: the plugin the wlcs session runs to place windows where a conformance test asks and to tell the harness when the plugins have answered."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "wlcs_harness"
+crate-type = ["cdylib"]
+
+# The SDK alone, without std: the plugin moves windows through the core's tree and serves its protocol through the core's hooks.
+[dependencies]
+gnoblin = { path = "../../gnoblin", default-features = false }
+
+[lints]
+workspace = true
