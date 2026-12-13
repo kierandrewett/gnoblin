@@ -138,6 +138,8 @@ pub mod window {
         COMMITTED_SIZE = "committed_size";
         /// The sizes its client says it can be drawn at.
         SIZE_HINTS = "size_hints";
+        /// The edges a plugin is moving in a resize.
+        RESIZE_EDGES = "resize_edges";
         /// The edges its client is told are tiled.
         TILED_EDGES = "tiled_edges";
     }

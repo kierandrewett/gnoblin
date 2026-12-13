@@ -55,6 +55,7 @@ member | client.ready | signal (client:object:client) | 0.2.0
 member | client.release | method () | 0.2.0
 member | client.remove_listener | method (listener:object:client_listener) | 0.2.0
 member | client.report_presented | property bool rw | 0.2.0
+member | client.resize_edges | property list<string> rw | 0.2.0
 member | client.rotation | property list<double> rw,animated | 0.2.0
 member | client.scale | property list<double> rw,animated | 0.2.0
 member | client.secure | property bool rw | 0.2.0

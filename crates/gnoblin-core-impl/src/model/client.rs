@@ -17,7 +17,7 @@ use crate::tree::{LINEAR, timed_animation};
 
 type Class<'a> = ClassBuilder<'a, ClientState>;
 
-/// The edges a client may be told are tiled (`tiled_edges`).
+/// The edges a client may be told are tiled (`tiled_edges`) or a plugin may be moving in a resize (`resize_edges`).
 const TILED_EDGES: [&str; 4] = ["left", "right", "top", "bottom"];
 
 impl ClientState {
@@ -335,6 +335,34 @@ pub(super) fn register(builder: &mut Builder) {
                 edges.push(edge.to_owned());
             }
             state.write(cx, "tiled_edges", MirrorValue::Texts(edges))
+        })
+        .get("resize_edges", |state, _| {
+            Ok(Val::List(
+                state.read("resize_edges").texts().into_iter().map(Val::Text).collect(),
+            ))
+        })
+        .set("resize_edges", |state, cx, value| {
+            let target = format!("Client#{}.resize_edges", state.node);
+            let mut edges: Vec<String> = Vec::new();
+            for edge in value.list()? {
+                let edge = edge.text()?;
+                if !TILED_EDGES.contains(&edge) {
+                    return Err(Fail::refused(
+                        ErrorCode::InvalidArgument,
+                        format!("{target}: `{edge}` is not an edge: give `left`, `right`, `top` or `bottom`"),
+                    ));
+                }
+                edges.push(edge.to_owned());
+            }
+            for (near, far) in [("left", "right"), ("top", "bottom")] {
+                if edges.iter().any(|edge| edge == near) && edges.iter().any(|edge| edge == far) {
+                    return Err(Fail::refused(
+                        ErrorCode::InvalidArgument,
+                        format!("{target}: a resize moves `{near}` or `{far}`, not both"),
+                    ));
+                }
+            }
+            state.write(cx, "resize_edges", MirrorValue::Texts(edges))
         })
         .get("position", |state, _| {
             Ok(Val::List(

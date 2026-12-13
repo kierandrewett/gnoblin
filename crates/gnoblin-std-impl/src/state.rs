@@ -111,13 +111,8 @@ pub(crate) struct ResizeAnchor {
     pub(crate) at: (f64, f64),
     /// The drag is over: each edge is held once more, for the size the client draws for the last step, and then let go.
     pub(crate) ended: bool,
-    /// The widths and heights the drag asked for last, newest first: a client that draws one of them draws what it is asked.
+    /// The widths and heights the drag asked for last, newest first: the size it asked for last coming back is its own write.
     pub(crate) asked: [(f64, f64); ASKED_KEPT],
-    /// The size the client drew last (the window node's `committed_size`), once it is known.
-    pub(crate) drawn: Option<(f64, f64)>,
-    /// The client drew a size the drag never asked for: it draws its own (a terminal's whole character cells), so each step holds the
-    /// edges from what it drew last and the window does not move while the pointer stays within one cell.
-    pub(crate) steps: bool,
 }
 
 /// How many of the sizes a resize asked for [`ResizeAnchor`] keeps.

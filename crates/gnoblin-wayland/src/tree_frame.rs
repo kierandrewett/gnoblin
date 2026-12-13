@@ -834,6 +834,10 @@ pub struct TreeFrame {
     /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the plugin wrote, in the order
     /// the writes applied, for the compositor to answer with a configure.
     window_writes: Vec<NodeId>,
+    /// Window nodes whose `x`, `y`, `width` or `height` the plugin wrote at once, each with the `resize_edges` in effect at
+    /// its last such write, in the order the transactions applied, for the compositor to hold a resize's far edge where the
+    /// latest write puts it.
+    window_rects: Vec<(NodeId, Vec<String>)>,
     /// Window nodes the plugin host said are placed (`placed` ops), in the order they applied, each once.
     placed: Vec<NodeId>,
     /// Method calls on window nodes (`close`), in op order, for the compositor to run.
@@ -885,6 +889,7 @@ impl TreeFrame {
             authentications: Vec::new(),
             lock_calls: Vec::new(),
             window_writes: Vec::new(),
+            window_rects: Vec::new(),
             placed: Vec::new(),
             window_calls: Vec::new(),
             view_captures: Vec::new(),
@@ -1067,6 +1072,12 @@ impl TreeFrame {
         std::mem::take(&mut self.window_writes)
     }
 
+    /// Take the window nodes whose rectangle the plugin's transactions wrote at once since the last take, each with the
+    /// `resize_edges` in effect at its last such write, in the order the transactions applied.
+    pub fn take_window_rects(&mut self) -> Vec<(NodeId, Vec<String>)> {
+        std::mem::take(&mut self.window_rects)
+    }
+
     /// Take the window nodes the plugin host said are placed since the last take, each once.
     pub fn take_placed(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.placed)
@@ -1217,9 +1228,12 @@ impl TreeFrame {
                     &submission.transaction,
                     &schema_readonly(scene, self.classes.as_ref()),
                 );
-                fresh.and_then(|()| {
-                    validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
-                })
+                let rects = window_rect_writes(scene, &submission.transaction);
+                fresh
+                    .and_then(|()| {
+                        validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
+                    })
+                    .inspect(|_| self.window_rects.extend(rects))
             };
             match result {
                 Ok(mut done) => {
@@ -1380,4 +1394,46 @@ impl DrainedReplies {
             reply(self.serial, result);
         }
     }
+}
+
+/// The window nodes `transaction` writes the `x`, `y`, `width` or `height` of at once (not as an animation), each once,
+/// with the `resize_edges` in effect at its last such write: what `scene` holds before the transaction, or what an earlier
+/// op of it wrote. A resize's last step written before the edges are cleared in one transaction is a step of the resize.
+fn window_rect_writes(scene: &Scene, transaction: &TreeTransaction) -> Vec<(NodeId, Vec<String>)> {
+    let mut nodes: Vec<(NodeId, Vec<String>)> = Vec::new();
+    let mut edges: Vec<(NodeId, Vec<String>)> = Vec::new();
+    for op in &transaction.ops {
+        let TreeOp::Set {
+            node,
+            key,
+            value,
+            timing,
+            ..
+        } = op
+        else {
+            continue;
+        };
+        if scene.class(*node) != Some("window") {
+            continue;
+        }
+        if key == "resize_edges"
+            && let TreeValue::ListText(named) = value
+        {
+            edges.retain(|(held, _)| held != node);
+            edges.push((*node, named.clone()));
+        } else if timing.is_none() && matches!(key.as_str(), "x" | "y" | "width" | "height") {
+            let named = edges
+                .iter()
+                .find(|(held, _)| held == node)
+                .map(|(_, named)| named.clone())
+                .or_else(|| match scene.value(*node, "resize_edges") {
+                    Some(TreeValue::ListText(named)) => Some(named.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            nodes.retain(|(written, _)| written != node);
+            nodes.push((*node, named));
+        }
+    }
+    nodes
 }

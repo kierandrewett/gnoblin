@@ -753,6 +753,13 @@ pub(crate) fn pointer_edge(rt: &Rc<Runtime>, kind: &str) {
     }
 }
 
+/// The generation ended with a drag a request started: its window is resized no more.
+pub(super) fn end_generation(rt: &Runtime) {
+    if let Some(drag) = &rt.policy.borrow().requests.drag {
+        nodes::write_texts(&rt.g, drag.client, "resize_edges", &[]);
+    }
+}
+
 /// The drag follows the pointer once a turn of the runtime.
 pub(crate) fn turn(rt: &Rc<Runtime>) {
     if rt.policy.borrow().requests.drag.is_some() {

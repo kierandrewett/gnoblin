@@ -97,6 +97,20 @@ impl Sides {
         self.top
     }
 
+    /// The names of the sides, as a window's `resize_edges` takes them.
+    pub(crate) fn names(self) -> Vec<String> {
+        [
+            ("left", self.left),
+            ("right", self.right),
+            ("top", self.top),
+            ("bottom", self.bottom),
+        ]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| name.to_owned())
+        .collect()
+    }
+
     /// The `STD_SIDE_*` flags of the sides.
     pub(crate) fn flags(self) -> u32 {
         [

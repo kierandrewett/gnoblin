@@ -35,6 +35,7 @@ use wayland_protocols::xdg::toplevel_icon::v1::client::{xdg_toplevel_icon_manage
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 pub mod elf;
+pub mod frames;
 pub mod lock_session;
 pub mod wayland_lock;
 

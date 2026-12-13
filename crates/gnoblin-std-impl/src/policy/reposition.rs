@@ -184,12 +184,22 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
         node,
         obj,
     });
+    if mode == MODE_RESIZE {
+        resizing(rt, client, &["right", "bottom"]);
+    }
     rt.schedule();
     rt.announce(owner, |cx| {
         cx.changed("current");
         cx.changed("grab");
     });
     Ok(true)
+}
+
+/// Names the edges the keys move in the window's `resize_edges`: the keys keep its top-left corner and move the right and
+/// bottom edges. Empty when the mode ends.
+fn resizing(rt: &Runtime, client: u64, edges: &[&str]) {
+    let edges: Vec<String> = edges.iter().map(|edge| (*edge).to_owned()).collect();
+    nodes::write_texts(&rt.g, client, "resize_edges", &edges);
 }
 
 /// One arrow key of the running mode: the window moves, or grows or shrinks, by `dx` and `dy`. A move goes where the plugin that limits
@@ -243,6 +253,9 @@ pub(crate) fn finish(rt: &Rc<Runtime>, keep: bool) -> bool {
     };
     let client = grab.part.client;
     if alive(rt, client) {
+        if grab.part.mode == MODE_RESIZE {
+            resizing(rt, client, &[]);
+        }
         if keep {
             let bounds = nodes::rect_of(&rt.g, client);
             let _ = edit(rt.ctx, |st| {
@@ -292,6 +305,9 @@ pub(crate) fn finish(rt: &Rc<Runtime>, keep: bool) -> bool {
 /// The generation ended: the node that holds the keyboard goes. The window stays where it is.
 pub(crate) fn end(rt: &Runtime) {
     if let Some(grab) = rt.policy.borrow_mut().reposition.current.take() {
+        if grab.part.mode == MODE_RESIZE {
+            resizing(rt, grab.part.client, &[]);
+        }
         // A node the compositor already took, or one of a generation that ended, is not an error.
         let _ = rt.g.node(NodeId(grab.node)).destroy();
     }

@@ -57,7 +57,7 @@ gnoblin-compositor = { path = "../gnoblin-compositor" }
 gnoblin-std-wm = { path = "../gnoblin-std-wm" }
 gnoblin-dialog-api = { path = "../gnoblin-dialog-api", features = ["testing"] }
 # A test kills a child the way a crash does, which is one signal to one process group.
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["event", "process"] }
 # The GPU memory soak and the workspace tests map real windows in a real session with a Wayland client.
 wayland-client.workspace = true
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }

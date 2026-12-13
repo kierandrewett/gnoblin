@@ -364,6 +364,21 @@ type = "list<string>"
 since = "0.2.0"
 default = []
 
+# The edges a plugin is moving in a resize (the `edges` of `xdg_toplevel.resize`): any of `left`, `right`, `top` and
+# `bottom`. Any other text, or both `left` and `right` (`top` and `bottom`), is refused `bad-value`. Written by the
+# plugin, and cleared by the compositor when the window unmaps and when the plugin host lets go of the tree. While it
+# holds `left` (`top`), the compositor keeps the right (bottom) edge where the plugin's latest write of `x` and `width`
+# (`y` and `height`) put it: a client that draws another size than the one written (a terminal draws whole character
+# cells) is drawn with that edge there from the write, and when it answers the size it was asked, the compositor writes
+# the node's `x` (`y`) to that place. The edge is held in the node's own plane, before its `scale` and `rotation`.
+# Cleared, it stays held until the client answers the last size written while it held, and a write of the rectangle lets
+# it go at once. An X11 window is placed by the X server and holds nothing.
+[[object.property]]
+name = "resize_edges"
+type = "list<string>"
+since = "0.2.0"
+default = []
+
 # Let a lingering window's node go now: the plugin's close animation is done. Does nothing for a window that is not
 # lingering.
 [[object.method]]

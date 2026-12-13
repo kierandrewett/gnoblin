@@ -351,13 +351,8 @@ impl State {
             return;
         }
         // The size the drag asked for last, with nothing else reported, is its own write coming back or a client that drew exactly
-        // that: what the client drew before still holds the edges. A size the drag never asked for is the client's own: it draws in
-        // steps.
+        // that.
         let answered = !committed.is_empty() || drawn != anchor.asked[0];
-        if answered {
-            anchor.drawn = Some(drawn);
-            anchor.steps |= !anchor.asked.contains(&drawn);
-        }
         let place = (
             anchor.right.map_or(now.x, |edge| edge - drawn.0),
             anchor.bottom.map_or(now.y, |edge| edge - drawn.1),

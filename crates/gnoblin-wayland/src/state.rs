@@ -1992,6 +1992,8 @@ impl State {
     /// focus meanwhile ([`State::toplevel_committed`]). A window whose node went is gone to the plugins, as a closed one is: the
     /// focus is cleared, and which window has it next is the plugin's choice, or the window manager's.
     fn window_unmapped(&mut self, window: WindowId) {
+        // A resize of a window that is gone from the screen is over.
+        self.composer.end_resize(window);
         let holds_keyboard = self.keyboard_focus_window() == Some(window);
         if self.composer.window_node(window).is_some() {
             if holds_keyboard {
@@ -2807,6 +2809,16 @@ impl State {
             // cells: the node takes it, whatever size the plugin wrote.
             if self.composer.holder_attached() && answered_newest_configure(&toplevel) {
                 self.composer.follow_client_size(window);
+                // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
+                // answered a configure that named a size redraws for one, which is what holding the edge before it answers is for.
+                let sized = toplevel.with_cached_state(|state| {
+                    state
+                        .last_acked
+                        .as_ref()
+                        .and_then(|acked| acked.state.size)
+                        .is_some_and(|size| size.w > 0 && size.h > 0)
+                });
+                self.composer.place_held_edges(window, sized);
             }
         }
         if unmapped {
@@ -3224,6 +3236,17 @@ impl State {
     fn drain_tree(&mut self) {
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
+        // A resize the plugin runs from a toplevel's left or top side, which it names in `resize_edges`, holds the right or
+        // bottom edge where its latest write of the rectangle puts it (`Composer::hold_resize_edges`). An X11 window is left
+        // out: the X server places it, from the geometry it is told.
+        let written: Vec<(WindowId, Vec<String>)> = self
+            .tree
+            .take_window_rects()
+            .into_iter()
+            .filter_map(|(node, edges)| Some((self.composer.window_of_node(node)?, edges)))
+            .filter(|(window, _)| self.toplevel_of(*window).is_some())
+            .collect();
+        self.composer.hold_resize_edges(&written);
         // A window's frame parts the transactions wrote belong to the size they left its node at, whatever size a
         // client's commit gives the node before the frame is drawn.
         self.composer.note_frame_part_writes();

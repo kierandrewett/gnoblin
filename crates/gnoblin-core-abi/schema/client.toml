@@ -582,6 +582,19 @@ type = "list<string>"
 since = "0.2.0"
 raises = ["not_found", "invalid_argument"]
 
+# The edges a plugin is moving in a resize. While it holds `left` (`top`), a client that draws another width (height) than it
+# was asked keeps its right (bottom) edge where it is, so a terminal resized from that side does not move its far edge. Clear
+# it when the resize ends. The edge is where the latest write of `x` and `width` (`y` and `height`) puts it, so a move
+# during the resize moves it too, and it is held in the window's own plane, before its `scale` and `rotation`. Cleared, it
+# stays for the size the client draws for the last write of the resize. Any of `left`, `right`, `top` and `bottom`, empty by default; any other name, or both
+# `left` and `right` (`top` and `bottom`), is refused `invalid_argument`. The compositor clears it when the window unmaps
+# and when the plugin that wrote it stops. An X11 window is placed by the X server and holds nothing.
+[[object.property]]
+name = "resize_edges"
+type = "list<string>"
+since = "0.2.0"
+raises = ["not_found", "invalid_argument"]
+
 # Whether the window is maximised. Writing asks the compositor to maximise or restore it.
 [[object.property]]
 name = "maximised"

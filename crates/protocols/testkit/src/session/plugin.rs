@@ -51,7 +51,7 @@ impl ClassInfo for WindowTable {
             | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,
             ("surface" | "screen", "reserve") | ("screen", "colour_matrix") => ValueType::ListDouble,
-            ("seat", "desktop_workspaces") => ValueType::ListText,
+            ("seat", "desktop_workspaces") | ("window", "resize_edges") => ValueType::ListText,
             ("node" | "window" | "view" | "buffer", "input_mode")
             | ("node" | "window" | "view" | "surface" | "buffer", "band")
             | ("window", "frame_policy")
@@ -439,6 +439,27 @@ impl Plugin {
             })
             .collect();
         self.run(ops);
+    }
+
+    /// Writes `values` to `node` in one transaction, as [`Plugin::write`] does, and answers how the compositor took it: the
+    /// code of a refusal other than a stale base.
+    pub fn try_write(&self, node: NodeId, values: &[(&str, TreeValue)]) -> Result<(), Code> {
+        let ops: Vec<TreeOp> = values
+            .iter()
+            .map(|(key, value)| TreeOp::Set {
+                node,
+                key: (*key).to_owned(),
+                value: value.clone(),
+                timing: None,
+            })
+            .collect();
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            match self.transact(TreeTransaction::new(ops.clone())) {
+                Err(Code::StaleBase) if Instant::now() < deadline => {}
+                answer => return answer,
+            }
+        }
     }
 
     /// Applies `ops` as one transaction, built again against the new serial when the compositor published meanwhile.
