@@ -38,7 +38,7 @@ use crate::value::NodeId;
 /// What an [`InputEvent`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputKind {
-    /// A key: `code` is the evdev key code, `state` 1 pressed and 0 released.
+    /// A key: `code` is the evdev key code, `state` 1 pressed and 0 released, `flags` the [`key_flags`] bits.
     Key,
     /// The pointer moved to `x`, `y` on the output `output`.
     PointerMotion,
@@ -185,6 +185,17 @@ pub mod scroll_flags {
     pub const STEPS_VERTICAL: u32 = abi::SCROLL_STEPS_VERTICAL;
 }
 
+/// The bits of [`InputEvent::flags`] of a key, which the compositor sets. A change is ignored.
+pub mod key_flags {
+    use gnoblin_core_abi as abi;
+
+    /// The window with the keyboard holds an active shortcuts inhibitor (`zwp_keyboard_shortcuts_inhibitor_v1`), as a remote
+    /// desktop or a virtual machine's viewer does while it grabs the keyboard: the session's shortcuts are off and the key goes to
+    /// that window. A filter that reads keys as a shortcut of its own (a tap of Super) leaves such a key alone; a filter that remaps
+    /// keys (Caps Lock to Escape) goes on as before. Never set on a core too old to tell it.
+    pub const SHORTCUTS_INHIBITED: u32 = abi::KEY_SHORTCUTS_INHIBITED;
+}
+
 /// The bits of [`InputEvent::code`] of a device joining the seat: what it can do.
 pub mod device_caps {
     use gnoblin_core_abi as abi;
@@ -232,7 +243,7 @@ pub struct InputEvent<'a> {
     pub tool: u64,
     /// A scroll frame's [`ScrollSource`].
     pub source: u32,
-    /// A scroll frame's [`scroll_flags`].
+    /// A scroll frame's [`scroll_flags`], or a key's [`key_flags`].
     pub flags: u32,
     /// A scroll frame's horizontal wheel steps, in 1/120 of a step.
     pub steps_x: i32,

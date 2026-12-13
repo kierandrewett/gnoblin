@@ -1,9 +1,9 @@
 //! Bundled plugin `overview`: every workspace of the output at once, each a card with its windows on it, as Wayfire's expo and
 //! GNOME's overview show them.
 //!
-//! - It opens on the output under the pointer when the pointer rests in the hot corner (top left), when Super is tapped on its own,
-//!   and with a four-finger pinch in on the touchpad; the same again, a pinch out or Escape closes it. A shortcut can open and
-//!   close it too: `call "overview::toggle"`.
+//! - It opens on the output under the pointer when the pointer rests in the hot corner (top left), when Super is tapped on its own
+//!   (not in a window that inhibits the session's shortcuts), and with a four-finger pinch in on the touchpad; the same again, a
+//!   pinch out or Escape closes it. A shortcut can open and close it too: `call "overview::toggle"`.
 //! - The windows fly from their places to their workspace's card as it opens, and back as it closes.
 //! - A click on a window shows its workspace and focuses it; a click on a card shows that workspace; a click elsewhere closes
 //!   the overview. A window dragged to another card moves to that workspace, and a dropped window is raised.

@@ -92,13 +92,17 @@ pub enum HookedInput {
     Scroll(ScrollFrame),
 }
 
-/// What the compositor tells an input filter beside the event: when it took the event, and what each key is in the seat's keymap.
+/// What the compositor tells an input filter beside the event: when it took the event, what each key is in the seat's keymap, and
+/// whether a key goes to a window that inhibits the session's shortcuts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FilterContext<'a> {
     /// When the compositor took the event, in microseconds of the monotonic clock.
     pub time_us: u64,
     /// The keysym of each key code (evdev), indexed by the code: the key's symbol on the first level of the seat's active layout.
     pub keysyms: &'a [u32],
+    /// For a key: the surface with the keyboard focus holds an active shortcuts inhibitor, so the session's shortcuts are off and
+    /// the key goes to it. False for every other event.
+    pub shortcuts_inhibited: bool,
 }
 
 impl FilterContext<'_> {
@@ -115,8 +119,8 @@ impl FilterContext<'_> {
 }
 
 /// An input filter: sees each event before it is routed. `event` may be changed in place; events pushed to `inject` are routed right
-/// after it, whatever the verdict, and meet no filter. `context` says when the compositor took the event and what each key is in the
-/// seat's keymap. A device joining or leaving ([`InputEvent::DeviceAdded`], [`InputEvent::DeviceRemoved`]) is routed whatever the
+/// after it, whatever the verdict, and meet no filter. `context` says when the compositor took the event, what each key is in the
+/// seat's keymap and whether the focused window inhibits the session's shortcuts. A device joining or leaving ([`InputEvent::DeviceAdded`], [`InputEvent::DeviceRemoved`]) is routed whatever the
 /// filter answers, and unchanged: the seat must know its devices.
 pub trait InputFilter: Send + Sync {
     /// Filters one event.

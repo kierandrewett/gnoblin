@@ -213,6 +213,7 @@ const | DEVICE_CAP_GESTURE | u32 = 8 | 1.0
 const | DEVICE_CAP_TABLET_TOOL | u32 = 16 | 1.0
 const | DEVICE_CAP_TABLET_PAD | u32 = 32 | 1.0
 const | DEVICE_CAP_SWITCH | u32 = 64 | 1.0
+const | KEY_SHORTCUTS_INHIBITED | u32 = 1 | 1.0
 
 alias | GnoblinCtx | u64 | 1.0
 alias | GnoblinReg | u64 | 1.0
