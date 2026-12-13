@@ -189,9 +189,10 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
     requests::turn(rt);
 }
 
-/// The generation ended: the node a keyboard mode holds the keyboard with goes.
+/// The generation ended: the node a keyboard mode holds the keyboard with goes, and no window is left resizing.
 pub(crate) fn end(rt: &Runtime) {
     reposition::end(rt);
+    requests::end_generation(rt);
 }
 
 /// How long until the policy needs a turn, in milliseconds.

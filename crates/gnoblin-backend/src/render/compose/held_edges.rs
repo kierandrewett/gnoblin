@@ -1,21 +1,26 @@
 //! The edges a resize holds while a window's client draws its own size.
 //!
-//! A plugin resizes a window from its left or top side by writing the window's rectangle with its right or bottom edge where
-//! it was. A client that draws in steps (a terminal's whole character cells) answers with another size than the one
-//! written, and the window's node takes the size it drew (`Composer::follow_client_size`) at the place the plugin wrote: the
-//! far edge then showed where the place and the drawn size put it, short of the held edge by part of a cell while the
-//! pointer moved within one, and a cell or two past it when the terminal crossed into the next, until the plugin heard the
-//! size and moved the window back (gnoblin-s70n).
+//! A plugin that resizes a window names the edges it is moving in the window node's `resize_edges`. A client that draws in
+//! steps (a terminal's whole character cells) answers with another size than the one written, and the window's node takes the
+//! size it drew (`Composer::follow_client_size`). Left at the place the plugin wrote, the window showed its far edge short of
+//! where the drag held it by part of a cell while the pointer moved within one, and a cell or two past it when the terminal
+//! crossed into the next, until the plugin heard the size and moved the window back (gnoblin-s70n).
 //!
-//! So the composer applies a resize's gravity itself, as a window manager does. From the plugin's write, a window whose
-//! client answers sizes is drawn with its `x` (or `y`) at the held edge less the width (or height) the client draws, so no
-//! frame shows the far edge anywhere else, whether or not the client has answered in time for it. The node keeps the
-//! rectangle the plugin wrote until the client answers the size it was asked; then the node takes the place it is drawn
-//! at, and the edge is let go. A client that has never answered a configure that named a size draws one size whatever it is
-//! told, so it is drawn where the plugin put it, as before. Which edge is held is read from the write itself
-//! ([`EdgeHold::of`]): one that moved the near side and kept the far one holds the far one, and anything else holds
-//! nothing. A client that draws exactly what it was asked ends where the plugin put it, so the rule moves only a window
-//! whose client chose another size.
+//! So while `resize_edges` holds `left` (`top`), the composer keeps the right (bottom) edge itself, as a window manager keeps
+//! a resize's gravity, at the place the plugin's latest write of the window's rectangle puts it (`x + width`, `y + height`),
+//! or where it was when the plugin named the edge, if it has not written the rectangle since. A window whose client answers
+//! sizes is drawn with its `x` (`y`) at that edge less the width (height) the client draws now, so no frame shows the far edge
+//! anywhere else, whether or not the client has answered in time for it. The node keeps the rectangle the plugin wrote until
+//! the client answers the size it was asked; then the node takes the place it is drawn at, which leaves the far edge where it
+//! was. A write that moves the window during the resize moves the held edge with it. The edge is held in the window's own
+//! plane: a window drawn with a `scale` or `rotation` about its centre keeps its local `x + width`, not its place on screen.
+//! A client that has never answered a configure that named a size draws one size whatever it is told, so it is drawn where
+//! the plugin put it. An X11 window is drawn where the X server places it, from the geometry it is told.
+//!
+//! The plugin clears `resize_edges` when the resize ends; an edge it cleared stays held until the client draws the last size
+//! it was asked while held, so the resize's last step keeps the edge too, and a write of the rectangle lets it go at once.
+//! The compositor clears `resize_edges` when the window unmaps and when the plugin host lets go of the tree
+//! (`Composer::release_plugin_controls`), so no hold outlives what ran it.
 //!
 //! # Failure modes
 //!
@@ -28,8 +33,8 @@
 //!    whose client never redraws.
 //! 3. **A client that never redraws for a size is held where it was.** It follows the resize as the plugin wrote it. Covered
 //!    by wlcs's `XdgToplevelStableTest.surface_can_be_resized_interactively`.
-//! 4. **A window the plugin moved is pulled back to an old edge.** A write that moves the window, or its far side, lets the
-//!    held edge go ([`EdgeHold::Free`]), and the client's answer lets it go too. Covered by the unit tests below.
+//! 4. **A hold outlives the resize, or is held at an old place.** Covered by the unit tests below and gnoblin-bin's
+//!    `stepped_sizes::resize_edges_hold_only_while_a_resize_runs`.
 
 use gnoblin_animation::{PropertyValue, VisualProperty};
 use gnoblin_render::transaction::TreeValue;
@@ -37,81 +42,111 @@ use gnoblin_types::{NodeId, WindowId};
 
 use super::{Composer, member};
 
-/// What a plugin's write did to one axis of a window's rectangle.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum EdgeHold {
-    /// It left the axis alone: an edge held on it stays held.
-    Untouched,
-    /// It moved the near side (the left or the top) and kept the far one (the right or the bottom) here.
-    Far(f64),
-    /// It moved the window or its far side: nothing is held on the axis.
-    Free,
-}
-
-impl EdgeHold {
-    /// What a write that took an axis of a window from `before` to `after`, each the axis's position and size, did to it.
-    fn of(before: (f64, f64), after: (f64, f64)) -> EdgeHold {
-        let far = after.0 + after.1;
-        if before == after {
-            EdgeHold::Untouched
-        } else if after.0 != before.0 && after.1 != before.1 && far == before.0 + before.1 {
-            EdgeHold::Far(far)
-        } else {
-            EdgeHold::Free
-        }
-    }
-}
-
-/// Where a window's far edges stay until its client answers, and whether the client answers sizes at all.
+/// Where a window's far edges are held, and whether its client answers sizes at all.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct HeldEdges {
-    /// The right edge's place, and the bottom edge's, when held.
+    /// The right edge's place while `resize_edges` holds `left`, and the bottom edge's while it holds `top`.
     right: Option<f64>,
     bottom: Option<f64>,
+    /// The plugin wrote the rectangle while an edge was held, and the client has not answered that size yet: an edge the
+    /// plugin lets go of meanwhile (the resize ended) is held until the client draws the resize's last size.
+    unanswered: bool,
     /// The client has answered a configure that named a size: it redraws for one, so the window is drawn where the held edge
-    /// stays for what it draws until it answers this one. A client that never has (it draws one size whatever it is told)
-    /// is drawn where the plugin put it.
+    /// stays for what it draws. A client that never has (it draws one size whatever it is told) is drawn where the plugin put
+    /// it.
     client_answers_sizes: bool,
 }
 
 impl HeldEdges {
-    /// The edges held after a write that took the window's `x`, `y`, `width` and `height` from `before` to `after`.
-    fn after(self, before: [f64; 4], after: [f64; 4]) -> HeldEdges {
-        let follow = |held: Option<f64>, hold: EdgeHold| match hold {
-            EdgeHold::Untouched => held,
-            EdgeHold::Far(edge) => Some(edge),
-            EdgeHold::Free => None,
+    /// The edges held once `resize_edges` names `edges`, the window's rectangle being `rect` (`x`, `y`, `width`, `height`)
+    /// and `written` the `resize_edges` in effect at the plugin's latest write of it, when it wrote it since. An edge held at
+    /// that write is held where the rectangle puts it, even when `edges` no longer names it (the plugin wrote the resize's
+    /// last step and then cleared it): it stays held until the client answers that size. An edge held and not written stays
+    /// where it was held; one newly named is held where the rectangle puts it. A write made while no edge was held lets go.
+    fn follow(self, edges: &[String], rect: [f64; 4], written: Option<&[String]>) -> HeldEdges {
+        let names = |list: &[String], edge: &str| list.iter().any(|named| named == edge);
+        let far = |held: Option<f64>, near: &str, place: f64, size: f64| match (names(edges, near), written) {
+            (true, Some(_)) => Some(place + size),
+            (false, Some(at_write)) if names(at_write, near) => Some(place + size),
+            (true, None) => Some(held.unwrap_or(place + size)),
+            (false, None) if self.unanswered => held,
+            (false, _) => None,
         };
+        let right = far(self.right, "left", rect[0], rect[2]);
+        let bottom = far(self.bottom, "top", rect[1], rect[3]);
         HeldEdges {
-            right: follow(self.right, EdgeHold::of((before[0], before[2]), (after[0], after[2]))),
-            bottom: follow(self.bottom, EdgeHold::of((before[1], before[3]), (after[1], after[3]))),
+            right,
+            bottom,
+            unanswered: match written {
+                Some(_) => right.is_some() || bottom.is_some(),
+                None => self.unanswered,
+            },
             ..self
         }
+    }
+
+    /// The edges held once the client answered the size it was asked last, `resize_edges` naming `edges`.
+    fn answered(self, edges: &[String], rect: [f64; 4]) -> HeldEdges {
+        HeldEdges {
+            unanswered: false,
+            ..self
+        }
+        .follow(edges, rect, None)
+    }
+
+    /// Holds nothing, as after the resize was taken from whatever ran it.
+    fn let_go(&mut self) {
+        *self = HeldEdges {
+            client_answers_sizes: self.client_answers_sizes,
+            ..HeldEdges::default()
+        };
     }
 }
 
 impl Composer {
-    /// A plugin's write took the window's `x`, `y`, `width` and `height` from `before` to `after`: the far edge a resize from
-    /// the near side kept is held until the client answers. A client that answers sizes is drawn from this frame where that
-    /// edge stays for the size it draws now; the node keeps the rectangle the plugin wrote until the answer.
-    pub fn hold_far_edges(&mut self, window: WindowId, before: [f64; 4], after: [f64; 4]) {
-        let Some(entry) = self.windows.get_mut(&window) else {
-            return;
-        };
-        entry.held = entry.held.after(before, after);
-        if !entry.held.client_answers_sizes {
-            return;
-        }
-        for (node, property, _, place) in self.held_places(window) {
-            let _ = self
-                .scene
-                .set_property(node, property, PropertyValue::Number(place as f32));
+    /// Follows the plugin's `resize_edges` and its writes of window rectangles after a drain of its transactions:
+    /// `written` holds the windows whose rectangle it wrote, each with the `resize_edges` in effect at its latest such write.
+    /// A window whose client answers sizes is drawn from this frame where each held edge stays for the size its client draws
+    /// now; the node keeps the rectangle the plugin wrote until the client answers.
+    pub fn hold_resize_edges(&mut self, written: &[(WindowId, Vec<String>)]) {
+        let windows: Vec<WindowId> = self.windows.keys().copied().collect();
+        for window in windows {
+            let Some((edges, rect)) = self.resize_of(window) else {
+                continue;
+            };
+            let Some(entry) = self.windows.get_mut(&window) else {
+                continue;
+            };
+            // The latest of the drain's writes of the window.
+            let at_write = written
+                .iter()
+                .rev()
+                .find(|(written, _)| *written == window)
+                .map(|(_, edges)| edges.as_slice());
+            let held = entry.held.follow(&edges, rect, at_write);
+            // The plugin's write drew the window where it put it: one whose edge is held is drawn again where that keeps.
+            if held == entry.held && at_write.is_none() {
+                continue;
+            }
+            entry.held = held;
+            if !held.client_answers_sizes {
+                continue;
+            }
+            for (node, property, _, place) in self.held_places(window) {
+                let _ = self
+                    .scene
+                    .set_property(node, property, PropertyValue::Number(place as f32));
+            }
         }
     }
 
     /// The window's client answered the newest configure, one that named a size when `sized`: the window is drawn where each
-    /// held edge stays for the size it drew, the node takes that place, and the edges are let go.
-    pub fn release_held_edges(&mut self, window: WindowId, sized: bool) {
+    /// held edge stays for the size it drew, and the node takes that place. An edge stays held while `resize_edges` names
+    /// it; one it no longer names is let go, the client having drawn the resize's last size.
+    pub fn place_held_edges(&mut self, window: WindowId, sized: bool) {
+        if let Some(entry) = self.windows.get_mut(&window) {
+            entry.held.client_answers_sizes |= sized;
+        }
         for (node, property, key, place) in self.held_places(window) {
             let _ = self
                 .scene
@@ -120,12 +155,56 @@ impl Composer {
                 self.write(node, key, TreeValue::Double(place));
             }
         }
-        if let Some(entry) = self.windows.get_mut(&window) {
-            entry.held = HeldEdges {
-                client_answers_sizes: entry.held.client_answers_sizes || sized,
-                ..HeldEdges::default()
-            };
+        if let Some((edges, rect)) = self.resize_of(window)
+            && let Some(entry) = self.windows.get_mut(&window)
+        {
+            entry.held = entry.held.answered(&edges, rect);
         }
+    }
+
+    /// The window unmapped: a resize of it is over, so its `resize_edges` is cleared and nothing is held.
+    pub fn end_resize(&mut self, window: WindowId) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.held.let_go();
+        let Some(node) = entry.node else {
+            return;
+        };
+        if matches!(self.scene.value(node, member::window::RESIZE_EDGES), Some(TreeValue::ListText(edges)) if !edges.is_empty())
+        {
+            self.write(node, member::window::RESIZE_EDGES, TreeValue::ListText(Vec::new()));
+        }
+    }
+
+    /// The plugin host let go of the tree: no window holds an edge for a resize it ran. The caller clears `resize_edges`.
+    pub(super) fn let_go_of_held_edges(&mut self) {
+        for entry in self.windows.values_mut() {
+            entry.held.let_go();
+        }
+    }
+
+    /// The edges the window's `resize_edges` names and its node's `x`, `y`, `width` and `height`, for a window with a node.
+    fn resize_of(&self, window: WindowId) -> Option<(Vec<String>, [f64; 4])> {
+        let node = self.windows.get(&window)?.node?;
+        let edges = match self.scene.value(node, member::window::RESIZE_EDGES) {
+            Some(TreeValue::ListText(edges)) => edges.clone(),
+            _ => Vec::new(),
+        };
+        let number = |key: &str| match self.scene.value(node, key) {
+            Some(TreeValue::Double(value)) => *value,
+            _ => 0.0,
+        };
+        Some((
+            edges,
+            [
+                member::node::X,
+                member::node::Y,
+                member::node::WIDTH,
+                member::node::HEIGHT,
+            ]
+            .map(number),
+        ))
     }
 
     /// Where the window's node goes on each axis an edge is held on, for the size its client drew: the node, the transform's
@@ -156,27 +235,126 @@ impl Composer {
 
 #[cfg(test)]
 mod tests {
-    use super::{EdgeHold, HeldEdges};
+    use super::HeldEdges;
 
-    #[test]
-    fn a_write_that_moves_the_near_side_holds_the_far_one_and_any_other_lets_it_go() {
-        // The left side 20 pixels out, the right edge where it was.
-        assert_eq!(EdgeHold::of((300.0, 400.0), (280.0, 420.0)), EdgeHold::Far(700.0));
-        // The right side out: the left one is where it was, and nothing is held.
-        assert_eq!(EdgeHold::of((300.0, 400.0), (300.0, 420.0)), EdgeHold::Free);
-        // A move.
-        assert_eq!(EdgeHold::of((300.0, 400.0), (320.0, 400.0)), EdgeHold::Free);
-        // From both sides.
-        assert_eq!(EdgeHold::of((300.0, 400.0), (290.0, 440.0)), EdgeHold::Free);
-        assert_eq!(EdgeHold::of((300.0, 400.0), (300.0, 400.0)), EdgeHold::Untouched);
+    fn edges(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
     }
 
     #[test]
-    fn an_axis_the_write_left_alone_keeps_its_held_edge_and_a_move_lets_one_go() {
-        let held = HeldEdges::default().after([300.0, 200.0, 400.0, 300.0], [280.0, 180.0, 420.0, 320.0]);
-        assert_eq!((held.right, held.bottom), (Some(700.0), Some(500.0)));
-        // Moved to the right, the height left alone.
-        let held = held.after([280.0, 180.0, 420.0, 320.0], [300.0, 180.0, 420.0, 320.0]);
-        assert_eq!((held.right, held.bottom), (None, Some(500.0)));
+    fn naming_the_left_edge_holds_the_right_one_where_the_rectangle_puts_it() {
+        let held = HeldEdges::default().follow(&edges(&["left"]), [300.0, 100.0, 400.0, 200.0], None);
+        assert_eq!((held.right, held.bottom), (Some(700.0), None));
+        let held = HeldEdges::default().follow(&edges(&["top", "left"]), [300.0, 100.0, 400.0, 200.0], None);
+        assert_eq!((held.right, held.bottom), (Some(700.0), Some(300.0)));
+        // A resize from the right or the bottom holds nothing: the client is drawn from where it starts.
+        let held = HeldEdges::default().follow(&edges(&["right", "bottom"]), [300.0, 100.0, 400.0, 200.0], None);
+        assert_eq!((held.right, held.bottom), (None, None));
+    }
+
+    #[test]
+    fn a_write_during_the_hold_holds_the_far_edge_where_it_puts_it() {
+        let left = edges(&["left"]);
+        let held = HeldEdges::default().follow(&left, [300.0, 100.0, 400.0, 200.0], None);
+        // A resize step: the left side 20 pixels out.
+        let held = held.follow(&left, [280.0, 100.0, 420.0, 200.0], Some(&left));
+        assert_eq!(held.right, Some(700.0));
+        // A move: the held edge goes with the window.
+        let held = held.follow(&left, [380.0, 100.0, 420.0, 200.0], Some(&left));
+        assert_eq!(held.right, Some(800.0));
+    }
+
+    #[test]
+    fn a_rectangle_the_compositor_wrote_leaves_the_held_edge_where_it_was() {
+        // The client drew a cell narrower than asked and the node took its size; the plugin wrote nothing.
+        let held = HeldEdges::default().follow(&edges(&["left"]), [280.0, 100.0, 420.0, 200.0], None);
+        let held = held.follow(&edges(&["left"]), [280.0, 100.0, 413.0, 200.0], None);
+        assert_eq!(held.right, Some(700.0));
+    }
+
+    #[test]
+    fn clearing_the_edges_lets_the_hold_go_and_keeps_what_the_client_answers() {
+        let held = HeldEdges {
+            client_answers_sizes: true,
+            ..HeldEdges::default()
+        }
+        .follow(&edges(&["left", "top"]), [300.0, 100.0, 400.0, 200.0], None);
+        let held = held.follow(&[], [300.0, 100.0, 400.0, 200.0], None);
+        assert_eq!(
+            held,
+            HeldEdges {
+                client_answers_sizes: true,
+                ..HeldEdges::default()
+            }
+        );
+    }
+
+    #[test]
+    fn an_edge_cleared_before_the_client_drew_the_last_step_is_held_for_that_step_only() {
+        let left = edges(&["left"]);
+        let held = HeldEdges::default().follow(&left, [300.0, 100.0, 400.0, 200.0], None);
+        // The last step, then the end of the resize in a later frame.
+        let held = held.follow(&left, [280.0, 100.0, 420.0, 200.0], Some(&left));
+        let held = held.follow(&[], [280.0, 100.0, 420.0, 200.0], None);
+        assert_eq!(held.right, Some(700.0), "held until the client draws the last step");
+        // The client drew it: the node took the place the edge keeps, and nothing is held any more.
+        let held = held.answered(&[], [287.0, 100.0, 413.0, 200.0]);
+        assert_eq!((held.right, held.unanswered), (None, false));
+    }
+
+    #[test]
+    fn the_last_step_and_the_end_of_the_resize_in_one_transaction_hold_the_edge_for_that_step() {
+        let left = edges(&["left"]);
+        let held = HeldEdges::default().follow(&left, [300.0, 100.0, 400.0, 200.0], None);
+        // The step was written while `left` was named, and the names were cleared after it.
+        let held = held.follow(&[], [280.0, 100.0, 420.0, 200.0], Some(&left));
+        assert_eq!((held.right, held.unanswered), (Some(700.0), true));
+    }
+
+    #[test]
+    fn a_write_after_the_resize_ended_lets_the_held_edge_go_at_once() {
+        let left = edges(&["left"]);
+        let held = HeldEdges::default().follow(&left, [300.0, 100.0, 400.0, 200.0], None);
+        let held = held.follow(&left, [280.0, 100.0, 420.0, 200.0], Some(&left));
+        let held = held.follow(&[], [280.0, 100.0, 420.0, 200.0], None);
+        // A move, or a maximise, before the client drew the last step.
+        let held = held.follow(&[], [0.0, 0.0, 1024.0, 768.0], Some(&[]));
+        assert_eq!((held.right, held.unanswered), (None, false));
+    }
+
+    #[test]
+    fn a_write_before_the_edge_is_named_in_one_transaction_is_held_where_it_puts_it() {
+        let left = edges(&["left"]);
+        let held = HeldEdges::default().follow(&left, [300.0, 100.0, 400.0, 200.0], None);
+        // The window moved, and a new resize from the left named the edge after the move.
+        let held = held.follow(&left, [500.0, 100.0, 400.0, 200.0], Some(&[]));
+        assert_eq!(held.right, Some(900.0));
+    }
+
+    #[test]
+    fn an_answer_during_the_resize_keeps_the_edge_held() {
+        let left = edges(&["left"]);
+        let held = HeldEdges::default().follow(&left, [300.0, 100.0, 400.0, 200.0], None);
+        let held = held.follow(&left, [280.0, 100.0, 420.0, 200.0], Some(&left));
+        let held = held.answered(&left, [287.0, 100.0, 413.0, 200.0]);
+        assert_eq!((held.right, held.unanswered), (Some(700.0), false));
+    }
+
+    #[test]
+    fn letting_go_holds_nothing_and_keeps_what_the_client_answers() {
+        let left = edges(&["left"]);
+        let mut held = HeldEdges {
+            client_answers_sizes: true,
+            ..HeldEdges::default()
+        }
+        .follow(&left, [280.0, 100.0, 420.0, 200.0], Some(&left));
+        held.let_go();
+        assert_eq!(
+            held,
+            HeldEdges {
+                client_answers_sizes: true,
+                ..HeldEdges::default()
+            }
+        );
     }
 }

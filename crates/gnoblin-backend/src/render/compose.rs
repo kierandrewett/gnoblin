@@ -558,7 +558,7 @@ struct WindowNode {
     snapshot_key: Option<Arc<ContentKey>>,
     /// Set while the compositor holds the window's node out of the picture until the plugin has placed it (`placement.rs`).
     placing: Option<placement::Placing>,
-    /// The far edges a resize from the near side holds until the client answers ([`held_edges`]).
+    /// The far edges a resize from the near side holds while the plugin names it in `resize_edges` ([`held_edges`]).
     held: held_edges::HeldEdges,
 }
 
@@ -2784,8 +2784,8 @@ impl Composer {
 
     /// Sets what a plugin wrote to control the compositor back to its default, once the plugin host no longer holds the tree:
     /// the seat's `builtin_motion` is true again and every window's `frame_policy` is `auto`, its `frame_rate` 30 and
-    /// its `report_presented` false. A window cannot stay held with nobody to release it, and the next plugin starts
-    /// from the built-in behaviour. Each change is published like any other.
+    /// its `report_presented` false and its `resize_edges` empty. A window cannot stay held with nobody to release it, and
+    /// the next plugin starts from the built-in behaviour. Each change is published like any other.
     fn release_plugin_controls(&mut self) {
         let mut writes: Vec<(NodeId, &'static str, TreeValue)> = Vec::new();
         if let Some(seat) = self.main_seat
@@ -2798,6 +2798,8 @@ impl Composer {
                 (member::window::FRAME_POLICY, TreeValue::Text("auto".to_owned())),
                 (member::window::FRAME_RATE, TreeValue::Double(DEFAULT_FRAME_RATE)),
                 (member::window::REPORT_PRESENTED, TreeValue::Bool(false)),
+                // A resize the plugin was running ended with it: no edge is held for a resize nobody runs.
+                (member::window::RESIZE_EDGES, TreeValue::ListText(Vec::new())),
             ] {
                 if self.scene.value(node, key).is_some_and(|held| *held != value) {
                     writes.push((node, key, value));
@@ -2807,6 +2809,7 @@ impl Composer {
         for (node, key, value) in writes {
             self.write(node, key, value);
         }
+        self.let_go_of_held_edges();
     }
 
     /// The node the main seat's `focus` names, which the plugin may have written.

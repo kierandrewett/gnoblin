@@ -47,6 +47,9 @@ use super::desktop_windows::{NO_PINGS, SCREEN, cursor_shape, open, rect_of, wait
 const BUTTON_RIGHT: u32 = 0x111;
 /// The left pointer button.
 const BUTTON_LEFT: u32 = 0x110;
+/// The keyboard's F8 and Escape keys.
+const KEY_F8: u32 = 66;
+const KEY_ESCAPE: u32 = 1;
 
 /// The character cell the test client draws in.
 const CELL: (i32, i32) = (6, 13);
@@ -436,15 +439,16 @@ fn surface_size(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
         .map(|node| (value(&node, "width"), value(&node, "height")))
 }
 
-/// The edges the window of `app` tells its client are tiled (its node's `tiled_edges`).
-fn tiled_edges(session: &Gnoblin, app: &str) -> Vec<String> {
+/// The edges the window of `app` lists in its node's `key`: `tiled_edges`, the edges it tells its client are tiled, or
+/// `resize_edges`, the edges a resize of it moves.
+fn listed_edges(session: &Gnoblin, app: &str, key: &str) -> Vec<String> {
     let Some(window) = window_of(session, app) else {
         return Vec::new();
     };
     snapshot(&session.ipc())
         .into_iter()
         .find(|node| node.id == window.id)
-        .and_then(|node| node.props.into_iter().find(|prop| prop.key == "tiled_edges"))
+        .and_then(|node| node.props.into_iter().find(|prop| prop.key == key))
         .map(|prop| prop.value_texts)
         .unwrap_or_default()
 }
@@ -486,6 +490,23 @@ fn wait_drawn(session: &mut Gnoblin, app: &str, what: &str, settled: impl Fn(Rec
 /// A drag of `button` from `press` by `travel`, a pixel at a time, with `Super` held when `with_super` says. A press on a frame's
 /// resize handle (`on_handle`) waits until the handle shows its resize cursor.
 fn drag(session: &Gnoblin, button: u32, with_super: bool, on_handle: bool, press: (u32, u32), travel: (i32, i32)) {
+    let (mut pointer, mut keys) = press_and_move(session, button, with_super, on_handle, press, travel);
+    pointer.button(button, false);
+    if with_super {
+        keys.release_super();
+    }
+}
+
+/// The start of a [`drag`]: `button` pressed at `press` and moved by `travel`, still held. Returns the pointer that holds it and the
+/// keyboard that holds `Super` when `with_super` says.
+fn press_and_move(
+    session: &Gnoblin,
+    button: u32,
+    with_super: bool,
+    on_handle: bool,
+    press: (u32, u32),
+    travel: (i32, i32),
+) -> (Pointer, Typist) {
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut keys = Typist::connect(&session.wayland());
     pointer.move_to(press.0.saturating_add(40), press.1);
@@ -518,10 +539,7 @@ fn drag(session: &Gnoblin, button: u32, with_super: bool, on_handle: bool, press
         pointer.move_to(along(travel.0, press.0), along(travel.1, press.1));
         std::thread::sleep(Duration::from_millis(10));
     }
-    pointer.button(button, false);
-    if with_super {
-        keys.release_super();
-    }
+    (pointer, keys)
 }
 
 #[test]
@@ -622,7 +640,7 @@ fn foot_resized_from_each_edge_and_a_corner_snapped_and_unsnapped_has_the_size_i
         now.0 == 0.0 && now.2 == half && now.1 + now.3 == f64::from(SCREEN.1)
     });
     assert_eq!(
-        tiled_edges(&session, "footcells"),
+        listed_edges(&session, "footcells", "tiled_edges"),
         ["left", "top", "bottom"],
         "its edges on the work area are tiled"
     );
@@ -644,7 +662,7 @@ fn foot_resized_from_each_edge_and_a_corner_snapped_and_unsnapped_has_the_size_i
         |now| (now.2, now.3) == (floating.2, floating.3),
     );
     assert!(
-        tiled_edges(&session, "footcells").is_empty(),
+        listed_edges(&session, "footcells", "tiled_edges").is_empty(),
         "no edge is tiled once it floats"
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
@@ -876,5 +894,77 @@ fn foot_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag() {
     );
     into_the_middle(&mut session, "footframes");
     held_edges_stay_put_in_every_frame(&mut session, "footframes");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Waits until the window of `app` lists `want` in its `resize_edges`; fails naming `what` and what it lists.
+fn wait_resize_edges(session: &mut Gnoblin, app: &str, want: &[&str], what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let listed = listed_edges(session, app, "resize_edges");
+        if listed == want {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline && session.exited().is_none(),
+            "{what}: {app}'s resize_edges is {listed:?}, not {want:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn resize_edges_hold_only_while_a_resize_runs() {
+    // Each resize the bundled plugins run names the edges it moves in the window's `resize_edges` while it runs, and clears it
+    // however it ends: a release, a pointer that goes away before its release, Escape in the keyboard mode. A name left behind
+    // would hold the window's far edge through every later write.
+    let (_prefix, mut session) = start();
+    let _cells = CellClient::map(&session.wayland(), "edgecells", CELL, (420, 260), 0xffff_ffff);
+    into_the_middle(&mut session, "edgecells");
+
+    // The left handle, dragged and released.
+    let at = wait_drawn(&mut session, "edgecells", "edgecells is still", |_| true);
+    let press = ((at.0 - 3.0) as u32, (at.1 + at.3 / 2.0) as u32);
+    let (mut pointer, _keys) = press_and_move(&session, BUTTON_LEFT, false, true, press, (-20, 0));
+    wait_resize_edges(&mut session, "edgecells", &["left"], "while its left handle is dragged");
+    pointer.button(BUTTON_LEFT, false);
+    wait_resize_edges(&mut session, "edgecells", &[], "once its left handle is let go");
+    drop(pointer);
+
+    // Super and a right drag from the top-left quarter, whose pointer goes away before the release.
+    let at = wait_drawn(
+        &mut session,
+        "edgecells",
+        "edgecells is still after the left handle",
+        |_| true,
+    );
+    let press = ((at.0 + 30.0) as u32, (at.1 + 30.0) as u32);
+    let (pointer, mut keys) = press_and_move(&session, BUTTON_RIGHT, true, false, press, (-25, -25));
+    wait_resize_edges(
+        &mut session,
+        "edgecells",
+        &["left", "top"],
+        "while its top-left corner is dragged",
+    );
+    drop(pointer);
+    keys.release_super();
+    wait_resize_edges(
+        &mut session,
+        "edgecells",
+        &[],
+        "once the pointer that dragged it is gone",
+    );
+
+    // The keyboard mode moves the right and bottom edges, and Escape ends it.
+    wait_focused(&mut session, "edgecells");
+    keys.alt_plus(KEY_F8);
+    wait_resize_edges(
+        &mut session,
+        "edgecells",
+        &["right", "bottom"],
+        "in the keyboard resize mode",
+    );
+    keys.tap(KEY_ESCAPE);
+    wait_resize_edges(&mut session, "edgecells", &[], "once Escape ends the keyboard resize");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

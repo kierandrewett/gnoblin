@@ -226,12 +226,16 @@ impl RuleDrag {
         });
     }
 
-    /// The drag is over: the edges it holds are held once more, for the size the client draws for its last step.
+    /// The drag is over: the edges it holds are held once more, for the size the client draws for its last step, and the
+    /// window's `resize_edges` is cleared (the compositor holds them for that step too).
     fn let_go_of_edges(&self, std: &Rc<Std>) {
         let Some(held) = &self.held else {
             return;
         };
         with_state(std, |st| {
+            if matches!(self.rule, DragRule::Resize { .. }) {
+                nodes::write_texts(&st.g, held.client, "resize_edges", &[]);
+            }
             if let Some(anchor) = st.rec.get_mut(&held.client).and_then(|rec| rec.anchor.as_mut()) {
                 anchor.ended = true;
             }
@@ -275,6 +279,10 @@ impl DragHandler for RuleDrag {
         }
         if let (Some(held), Some(sides)) = (&mut self.held, outcome.sides) {
             held.sides = sides;
+            // The compositor keeps the sides the drag does not move where they are, whatever size the client draws.
+            if matches!(self.rule, DragRule::Resize { .. }) {
+                nodes::write_texts(&std.st.borrow().g, client, "resize_edges", &sides.names());
+            }
         }
         self.apply(std, event, &outcome);
         true
