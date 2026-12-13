@@ -144,6 +144,10 @@ window always has the size the app drew, and its titlebar and borders follow it:
 - A snapped, tiled or maximised window is told to fill its space, so a terminal pads its last cell instead of leaving a
   gap.
 
+A plugin that resizes windows itself gets the same hold by naming the edges it moves in the window's `resize_edges`
+while the resize runs, and clearing it when the resize ends. Gnoblin keeps the opposite edge where the plugin last put
+it, whatever size the app draws.
+
 ### Move and resize with the keyboard
 
 `Alt+F7` and `Alt+F8`, and the window menu's Move and Resize, put the focused window in a keyboard mode:
