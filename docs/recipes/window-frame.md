@@ -37,6 +37,10 @@ The plugin in `plugins/window-frames` is the starting point. It does four things
     - Each window button is a buffer too.
 3. It answers input on its buffers: a press on the bar starts a move with std `WindowState.begin_move`, and a press on a
    handle starts a resize with `WindowState.begin_resize`.
+    - A handle that reaches outside the window lies over whatever is beside it. Set its `yield_to_windows` to `true`,
+      and it takes a press only where no window would: over another window's content, titlebar or buttons the press is
+      that window's, whichever is stacked in front. Over the desktop, a wallpaper or a panel the handle takes it as usual.
+      The pointer, touch and a tablet all follow this rule.
 4. On a resize it writes only the places of its buffers that changed, and paints nothing. It paints a picture again only
    when what that picture shows changes: the title's text, the window's focus, the `buffer_scale`, or a button's hover. A
    title wider than the room left of the buttons is painted at the width it shows.
