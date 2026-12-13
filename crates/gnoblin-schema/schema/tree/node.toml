@@ -144,6 +144,19 @@ type = "string"
 since = "0.2.0"
 default = "forward"
 
+# The node gives way to windows: it takes a hit at a point only where no window would take it there. A window would take
+# it where a window node, or a window's descendant that does not give way (its surfaces, its titlebar, its buttons), takes
+# input at that point, wherever that window is stacked. There the hit goes to the topmost node that does not give way, as
+# if this node had `input = false`; elsewhere (over the desktop, a wallpaper, a panel) the node takes hits in the stacking
+# order as usual. Among nodes that do not give way, and among nodes that do, the stacking order decides. A frame plugin
+# sets it on the resize handles that reach outside its window, so a handle never takes a press meant for the window
+# beside it. The pointer, touch, a tablet and a View that forwards its input all pick by this rule.
+[[object.property]]
+name = "yield_to_windows"
+type = "bool"
+since = "0.2.0"
+default = false
+
 # Never captured by a `view`.
 [[object.property]]
 name = "secure"

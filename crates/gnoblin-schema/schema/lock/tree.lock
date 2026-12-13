@@ -35,6 +35,7 @@ member | buffer.visible | property bool rw | 0.2.0
 member | buffer.width | property double rw,animated | 0.2.0
 member | buffer.x | property double rw,animated | 0.2.0
 member | buffer.y | property double rw,animated | 0.2.0
+member | buffer.yield_to_windows | property bool rw | 0.2.0
 member | buffer.z | property double rw,animated | 0.2.0
 member | camera.band | property string rw | 0.2.0
 member | camera.clip | property bool rw | 0.2.0
@@ -69,6 +70,7 @@ member | camera.visible | property bool rw | 0.2.0
 member | camera.width | property double rw,animated | 0.2.0
 member | camera.x | property double rw,animated | 0.2.0
 member | camera.y | property double rw,animated | 0.2.0
+member | camera.yield_to_windows | property bool rw | 0.2.0
 member | camera.z | property double rw,animated | 0.2.0
 member | change.class | property string rw | 0.2.0
 member | change.index | property int rw | 0.2.0
@@ -120,6 +122,7 @@ member | controller.visible | property bool rw | 0.2.0
 member | controller.width | property double rw,animated | 0.2.0
 member | controller.x | property double rw,animated | 0.2.0
 member | controller.y | property double rw,animated | 0.2.0
+member | controller.yield_to_windows | property bool rw | 0.2.0
 member | controller.z | property double rw,animated | 0.2.0
 member | effect.blur_radius | property double rw | 0.2.0
 member | effect.brightness | property double rw | 0.2.0
@@ -171,6 +174,7 @@ member | lock.visible | property bool rw | 0.2.0
 member | lock.width | property double rw,animated | 0.2.0
 member | lock.x | property double rw,animated | 0.2.0
 member | lock.y | property double rw,animated | 0.2.0
+member | lock.yield_to_windows | property bool rw | 0.2.0
 member | lock.z | property double rw,animated | 0.2.0
 member | node.band | property string rw | 0.2.0
 member | node.clip | property bool rw | 0.2.0
@@ -194,6 +198,7 @@ member | node.visible | property bool rw | 0.2.0
 member | node.width | property double rw,animated | 0.2.0
 member | node.x | property double rw,animated | 0.2.0
 member | node.y | property double rw,animated | 0.2.0
+member | node.yield_to_windows | property bool rw | 0.2.0
 member | node.z | property double rw,animated | 0.2.0
 member | op.args | property bytes rw | 0.2.0
 member | op.button | property uint rw | 0.2.0
@@ -307,6 +312,7 @@ member | screen.visible | property bool rw | 0.2.0
 member | screen.width | property double rw,animated | 0.2.0
 member | screen.x | property double rw,animated | 0.2.0
 member | screen.y | property double rw,animated | 0.2.0
+member | screen.yield_to_windows | property bool rw | 0.2.0
 member | screen.z | property double rw,animated | 0.2.0
 member | seat.active_workspace | property string rw | 0.2.0
 member | seat.band | property string rw | 0.2.0
@@ -368,6 +374,7 @@ member | seat.warp | method () | 0.2.0
 member | seat.width | property double rw,animated | 0.2.0
 member | seat.x | property double rw,animated | 0.2.0
 member | seat.y | property double rw,animated | 0.2.0
+member | seat.yield_to_windows | property bool rw | 0.2.0
 member | seat.z | property double rw,animated | 0.2.0
 member | snapshot_node.app_id | property string rw | 0.2.0
 member | snapshot_node.class | property string rw | 0.2.0
@@ -411,6 +418,7 @@ member | surface.visible | property bool rw | 0.2.0
 member | surface.width | property double rw,animated | 0.2.0
 member | surface.x | property double rw,animated | 0.2.0
 member | surface.y | property double rw,animated | 0.2.0
+member | surface.yield_to_windows | property bool rw | 0.2.0
 member | surface.z | property double rw,animated | 0.2.0
 member | tree.answer | signal (token:uint, result:bytes, error:string) | 0.2.0
 member | tree.attach | method (version:uint, mode:string) | 0.2.0
@@ -447,6 +455,7 @@ member | tween.visible | property bool rw | 0.2.0
 member | tween.width | property double rw,animated | 0.2.0
 member | tween.x | property double rw,animated | 0.2.0
 member | tween.y | property double rw,animated | 0.2.0
+member | tween.yield_to_windows | property bool rw | 0.2.0
 member | tween.z | property double rw,animated | 0.2.0
 member | view.band | property string rw | 0.2.0
 member | view.camera | property object:node rw | 0.2.0
@@ -475,6 +484,7 @@ member | view.visible | property bool rw | 0.2.0
 member | view.width | property double rw,animated | 0.2.0
 member | view.x | property double rw,animated | 0.2.0
 member | view.y | property double rw,animated | 0.2.0
+member | view.yield_to_windows | property bool rw | 0.2.0
 member | view.z | property double rw,animated | 0.2.0
 member | window.app_id | property string ro | 0.2.0
 member | window.appmenu_path | property string ro | 0.2.0
@@ -534,6 +544,7 @@ member | window.x11_class | property string ro | 0.2.0
 member | window.x11_instance | property string ro | 0.2.0
 member | window.xwayland | property bool ro | 0.2.0
 member | window.y | property double rw,animated | 0.2.0
+member | window.yield_to_windows | property bool rw | 0.2.0
 member | window.z | property double rw,animated | 0.2.0
 
 object | buffer | base node | 0.2.0

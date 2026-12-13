@@ -43,7 +43,7 @@ impl ClassInfo for WindowTable {
     fn property(&self, class: &str, key: &str) -> Option<PropertyInfo> {
         let kind = match (class, key) {
             ("window", "maximised" | "fullscreen" | "minimised" | "report_presented" | "closed")
-            | ("node" | "window" | "view" | "surface" | "buffer", "visible" | "input")
+            | ("node" | "window" | "view" | "surface" | "buffer", "visible" | "input" | "yield_to_windows")
             | ("surface", "placement_override")
             | ("seat", "decorations_available" | "builtin_motion")
             | ("screen", "powered" | "black_out" | "frame_events") => ValueType::Bool,

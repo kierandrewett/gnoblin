@@ -46,7 +46,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use gnoblin_render::Scene;
+use gnoblin_render::{Scene, YieldingPick};
 use gnoblin_types::{NodeId, PointF, Rect, Size, Vec3};
 
 use gnoblin_render_frame::image::Image;
@@ -648,7 +648,8 @@ fn invert3(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
 /// own pick and not the picture's: a node takes the pointer where `input` is set and the point is inside its
 /// rectangle or the rectangle it also takes hits over, so a node with no pixels of its own takes it as on the main
 /// screen; and opacity does not matter, as it does not on the main screen, so a window that is fading in is picked
-/// as it would be there.
+/// as it would be there. A node that gives way to windows (`yield_to_windows`) takes it only where no window part is
+/// picked, as on the main screen ([`YieldingPick`]).
 #[must_use]
 pub fn pick_view(
     scene: &Scene,
@@ -673,19 +674,20 @@ pub fn pick_view(
         size,
         restrict_scan: true,
     };
-    let mut best = None;
-    pick_node(&context, root, &mut Vec::new(), pixel, accept, &mut best);
-    best
+    let mut pick = YieldingPick::new();
+    pick_node(&context, root, &mut Vec::new(), pixel, accept, &mut pick);
+    pick.chosen()
 }
 
-/// [`draw_node`]'s walk with a pick in place of the paint: `best` ends as the last node the pixel lands on.
+/// [`draw_node`]'s walk with a pick in place of the paint: each node the pixel lands on is offered to `pick` in paint
+/// order, so a later one is over an earlier one.
 fn pick_node(
     ctx: &ViewContext<'_>,
     id: NodeId,
     clips: &mut Vec<Clipper>,
     pixel: PointF,
     accept: &dyn Fn(NodeId) -> bool,
-    best: &mut Option<(NodeId, PointF)>,
+    pick: &mut YieldingPick<(NodeId, PointF)>,
 ) {
     if id != ctx.root && ctx.scene.visible(id) != Some(true) {
         return;
@@ -702,7 +704,7 @@ fn pick_node(
         clips.push(Clipper { plane, bounds });
     }
     for child in children.iter().filter(|child| ctx.scene.behind(**child) == Some(true)) {
-        pick_node(ctx, *child, clips, pixel, accept, best);
+        pick_node(ctx, *child, clips, pixel, accept, pick);
     }
     if clipping {
         clips.pop();
@@ -715,13 +717,13 @@ fn pick_node(
         && ctx.scene.takes_hit_at(id, PointF { x: u, y: v })
         && accept(id)
     {
-        *best = Some((id, PointF { x: u, y: v }));
+        pick.offer(ctx.scene, id, (id, PointF { x: u, y: v }), |_, _| true);
     }
     if clipping {
         clips.push(Clipper { plane, bounds });
     }
     for child in children.iter().filter(|child| ctx.scene.behind(**child) != Some(true)) {
-        pick_node(ctx, *child, clips, pixel, accept, best);
+        pick_node(ctx, *child, clips, pixel, accept, pick);
     }
     if clipping {
         clips.pop();

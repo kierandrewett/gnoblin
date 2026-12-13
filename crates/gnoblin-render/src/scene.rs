@@ -243,6 +243,8 @@ pub struct Node {
     held: bool,
     clip: bool,
     input: bool,
+    /// `yield_to_windows`: the node takes a hit only where no window would take it (see [`Scene::hit_test_where`]).
+    yields: bool,
     /// A rectangle beyond `bounds` the node also takes hits over, in its local plane.
     hit_extent: Option<Rect>,
     /// A rectangle beyond `bounds` the node also draws pixels over, in its local plane: a window's buffer past its
@@ -325,6 +327,12 @@ impl Node {
     #[must_use]
     pub const fn input(&self) -> bool {
         self.input
+    }
+
+    /// Whether the node gives way to windows (`yield_to_windows`): it takes a hit only where no window would take it.
+    #[must_use]
+    pub const fn yields_to_windows(&self) -> bool {
+        self.yields
     }
 
     /// Whether the node paints before its parent's own content.
@@ -701,6 +709,7 @@ impl Scene {
             visible: spec.visible,
             clip: spec.clip,
             input: spec.input,
+            yields: false,
             hit_extent: None,
             draw_extent: None,
             mesh: None,
@@ -1180,6 +1189,15 @@ impl Scene {
         Ok(())
     }
 
+    /// Make a node give way to windows (`yield_to_windows`), or take hits in the stacking order again. A node that gives way
+    /// takes a hit at a point only where no window would take it: see [`Scene::hit_test_where`]. It changes no pixels, so it
+    /// causes no damage.
+    pub fn set_yields_to_windows(&mut self, id: NodeId, yields: bool) -> Result<(), SceneError> {
+        let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
+        node.yields = yields;
+        Ok(())
+    }
+
     /// Let a node take hits over a rectangle larger than its own, in its local plane, or take them over its bounds
     /// alone again with `None`. A window whose client has a subsurface beyond the window's own surface is drawn
     /// by its bounds and hit over the whole surface tree. The extent changes no pixels, so it causes no damage.
@@ -1573,7 +1591,8 @@ impl Scene {
 
     /// Whether a point of a node's own plane would hit it: the node takes input, and the point lies in its rectangle
     /// or in the rectangle it also takes hits over. This is the rule the pick applies to each node, for a pick that
-    /// does not go through [`Scene::hit_test_where`] (a ray passing into a View).
+    /// does not go through [`Scene::hit_test_where`] (a ray passing into a View); such a pick chooses among the nodes
+    /// it hits with a [`YieldingPick`], as the main screen's does.
     #[must_use]
     pub fn takes_hit_at(&self, id: NodeId, local: PointF) -> bool {
         self.nodes.get(&id).is_some_and(|node| {
@@ -1581,6 +1600,19 @@ impl Scene {
                 && (contains_point(node.bounds, local)
                     || node.hit_extent.is_some_and(|extent| contains_point(extent, local)))
         })
+    }
+
+    /// Whether `id` gives way to windows (`yield_to_windows`). `false` for an unknown node.
+    #[must_use]
+    pub fn yields_to_windows(&self, id: NodeId) -> bool {
+        self.nodes.get(&id).is_some_and(Node::yields_to_windows)
+    }
+
+    /// Whether a hit on `id` is a window taking it, under the rule of `yield_to_windows`: `id` is a window, or a window's
+    /// descendant (its surfaces, its titlebar, its buttons), and does not itself give way to windows.
+    #[must_use]
+    pub fn is_window_part(&self, id: NodeId) -> bool {
+        !self.yields_to_windows(id) && self.window_at_or_above(id).is_some()
     }
 
     /// A node's effective opacity: its own opacity times every ancestor's, up to the
@@ -2041,16 +2073,22 @@ impl Scene {
     /// The nearest input node containing a point on the output plane that `accept` admits.
     /// A node it refuses passes the hit through to what lies under it, as an input-unset node
     /// does. Equal depths go to the topmost node in paint order.
+    ///
+    /// A node that gives way to windows (`yield_to_windows`) takes the hit only where no window would take it: when any
+    /// window part ([`Scene::is_window_part`]) that `accept` admits is under the point, wherever it is stacked, the hit
+    /// goes to the topmost node that does not give way. Among the nodes that do not give way, and among those that do, the
+    /// stacking order decides as before. A wallpaper, a panel or other node outside every window never takes a hit from a
+    /// node that gives way.
     #[must_use]
     pub fn hit_test_where(&self, point: PointF, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit> {
         if !point.is_finite() {
             return None;
         }
-        let mut best = None;
+        let mut pick = YieldingPick::new();
         for root in self.roots.iter().rev() {
-            self.hit_walk(*root, &Mat4::IDENTITY, point, accept, &mut best);
+            self.hit_walk(*root, &Mat4::IDENTITY, point, accept, &mut pick);
         }
-        best.map(|(_, hit)| hit)
+        pick.chosen().map(|(_, hit)| hit)
     }
 
     /// Whether the hit test meets `a` before `b` where both are under a point: `a` is below `b`, or below a later sibling of
@@ -2280,7 +2318,7 @@ impl Scene {
         }
     }
 
-    /// Visit a node and its descendants, topmost first, keeping the nearest hit.
+    /// Visit a node and its descendants, topmost first, offering each hit to `pick`.
     /// A candidate replaces the current hit only when strictly nearer, so an equal
     /// depth goes to the topmost node in paint order.
     fn hit_walk(
@@ -2289,7 +2327,7 @@ impl Scene {
         frame: &Mat4,
         point: PointF,
         accept: &dyn Fn(NodeId) -> bool,
-        best: &mut Option<(f64, Hit)>,
+        pick: &mut YieldingPick<(f64, Hit)>,
     ) {
         let Some(node) = self.nodes.get(&id) else {
             return;
@@ -2306,7 +2344,7 @@ impl Scene {
             return;
         }
         for child in node.children.iter().rev() {
-            self.hit_walk(*child, &child_frame, point, accept, best);
+            self.hit_walk(*child, &child_frame, point, accept, pick);
         }
         let Some((local, depth)) = own else {
             return;
@@ -2317,12 +2355,60 @@ impl Scene {
         if !node.input || !hittable || !accept(id) {
             return;
         }
-        let nearer = match best {
-            Some((best_depth, _)) => depth > *best_depth,
-            None => true,
-        };
-        if nearer {
-            *best = Some((depth, Hit { node: id, local }));
+        pick.offer(self, id, (depth, Hit { node: id, local }), |new, old| new.0 > old.0);
+    }
+}
+
+/// A pick at one point under the rule of `yield_to_windows` (see [`Scene::hit_test_where`]): it keeps the candidate the
+/// stacking order puts on top, the topmost one that does not give way to windows, and whether a window part was offered.
+/// The main screen's pick and a View's pick ([`Scene::takes_hit_at`]) both choose through it, so they follow one rule.
+#[derive(Clone, Copy, Debug)]
+pub struct YieldingPick<T> {
+    top: Option<(T, bool)>,
+    plain: Option<T>,
+    window: bool,
+}
+
+impl<T: Copy> Default for YieldingPick<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Copy> YieldingPick<T> {
+    /// A pick that has been offered nothing.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            top: None,
+            plain: None,
+            window: false,
+        }
+    }
+
+    /// Offers `candidate`, a hit on `node` that takes input there and that the caller admits. `over` says whether a candidate
+    /// is stacked over one offered before it.
+    pub fn offer(&mut self, scene: &Scene, node: NodeId, candidate: T, over: impl Fn(&T, &T) -> bool) {
+        let yields = scene.yields_to_windows(node);
+        if self.top.as_ref().is_none_or(|(top, _)| over(&candidate, top)) {
+            self.top = Some((candidate, yields));
+        }
+        if yields {
+            return;
+        }
+        if self.plain.as_ref().is_none_or(|plain| over(&candidate, plain)) {
+            self.plain = Some(candidate);
+        }
+        self.window |= scene.is_window_part(node);
+    }
+
+    /// The hit: the topmost candidate, or, when it gives way to windows and a window part was offered, the topmost one that
+    /// does not give way.
+    #[must_use]
+    pub fn chosen(self) -> Option<T> {
+        match self.top {
+            Some((_, true)) if self.window => self.plain,
+            top => top.map(|(candidate, _)| candidate),
         }
     }
 }
@@ -2650,6 +2736,58 @@ mod tests {
             .expect("projection");
         scene.set_class(camera, None).expect("class");
         assert_eq!(scene.projection_for(child), flat, "no longer a camera");
+    }
+
+    /// A resize handle that reaches 20 pixels left of the top window, over a gap of 4 pixels and the edge of the window beside
+    /// it: with `yield_to_windows` the neighbour's content and its titlebar take the hit, and the gap and the desktop under the
+    /// handle stay the handle's.
+    #[test]
+    fn a_node_that_yields_to_windows_takes_a_hit_only_where_no_window_would() {
+        let mut scene = Scene::new();
+        let node = |scene: &mut Scene, id: u64, parent: Option<u64>, bounds: Rect, class: Option<&str>| {
+            let mut spec = NodeSpec::new(bounds);
+            spec.parent = parent.map(NodeId::new);
+            scene.insert(NodeId::new(id), spec).expect("the node");
+            scene
+                .set_class(NodeId::new(id), class.map(str::to_owned))
+                .expect("the class");
+            NodeId::new(id)
+        };
+        let desktop = node(&mut scene, 1, None, rect(0, 0, 1000, 1000), None);
+        let below = node(&mut scene, 2, Some(1), rect(0, 40, 300, 200), Some("window"));
+        let titlebar = node(&mut scene, 3, Some(2), rect(0, 12, 300, 28), Some("buffer"));
+        let _top = node(&mut scene, 4, Some(1), rect(304, 40, 300, 200), Some("window"));
+        let handle = node(&mut scene, 5, Some(4), rect(284, 12, 20, 248), Some("buffer"));
+        let hit = |scene: &Scene, x: f64, y: f64| scene.hit_test(PointF::new(x, y)).map(|hit| hit.node);
+
+        assert_eq!(
+            hit(&scene, 294.0, 100.0),
+            Some(handle),
+            "by stacking alone the handle is on top"
+        );
+        scene.set_yields_to_windows(handle, true).expect("yield");
+        assert!(scene.is_window_part(titlebar) && !scene.is_window_part(handle) && !scene.is_window_part(desktop));
+        assert_eq!(hit(&scene, 294.0, 100.0), Some(below), "the neighbour's content wins");
+        assert_eq!(
+            hit(&scene, 294.0, 20.0),
+            Some(titlebar),
+            "the neighbour's titlebar wins"
+        );
+        assert_eq!(hit(&scene, 302.0, 100.0), Some(handle), "the gap is the handle's");
+        assert_eq!(hit(&scene, 294.0, 250.0), Some(handle), "the desktop does not win");
+        assert_eq!(
+            scene
+                .hit_test_where(PointF::new(294.0, 100.0), &|node| node != below)
+                .map(|hit| hit.node),
+            Some(handle),
+            "a window the pick refuses takes nothing from the handle"
+        );
+        scene.set_yields_to_windows(handle, false).expect("no yield");
+        assert_eq!(
+            hit(&scene, 294.0, 100.0),
+            Some(handle),
+            "turned off, stacking decides again"
+        );
     }
 
     #[test]
@@ -3090,6 +3228,7 @@ mod tests {
                 visible: true,
                 clip: false,
                 input: true,
+                yields: false,
                 hit_extent: None,
                 draw_extent: None,
                 mesh: None,
@@ -3118,6 +3257,7 @@ mod tests {
                 visible: true,
                 clip: false,
                 input: true,
+                yields: false,
                 hit_extent: None,
                 draw_extent: None,
                 mesh: None,

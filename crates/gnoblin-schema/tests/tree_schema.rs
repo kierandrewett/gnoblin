@@ -142,6 +142,7 @@ fn node_carries_the_section_2_4_properties_with_their_defaults() {
         ("clip", DefaultValue::Bool(false)),
         ("input", DefaultValue::Bool(true)),
         ("input_mode", DefaultValue::Text("forward".to_owned())),
+        ("yield_to_windows", DefaultValue::Bool(false)),
         ("secure", DefaultValue::Bool(false)),
         ("band", DefaultValue::Text("normal".to_owned())),
     ];
