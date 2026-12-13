@@ -404,7 +404,7 @@ pub(super) fn label_prop(node: &Properties) -> String {
 }
 
 /// Whether the plugin marked `node` as under the pointer: its `tags` hold `hover`.
-fn hovered(node: &Properties) -> bool {
+pub(super) fn hovered(node: &Properties) -> bool {
     node.props
         .iter()
         .any(|prop| prop.key == "tags" && prop.value_texts.iter().any(|tag| tag == "hover"))
@@ -445,7 +445,7 @@ pub(super) fn place_on_output(nodes: &[Properties], node: &Properties) -> (f64, 
 
 /// The buffer under the window of `app` that shows the icon `icon` (a titlebar button: its `label` is the icon's name), and its
 /// rectangle on the output.
-fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
+pub(super) fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
     let window = window_of(session, app)?.id;
     let nodes = snapshot(&session.ipc());
     let canvas = nodes
@@ -635,35 +635,32 @@ pub(super) fn rect_of(session: &Gnoblin, app: &str) -> Option<(f64, f64, f64, f6
 
 #[test]
 fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_by_exactly_that_much() {
-    // The left handle reaches 20 pixels past the window's left side, outside its geometry, over the window below. The pointer there is
-    // the handle's: the client never hears the press, and a single 20-pixel move to the left widens the window by exactly 20 with its
-    // right side held. A press past the handle's reach is not the handle's: it goes to the window underneath.
+    // The right handle reaches 20 pixels past the window's right side, outside its geometry, over the desktop. The pointer there is
+    // the handle's: the client never hears the press, and a single 20-pixel move to the right widens the window by exactly 20 with
+    // its left side held. A press past the handle's reach is not the handle's and resizes nothing. Over another window the handle
+    // gives way (`window_frames::a_resize_handle_over_the_window_beside_it_gives_way_and_over_the_desktop_still_resizes`).
     let (_prefix, mut session) = start();
-    let mut below = open(&mut session, "below", (860, 620));
-    let heard_below = below.pointer();
     let mut client = open(&mut session, "handles", (400, 300));
     wait_focused(&mut session, "handles");
     let heard = client.pointer();
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let (x, y, width, height) = rect_of(&session, "handles").expect("the window");
-    let under = rect_of(&session, "below").expect("the window below");
-    assert!(x >= 80.0, "the window leaves room on its left: {x}");
     assert!(
-        under.0 + 8.0 <= x - 40.0 && x < under.0 + under.2 && y + height / 2.0 < under.1 + under.3,
-        "the window below reaches past the handle: {under:?} under {:?}",
+        x + width + 60.0 <= f64::from(SCREEN.0),
+        "the window leaves room on its right: {:?}",
         (x, y, width, height)
     );
-    let on_handle = ((x - 3.0) as u32, (y + height / 2.0) as u32);
-    pointer.move_to(on_handle.0 - 40, on_handle.1);
+    let on_handle = ((x + width + 3.0) as u32, (y + height / 2.0) as u32);
+    pointer.move_to(on_handle.0 + 40, on_handle.1);
     pointer.move_to(on_handle.0, on_handle.1);
-    session.wait_for("the left handle has the pointer", |session| {
-        cursor_shape(session) == "w-resize"
+    session.wait_for("the right handle has the pointer", |session| {
+        cursor_shape(session) == "e-resize"
     });
     let presses = heard.presses();
     pointer.button(BUTTON_LEFT, true);
-    pointer.move_to(on_handle.0 - 20, on_handle.1);
-    let grown = (x - 20.0, y, width + 20.0, height);
-    session.wait_for("one 20-pixel move widens the window by 20 to the left", |session| {
+    pointer.move_to(on_handle.0 + 20, on_handle.1);
+    let grown = (x, y, width + 20.0, height);
+    session.wait_for("one 20-pixel move widens the window by 20 to the right", |session| {
         rect_of(session, "handles") == Some(grown)
     });
     pointer.button(BUTTON_LEFT, false);
@@ -681,23 +678,17 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
     assert_eq!(
         rect_of(&session, "handles"),
         Some(grown),
-        "the window stays where the drag left it, its right side held"
+        "the window stays where the drag left it, its left side held"
     );
 
-    // Twenty-six pixels past the new left side is past the handle's twenty: the window below has the pointer and the press.
-    let beyond = ((grown.0 - 26.0) as u32, on_handle.1);
+    // Twenty-six pixels past the new right side is past the handle's twenty: the desktop has the pointer, and a press resizes nothing.
+    let beyond = ((grown.0 + grown.2 + 26.0) as u32, on_handle.1);
     pointer.move_to(beyond.0, beyond.1);
-    session.wait_for("the window below has the pointer past the handle", |session| {
-        below.roundtrip();
-        heard_below.over() && cursor_shape(session).is_empty()
+    session.wait_for("past the handle the cursor is no handle's", |session| {
+        cursor_shape(session).is_empty()
     });
-    let presses_below = heard_below.presses();
     pointer.click(BUTTON_LEFT);
-    session.wait_for("the window below hears the press past the handle", |_| {
-        below.roundtrip();
-        heard_below.presses() > presses_below
-    });
-    wait_focused(&mut session, "below");
+    std::thread::sleep(Duration::from_millis(300));
     assert_eq!(
         rect_of(&session, "handles"),
         Some(grown),

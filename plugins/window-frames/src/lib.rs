@@ -13,7 +13,9 @@
 //!   window menu; the bundled `window-state` plugin sets them from its block of `config.kdl`).
 //! - The buttons minimise, maximise and close; close fades the window out over 180 ms, then asks it to close, and fades it
 //!   back in when it is still there 1.5 s later (a client that asks "save changes?").
-//! - The eight handles round the window start a resize (std `WindowState.begin_resize`).
+//! - The eight handles round the window start a resize (std `WindowState.begin_resize`). They reach outside the window and
+//!   give way to windows (`yield_to_windows`): over another window's content or frame a press is that window's, and only
+//!   over the desktop, a wallpaper or a panel does it start a resize.
 //! - The bar's height is the room the window's layout leaves above it (std `ClientState.inset`).
 //!
 //! To learn from: `buffer` nodes under a window, the room a frame takes (`ClientState.inset`) and moves and resizes started from a
@@ -507,6 +509,8 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
         let node = host.create_node("node")?;
         node.set("name", "resize-handle")?;
         node.set("input_mode", "capture")?;
+        // The handle lies outside the window, over whatever is beside it: it gives way to any window there.
+        node.set("yield_to_windows", true)?;
         node.insert_into(window, None)?;
         let shared = Rc::clone(shared);
         listening.push(host.on_node_event(&node, move |host, event| on_handle(&shared, host, id, handle, event))?);

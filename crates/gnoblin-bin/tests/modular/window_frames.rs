@@ -11,6 +11,9 @@
 //!   their whole titlebar below the bar.
 //! - The resize handles reach 20 pixels outside a window's edges unless the `window-frames` block's `resize-reach` says otherwise:
 //!   a press 15 pixels right of the window starts a resize; saved at 6, the same press resizes nothing, and one 3 pixels out does.
+//! - The handles give way to windows: where the top window's left handle reaches over the window placed beside it, the
+//!   neighbour's content keeps the cursor and the press and its close button keeps the pointer; in the gap and over the
+//!   desktop the handles still resize.
 
 use std::time::Duration;
 
@@ -20,7 +23,8 @@ use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1
 
 use super::bundled_plugins::{configure, start};
 use super::desktop_windows::{
-    SCREEN, cursor_shape, is_under, label_prop, open, place_on_output, rect_of, titlebar_of, window_of,
+    SCREEN, button_of, cursor_shape, hovered, is_under, label_prop, open, place_on_output, rect_of, titlebar_of,
+    wait_focused, window_of,
 };
 
 /// The height of the test's bar, which it reserves as its exclusive zone.
@@ -315,6 +319,102 @@ fn the_resize_handles_reach_20_pixels_out_and_resize_reach_moves_them_on_a_save(
         !session.log_text().contains("resize-reach"),
         "the key is read without a problem: {}",
         session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Puts the pointer at `at`, coming from 30 pixels to its left, and waits until the seat shows `cursor` there (empty: the client's
+/// cursor, no handle).
+fn hover(session: &mut Gnoblin, pointer: &mut Pointer, at: (u32, u32), cursor: &str, what: &str) {
+    session.wait_for(what, |session| {
+        pointer.move_to(at.0 - 30, at.1);
+        pointer.move_to(at.0, at.1);
+        std::thread::sleep(Duration::from_millis(50));
+        cursor_shape(session) == cursor
+    });
+}
+
+#[test]
+fn a_resize_handle_over_the_window_beside_it_gives_way_and_over_the_desktop_still_resizes() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let mut below = open(&mut session, "beside", (300, 200));
+    let heard_below = below.pointer();
+    let _top = open(&mut session, "top", (300, 200));
+    wait_focused(&mut session, "top");
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let near = rect_of(&session, "beside").expect("the window beside");
+    let top = rect_of(&session, "top").expect("the top window");
+    let gap = top.0 - (near.0 + near.2);
+    assert!(
+        (0.0..10.0).contains(&gap) && top.1 < near.1 + near.3 && near.1 < top.1 + top.3,
+        "the top window is placed just right of the other, inside its 20 pixel reach: {near:?} and {top:?}"
+    );
+    let inside_edge = (near.0 + near.2 - 10.0) as u32;
+    let raise_top = |session: &mut Gnoblin, pointer: &mut Pointer| {
+        pointer.move_to((top.0 + top.2 / 2.0) as u32, (top.1 + top.3 / 2.0) as u32);
+        pointer.click(BUTTON_LEFT);
+        wait_focused(session, "top");
+    };
+
+    // 10 pixels inside the neighbour's content, under the top window's left handle: its client has the pointer and hears the press.
+    let on_content = (inside_edge, (near.1 + near.3 / 2.0) as u32);
+    hover(
+        &mut session,
+        &mut pointer,
+        on_content,
+        "",
+        "the neighbour's content keeps the cursor",
+    );
+    session.wait_for("the neighbour's client has the pointer", |_| {
+        below.roundtrip();
+        heard_below.over()
+    });
+    let presses = heard_below.presses();
+    pointer.click(BUTTON_LEFT);
+    session.wait_for("the neighbour's client hears the press", |_| {
+        below.roundtrip();
+        heard_below.presses() > presses
+    });
+    wait_focused(&mut session, "beside");
+    assert_eq!(
+        rect_of(&session, "top"),
+        Some(top),
+        "the press on the content resizes nothing"
+    );
+    raise_top(&mut session, &mut pointer);
+
+    // 10 pixels inside the neighbour's titlebar, on its close button: the button has the pointer, not the handle.
+    let (_, close) = button_of(&session, "beside", "window-close-symbolic").expect("the close button");
+    let on_titlebar = (inside_edge, (close.1 + close.3 / 2.0) as u32);
+    assert!(
+        (close.0..close.0 + close.2).contains(&f64::from(on_titlebar.0)),
+        "10 pixels inside the edge is on the close button: {close:?}"
+    );
+    hover(
+        &mut session,
+        &mut pointer,
+        on_titlebar,
+        "",
+        "the neighbour's titlebar keeps the cursor",
+    );
+    session.wait_for("the neighbour's close button is under the pointer", |session| {
+        button_of(session, "beside", "window-close-symbolic").is_some_and(|(button, _)| hovered(&button))
+    });
+
+    // In the gap between them, and 15 pixels right of the top window over the desktop, the handles are the top window's.
+    let in_gap = ((top.0 - gap / 2.0) as u32, (top.1 + top.3 / 2.0) as u32);
+    hover(
+        &mut session,
+        &mut pointer,
+        in_gap,
+        "w-resize",
+        "the gap shows the left handle's cursor",
+    );
+    let at = right_of(&mut session, &mut pointer, "top", 15.0, "e-resize");
+    drag_right(&mut pointer, at, 50);
+    session.wait_for(
+        "a drag from 15 pixels right of the top window widens it by 50",
+        |session| rect_of(session, "top").is_some_and(|now| now.2 == top.2 + 50.0 && now.0 == top.0),
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
