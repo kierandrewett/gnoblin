@@ -1043,13 +1043,18 @@ impl State {
     }
 
     /// Runs the plugins' input filters over `event`, telling them when it was taken and the keysym of each key code in the seat's
-    /// keymap and active layout now, so a filter knows a key by what the keymap makes it and not by its code.
+    /// keymap and active layout now, so a filter knows a key by what the keymap makes it and not by its code. A key is also told
+    /// whether the focused surface inhibits the session's shortcuts, read as the router reads it for the same edge, so a filter that
+    /// reads a shortcut of its own (a tap of Super) leaves a key alone that a grabbing window takes.
     pub(crate) fn filter_input(&mut self, event: crate::plugin_hooks::HookedInput) -> crate::plugin_hooks::Filtered {
         let time_us = crate::plugin_hooks::monotonic_us();
         self.refresh_key_symbols();
+        let shortcuts_inhibited = matches!(event, crate::plugin_hooks::HookedInput::Event(InputEvent::Key { .. }))
+            && self.focused_shortcuts_inhibited();
         let context = crate::plugin_hooks::FilterContext {
             time_us,
             keysyms: &self.keyboard_tables.key_symbols.table,
+            shortcuts_inhibited,
         };
         self.plugin_hooks.filter_input(event, &context)
     }

@@ -466,6 +466,28 @@ active layout, such as `0xffeb` for Super_L. It follows the keymap, and these pu
 - an XKB option such as `caps:super` or `altwin:swap_alt_win`;
 - a virtual keyboard's own keymap.
 
+A key's `flags` has `key_flags::SHORTCUTS_INHIBITED` while the window with the keyboard grabs the session's shortcuts,
+as a remote desktop or a virtual machine viewer does. A filter that reads a shortcut of its own, such as a tap of Super,
+should let that key pass:
+
+```rust
+use gnoblin::hooks::{InputKind, Verdict, key_flags};
+
+#[gnoblin::main]
+fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
+    // F13 (183) is this plugin's key, except in a window that grabs the shortcuts.
+    g.host().input_filter(0, |event, _inject| {
+        let grabbed = event.flags & key_flags::SHORTCUTS_INHIBITED != 0;
+        if event.kind == InputKind::Key && event.code == 183 && !grabbed {
+            // Act on F13 here. Dropping it keeps it from the focused window.
+            return Verdict::Drop;
+        }
+        Verdict::Pass
+    })?;
+    Ok(())
+}
+```
+
 A filter may change the fields or the kind, drop the event, or inject events with `inject.inject(...)`: a key, a
 pointer event, a scroll frame, a touch point or a gesture sample. An injected event is routed after the one being
 filtered and meets no filter.
