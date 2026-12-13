@@ -1363,6 +1363,7 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
         ("visible", TreeValue::Bool(on)) => work.set_visible(node, *on),
         ("clip", TreeValue::Bool(on)) => work.set_clip(node, *on),
         ("input", TreeValue::Bool(on)) => work.set_input(node, *on),
+        ("yield_to_windows", TreeValue::Bool(on)) => work.set_yields_to_windows(node, *on),
         // `under` paints behind the window's content, and only `frame` is part of the frame's shape.
         ("placement", TreeValue::Text(placement)) => work
             .set_behind(node, placement == "under")
@@ -1429,6 +1430,7 @@ fn is_stored(key: &str) -> bool {
             | "visible"
             | "clip"
             | "input"
+            | "yield_to_windows"
             | "placement"
             | "band"
             | "rotation"

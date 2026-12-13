@@ -25,5 +25,9 @@ iced_widget = { version = "0.14", default-features = false }
 # crate of a `--workspace` build and put the tests' Wayland clients on libwayland (see the workspace's `exclude`).
 softbuffer = { version = "0.4", default-features = false, features = ["kms"] }
 
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+
 [lints]
 workspace = true

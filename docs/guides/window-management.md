@@ -132,6 +132,33 @@ where it is and keeps its size.
 
 A maximised or snapped window that you drag away gets back the size it had before.
 
+### Grab an edge from further out
+
+The `window-frames` block sets how far outside a window's edges and corners a press still starts a resize. Saving the
+file moves the handles of every open window at once.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+window-frames {
+    resize-reach 12 // grab an edge up to 12 pixels outside the window
+}
+```
+
+| Key            | Accepted values             | Default | Effect                                                        |
+| -------------- | --------------------------- | ------- | ------------------------------------------------------------- |
+| `resize-reach` | A whole number from 1 to 64 | `20`    | How far outside the window a press resizes, in logical pixels |
+
+A value outside that range is reported in the log with its line, and the reach stays at 20. The handles belong to the
+frames the plugin draws, so a window that draws its own frame, such as a GTK app, decides where its edges are.
+
+A handle gives way to other windows where it lies outside its own window:
+
+- Over the content or the titlebar of a window beside it, a click goes to that window, whichever is in front.
+- Over the desktop, a wallpaper or a panel, a press starts a resize.
+
+The plugin asks for this with the node property `yield_to_windows`; see
+[Draw your own window frames](/recipes/window-frame#what-a-frame-plugin-does).
+
 ### Terminals and other windows that size in steps
 
 A terminal draws whole character cells, so it takes the largest size in cells that fits the size it is given. The

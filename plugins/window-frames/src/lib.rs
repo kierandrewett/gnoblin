@@ -13,14 +13,20 @@
 //!   window menu; the bundled `window-state` plugin sets them from its block of `config.kdl`).
 //! - The buttons minimise, maximise and close; close fades the window out over 180 ms, then asks it to close, and fades it
 //!   back in when it is still there 1.5 s later (a client that asks "save changes?").
-//! - The eight handles round the window start a resize (std `WindowState.begin_resize`).
+//! - The eight handles round the window start a resize (std `WindowState.begin_resize`). They reach outside the window and
+//!   give way to windows (`yield_to_windows`): over another window's content or frame a press is that window's, and only
+//!   over the desktop, a wallpaper or a panel does it start a resize.
 //! - The bar's height is the room the window's layout leaves above it (std `ClientState.inset`).
 //!
 //! To learn from: `buffer` nodes under a window, the room a frame takes (`ClientState.inset`) and moves and resizes started from a
 //! press. [Draw your own window frames](https://gnoblin.org/docs/recipes/window-frame) explains what a frame plugin does.
 //!
+//! Its block of `config.kdl` sets how far the handles reach outside the window's edges (`resize-reach`, 20 logical pixels by
+//! default); a saved change moves the handles of every frame (`g.on_config`).
+//!
 //! Turn it off with `window-frames false` in `config.kdl`.
 
+mod config;
 mod look;
 mod picture;
 
@@ -45,8 +51,6 @@ use picture::Painter;
 /// The title's text size, in logical pixels, and how its glyphs are shaped: the picture and the measure of its width agree.
 const TITLE_SIZE: f32 = 13.0;
 const TITLE_SHAPING: Shaping = Shaping::Auto;
-/// How far outside a window's edges its resize handles reach, in logical pixels.
-const RESIZE_REACH: f64 = 6.0;
 /// The fade on close: out over 0.18 s, as the window shrinks to 0.92 of its size.
 const CLOSE_FADE_MS: u32 = 180;
 /// A window still there this long after it was asked to close comes back.
@@ -191,9 +195,8 @@ impl ResizeHandle {
     ];
 
     /// The handle's rectangle in the window's coordinates, `[x, y, width, height]`: `top` is where the frame starts above the
-    /// content.
-    fn rect(self, width: f64, height: f64, top: f64) -> [f64; 4] {
-        let reach = RESIZE_REACH;
+    /// content, and the handle reaches `reach` logical pixels outside the window.
+    fn rect(self, width: f64, height: f64, top: f64, reach: f64) -> [f64; 4] {
         let tall = height - top;
         match self {
             ResizeHandle::Top => [0.0, top - reach, width, reach],
@@ -231,6 +234,8 @@ struct Geometry {
     fullscreen: bool,
     /// Neither fullscreen, maximised nor tiled: the handles resize it.
     sized: bool,
+    /// How far the handles reach outside the window (`resize-reach`).
+    reach: f64,
 }
 
 /// One window's frame.
@@ -275,6 +280,8 @@ struct Frames {
     frames: HashMap<NodeId, WindowFrame>,
     /// What the `appearance` object said when it last changed.
     look: Look,
+    /// How far the handles reach outside a window, from the block of `config.kdl`.
+    reach: f64,
 }
 
 type Shared = Rc<RefCell<Frames>>;
@@ -282,12 +289,17 @@ type Shared = Rc<RefCell<Frames>>;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let host = g.host();
+    let (settings, problems) = config::read(&g.config()?);
+    for problem in &problems {
+        g.report_config(problem);
+    }
     let shared: Shared = Rc::new(RefCell::new(Frames {
         g: g.clone(),
         std: g.objects()?.std()?,
         painter: Painter::new(),
         frames: HashMap::new(),
         look: Look::of(g),
+        reach: settings.resize_reach,
     }));
     // The compositor asks clients for server-side decorations only while a plugin says it draws them. Each generation keeps a
     // marker node in the tree while it runs: a reload starts the new generation before the old one retires, so the old one
@@ -328,10 +340,35 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             .on_corner_radius_changed(move |g, _| restyle(&shared, g))?
             .keep();
     }
+    {
+        let shared = Rc::clone(&shared);
+        g.on_config(move |g, block| reconfigure(&shared, g, block))?;
+    }
     for window in host.windows()? {
         sync(&shared, host, window.id())?;
     }
     Ok(())
+}
+
+/// A saved block of `config.kdl`: its mistakes are reported, and a new reach moves every frame's handles.
+fn reconfigure(shared: &Shared, g: &Gnoblin, block: &gnoblin::config::Block) {
+    let (settings, problems) = config::read(block);
+    for problem in &problems {
+        g.report_config(problem);
+    }
+    let ids: Vec<NodeId> = {
+        let mut frames = shared.borrow_mut();
+        if frames.reach == settings.resize_reach {
+            return;
+        }
+        frames.reach = settings.resize_reach;
+        frames.frames.keys().copied().collect()
+    };
+    for id in ids {
+        if let Err(error) = sync(shared, g.host(), id) {
+            g.log(&format!("window-frames: a frame's handles were not moved: {error}"));
+        }
+    }
 }
 
 /// The `appearance` object changed: every frame's buttons are painted again with what it says now.
@@ -472,6 +509,8 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
         let node = host.create_node("node")?;
         node.set("name", "resize-handle")?;
         node.set("input_mode", "capture")?;
+        // The handle lies outside the window, over whatever is beside it: it gives way to any window there.
+        node.set("yield_to_windows", true)?;
         node.insert_into(window, None)?;
         let shared = Rc::clone(shared);
         listening.push(host.on_node_event(&node, move |host, event| on_handle(&shared, host, id, handle, event))?);
@@ -551,6 +590,7 @@ fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
         height: window.get_f64("height")?,
         fullscreen,
         sized: !fullscreen && !window.is_maximised()? && !window.is_tiled()?,
+        reach: shared.borrow().reach,
     };
     let title = window.title()?;
     let focused = window.is_focused()?;
@@ -626,8 +666,8 @@ fn write_places(frame: &WindowFrame, now: Geometry) -> gnoblin::Result<()> {
         frame.bar.set("visible", !now.fullscreen)?;
     }
     for (handle, node) in &frame.handles {
-        let rect = handle.rect(now.width, now.height, -BAR_HEIGHT);
-        let was = before.map(|before| handle.rect(before.width, before.height, -BAR_HEIGHT));
+        let rect = handle.rect(now.width, now.height, -BAR_HEIGHT, now.reach);
+        let was = before.map(|before| handle.rect(before.width, before.height, -BAR_HEIGHT, before.reach));
         for (at, property) in ["x", "y", "width", "height"].into_iter().enumerate() {
             if was.is_none_or(|was| was[at] != rect[at]) {
                 node.set(property, rect[at])?;
@@ -877,7 +917,8 @@ fn on_handle(shared: &Shared, host: &Host, id: NodeId, handle: ResizeHandle, eve
                 let window = host.window(id)?;
                 (window.get_f64("width")?, window.get_f64("height")?)
             };
-            let [x, y, ..] = handle.rect(width, height, -BAR_HEIGHT);
+            let reach = shared.borrow().reach;
+            let [x, y, ..] = handle.rect(width, height, -BAR_HEIGHT, reach);
             let pressed = root_point(host, id, x, y, event)?;
             let (g, std) = handles(shared);
             if let Some(client) = client_of(&g, id)? {

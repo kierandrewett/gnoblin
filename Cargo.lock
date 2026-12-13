@@ -2074,6 +2074,7 @@ name = "gnoblin-plugin-window-frames"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+ "gnoblin-kdl",
  "iced_core",
  "iced_renderer",
  "iced_runtime",

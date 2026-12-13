@@ -190,6 +190,7 @@ mod tests {
             ("clip", Some(DefaultValue::Bool(false))),
             ("input", Some(DefaultValue::Bool(true))),
             ("input_mode", Some(DefaultValue::Text("forward".to_owned()))),
+            ("yield_to_windows", Some(DefaultValue::Bool(false))),
             ("secure", Some(DefaultValue::Bool(false))),
             ("band", Some(DefaultValue::Text("normal".to_owned()))),
             ("tags", Some(DefaultValue::List(Vec::new()))),
