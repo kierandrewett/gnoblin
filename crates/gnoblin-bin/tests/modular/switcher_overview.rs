@@ -20,11 +20,11 @@ use super::bundled_plugins::{FOUR, start};
 use super::desktop_windows::{NO_PINGS, SCREEN, draw_order, open, shows, wait_focused};
 
 /// The evdev codes of the keys the tests press.
-const KEY_ESCAPE: u32 = 1;
+pub(super) const KEY_ESCAPE: u32 = 1;
 const KEY_1: u32 = 2;
 const KEY_2: u32 = 3;
 const KEY_TAB: u32 = 15;
-const KEY_LEFTMETA: u32 = 125;
+pub(super) const KEY_LEFTMETA: u32 = 125;
 /// The left pointer button.
 const BUTTON_LEFT: u32 = 0x110;
 
@@ -33,7 +33,7 @@ const QUIET: Duration = Duration::from_millis(1000);
 
 /// The label of the switcher's panel and of the overview's backdrop.
 const SWITCHER: &str = "window switcher";
-const OVERVIEW: &str = "overview";
+pub(super) const OVERVIEW: &str = "overview";
 
 /// The tree node of the window of `app`.
 fn window_node(session: &Gnoblin, app: &str) -> Option<u64> {
@@ -44,7 +44,7 @@ fn window_node(session: &Gnoblin, app: &str) -> Option<u64> {
 }
 
 /// The node a `view` draws, or 0.
-fn source(node: &Properties) -> u64 {
+pub(super) fn source(node: &Properties) -> u64 {
     node.props
         .iter()
         .find(|prop| prop.key == "source")
@@ -60,7 +60,7 @@ fn number(node: &Properties, key: &str, default: f64) -> f64 {
 }
 
 /// Whether the plugins draw a `view` of the window of `app`.
-fn has_view(session: &Gnoblin, app: &str) -> bool {
+pub(super) fn has_view(session: &Gnoblin, app: &str) -> bool {
     let Some(window) = window_node(session, app) else {
         return false;
     };
@@ -97,7 +97,7 @@ fn picture_of(session: &Gnoblin, app: &str) -> Option<(f64, f64, f64, f64)> {
 }
 
 /// Whether the window of `app` is hidden: its `visible` is false, which the snapshot carries since it is not the default.
-fn hidden(session: &Gnoblin, app: &str) -> bool {
+pub(super) fn hidden(session: &Gnoblin, app: &str) -> bool {
     snapshot(&session.ipc())
         .iter()
         .filter(|node| node.class == "window" && node.app_id == app)
@@ -130,13 +130,13 @@ fn open_overview(session: &mut Gnoblin, keys: &mut Typist, app: &str) {
 }
 
 /// Waits until the overview has gone with every node it made.
-fn wait_overview_gone(session: &mut Gnoblin, why: &str) {
+pub(super) fn wait_overview_gone(session: &mut Gnoblin, why: &str) {
     session.wait_for(why, |session| !shows(session, OVERVIEW) && no_views(session));
 }
 
 /// Starts a session of the bundled plugins with the workspaces `1` to `4` and `extra` in `config.kdl`, and waits until the plugins
 /// that have a block run: they load after those without one, so after `media-keys`, which `start` waits for.
-fn begin(extra: &str) -> (Prefix, Gnoblin) {
+pub(super) fn begin(extra: &str) -> (Prefix, Gnoblin) {
     let (prefix, mut session) = start(&format!("{NO_PINGS}{FOUR}{extra}"));
     let mut blocks = vec!["workspace-switcher"];
     if extra.contains("window-switcher scope") {

@@ -45,6 +45,7 @@ mod native_style;
 mod native_workspaces;
 mod no_workspaces;
 mod output_profiles;
+mod overview_motion;
 mod plugin_hooks;
 mod popups;
 mod program_languages;

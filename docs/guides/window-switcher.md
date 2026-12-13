@@ -29,12 +29,12 @@ window-switcher {
 }
 ```
 
-| Key               | Accepted values                                | Default       | Effect                                                    |
-| ----------------- | ---------------------------------------------- | ------------- | --------------------------------------------------------- |
-| `binding`         | A chord, such as `Super+Tab`                   | `Alt+Tab`     | The chord that opens the switcher and moves on            |
-| `reverse-binding` | A chord                                        | `binding` + `Shift` | The chord that moves back                           |
-| `scope`           | `workspace` or `all`                           | `workspace`   | The windows of the active workspace, or of every workspace |
-| `thumbnail-size`  | 64 to 512                                      | 200           | The width of a window's picture, in pixels                |
+| Key               | Accepted values              | Default             | Effect                                                     |
+| ----------------- | ---------------------------- | ------------------- | ---------------------------------------------------------- |
+| `binding`         | A chord, such as `Super+Tab` | `Alt+Tab`           | The chord that opens the switcher and moves on             |
+| `reverse-binding` | A chord                      | `binding` + `Shift` | The chord that moves back                                  |
+| `scope`           | `workspace` or `all`         | `workspace`         | The windows of the active workspace, or of every workspace |
+| `thumbnail-size`  | 64 to 512                    | 200                 | The width of a window's picture, in pixels                 |
 
 Letting go of the chord's modifier switches, so a `binding` with no modifier switches only on Return. With many windows
 the pictures get smaller so the switcher fits the monitor.
@@ -52,7 +52,8 @@ It opens and closes when:
 
 - The pointer rests in the top-left corner of a monitor for 150 ms.
 - You tap `Super` on its own. `Super` with another key or a click is that chord as before. `Super` is the key your
-  layout makes `Super`, so after `caps:super` a tap of Caps Lock opens it too.
+  layout makes `Super`, so after `caps:super` a tap of Caps Lock opens it too. A window that grabs the keyboard's
+  shortcuts, such as a remote desktop or a virtual machine viewer, keeps the tap while it is focused.
 - You pinch in with four fingers on the touchpad. A pinch out closes it.
 - A shortcut calls `overview::toggle`: `overview-key binding="Super+w" call="overview::toggle"` in the
   [shortcuts](/guides/shortcuts) block.
@@ -64,8 +65,12 @@ While it is open:
 - Drag a window to another card to move it to that workspace. A window you drop is raised over the windows it lands on.
 - Click outside the cards, or press Escape, to close the overview.
 
-The windows fly from their places to the cards as it opens, and back as it closes; with `reduced-motion true` in the
-appearance block they do not move.
+The windows fly from their places to the cards as it opens, and back as it closes, each with its titlebar. With
+`reduced-motion true` in the appearance block they do not move.
+
+You can change your mind part way. Tap `Super` again, or use the hot corner or the pinch, and the windows turn back from
+where they are. Escape turns an opening back too. However quickly you tap, the overview ends open after an odd number of
+taps and closed after an even number.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -77,11 +82,11 @@ overview {
 }
 ```
 
-| Key                | Accepted values                                                   | Default    | Effect                                        |
-| ------------------ | ----------------------------------------------------------------- | ---------- | --------------------------------------------- |
+| Key                | Accepted values                                                  | Default    | Effect                                        |
+| ------------------ | ---------------------------------------------------------------- | ---------- | --------------------------------------------- |
 | `hot-corner`       | `top-left`, `top-right`, `bottom-left`, `bottom-right` or `none` | `top-left` | The corner that opens the overview            |
-| `hot-corner-delay` | 0 to 2000                                                         | 150        | How long the pointer rests there first, in ms |
-| `super-tap`        | `true`, `false`                                                   | `true`     | Whether a tap of `Super` opens it             |
-| `pinch-fingers`    | 2 to 5, or `false`                                                | 4          | The fingers of the pinch, or no pinch         |
+| `hot-corner-delay` | 0 to 2000                                                        | 150        | How long the pointer rests there first, in ms |
+| `super-tap`        | `true`, `false`                                                  | `true`     | Whether a tap of `Super` opens it             |
+| `pinch-fingers`    | 2 to 5, or `false`                                               | 4          | The fingers of the pinch, or no pinch         |
 
 With no workspaces declared, the overview shows one card with every window.
