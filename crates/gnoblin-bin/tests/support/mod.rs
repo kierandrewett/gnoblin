@@ -27,6 +27,9 @@ use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum
 use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1, ext_background_effect_surface_v1,
 };
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
+    zwp_keyboard_shortcuts_inhibit_manager_v1, zwp_keyboard_shortcuts_inhibitor_v1,
+};
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
@@ -666,6 +669,8 @@ pub struct App {
     drag: DragLog,
     /// The size of the last configure a layer surface of the client received.
     layer_size: Option<(u32, u32)>,
+    /// Whether the compositor has granted the client's shortcuts inhibitor (`active`) and not revoked it since (`inactive`).
+    inhibiting: bool,
     /// Every place (`x`, `y`, `width`, `height`) each popup was configured at, in order, by the popup's protocol id.
     popup_configures: BTreeMap<u32, Vec<(i32, i32, i32, i32)>>,
 }
@@ -718,6 +723,8 @@ pub struct Mapper {
         wl_surface::WlSurface,
         zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     )>,
+    /// The shortcuts inhibitors the client holds ([`Mapper::inhibit_shortcuts`]), kept until the client goes.
+    inhibitors: Vec<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1>,
     /// The popups the client mapped ([`Mapper::map_popup`]), kept so they stay mapped.
     popups: Vec<(wl_surface::WlSurface, xdg_surface::XdgSurface, xdg_popup::XdgPopup)>,
     /// How many configures of each window [`Mapper::answer_in_cells`] has answered, by the window's number.
@@ -761,6 +768,7 @@ impl Mapper {
             bars: Vec::new(),
             popups: Vec::new(),
             answered: BTreeMap::new(),
+            inhibitors: Vec::new(),
         }
     }
 
@@ -1437,6 +1445,29 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Asks the compositor to pass the session's shortcuts to window number `window` while it has the keyboard
+    /// (`zwp_keyboard_shortcuts_inhibitor_v1`), as a remote desktop or a virtual machine's viewer does when it grabs the keyboard,
+    /// and waits until the compositor grants it (`active`). The inhibitor lives until the client goes.
+    pub fn inhibit_shortcuts(&mut self, window: usize) {
+        self.listen_pointer();
+        let manager: zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1 = self
+            .globals
+            .bind(&self.qh, 1..=1, ())
+            .expect("the session advertises zwp_keyboard_shortcuts_inhibit_manager_v1");
+        let seat = self.seat.clone().expect("listen_pointer bound the seat");
+        let inhibitor = manager.inhibit_shortcuts(&self.windows[window].0, &seat, &self.qh, ());
+        self.inhibitors.push(inhibitor);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !self.app.inhibiting {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the compositor never granted the shortcuts inhibitor"
+            );
+            self.roundtrip();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// What the client's drag and drop has been told so far, after dispatching what the session sent.
     pub fn drag(&mut self) -> DragLog {
         self.roundtrip();
@@ -1510,7 +1541,25 @@ ignore_events!(
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zwlr_layer_shell_v1::ZwlrLayerShellV1,
     xdg_positioner::XdgPositioner,
+    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
 );
+
+impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+        event: zwp_keyboard_shortcuts_inhibitor_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Active => app.inhibiting = true,
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => app.inhibiting = false,
+            _ => {}
+        }
+    }
+}
 
 impl Dispatch<wl_callback::WlCallback, ()> for App {
     fn event(

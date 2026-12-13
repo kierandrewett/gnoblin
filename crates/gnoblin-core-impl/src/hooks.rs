@@ -271,7 +271,8 @@ fn axis_of(pixels: f64, count: i32, flags: u32, [there, stop, steps]: [u32; 3]) 
 }
 
 /// `event` as a filter sees it, or `None` for an event no filter is offered (the pointer leaving every output; a keyboard's layout
-/// or modifier state never reaches the filters). A device's name is lent from `event`; a key is told its code's keysym in `context`.
+/// or modifier state never reaches the filters). A device's name is lent from `event`; a key is told its code's keysym in `context`,
+/// and carries `KEY_SHORTCUTS_INHIBITED` when `context` says the focused window inhibits the session's shortcuts.
 fn to_raw(event: &HookedInput, context: &FilterContext<'_>) -> Option<GnoblinInputEvent> {
     let mut raw = GnoblinInputEvent {
         time_us: context.time_us,
@@ -300,6 +301,9 @@ fn to_raw(event: &HookedInput, context: &FilterContext<'_>) -> Option<GnoblinInp
             raw.code = *keycode;
             raw.state = u32::from(*pressed);
             raw.keysym = context.keysym(*keycode);
+            if context.shortcuts_inhibited {
+                raw.flags |= abi::KEY_SHORTCUTS_INHIBITED;
+            }
         }
         InputEvent::PointerMotion {
             device,
@@ -1226,7 +1230,7 @@ mod tests {
                 &event,
                 &FilterContext {
                     time_us: 99,
-                    keysyms: &[],
+                    ..FilterContext::default()
                 },
             )
             .expect("offered to the filters");
@@ -1348,8 +1352,8 @@ mod tests {
         let mut keysyms = vec![0; 126];
         (keysyms[56], keysyms[125]) = (0xffeb, 0xffe9);
         let context = FilterContext {
-            time_us: 0,
             keysyms: &keysyms,
+            ..FilterContext::default()
         };
         let mut event = key(56, true);
         let mut raw = to_raw(&event, &context).expect("a key is offered");
@@ -1373,6 +1377,29 @@ mod tests {
         });
         let raw = to_raw(&button, &context).expect("a button is offered");
         assert_eq!(raw.keysym, 0, "only a key has a keysym");
+    }
+
+    #[test]
+    fn a_key_says_when_the_focused_window_inhibits_shortcuts_which_a_filter_cannot_change() {
+        let grabbing = FilterContext {
+            shortcuts_inhibited: true,
+            ..FilterContext::default()
+        };
+        let mut event = key(125, true);
+        let raw = to_raw(&event, &FilterContext::default()).expect("a key is offered");
+        assert_eq!(raw.flags, 0, "a key to a window that inhibits nothing carries no flag");
+        let mut raw = to_raw(&event, &grabbing).expect("a key is offered");
+        assert_eq!(raw.flags, abi::KEY_SHORTCUTS_INHIBITED);
+        raw.flags = 0;
+        apply(&mut event, &raw, abi::INPUT_KEY);
+        assert_eq!(event, key(125, true), "the flag is read only");
+        let button = HookedInput::Event(InputEvent::PointerButton {
+            device: DeviceId::new(3),
+            button: 0x110,
+            pressed: true,
+        });
+        let raw = to_raw(&button, &grabbing).expect("a button is offered");
+        assert_eq!(raw.flags, 0, "only a key carries it");
     }
 
     #[test]

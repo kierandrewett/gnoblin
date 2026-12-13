@@ -63,9 +63,22 @@ The symbol follows the keymap, which can give a code another symbol:
 Each filter is told the symbol of the code it is given, so a filter that changes a key's `code` changes the `keysym` the
 next filter sees.
 
+A key's `flags` holds the `key_flags` bits, which the compositor sets:
+
+| Bit                              | Set when                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| `key_flags::SHORTCUTS_INHIBITED` | the window with the keyboard holds a shortcuts inhibitor, so the key goes to it |
+
+A window holds a shortcuts inhibitor through `zwp_keyboard_shortcuts_inhibitor_v1` while it grabs the keyboard, as a
+remote desktop or a virtual machine viewer does. Then the session's shortcuts are off.
+
+A filter that reads keys as a shortcut of its own, such as a tap of Super, should let a key with this bit pass. A
+filter that remaps keys, such as Caps Lock to Escape, works the same in that window.
+
 The answer is `Verdict::Pass`, with the event as the filter left it, or `Verdict::Drop`, which no later filter sees.
 
-- A filter may change any field but `time_us`, `tool`, `name` and `keysym`, and a changed `kind` makes it another event.
+- A filter may change any field but `time_us`, `tool`, `name`, `keysym` and a key's `flags`, and a changed `kind`
+  makes it another event.
 - `inject.inject(event)` routes an event right after the one being filtered, whatever the verdict; it meets no filter.
 - `InputEvent::key`, `button`, `motion_relative`, `axis`, `scroll` and `gesture` make one.
 

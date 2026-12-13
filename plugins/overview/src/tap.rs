@@ -4,10 +4,13 @@
 //!
 //! Super is the key the keymap makes Super (its keysym), whatever its code: a layout that moves Super to another key
 //! (`altwin:swap_alt_win`, `caps:super`) and a virtual keyboard with its own keymap tap it with the key they name.
+//!
+//! A key the compositor marks [`key_flags::SHORTCUTS_INHIBITED`] goes to a window that has taken the session's shortcuts (a remote
+//! desktop, a virtual machine's viewer, a nested session): Super there is that window's, so it is no tap.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use gnoblin::hooks::{InputEvent, InputKind};
+use gnoblin::hooks::{InputEvent, InputKind, key_flags};
 
 /// The keysyms of the two Super keys, `Super_L` and `Super_R`.
 const SUPER: [u32; 2] = [0xffeb, 0xffec];
@@ -28,6 +31,10 @@ pub(crate) struct Tap {
 impl Tap {
     /// Reads one event; answers whether it ends a tap.
     pub(crate) fn tapped(&self, event: &InputEvent<'_>) -> bool {
+        if event.kind == InputKind::Key && event.flags & key_flags::SHORTCUTS_INHIBITED != 0 {
+            self.armed.store(0, Ordering::SeqCst);
+            return false;
+        }
         let pressed = event.pressed();
         match event.kind {
             InputKind::Key if pressed && SUPER.contains(&event.keysym) => {
@@ -115,6 +122,30 @@ mod tests {
         assert!(
             tap.tapped(&key(56, SUPER_L, false, 300)),
             "the key the keymap makes Super taps"
+        );
+    }
+
+    #[test]
+    fn super_in_a_window_that_inhibits_shortcuts_is_no_tap() {
+        let grabbed = |mut event: InputEvent<'static>| {
+            event.flags = key_flags::SHORTCUTS_INHIBITED;
+            event
+        };
+        let tap = Tap::default();
+        tap.tapped(&grabbed(key(125, SUPER_L, true, 0)));
+        assert!(
+            !tap.tapped(&grabbed(key(125, SUPER_L, false, 100))),
+            "the grabbing window has Super"
+        );
+        tap.tapped(&key(125, SUPER_L, true, 200));
+        assert!(
+            !tap.tapped(&grabbed(key(125, SUPER_L, false, 300))),
+            "let go in a grabbing window, it is that window's"
+        );
+        tap.tapped(&key(125, SUPER_L, true, 400));
+        assert!(
+            tap.tapped(&key(125, SUPER_L, false, 500)),
+            "in a window that inhibits nothing it taps again"
         );
     }
 

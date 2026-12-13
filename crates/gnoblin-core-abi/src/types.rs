@@ -572,6 +572,10 @@ abi_consts! {
     pub const DEVICE_CAP_TABLET_PAD: u32 = 32;
     /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device is a switch (a laptop lid).
     pub const DEVICE_CAP_SWITCH: u32 = 64;
+    /// `GnoblinInputEvent.flags` of `INPUT_KEY`: the surface with the keyboard focus holds an active shortcuts inhibitor
+    /// (`zwp_keyboard_shortcuts_inhibitor_v1`), so the session's shortcuts are off and the key goes to that client. A filter that
+    /// reads keys as a shortcut of its own (a tap of Super) leaves such a key alone; a filter that remaps keys goes on as before.
+    pub const KEY_SHORTCUTS_INHIBITED: u32 = 1;
 }
 
 abi_structs! {
@@ -1463,7 +1467,8 @@ abi_structs! {
         pub tool: u64,
         /// `INPUT_POINTER_SCROLL`: the scroll's source, a `SCROLL_SOURCE_*`.
         pub source: u32,
-        /// `INPUT_POINTER_SCROLL`: the `SCROLL_*` bits.
+        /// `INPUT_POINTER_SCROLL`: the `SCROLL_*` bits. `INPUT_KEY`: the `KEY_*` bits, which the core sets; read only for a key,
+        /// a change is ignored.
         pub flags: u32,
         /// `INPUT_POINTER_SCROLL`: the horizontal steps in 1/120 of a wheel step, when `flags` has `SCROLL_STEPS_HORIZONTAL`.
         pub steps_x: i32,
