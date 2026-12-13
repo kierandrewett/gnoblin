@@ -514,6 +514,7 @@ member | window.parent_window | property object:window ro | 0.2.0
 member | window.presented | property uint ro | 0.2.0
 member | window.release | method () | 0.2.0
 member | window.report_presented | property bool rw | 0.2.0
+member | window.resize_edges | property list<string> rw | 0.2.0
 member | window.rotation | property list<double> rw,animated | 0.2.0
 member | window.scale | property list<double> rw,animated | 0.2.0
 member | window.secure | property bool rw | 0.2.0

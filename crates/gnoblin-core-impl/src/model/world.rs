@@ -53,6 +53,7 @@ pub(super) const CLIENT_KEYS: &[&str] = &[
     "closed",
     "size_hints",
     "tiled_edges",
+    "resize_edges",
     "committed_size",
 ];
 

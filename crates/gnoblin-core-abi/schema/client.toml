@@ -510,9 +510,7 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# Horizontal position in logical pixels. A write that moves the left side and keeps the right edge where it was resizes the
-# window from its left: when its client draws another width than the one written (a terminal draws whole character cells),
-# the compositor sets `x` so the right edge stays, once the client has drawn it. `y` keeps the bottom edge the same way.
+# Horizontal position in logical pixels.
 [[object.property]]
 name = "x"
 type = "double"
@@ -580,6 +578,19 @@ readonly = true
 # Any other name is refused `invalid_argument`.
 [[object.property]]
 name = "tiled_edges"
+type = "list<string>"
+since = "0.2.0"
+raises = ["not_found", "invalid_argument"]
+
+# The edges a plugin is moving in a resize. While it holds `left` (`top`), a client that draws another width (height) than it
+# was asked keeps its right (bottom) edge where it is, so a terminal resized from that side does not move its far edge. Clear
+# it when the resize ends. The edge is where the latest write of `x` and `width` (`y` and `height`) puts it, so a move
+# during the resize moves it too, and it is held in the window's own plane, before its `scale` and `rotation`. Cleared, it
+# stays for the size the client draws for the last write of the resize. Any of `left`, `right`, `top` and `bottom`, empty by default; any other name, or both
+# `left` and `right` (`top` and `bottom`), is refused `invalid_argument`. The compositor clears it when the window unmaps
+# and when the plugin that wrote it stops. An X11 window is placed by the X server and holds nothing.
+[[object.property]]
+name = "resize_edges"
 type = "list<string>"
 since = "0.2.0"
 raises = ["not_found", "invalid_argument"]
