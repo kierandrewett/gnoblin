@@ -9,6 +9,8 @@
 //! - A bar on the top layer that reserves 40 pixels (a layer-shell client, as waybar is) takes them out of the area the
 //!   `safe-areas` plugin publishes and the window policy places in: a new, a maximised, a snapped and a dragged window each have
 //!   their whole titlebar below the bar.
+//! - The resize handles reach 20 pixels outside a window's edges unless the `window-frames` block's `resize-reach` says otherwise:
+//!   a press 15 pixels right of the window starts a resize; saved at 6, the same press resizes nothing, and one 3 pixels out does.
 
 use std::time::Duration;
 
@@ -17,7 +19,9 @@ use crate::support::{Mapper, flag_of, snapshot};
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1::Mode;
 
 use super::bundled_plugins::{configure, start};
-use super::desktop_windows::{SCREEN, is_under, label_prop, open, place_on_output, rect_of, titlebar_of, window_of};
+use super::desktop_windows::{
+    SCREEN, cursor_shape, is_under, label_prop, open, place_on_output, rect_of, titlebar_of, window_of,
+};
 
 /// The height of the test's bar, which it reserves as its exclusive zone.
 const BAR: u32 = 40;
@@ -241,4 +245,76 @@ fn a_window_dragged_past_the_top_keeps_its_titlebar_below_a_top_bar() {
     });
     std::thread::sleep(Duration::from_millis(300));
     assert_titlebar_below_the_bar(&mut session, "dragged", "a window dragged past the top");
+}
+
+/// Puts the pointer `out` pixels right of the window of `app`, halfway down, coming from inside the window, and waits until the
+/// seat shows `cursor` there (empty: the client's cursor, no handle). The pointer moves again on each look, so a handle that has
+/// just moved under it or away from it is found.
+fn right_of(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, out: f64, cursor: &str) -> (u32, u32) {
+    let (x, y, width, height) = rect_of(session, app).expect("the window");
+    let at = ((x + width + out) as u32, (y + height / 2.0) as u32);
+    session.wait_for(
+        &format!("{out} pixels right of {app} the cursor is {cursor:?}"),
+        |session| {
+            pointer.move_to(at.0 - 30, at.1);
+            pointer.move_to(at.0, at.1);
+            std::thread::sleep(Duration::from_millis(50));
+            cursor_shape(session) == cursor
+        },
+    );
+    at
+}
+
+/// Presses at `at` and drags `by` pixels to the right in five steps, then lets go.
+fn drag_right(pointer: &mut Pointer, at: (u32, u32), by: u32) {
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=5 {
+        pointer.move_to(at.0 + by * step / 5, at.1);
+    }
+    pointer.button(BUTTON_LEFT, false);
+}
+
+#[test]
+fn the_resize_handles_reach_20_pixels_out_and_resize_reach_moves_them_on_a_save() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let _window = open(&mut session, "reach", (400, 300));
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+
+    // The default reach: 15 pixels out is on the right handle, and a drag from there widens the window.
+    let before = rect_of(&session, "reach").expect("the window");
+    let at = right_of(&mut session, &mut pointer, "reach", 15.0, "e-resize");
+    drag_right(&mut pointer, at, 50);
+    session.wait_for("a drag from 15 pixels out widens the window by 50", |session| {
+        rect_of(session, "reach").is_some_and(|now| now.2 == before.2 + 50.0 && now.0 == before.0)
+    });
+
+    // Saved at 6: the same press is nobody's handle and resizes nothing.
+    configure(
+        &mut session,
+        "window-frames {\n    resize-reach 6\n}\n",
+        "window-frames",
+        "running",
+    );
+    let before = rect_of(&session, "reach").expect("the window");
+    let at = right_of(&mut session, &mut pointer, "reach", 15.0, "");
+    drag_right(&mut pointer, at, 50);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        rect_of(&session, "reach"),
+        Some(before),
+        "a press 15 pixels out, past a 6 pixel reach, resizes nothing"
+    );
+
+    // Inside the new reach, a press still starts a resize.
+    let at = right_of(&mut session, &mut pointer, "reach", 3.0, "e-resize");
+    drag_right(&mut pointer, at, 50);
+    session.wait_for("a drag from 3 pixels out widens the window by 50", |session| {
+        rect_of(session, "reach").is_some_and(|now| now.2 == before.2 + 50.0 && now.0 == before.0)
+    });
+    assert!(
+        !session.log_text().contains("resize-reach"),
+        "the key is read without a problem: {}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }

@@ -635,7 +635,7 @@ pub(super) fn rect_of(session: &Gnoblin, app: &str) -> Option<(f64, f64, f64, f6
 
 #[test]
 fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_by_exactly_that_much() {
-    // The left handle reaches 6 pixels past the window's left side, outside its geometry, over the window below. The pointer there is
+    // The left handle reaches 20 pixels past the window's left side, outside its geometry, over the window below. The pointer there is
     // the handle's: the client never hears the press, and a single 20-pixel move to the left widens the window by exactly 20 with its
     // right side held. A press past the handle's reach is not the handle's: it goes to the window underneath.
     let (_prefix, mut session) = start();
@@ -684,8 +684,8 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
         "the window stays where the drag left it, its right side held"
     );
 
-    // Twelve pixels past the new left side is past the handle's six: the window below has the pointer and the press.
-    let beyond = ((grown.0 - 12.0) as u32, on_handle.1);
+    // Twenty-six pixels past the new left side is past the handle's twenty: the window below has the pointer and the press.
+    let beyond = ((grown.0 - 26.0) as u32, on_handle.1);
     pointer.move_to(beyond.0, beyond.1);
     session.wait_for("the window below has the pointer past the handle", |session| {
         below.roundtrip();
