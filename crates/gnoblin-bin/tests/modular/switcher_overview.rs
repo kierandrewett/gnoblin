@@ -7,6 +7,8 @@
 //! - A tap of Super and the hot corner open the overview, with a `view` of each window, a window of a workspace no output shows
 //!   included; Escape closes it. A click on a workspace's card shows that workspace, a window dragged to another card moves to
 //!   that workspace and is raised over the windows there, and a click on a window focuses it.
+//! - A tap of Super in a window that inhibits the session's shortcuts (`zwp_keyboard_shortcuts_inhibitor_v1`) is that window's and
+//!   opens no overview; with another window focused it opens it, and with the grabbing window focused again it does not.
 //! - Showing a workspace, with Super+N or a click on its card, gives the keyboard to the window used last there, or to nobody when
 //!   it is empty; a sticky window that has the keyboard keeps it.
 
@@ -296,6 +298,43 @@ fn a_tap_of_super_or_the_hot_corner_opens_the_overview_and_its_cards_and_windows
     pointer.click(BUTTON_LEFT);
     wait_overview_gone(&mut session, "a click on a window closes the overview");
     wait_focused(&mut session, "one");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_tap_of_super_in_a_window_that_inhibits_shortcuts_opens_no_overview() {
+    let (_prefix, mut session) = begin("");
+    let mut grabbing = open(&mut session, "grabbing", (400, 300));
+    wait_focused(&mut session, "grabbing");
+    grabbing.inhibit_shortcuts(0);
+    let mut keys = Typist::connect(&session.wayland());
+
+    // The focused window holds an inhibitor, as a remote desktop that grabs the keyboard does: Super is its key.
+    keys.tap(KEY_LEFTMETA);
+    std::thread::sleep(QUIET);
+    assert!(
+        !shows(&session, OVERVIEW) && no_views(&session),
+        "a tap of Super in the grabbing window opened the overview\n{}",
+        session.log_text()
+    );
+
+    // Another window has the keyboard: the inhibitor of a window in the background takes nothing, and the tap opens it.
+    let other = open(&mut session, "other", (300, 200));
+    wait_focused(&mut session, "other");
+    open_overview(&mut session, &mut keys, "other");
+    keys.tap(KEY_ESCAPE);
+    wait_overview_gone(&mut session, "Escape closes the overview");
+
+    // The other window goes and the grabbing window has the keyboard again, with its inhibitor still granted.
+    drop(other);
+    wait_focused(&mut session, "grabbing");
+    keys.tap(KEY_LEFTMETA);
+    std::thread::sleep(QUIET);
+    assert!(
+        !shows(&session, OVERVIEW) && no_views(&session),
+        "a tap of Super in the grabbing window, focused again, opened the overview\n{}",
+        session.log_text()
+    );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
