@@ -343,7 +343,7 @@ pub fn row(ui: &mut egui::Ui, row: Row<'_>) -> egui::Response {
     );
     if cut {
         let whole = match row.state {
-            Some((state, _)) => format!("{} — {state}", row.text),
+            Some((state, _)) => format!("{} - {state}", row.text),
             None => row.text.to_owned(),
         };
         return response.on_hover_text(whole);

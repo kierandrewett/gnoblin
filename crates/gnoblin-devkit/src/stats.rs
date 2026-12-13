@@ -1,5 +1,5 @@
 //! The numbers of the devkit's stats overlay, without the overlay: each output's recent frames, what they cost the
-//! window, the CPU and memory the devkit and the compositor use, and whether the overlay was left shown.
+//! window, the CPU and memory the devkit and the compositor use, and what the devkit keeps for its next run.
 //!
 //! - [`FrameHistory`] keeps the frames the window showed in the last [`GRAPH_SPAN`] (a ring buffer by time, at most
 //!   [`MAX_SAMPLES`] long): when each arrived, the interval since the one before and how long the window took to put it
@@ -8,7 +8,8 @@
 //!   rate and the intervals' and costs' mean, 95th percentile and maximum.
 //! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings;
 //!   [`read_rss_kib`] reads the memory a process holds from `/proc/PID/status`.
-//! - [`PanelState`] is whether the overlay is shown, kept in the devkit's state file between runs.
+//! - [`DevkitState`] is whether the overlay is shown and whether *Grab input* is on, kept in the devkit's state file
+//!   between runs; [`Grab`] is what the grab came to.
 //! - [`CompositorFrames`] and [`RendererReport`] are what the session itself reports of an output: its own frame timing
 //!   and what draws it, from the IPC's `output` object.
 //!
@@ -315,32 +316,67 @@ pub fn compositor_among(proc: &Path, processes: &[u32]) -> Option<u32> {
     })
 }
 
-/// How the stats overlay was left: whether it is shown.
+/// Whether the desktop's shortcuts go to the session: *Grab input* is off, asked for and not kept by the desktop (it
+/// has not granted the inhibitor, or took it back), or kept.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PanelState {
-    pub open: bool,
+pub enum Grab {
+    #[default]
+    Off,
+    Asked,
+    Kept,
 }
 
-impl PanelState {
-    /// The file the state is kept in: `gnoblin/devkit-panel` under `$XDG_STATE_HOME` (or `~/.local/state`).
+impl Grab {
+    /// The grab `asked` for, which the desktop `kept` or not.
+    #[must_use]
+    pub const fn of(asked: bool, kept: bool) -> Self {
+        match (asked, kept) {
+            (false, _) => Self::Off,
+            (true, false) => Self::Asked,
+            (true, true) => Self::Kept,
+        }
+    }
+
+    /// How the window title and the overlay say it: nothing while the grab is off.
+    #[must_use]
+    pub const fn label(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::Asked => Some("Input grab refused"),
+            Self::Kept => Some("Input grabbed"),
+        }
+    }
+}
+
+/// How the devkit was left, for its next run: whether the stats overlay is shown and whether *Grab input* is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DevkitState {
+    pub open: bool,
+    pub grab: bool,
+}
+
+impl DevkitState {
+    /// The file the state is kept in: `gnoblin/devkit-state` under `$XDG_STATE_HOME` (or `~/.local/state`).
     #[must_use]
     pub fn path() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_STATE_HOME")
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
-        Some(base.join("gnoblin").join("devkit-panel"))
+        Some(base.join("gnoblin").join("devkit-state"))
     }
 
-    /// The state in `text` (an `open true|false` line); what it does not say, or says in words it does not know (an
-    /// older file's `rect`, `corner` and `detail` lines), is the default.
+    /// The state in `text` (`open true|false` and `grab true|false` lines); what it does not say, or says in words it
+    /// does not know, is the default.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut state = Self::default();
         for line in text.lines() {
             let mut words = line.split_whitespace();
-            if words.next() == Some("open") {
-                state.open = words.next() == Some("true");
+            match words.next() {
+                Some("open") => state.open = words.next() == Some("true"),
+                Some("grab") => state.grab = words.next() == Some("true"),
+                _ => {}
             }
         }
         state
@@ -349,7 +385,7 @@ impl PanelState {
     /// The state as [`Self::parse`] reads it.
     #[must_use]
     pub fn format(&self) -> String {
-        format!("open {}\n", self.open)
+        format!("open {}\ngrab {}\n", self.open, self.grab)
     }
 
     /// The state in `path`; the default when it cannot be read.
@@ -371,20 +407,20 @@ impl PanelState {
     }
 }
 
-/// The stats overlay's state and the file it is kept in: a change is written once, when it differs from what the
-/// file has.
+/// The devkit's kept state and the file it is kept in: a change is written once, when it differs from what the file
+/// has.
 #[derive(Clone, Debug)]
-pub struct PanelMemory {
+pub struct DevkitMemory {
     path: Option<PathBuf>,
-    state: PanelState,
-    written: PanelState,
+    state: DevkitState,
+    written: DevkitState,
 }
 
-impl PanelMemory {
-    /// The state kept in `path` ([`PanelState::path`] in the devkit); with no path, the default, kept nowhere.
+impl DevkitMemory {
+    /// The state kept in `path` ([`DevkitState::path`] in the devkit); with no path, the default, kept nowhere.
     #[must_use]
     pub fn load(path: Option<PathBuf>) -> Self {
-        let state = path.as_deref().map(PanelState::load).unwrap_or_default();
+        let state = path.as_deref().map(DevkitState::load).unwrap_or_default();
         Self {
             path,
             state,
@@ -393,7 +429,7 @@ impl PanelMemory {
     }
 
     #[must_use]
-    pub fn state(&self) -> PanelState {
+    pub fn state(&self) -> DevkitState {
         self.state
     }
 
@@ -406,6 +442,16 @@ impl PanelMemory {
     pub fn toggle(&mut self) -> bool {
         self.state.open = !self.state.open;
         self.state.open
+    }
+
+    #[must_use]
+    pub fn grab(&self) -> bool {
+        self.state.grab
+    }
+
+    /// Keeps *Grab input* on or off for the next run.
+    pub fn set_grab(&mut self, grab: bool) {
+        self.state.grab = grab;
     }
 
     /// Writes the state when it differs from what was written last; answers why it could not be written.
@@ -421,12 +467,9 @@ impl PanelMemory {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        self.state.save(path).map_err(|error| {
-            format!(
-                "the stats overlay's state could not be kept in {}: {error}",
-                path.display()
-            )
-        })
+        self.state
+            .save(path)
+            .map_err(|error| format!("the devkit's state could not be kept in {}: {error}", path.display()))
     }
 }
 
@@ -644,42 +687,78 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_state_round_trips_and_unknown_lines_are_ignored() {
-        let state = PanelState { open: true };
-        assert_eq!(PanelState::parse(&state.format()), state);
-        assert_eq!(PanelState::parse(""), PanelState::default());
-        assert!(!PanelState::default().open);
+    fn the_devkit_state_round_trips_and_unknown_lines_are_ignored() {
+        let state = DevkitState { open: true, grab: true };
+        assert_eq!(DevkitState::parse(&state.format()), state);
+        assert_eq!(DevkitState::parse(""), DevkitState::default());
         assert_eq!(
-            PanelState::parse("open true\nrect 1 2 300 400\ncorner top-right\ndetail compact\nnoise\n"),
+            DevkitState::default(),
+            DevkitState {
+                open: false,
+                grab: false
+            }
+        );
+        assert_eq!(
+            DevkitState::parse("open true\nrect 1 2 300 400\ngrab true\nnoise\n"),
             state,
-            "an older file's rectangle, corner and detail are ignored"
+            "a line it does not know is ignored"
         );
 
         let home = tempfile::tempdir().expect("a temporary directory");
-        let path = home.path().join("gnoblin").join("devkit-panel");
-        assert_eq!(PanelState::load(&path), PanelState::default(), "no file yet");
+        let path = home.path().join("gnoblin").join("devkit-state");
+        assert_eq!(DevkitState::load(&path), DevkitState::default(), "no file yet");
         state.save(&path).expect("saved");
-        assert_eq!(PanelState::load(&path), state);
+        assert_eq!(DevkitState::load(&path), state);
+    }
+
+    #[test]
+    fn the_grab_says_whether_the_desktop_kept_what_was_asked() {
+        assert_eq!(Grab::of(false, false), Grab::Off);
+        assert_eq!(
+            Grab::of(false, true),
+            Grab::Off,
+            "an inhibitor kept after the switch went off is not a grab"
+        );
+        assert_eq!(Grab::of(true, false), Grab::Asked);
+        assert_eq!(Grab::of(true, true), Grab::Kept);
+        assert_eq!(
+            [Grab::Off, Grab::Asked, Grab::Kept].map(Grab::label),
+            [None, Some("Input grab refused"), Some("Input grabbed")]
+        );
     }
 
     #[test]
     fn the_overlay_toggles_and_is_written_once_its_state_changed() {
         let home = tempfile::tempdir().expect("a temporary directory");
-        let path = home.path().join("state").join("gnoblin").join("devkit-panel");
-        let mut memory = PanelMemory::load(Some(path.clone()));
+        let path = home.path().join("state").join("gnoblin").join("devkit-state");
+        let mut memory = DevkitMemory::load(Some(path.clone()));
         assert!(!memory.is_open(), "hidden the first time");
         memory.save().expect("nothing to write");
         assert!(!path.exists(), "an unchanged state is not written");
 
         assert!(memory.toggle());
         memory.save().expect("written");
-        let kept = PanelMemory::load(Some(path.clone())).state();
-        assert_eq!(kept, PanelState { open: true }, "the next run shows it the same way");
+        let kept = DevkitMemory::load(Some(path.clone())).state();
+        assert_eq!(
+            kept,
+            DevkitState {
+                open: true,
+                grab: false
+            },
+            "the next run shows it the same way"
+        );
         assert!(!memory.toggle());
         memory.save().expect("written");
-        assert!(!PanelMemory::load(Some(path)).is_open());
+        assert!(!DevkitMemory::load(Some(path.clone())).is_open());
 
-        let mut nowhere = PanelMemory::load(None);
+        // The grab is kept beside it, and the overlay's line stays as it was.
+        memory.set_grab(true);
+        memory.save().expect("written");
+        let next = DevkitMemory::load(Some(path));
+        assert!(next.grab(), "the next run asks for the grab again");
+        assert!(!next.is_open());
+
+        let mut nowhere = DevkitMemory::load(None);
         assert!(nowhere.toggle());
         nowhere.save().expect("kept nowhere, no error");
     }

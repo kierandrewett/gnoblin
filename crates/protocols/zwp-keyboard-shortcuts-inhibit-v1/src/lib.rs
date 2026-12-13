@@ -16,6 +16,9 @@
 //! - **An inhibitor is revocable.** The compositor can deactivate it at any time, and
 //!   the seat's routing reads it per edge, so the revocation reaches the next key rather
 //!   than the next request.
+//! - **Only the focused surface's inhibitor counts.** A granted inhibitor stays active
+//!   while its window is in the background, and inhibits nothing there: the shortcuts
+//!   are inhibited while the surface that holds the keyboard has an active one.
 //!
 //! The inhibitor is per surface and per seat, which is Smithay's bookkeeping: this module
 //! is the policy on top — who may hold one, and when it stops counting.
@@ -32,6 +35,11 @@
 //! 3. **An inhibitor for a destroyed surface suppresses shortcuts.** The inhibitor is
 //!    removed with its object and the seat's lookup is per surface, so a dead surface
 //!    cannot inhibit.
+//! 4. **An inhibitor of a window in the background takes the shortcuts from every
+//!    window.** Smithay's seat answer is whether any inhibitor of the seat is active; the
+//!    routing asks about the surface with the keyboard instead:
+//!    `a_shortcuts_inhibitor_counts_only_while_its_surface_has_the_keyboard` in
+//!    `gnoblin-wayland`'s `tests/protocols.rs`.
 
 use smithay::input::{Seat, SeatHandler};
 use smithay::reexports::wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::server::{
@@ -44,6 +52,7 @@ use smithay::wayland::keyboard_shortcuts_inhibit::{
     KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor, KeyboardShortcutsInhibitorSeat,
     KeyboardShortcutsInhibitorUserData,
 };
+use smithay::wayland::seat::WaylandFocus;
 
 use gnoblin_wayland_api::{Privilege, ProtocolInfo, Registrar, ServedInterface};
 
@@ -106,19 +115,26 @@ pub trait ShortcutInhibitExt: Host {
         }
     }
 
-    /// Whether the focused surface's client is inhibiting the compositor's shortcuts.
+    /// Whether the surface with the keyboard focus holds an active inhibitor.
     ///
-    /// The answer is the seat's, read per edge by the input router: a revocation
-    /// therefore reaches the very next key, not the next focus change.
+    /// An inhibitor of another surface, a window in the background, counts for nothing: it
+    /// stays granted and takes the shortcuts again when its surface is focused. The answer
+    /// is the seat's, read per edge by the input router: a revocation or a focus change
+    /// therefore reaches the very next key.
     #[must_use]
     fn shortcuts_inhibited(&self, seat: &Seat<Self>) -> bool
     where
         Self: SeatHandler + Sized + 'static,
+        <Self as SeatHandler>::KeyboardFocus: WaylandFocus,
     {
         if !self.session_unlocked() {
             return false;
         }
-        seat.keyboard_shortcuts_inhibited()
+        seat.get_keyboard()
+            .and_then(|keyboard| keyboard.current_focus())
+            .and_then(|focus| focus.wl_surface().map(std::borrow::Cow::into_owned))
+            .and_then(|surface| seat.keyboard_shortcuts_inhibitor_for_surface(&surface))
+            .is_some_and(|inhibitor| inhibitor.is_active())
     }
 }
 

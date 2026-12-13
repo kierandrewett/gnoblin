@@ -13,7 +13,8 @@
 //!   sees an error refuse the file with the revision kept, and times a new revision;
 //! - a renderer asked for is the one the session is started with, `auto` falls back to software on a machine without a
 //!   render node, and a GLES session starts on a machine with one (skipped, with the reason, without);
-//! - a TERM to the devkit stops its session (guardian, compositor, services) and removes its runtime directory.
+//! - a TERM to the devkit stops its session (guardian, compositor, services) and removes its runtime directory;
+//! - a chord of the *Send keys* menu sent over the link runs the session's binding of it, its modifier held.
 //!
 //! The launcher is `$GNOBLIN_LAUNCHER`, else the `gnoblin` in the target directory beside `gnoblin-devkit`, which
 //! `cargo build -p gnoblin-bin` writes; either needs `cargo xtask stage`, which puts the libraries and the bundled plugins
@@ -26,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use gnoblin_devkit::chords;
 use gnoblin_devkit::display::{DisplayHandle, MemoryFrame, Pixels};
 use gnoblin_devkit::launch::{self, LaunchOptions, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput, DevkitWindow};
@@ -139,11 +141,18 @@ impl Fixture {
     }
 
     fn start_with(choice: RendererChoice) -> Self {
+        Self::start_in(
+            tempfile::Builder::new()
+                .prefix("gnoblin-devkit-home-")
+                .tempdir()
+                .expect("a home"),
+            choice,
+        )
+    }
+
+    /// Starts a session in `home`, which may hold a `config/gnoblin/config.kdl` the session's `devkit.kdl` includes.
+    fn start_in(home: tempfile::TempDir, choice: RendererChoice) -> Self {
         let gnoblin = prefix().join("bin/gnoblin");
-        let home = tempfile::Builder::new()
-            .prefix("gnoblin-devkit-home-")
-            .tempdir()
-            .expect("a home");
         let root = home.path();
         let config_dir = root.join("config/gnoblin");
         let config = plugins::devkit_config(&config_dir).expect("devkit.kdl");
@@ -381,6 +390,63 @@ fn a_click_sent_over_the_devkit_link_reaches_a_client() {
         );
         std::thread::sleep(POLL);
     }
+}
+
+#[test]
+fn a_chord_sent_over_the_link_runs_the_sessions_binding_with_its_modifier_held() {
+    let home = tempfile::Builder::new()
+        .prefix("gnoblin-devkit-home-")
+        .tempdir()
+        .expect("a home");
+    let marks = home.path().join("marks");
+    std::fs::create_dir_all(&marks).expect("marks");
+    let config_dir = home.path().join("config/gnoblin");
+    std::fs::create_dir_all(&config_dir).expect("the configuration directory");
+    // Super+L as a lock key is written in a `shortcuts` block; a binding of L alone tells a chord from its last key.
+    let (with_super, alone) = (marks.join("super-l"), marks.join("l"));
+    std::fs::write(
+        config_dir.join("config.kdl"),
+        format!(
+            "shortcuts {{\n    lock binding=\"Super+l\" command=\"touch {}\"\n    \
+             letter binding=\"l\" command=\"touch {}\"\n}}\n",
+            with_super.display(),
+            alone.display()
+        ),
+    )
+    .expect("config.kdl");
+    let mut fixture = Fixture::start_in(home, RendererChoice::Config);
+    let (display, _) = display_of(&mut fixture);
+    let deadline = Instant::now() + PATIENCE;
+    while !display.is_ready() {
+        assert!(
+            Instant::now() < deadline,
+            "the compositor never took the link\n{}",
+            fixture.log()
+        );
+        std::thread::sleep(POLL);
+    }
+    // The menu's chords as the window makes them: Super+L is labelled with the session's own name for it.
+    let menu = chords::menu(&chords::session_shortcuts(fixture.link.config()));
+    let chord = menu
+        .iter()
+        .find(|chord| chord.name == "Super+L")
+        .expect("Super+L is in Send keys");
+    assert_eq!(chord.action.as_deref(), Some("lock"), "{menu:#?}");
+    // The shortcuts plugin binds once it runs; until then a chord does nothing, so it is sent again until it acts.
+    let deadline = Instant::now() + PATIENCE;
+    while !with_super.exists() {
+        display.chord(&chord.keys);
+        assert!(
+            Instant::now() < deadline,
+            "Super+L sent over the link never ran its binding\n{}",
+            fixture.log()
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    assert!(
+        !alone.exists(),
+        "the chord's L was pressed with Super held: the binding of L alone did not run"
+    );
 }
 
 #[test]

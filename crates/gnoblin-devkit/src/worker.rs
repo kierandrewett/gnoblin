@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use gnoblin_client::wire::PluginRow;
+use gnoblin_devkit::chords::{self, Shortcut};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput, screenshot_path};
 use gnoblin_devkit::status::{SessionStatus, StatusWatch};
 
@@ -60,6 +61,8 @@ pub enum SessionCommand {
     SetPlugin { name: String, enabled: bool },
     /// Read the plugin list.
     RefreshPlugins,
+    /// Read the session's `shortcuts` block, for the *Send keys* menu.
+    ReadShortcuts,
     /// Reload the session's configuration.
     Reload,
     /// Write a screenshot of the session.
@@ -74,6 +77,8 @@ pub enum Update {
     Outputs(Vec<DevkitOutput>),
     /// The plugin list, as the session reports it.
     Plugins(Vec<PluginRow>),
+    /// The entries of the session's `shortcuts` block.
+    Shortcuts(Vec<Shortcut>),
     /// The switch of plugin `name` to `enabled` was written to `config.kdl`, or why it was not.
     PluginWritten {
         name: String,
@@ -370,6 +375,10 @@ impl SessionThread {
                 self.send(Update::PluginWritten { name, enabled, result });
             }
             SessionCommand::RefreshPlugins => self.refresh_plugins(),
+            SessionCommand::ReadShortcuts => {
+                let shortcuts = chords::session_shortcuts(self.link.config());
+                self.send(Update::Shortcuts(shortcuts));
+            }
             SessionCommand::Reload => match self.link.reload() {
                 Ok(revision) => {
                     self.message(format!("configuration reloaded (revision {revision})"));

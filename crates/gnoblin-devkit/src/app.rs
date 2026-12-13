@@ -2,7 +2,8 @@
 //!
 //! The first output (the lowest number) is shown in eframe's root window; every other output gets a viewport of its own,
 //! a real host window. The devkit draws each window's frame itself, after the old nested session's window: a thin dark
-//! 32-point title bar with the title (`Gnoblin session (NESTED-1)`) centred in small light-grey text, plain glyph
+//! 32-point title bar with the title (`Gnoblin session (NESTED-1)`, then `Input grabbed` or `Input grab refused` while
+//! *Grab input* is on, unless the session is gone or the picture failed) centred in small light-grey text, plain glyph
 //! buttons at the right (the menu `≡`, which opens the session's actions, then minimise, maximise and close), and a
 //! 4-point border of the bar's colour round the picture; dragging the bar moves the window, a double click maximises it,
 //! and the edges resize it. Below the bar is the output's picture and nothing else. Each output's window:
@@ -20,8 +21,8 @@
 //!
 //! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
 //! command…* (a small run dialog); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
-//! with its state beside it; *Show log*, *Show stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each
-//! state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
+//! with its state beside it (*Input* holds *Send keys*, the chords of [`gnoblin_devkit::chords`]); *Show log*, *Show
+//! stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
 //! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
 //! sizes, and the session thread serves the new one). The frame rate and what a frame costs the window go to the log
 //! every [`STATS_LOG_PERIOD`], and to the stats overlay over each output's picture ([`crate::panel`]).
@@ -37,11 +38,12 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::containers::menu::SubMenu;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
+use gnoblin_devkit::chords::{self, Chord};
 use gnoblin_devkit::display::{DisplayHandle, Pixels};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
-use gnoblin_devkit::stats::{FrameHistory, PanelState};
+use gnoblin_devkit::stats::{DevkitMemory, DevkitState, FrameHistory, Grab};
 use gnoblin_devkit::status::SessionStatus;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 use gnoblin_proto::devkit_link::TouchPhase;
@@ -138,6 +140,9 @@ mod label {
     pub const GRAB_INPUT_HINT: &str =
         "Keep the desktop's shortcuts (Super, Alt+Tab) for the session while this window has the keyboard";
     pub const GRAB_INPUT_DISABLED: &str = "The desktop does not offer zwp_keyboard_shortcuts_inhibit_manager_v1";
+    pub const GRAB_REFUSED: &str = "refused";
+    pub const SEND_KEYS: &str = "Send keys";
+    pub const SEND_KEYS_HINT: &str = "Press and release these keys in the session, as if typed in this window";
     pub const EMULATE_TOUCH: &str = "Emulate touch";
     pub const EMULATE_TOUCH_HINT: &str = "The left button and the pointer's motion become one touch point";
     pub const COMMAND_HINT: &str = "Command to run in the session";
@@ -158,7 +163,7 @@ mod label {
     pub const NO_PLUGINS: &str = "No plugins reported";
     pub const REFRESH: &str = "Refresh";
     pub const SESSION_TITLE: &str = "Gnoblin session";
-    pub const SUBTITLE_SEPARATOR: &str = " — ";
+    pub const SUBTITLE_SEPARATOR: &str = " - ";
     pub const SWITCHING_ON: &str = "switching on…";
     pub const SWITCHING_OFF: &str = "switching off…";
     pub const SWITCH_FAILED: &str = "switch failed";
@@ -200,6 +205,9 @@ mod label {
         GRAB_INPUT,
         GRAB_INPUT_HINT,
         GRAB_INPUT_DISABLED,
+        GRAB_REFUSED,
+        SEND_KEYS,
+        SEND_KEYS_HINT,
         EMULATE_TOUCH,
         EMULATE_TOUCH_HINT,
         COMMAND_HINT,
@@ -289,6 +297,15 @@ fn title(output: &DevkitOutput) -> String {
 /// The title of the window of the output with this connector name.
 fn title_for(connector: &str) -> String {
     format!("Gnoblin session ({connector})")
+}
+
+/// The title the desktop shows for an output's window (in its window list, say): the title, then what *Grab input*
+/// came to while it is on ([`Grab::label`]), as the title bar shows them.
+fn native_title(output: &DevkitOutput, grab: Grab) -> String {
+    match grab.label() {
+        Some(grab) => format!("{}{}{grab}", title(output), label::SUBTITLE_SEPARATOR),
+        None => title(output),
+    }
 }
 
 /// Every devkit window's builder: no decorations of the desktop's (the devkit draws its own frame), the devkit's
@@ -423,6 +440,8 @@ enum MenuAction {
         scale_percent: u32,
     },
     Grab(bool),
+    /// Press and release these evdev keys in the session ([`DisplayHandle::chord`]).
+    SendKeys(Vec<u32>),
     OpenRun,
     TogglePlugin(String),
     RefreshPlugins,
@@ -438,7 +457,11 @@ struct MenuModel<'a> {
     removable: bool,
     can_grab: bool,
     grab: bool,
+    /// The desktop granted the grab: its inhibitor is active.
+    granted: bool,
     touch: &'a mut bool,
+    /// The *Send keys* menu's chords.
+    chords: &'a [Chord],
     switches: &'a PluginSwitches,
     /// The renderer the session was started with.
     choice: RendererChoice,
@@ -447,7 +470,7 @@ struct MenuModel<'a> {
     restarting: bool,
     show_log: &'a mut bool,
     /// The stats overlay: shown, its corner and its detail.
-    stats: PanelState,
+    stats: DevkitState,
     /// A line for each state that is not the normal one (the session gone, input not connected, the
     /// shortcuts not granted, a restart under way, an action that failed), in its colour; none when all is well. Each
     /// is cut to the menu's width and shown whole under the pointer: the menu does not grow for them.
@@ -516,7 +539,16 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     });
     let response = style::row(ui, input);
     SubMenu::new().show(ui, &response, |ui| {
-        if let Some(action) = input_menu(ui, model.can_grab, model.grab, &mut *model.touch) {
+        let grab = GrabState {
+            offered: model.can_grab,
+            on: model.grab,
+            granted: model.granted,
+        };
+        if let Some(action) = input_menu(ui, grab, &mut *model.touch, model.chords) {
+            if matches!(action, MenuAction::SendKeys(_)) {
+                // The menu closes, so what the keys did in the session is in sight.
+                ui.close();
+            }
             actions.push(action);
         }
     });
@@ -650,24 +682,42 @@ fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Op
     action
 }
 
-/// The *Input* submenu: *Grab input* (when the desktop offers it) and *Emulate touch*, which flips in place. Answers a
-/// grab that was switched.
-fn input_menu(ui: &mut egui::Ui, can_grab: bool, grab: bool, touch: &mut bool) -> Option<MenuAction> {
-    let grab_row = Row::new(label::GRAB_INPUT).mark(Mark::Check(grab)).enabled(can_grab);
+/// What the *Grab input* row shows: whether the desktop offers the grab, whether it is switched on, and whether the
+/// desktop granted it (its inhibitor is active).
+#[derive(Clone, Copy, Debug)]
+struct GrabState {
+    offered: bool,
+    on: bool,
+    granted: bool,
+}
+
+/// The *Input* submenu: *Grab input* (when the desktop offers it; switched on and not granted, it says so beside it),
+/// *Emulate touch*, which flips in place, and the *Send keys* submenu. Answers a grab that was switched, or a chord to
+/// send.
+fn input_menu(ui: &mut egui::Ui, grab: GrabState, touch: &mut bool, chords: &[Chord]) -> Option<MenuAction> {
+    let grab_row = Row::new(label::GRAB_INPUT)
+        .mark(Mark::Check(grab.on))
+        .enabled(grab.offered);
+    let grab_row = if Grab::of(grab.on, grab.granted) == Grab::Asked {
+        grab_row.state(label::GRAB_REFUSED, colour::WARN)
+    } else {
+        grab_row
+    };
     let touch_row = Row::new(label::EMULATE_TOUCH).mark(Mark::Check(*touch));
+    let send_row = Row::new(label::SEND_KEYS).submenu();
     let painter = ui.painter().clone();
     ui.set_width(style::menu_width(
-        [grab_row, touch_row].iter().map(|row| row.width(&painter)),
+        [grab_row, touch_row, send_row].iter().map(|row| row.width(&painter)),
     ));
     let mut action = None;
     let response = style::row(ui, grab_row);
-    let response = if can_grab {
+    let response = if grab.offered {
         response.on_hover_text(label::GRAB_INPUT_HINT)
     } else {
         response.on_hover_text(label::GRAB_INPUT_DISABLED)
     };
     if response.clicked() {
-        action = Some(MenuAction::Grab(!grab));
+        action = Some(MenuAction::Grab(!grab.on));
     }
     if style::row(ui, touch_row)
         .on_hover_text(label::EMULATE_TOUCH_HINT)
@@ -675,7 +725,35 @@ fn input_menu(ui: &mut egui::Ui, can_grab: bool, grab: bool, touch: &mut bool) -
     {
         *touch = !*touch;
     }
+    style::separator(ui);
+    let response = style::row(ui, send_row);
+    SubMenu::new().show(ui, &response, |ui| {
+        if let Some(chord) = send_keys_menu(ui, chords) {
+            action = Some(MenuAction::SendKeys(chord.keys.clone()));
+        }
+    });
     action
+}
+
+/// The *Send keys* submenu: each chord ([`chords::menu`]), with what it does beside it. Answers the chord that was
+/// clicked.
+fn send_keys_menu<'a>(ui: &mut egui::Ui, chords: &'a [Chord]) -> Option<&'a Chord> {
+    let row = |chord: &'a Chord| match &chord.action {
+        Some(action) => Row::new(&chord.name).state(action, colour::TEXT_BACKDROP),
+        None => Row::new(&chord.name),
+    };
+    let painter = ui.painter().clone();
+    ui.set_width(style::menu_width(chords.iter().map(|chord| row(chord).width(&painter))));
+    let mut clicked = None;
+    for chord in chords {
+        if style::row(ui, row(chord))
+            .on_hover_text(label::SEND_KEYS_HINT)
+            .clicked()
+        {
+            clicked = Some(chord);
+        }
+    }
+    clicked
 }
 
 /// The *Renderer* submenu: each choice, the one `current` marked, and what *As config.kdl says* resolved to beside
@@ -1049,6 +1127,8 @@ struct Devkit {
     windows: BTreeMap<u64, OutputWindow>,
     /// The plugin menu's rows.
     switches: PluginSwitches,
+    /// The *Send keys* menu's chords, with the session's `shortcuts` as the session thread last read them.
+    chords: Vec<Chord>,
     touch: bool,
     grab: bool,
     /// Why the last action failed (keys that cannot reach the session, a message of the session thread, a restart that
@@ -1068,8 +1148,10 @@ struct Devkit {
     log: VecDeque<String>,
     log_seen: u64,
     root_title: String,
-    /// The stats panel.
+    /// The stats panel's CPU readings.
     panel: StatsPanel,
+    /// What the devkit keeps for its next run: the overlay shown, the grab on.
+    memory: DevkitMemory,
     /// The session's configuration and plugins, as the session thread last read them for the overlay.
     status: SessionStatus,
     /// Whether the session thread was last told to read them (it reads them while the overlay is shown).
@@ -1099,6 +1181,9 @@ impl Devkit {
         let worker = SessionWorker::spawn(link, ctx.clone(), updates_in)
             .map_err(|error| format!("the session thread could not start: {error}"))?;
         let flags = Arc::new(HostFlags::default());
+        // *Grab input* as the last run left it: the key reader asks for it once a devkit window has the keyboard.
+        let memory = DevkitMemory::load(DevkitState::path());
+        flags.grab.store(memory.grab(), Ordering::Relaxed);
         let seat = Arc::new(HostSeat::default());
         let mut alert = None;
         let host = match HostInput::start(creation, Arc::clone(&flags), Arc::clone(&seat)) {
@@ -1130,8 +1215,9 @@ impl Devkit {
             egl,
             windows: BTreeMap::new(),
             switches: PluginSwitches::default(),
+            chords: chords::menu(&[]),
             touch: false,
-            grab: false,
+            grab: memory.grab(),
             alert,
             ended: None,
             command_line: String::new(),
@@ -1142,7 +1228,8 @@ impl Devkit {
             log: VecDeque::new(),
             log_seen: 0,
             root_title,
-            panel: StatsPanel::load(),
+            panel: StatsPanel::default(),
+            memory,
             status: SessionStatus::default(),
             status_watched: None,
         })
@@ -1191,6 +1278,7 @@ impl Devkit {
                     self.outputs = outputs;
                 }
                 Update::Plugins(rows) => self.switches.report(rows),
+                Update::Shortcuts(shortcuts) => self.chords = chords::menu(&shortcuts),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::Status(status) => self.status = status,
                 Update::Message(text) => {
@@ -1338,6 +1426,11 @@ impl Devkit {
             .map(|_| label::DISPLAY_ENDED.to_owned())
     }
 
+    /// What *Grab input* came to: off, asked for and not kept by the desktop, or kept (its inhibitor is active).
+    fn grab_state(&self) -> Grab {
+        Grab::of(self.grab, self.flags.grab_active.load(Ordering::Relaxed))
+    }
+
     /// Whether the window's input reaches the session: a compositor took the link and was answered.
     fn input_connected(&self) -> bool {
         self.display.as_ref().is_some_and(DisplayHandle::is_ready)
@@ -1354,14 +1447,15 @@ impl Devkit {
         }
         // The devkit's own shortcuts, from any output's window (the key reader keeps them from the session).
         if ui.input_mut(|input| input.consume_shortcut(&STATS_SHORTCUT)) {
-            self.panel.toggle();
+            self.memory.toggle();
         }
         let frame = resize_frame(ui);
         let subtitle = self
             .ended
             .as_ref()
             .map(|reason| format!("session gone: {reason}"))
-            .or_else(|| self.picture_failure());
+            .or_else(|| self.picture_failure())
+            .or_else(|| self.grab_state().label().map(str::to_owned));
         let menu = egui::Panel::top(("title-bar", number))
             .exact_size(TITLE_BAR)
             .frame(egui::Frame::NONE)
@@ -1377,6 +1471,7 @@ impl Devkit {
                 // while it is open.
                 button.request_focus();
                 self.send(SessionCommand::RefreshPlugins);
+                self.send(SessionCommand::ReadShortcuts);
             }
             actions_menu(&button).show(|ui| self.menu(ui, &output));
         }
@@ -1447,13 +1542,15 @@ impl Devkit {
             removable: self.outputs.len() > 1,
             can_grab: self.flags.can_grab.load(Ordering::Relaxed),
             grab: self.grab,
+            granted: self.flags.grab_active.load(Ordering::Relaxed),
             touch: &mut self.touch,
+            chords: &self.chords,
             switches: &self.switches,
             choice: self.plan.choice,
             renderer: self.renderer,
             restarting: self.restarting.is_some(),
             show_log: &mut self.show_log,
-            stats: self.panel.state(),
+            stats: self.memory.state(),
             alerts,
         };
         let actions = actions_menu_ui(ui, &mut model);
@@ -1480,6 +1577,12 @@ impl Devkit {
                 MenuAction::Grab(grab) => {
                     self.grab = grab;
                     self.flags.grab.store(grab, Ordering::Relaxed);
+                    self.memory.set_grab(grab);
+                }
+                MenuAction::SendKeys(keys) => {
+                    if let Some(display) = &self.display {
+                        display.chord(&keys);
+                    }
                 }
                 MenuAction::OpenRun => self.open_run(number),
                 MenuAction::TogglePlugin(name) => self.toggle_plugin(&name),
@@ -1491,8 +1594,8 @@ impl Devkit {
                 MenuAction::Reload => self.send(SessionCommand::Reload),
                 MenuAction::Screenshot => self.send(SessionCommand::Screenshot),
                 MenuAction::ShowStats(open) => {
-                    if open != self.panel.is_open() {
-                        self.panel.toggle();
+                    if open != self.memory.is_open() {
+                        self.memory.toggle();
                     }
                 }
             }
@@ -1855,7 +1958,7 @@ impl Devkit {
     /// The stats overlay over `area` (the output's picture), while it is shown: it paints only, so every press and key
     /// over it still goes to the session.
     fn paint_hud(&self, ctx: &egui::Context, output: &DevkitOutput, area: Rect) {
-        if !self.panel.is_open() {
+        if !self.memory.is_open() {
             return;
         }
         let stream = self.views.get(&output.number);
@@ -1875,6 +1978,7 @@ impl Devkit {
                 self.plan.choice,
                 RendererChoice::Auto | RendererChoice::Fixed(Renderer::Gles | Renderer::Vulkan)
             ),
+            grab: self.grab_state(),
         };
         crate::panel::paint(ctx, area, &view);
     }
@@ -1907,17 +2011,20 @@ impl eframe::App for Devkit {
             return;
         };
         if let Some(output) = self.outputs.first() {
-            let wanted = title(output);
+            let wanted = native_title(output, self.grab_state());
             if wanted != self.root_title {
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, egui::ViewportCommand::Title(wanted.clone()));
                 self.root_title = wanted;
             }
         }
-        let root_pid = self.session.as_ref().and_then(NestedSession::pid);
-        if let Some(line) = self.panel.tick(&ctx, Instant::now(), root_pid) {
+        let open = self.memory.is_open();
+        if open {
+            let root_pid = self.session.as_ref().and_then(NestedSession::pid);
+            self.panel.tick(&ctx, Instant::now(), root_pid);
+        }
+        if let Err(line) = self.memory.save() {
             self.note(line);
         }
-        let open = self.panel.is_open();
         if self.status_watched != Some(open) {
             self.send(SessionCommand::WatchStatus(open));
             self.status_watched = Some(open);
@@ -1933,7 +2040,7 @@ impl eframe::App for Devkit {
                 .or_insert_with(|| OutputWindow::new(&output))
                 .initial;
             let viewport = ViewportId::from_hash_of(("gnoblin-devkit-output", number));
-            let builder = window_builder(&title(&output), initial);
+            let builder = window_builder(&native_title(&output, self.grab_state()), initial);
             keyboard |= ctx.show_viewport_immediate(viewport, builder, |ui, _| self.window(ui, viewport, number));
         }
         if self.show_log {
@@ -2753,13 +2860,15 @@ mod tests {
             removable: false,
             can_grab: true,
             grab: true,
+            granted: true,
             touch,
+            chords: &[],
             switches,
             choice: RendererChoice::Config,
             renderer: Some(Renderer::Software),
             restarting: false,
             show_log: log,
-            stats: PanelState { open: true },
+            stats: DevkitState { open: true, grab: true },
             alerts,
         }
     }
@@ -2855,10 +2964,42 @@ mod tests {
                 "the last output offers no Remove output"
             );
 
+            let grab = GrabState {
+                offered: true,
+                on: true,
+                granted: false,
+            };
             let (menu, drawn) = open_menu(scale, |ui| {
-                input_menu(ui, true, false, &mut touch);
+                input_menu(ui, grab, &mut touch, &[]);
             });
             assert_fits("Input", scale, menu, &drawn, &[]);
+            assert!(
+                drawn.iter().any(|(text, ..)| text == label::GRAB_REFUSED),
+                "a grab switched on that the desktop did not grant says so beside its check"
+            );
+
+            let chords = chords::menu(&[chords::Shortcut {
+                name: "lock".to_owned(),
+                binding: "Super+Shift+Escape".to_owned(),
+            }]);
+            let (menu, drawn) = open_menu(scale, |ui| {
+                send_keys_menu(ui, &chords);
+            });
+            assert_fits("Send keys", scale, menu, &drawn, &[]);
+            for chord in &chords {
+                assert!(
+                    drawn.iter().any(|(text, ..)| *text == chord.name),
+                    "{} in Send keys",
+                    chord.name
+                );
+                if let Some(action) = &chord.action {
+                    assert!(
+                        drawn.iter().any(|(text, ..)| text == action),
+                        "{action:?} beside {}",
+                        chord.name
+                    );
+                }
+            }
 
             let (menu, drawn) = open_menu(scale, |ui| {
                 plugin_menu(ui, &switches);
@@ -2928,6 +3069,71 @@ mod tests {
         frame(Vec::new(), false);
         let picked = frame(vec![key(egui::Key::Enter)], false);
         assert_eq!(picked, vec![MenuAction::Reload]);
+    }
+
+    #[test]
+    fn the_title_says_whether_input_is_grabbed_while_the_grab_is_on() {
+        let output = test_output();
+        assert_eq!(
+            native_title(&output, Grab::Off),
+            "Gnoblin session (HEADLESS-1)",
+            "nothing while it is off"
+        );
+        assert_eq!(
+            native_title(&output, Grab::Kept),
+            "Gnoblin session (HEADLESS-1) - Input grabbed"
+        );
+        assert_eq!(
+            native_title(&output, Grab::Asked),
+            "Gnoblin session (HEADLESS-1) - Input grab refused"
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_chord_in_send_keys_answers_its_keys() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts());
+        style::apply(&ctx);
+        let chords = chords::menu(&[]);
+        // Each text drawn: what it says, where, its rows and whether it was cut.
+        type Drawn = Vec<(String, Rect, usize, bool)>;
+        let frame = |events: Vec<egui::Event>| -> (Option<Chord>, Drawn) {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut clicked = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.add_space(20.0);
+                let button = ui.button(label::MENU_HINT);
+                clicked = actions_menu(&button)
+                    .open(true)
+                    .show(|ui| send_keys_menu(ui, &chords).cloned())
+                    .and_then(|shown| shown.inner);
+            });
+            let drawn = texts(&output);
+            output.textures_delta.clear();
+            (clicked, drawn)
+        };
+        frame(Vec::new());
+        let (_, drawn) = frame(Vec::new());
+        let super_l = drawn
+            .iter()
+            .find(|(text, ..)| text == "Super+L")
+            .map(|(_, rect, ..)| rect.center())
+            .expect("Super+L is in Send keys");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: super_l,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(super_l), button(true)]);
+        let (clicked, _) = frame(vec![button(false)]);
+        let clicked = clicked.expect("the click picks a chord");
+        assert_eq!(clicked.name, "Super+L");
+        assert_eq!(clicked.keys, [125, 38], "Super, then L");
     }
 
     #[test]
