@@ -968,3 +968,105 @@ fn resize_edges_hold_only_while_a_resize_runs() {
     wait_resize_edges(&mut session, "edgecells", &[], "once Escape ends the keyboard resize");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+#[test]
+fn a_second_press_of_the_dragging_button_ends_the_corner_resize_and_clears_its_edges() {
+    // A second press of the dragging button with no release between ends the first drag as cancelled (the seat takes the
+    // press for a lost release). The window goes back to where the drag found it, and the drag's `left` and `top` go.
+    let (_prefix, mut session) = start();
+    let _cells = CellClient::map(&session.wayland(), "takecells", CELL, (420, 260), 0xffff_ffff);
+    into_the_middle(&mut session, "takecells");
+    let found = wait_drawn(&mut session, "takecells", "takecells is still", |_| true);
+    let press = ((found.0 + 30.0) as u32, (found.1 + 30.0) as u32);
+    let (mut pointer, mut keys) = press_and_move(&session, BUTTON_RIGHT, true, false, press, (-25, -25));
+    wait_resize_edges(
+        &mut session,
+        "takecells",
+        &["left", "top"],
+        "while its top-left corner is dragged",
+    );
+    pointer.button(BUTTON_RIGHT, true);
+    wait_resize_edges(&mut session, "takecells", &[], "once a second press ends the drag");
+    let back = wait_drawn(
+        &mut session,
+        "takecells",
+        "takecells goes back after the second press",
+        |now| now == found,
+    );
+    assert_eq!(back, found, "the cancelled drag puts the window back");
+    pointer.button(BUTTON_RIGHT, false);
+    keys.release_super();
+    wait_resize_edges(&mut session, "takecells", &[], "once the button is let go");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn the_keyboard_resize_mode_ended_by_the_session_locking_clears_its_edges() {
+    let (_prefix, mut session) = start();
+    let _cells = CellClient::map(&session.wayland(), "lockcells", CELL, (420, 260), 0xffff_ffff);
+    into_the_middle(&mut session, "lockcells");
+    let mut keys = Typist::connect(&session.wayland());
+    wait_focused(&mut session, "lockcells");
+    keys.alt_plus(KEY_F8);
+    wait_resize_edges(
+        &mut session,
+        "lockcells",
+        &["right", "bottom"],
+        "in the keyboard resize mode",
+    );
+    crate::support::take_lock(&session.ipc());
+    wait_resize_edges(&mut session, "lockcells", &[], "once the session locks");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_window_closed_mid_drag_leaves_no_edge_named_on_the_window_that_maps_next() {
+    // The drag's window goes with its node while the button is still down. The release then ends a drag of a window that
+    // is gone, and the window that maps next, at the same place, is named nothing.
+    if !installed("foot") {
+        eprintln!("skipping: foot is not on PATH");
+        return;
+    }
+    let (_prefix, mut session) = start();
+    let foot = run_client(
+        &session,
+        None,
+        "foot",
+        &["-c", "/dev/null", "-a", "footgone", "-W", "60x16", "sleep", "600"],
+    );
+    into_the_middle(&mut session, "footgone");
+    let at = wait_drawn(&mut session, "footgone", "foot is still", |_| true);
+    let press = ((at.0 - 3.0) as u32, (at.1 + at.3 / 2.0) as u32);
+    let (mut pointer, _keys) = press_and_move(&session, BUTTON_LEFT, false, true, press, (-20, 0));
+    wait_resize_edges(&mut session, "footgone", &["left"], "while its left handle is dragged");
+    drop(foot);
+    session.wait_for("foot's window is gone", |session| {
+        window_of(session, "footgone").is_none()
+    });
+    pointer.button(BUTTON_LEFT, false);
+    let _next = CellClient::map(&session.wayland(), "nextcells", CELL, (420, 260), 0xffff_ffff);
+    let next = wait_drawn(&mut session, "nextcells", "the next window is drawn", |_| true);
+    assert!(
+        listed_edges(&session, "nextcells", "resize_edges").is_empty(),
+        "the next window is named no edge"
+    );
+    // A drag of the next window from its right handle grows it to the right and leaves its left side where it is: no
+    // right edge is held for it.
+    drag(
+        &session,
+        BUTTON_LEFT,
+        false,
+        true,
+        ((next.0 + next.2 + 3.0) as u32, (next.1 + next.3 / 2.0) as u32),
+        (30, 0),
+    );
+    let grown = wait_drawn(&mut session, "nextcells", "the next window grows to the right", |now| {
+        now.2 > next.2
+    });
+    assert_eq!(
+        grown.0, next.0,
+        "its left side stays where it was: {next:?} to {grown:?}"
+    );
+    wait_resize_edges(&mut session, "nextcells", &[], "once its right handle is let go");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
