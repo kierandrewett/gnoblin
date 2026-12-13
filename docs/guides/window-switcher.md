@@ -65,8 +65,12 @@ While it is open:
 - Drag a window to another card to move it to that workspace. A window you drop is raised over the windows it lands on.
 - Click outside the cards, or press Escape, to close the overview.
 
-The windows fly from their places to the cards as it opens, and back as it closes; with `reduced-motion true` in the
-appearance block they do not move.
+The windows fly from their places to the cards as it opens, and back as it closes, each with its titlebar. With
+`reduced-motion true` in the appearance block they do not move.
+
+You can change your mind part way. Tap `Super` again, or use the hot corner or the pinch, and the windows turn back from
+where they are. Escape turns an opening back too. However quickly you tap, the overview ends open after an odd number of
+taps and closed after an even number.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl

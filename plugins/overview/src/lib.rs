@@ -4,7 +4,12 @@
 //! - It opens on the output under the pointer when the pointer rests in the hot corner (top left), when Super is tapped on its own
 //!   (not in a window that inhibits the session's shortcuts), and with a four-finger pinch in on the touchpad; the same again, a
 //!   pinch out or Escape closes it. A shortcut can open and close it too: `call "overview::toggle"`.
-//! - The windows fly from their places to their workspace's card as it opens, and back as it closes.
+//! - The windows fly from their places to their workspace's card as it opens, and back as it closes, each with its frame: the
+//!   titlebar and the shadow scale with the window. While the overview shows a window, the window itself is hidden in its own
+//!   place, so it is never drawn twice; it is shown there again in the frame its picture goes.
+//! - Opening and closing are one motion that can turn round ([`motion`]). Super, the hot corner, a pinch or Escape while it plays
+//!   turns it back from where the windows are, in the share of the time they have come: never a second set of pictures, never
+//!   a jump. Closing changes nothing on the desktop until the windows are home; turned back before then, it changes nothing.
 //! - A click on a window shows its workspace and focuses it; a click on a card shows that workspace; a click elsewhere closes
 //!   the overview. A window dragged to another card moves to that workspace, and a dropped window is raised.
 //! - Its block of `config.kdl` sets the corner (`hot-corner`, or `none`), how long the pointer rests there (`hot-corner-delay`),
@@ -12,16 +17,21 @@
 //!
 //! Gnoblin draws no UI: the plugin renders the backdrop, the cards and their names with iced (the tiny-skia renderer, on the CPU)
 //! into a `buffer` node, in the session's accent and with a 12 pixel radius. Each window is a `view` node the compositor draws live,
-//! a window of a workspace no output shows as well. The overview takes the pointer and the keyboard while it is open.
+//! a window of a workspace no output shows as well. The view's source is the window's node, so it draws the window's whole subtree:
+//! its surface and the frame `window-frames` puts under it. The view covers the window's `extent`, the area that subtree draws
+//! into, through an orthographic `camera` of its own centred on it, and is `transparent`, so the titlebar above the window and the
+//! shadow round it are in the picture. The overview takes the pointer and the keyboard from when it opens until it has closed.
 //!
-//! To learn from: a hot corner, a tap of a modifier read by an input filter, a touchpad pinch, an export, views of windows that move
-//! and scale with timed property writes, and a grab of the pointer for hit tests of the plugin's own.
+//! To learn from: a hot corner, a tap of a modifier read by an input filter, a touchpad pinch, an export, views of a window's whole
+//! subtree, a window hidden in its place while a view shows it, an interruptible motion of timed property writes, and a grab of
+//! the pointer for hit tests of the plugin's own.
 //!
 //! Turn it off with `overview false` in `config.kdl`.
 
 mod config;
 mod layout;
 mod look;
+mod motion;
 mod picture;
 mod tap;
 
@@ -29,9 +39,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gnoblin::hooks::Verdict;
-use gnoblin::host::{GestureKind, GrabScope, Host, LogLevel, Node, NodeEvent, NodeId, Subscription};
+use gnoblin::host::{GestureKind, GrabScope, Host, LogLevel, Node, NodeEvent, NodeId, Subscription, Timing, Value};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ShowOptions, Workspace, Workspaces};
 use gnoblin::{Client, Gnoblin, Val};
@@ -43,31 +54,41 @@ use iced_widget::{Space, Stack, column, container, text};
 use config::Settings;
 use layout::{LABEL, Rect};
 use look::RADIUS;
+use motion::Motion;
 use picture::Painter;
 use tap::Tap;
 
-/// How long opening and closing take, in seconds.
-const MOTION_S: f64 = 0.25;
 /// How far the pointer goes with the button down before a press on a window is a drag, in pixels.
 const DRAG_PX: f64 = 6.0;
 /// The left button's evdev code.
 const BUTTON_LEFT: u64 = 0x110;
 /// A pinch that ends below this scale opens the overview; above its inverse it closes it.
 const PINCH_IN: f64 = 0.8;
-/// The radius of a window's corners in the overview, on screen.
-const WINDOW_RADIUS: f64 = 8.0;
+/// How far the camera of a window's view stands from the window: any distance in front of it, as the camera is orthographic.
+const EYE: f64 = 100.0;
+/// How long after a leg's end the plugin takes the motion as over, in milliseconds: the compositor starts a timed write when the
+/// write reaches it, a frame or so after the plugin made it, and the curve has all but stopped by then.
+const LANDING_SLACK_MS: u32 = 16;
 
 /// One window in the overview.
 struct Shown {
     client: Client,
+    /// The window's node: the view's source, and what is hidden in its place while the view shows it.
+    window: Node,
     /// The card it is on.
     card: usize,
-    /// The node holding its picture: a node scaled from the window's size to the card's, with a `view` of the window under it.
+    /// The node holding its picture: a node scaled from the window's size to the card's, with the view and its camera under it.
     holder: Node,
-    /// Its place on the screen.
+    /// Its frame's place on the screen: the window's `extent`, where the window and what it draws round it (the titlebar, the
+    /// shadow) are.
     real: Rect,
-    /// Its place on its card.
+    /// Its frame's place on its card.
     slot: Rect,
+    /// Whether the plugin hid the window in its place, to show it there again when the overview has closed.
+    hid: bool,
+    /// Whether the window was on the workspace shown but not drawn when the overview opened (a layout that shows one window at a
+    /// time hides the rest): it fades on its card as a window of another workspace does, and stays hidden.
+    asleep: bool,
 }
 
 /// A press of the left button.
@@ -83,7 +104,15 @@ struct Press {
     dragging: bool,
 }
 
-/// The overview while it is open.
+/// Where the overview is going.
+enum Heading {
+    /// Opening, or open.
+    In,
+    /// Closing. Once the windows are home the output shows the workspace of `card` and `focus` has the keyboard.
+    Out { card: usize, focus: Option<Client> },
+}
+
+/// The overview from when it starts to open until it has closed.
 struct Open {
     output: Rect,
     /// The output's node, as the std library names outputs.
@@ -104,12 +133,30 @@ struct Open {
     accent: Color,
     /// The scale from the output to a card.
     scale: f64,
+    heading: Heading,
+    /// The leg the motion plays now, and the timer that ends it.
+    motion: Motion,
+    landing: Option<Subscription>,
+    /// Counts the legs, so a timer of a leg that was turned round does nothing.
+    leg: u64,
+}
+
+impl Open {
+    /// The card whose windows are in their places when the motion is at `0`: the one the output shows while it opens, the one it
+    /// will show while it closes.
+    fn home(&self) -> usize {
+        match self.heading {
+            Heading::In => self.shown,
+            Heading::Out { card, .. } => card,
+        }
+    }
 }
 
 /// What the plugin keeps.
 struct Overview {
     g: Gnoblin,
     painter: Painter,
+    /// `Some` from when it starts to open until it has closed: there is never more than one.
     open: Option<Open>,
 }
 
@@ -134,11 +181,19 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     }));
     OVERVIEW.with(|overview| *overview.borrow_mut() = Some(Rc::clone(&shared)));
     ways_in(host, &shared, &settings);
+    // A reload or an exit while the overview is up takes it away at once, so no window stays hidden.
+    let retiring = Rc::clone(&shared);
+    host.on_shutdown(move |host| {
+        let open = retiring.borrow_mut().open.take();
+        if let Some(open) = open {
+            tear_down(host, open);
+        }
+    })?;
     let exported = Rc::clone(&shared);
     let model = g.clone();
     host.export("overview::toggle", move |_| {
         toggle(&exported, model.host());
-        Ok(Val::Bool(exported.borrow().open.is_some()))
+        Ok(Val::Bool(opening(&exported)))
     })?;
     g.log(&format!(
         "overview: hot corner {}, Super tap {}, pinch {}",
@@ -189,10 +244,9 @@ fn ways_in(host: &Host, shared: &Shared, settings: &Settings) {
             if step.phase != gnoblin::host::DragPhase::End {
                 return;
             }
-            let open = shared.borrow().open.is_some();
-            if !open && step.scale < PINCH_IN {
+            if step.scale < PINCH_IN {
                 show(&shared, host);
-            } else if open && step.scale > 1.0 / PINCH_IN {
+            } else if step.scale > 1.0 / PINCH_IN {
                 close(&shared, host, None, None);
             }
         }) {
@@ -201,20 +255,44 @@ fn ways_in(host: &Host, shared: &Shared, settings: &Settings) {
     }
 }
 
-/// Opens the overview, or closes it when it is open.
+/// Whether the overview is opening or open.
+fn opening(shared: &Shared) -> bool {
+    shared
+        .borrow()
+        .open
+        .as_ref()
+        .is_some_and(|open| matches!(open.heading, Heading::In))
+}
+
+/// Opens the overview, or closes it when it is opening or open.
 fn toggle(shared: &Shared, host: &Host) {
-    if shared.borrow().open.is_some() {
+    if opening(shared) {
         close(shared, host, None, None);
     } else {
         show(shared, host);
     }
 }
 
-/// Opens the overview, logging what fails.
+/// Opens the overview: turns a closing round, or opens it from the desktop. Logs what fails.
 fn show(shared: &Shared, host: &Host) {
-    if let Err(error) = open(shared, host) {
+    let turned = match shared.borrow_mut().open.as_mut() {
+        Some(open) if matches!(open.heading, Heading::Out { .. }) => {
+            open.heading = Heading::In;
+            true
+        }
+        Some(_) => return,
+        None => false,
+    };
+    let result = if turned {
+        steer(shared, host)
+    } else {
+        open(shared, host)
+    };
+    if let Err(error) = result {
         host.log_at(LogLevel::Warn, &format!("overview: it cannot open: {error}"));
-        close(shared, host, None, None);
+        if let Some(open) = shared.borrow_mut().open.take() {
+            tear_down(host, open);
+        }
     }
 }
 
@@ -252,24 +330,40 @@ fn output_under_pointer(host: &Host) -> Option<(Rect, u64)> {
         .or_else(|| outputs.first().copied())
 }
 
-/// A window's rectangle on the screen.
-fn rect_of(client: &Client) -> Rect {
-    Rect::new(
-        client.x().unwrap_or(0.0),
-        client.y().unwrap_or(0.0),
-        client.width().unwrap_or(0.0),
-        client.height().unwrap_or(0.0),
-    )
+/// The node of `client`'s window.
+fn window_of(host: &Host, client: &Client) -> gnoblin::Result<Node> {
+    let window: u64 = client
+        .id()?
+        .parse()
+        .map_err(|_| gnoblin::Fail::type_error("the window's id is not its node number"))?;
+    Ok(host.node(NodeId(window)))
 }
 
-/// Sets `property` of `node` to `value` over the overview's motion, or at once with reduced motion.
-fn move_to(node: &Node, property: &str, value: impl Into<gnoblin::host::Value>, animate: bool) -> gnoblin::Result<()> {
-    if animate {
-        node.set_animated(property, value, MOTION_S)?;
-    } else {
-        node.set(property, value)?;
+/// The area `window`'s subtree draws into, `[x, y, width, height]` from the top-left of the window's rectangle: its `extent`, or
+/// the window's own `width` by `height` until the compositor has written one.
+fn extent_of(window: &Node, client: &Client) -> [f64; 4] {
+    match window.get("extent") {
+        Ok(Value::List(area)) if area.len() == 4 && area[2] > 0.0 && area[3] > 0.0 => {
+            [area[0], area[1], area[2], area[3]]
+        }
+        _ => [
+            0.0,
+            0.0,
+            client.width().unwrap_or(0.0).round(),
+            client.height().unwrap_or(0.0).round(),
+        ],
     }
-    Ok(())
+}
+
+/// Where the frame of `client`'s window is on the screen: its extent, placed at the window.
+fn frame_of(window: &Node, client: &Client) -> Rect {
+    let [left, top, width, height] = extent_of(window, client);
+    Rect::new(
+        client.x().unwrap_or(0.0) + left,
+        client.y().unwrap_or(0.0) + top,
+        width,
+        height,
+    )
 }
 
 /// Whether the session asks for motion.
@@ -279,7 +373,7 @@ fn animates(g: &Gnoblin) -> bool {
         .unwrap_or(false)
 }
 
-/// Opens the overview on the output under the pointer.
+/// Opens the overview on the output under the pointer, from the desktop.
 fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     let g = shared.borrow().g.clone();
     let Some((output, output_id)) = output_under_pointer(host) else {
@@ -319,7 +413,6 @@ fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     let cards = layout::cards(output, workspaces.len());
     let scale = cards[0].width / output.width.max(1.0);
     let accent = look::accent(&g.appearance()?.accent().unwrap_or_default());
-    let animate = animates(&g);
 
     // Most recently focused on top.
     let rank: HashMap<String, usize> = g
@@ -356,113 +449,215 @@ fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     });
 
     let backdrop = host.create_node("buffer")?;
-    backdrop.set("name", "overview")?;
-    backdrop.set("label", "overview")?;
-    backdrop.set("x", output.x)?;
-    backdrop.set("y", output.y)?;
-    backdrop.set("width", output.width)?;
-    backdrop.set("height", output.height)?;
-    backdrop.set("band", "overlay")?;
-    backdrop.set("opacity", if animate { 0.0 } else { 1.0 })?;
-    host.insert_on_top(&backdrop)?;
-
-    let mut windows = Vec::with_capacity(members.len());
-    for (card, client) in members {
-        let real = rect_of(&client);
-        if real.width <= 0.0 || real.height <= 0.0 {
-            continue;
-        }
-        let slot = layout::place(real, output, cards[card]);
-        let holder = match holder_of(host, &client, real) {
-            Ok(holder) => holder,
-            Err(error) => {
-                host.log_at(LogLevel::Warn, &format!("overview: a window cannot be shown: {error}"));
-                continue;
-            }
-        };
-        windows.push(Shown {
-            client,
-            card,
-            holder,
-            real,
-            slot,
-        });
-    }
-    shared.borrow_mut().open = Some(Open {
+    let mut open = Open {
         output,
         output_id,
-        backdrop: backdrop.clone(),
+        backdrop,
         grab: None,
         listening: None,
         workspaces,
         names,
         cards,
         shown,
-        windows,
+        windows: Vec::with_capacity(members.len()),
         press: None,
         accent,
         scale,
-    });
+        heading: Heading::In,
+        motion: Motion::rest(0.0, Instant::now()),
+        landing: None,
+        leg: 0,
+    };
+    if let Err(error) = furnish(shared, host, &mut open, members) {
+        tear_down(host, open);
+        return Err(error);
+    }
+    shared.borrow_mut().open = Some(open);
     draw(shared)?;
+    steer(shared, host)
+}
 
-    // Each window starts where it is (one of the shown workspace) or faded out on its card (another's), and goes to its card.
-    {
-        let overview = shared.borrow();
-        let Some(open) = overview.open.as_ref() else {
-            return Ok(());
-        };
-        for window in &open.windows {
-            let start = if window.card == open.shown {
-                (window.real, 1.0, 1.0)
-            } else {
-                (window.slot, open.scale, 0.0)
-            };
-            window.holder.set("x", start.0.x)?;
-            window.holder.set("y", start.0.y)?;
-            window.holder.set("scale", vec![start.1, start.1, 1.0])?;
-            window.holder.set("opacity", if animate { start.2 } else { 1.0 })?;
-            move_to(&window.holder, "x", window.slot.x, animate)?;
-            move_to(&window.holder, "y", window.slot.y, animate)?;
-            move_to(&window.holder, "scale", vec![open.scale, open.scale, 1.0], animate)?;
-            move_to(&window.holder, "opacity", 1.0, animate)?;
+/// Puts the backdrop over the output and a picture of each window of `members` (with its card) where the window is, and takes
+/// the pointer and the keyboard.
+fn furnish(shared: &Shared, host: &Host, open: &mut Open, members: Vec<(usize, Client)>) -> gnoblin::Result<()> {
+    let backdrop = &open.backdrop;
+    backdrop.set("name", "overview")?;
+    backdrop.set("label", "overview")?;
+    backdrop.set("x", open.output.x)?;
+    backdrop.set("y", open.output.y)?;
+    backdrop.set("width", open.output.width)?;
+    backdrop.set("height", open.output.height)?;
+    backdrop.set("band", "overlay")?;
+    backdrop.set("opacity", 0.0)?;
+    host.insert_on_top(backdrop)?;
+
+    for (card, client) in members {
+        let window = window_of(host, &client)?;
+        let real = frame_of(&window, &client);
+        if real.width <= 0.0 || real.height <= 0.0 {
+            continue;
         }
-        move_to(&open.backdrop, "opacity", 1.0, animate)?;
+        let holder = match holder_of(host, &window, &client) {
+            Ok(holder) => holder,
+            Err(error) => {
+                host.log_at(LogLevel::Warn, &format!("overview: a window cannot be shown: {error}"));
+                continue;
+            }
+        };
+        let asleep = card == open.shown && !window.get_bool("visible").unwrap_or(true);
+        let slot = layout::place(real, open.output, open.cards[card]);
+        let shown = Shown {
+            client,
+            window,
+            card,
+            holder,
+            real,
+            slot,
+            hid: false,
+            asleep,
+        };
+        stand(&shown, false, open.shown, open.scale, None)?;
+        open.windows.push(shown);
     }
 
-    let grab = host.grab_input(&backdrop, GrabScope::Both)?;
-    let listening = {
-        let shared = Rc::clone(shared);
-        host.on_node_event(&backdrop, move |host, event| {
-            if let Err(error) = input(&shared, host, event) {
-                host.log_at(LogLevel::Warn, &format!("overview: {error}"));
-            }
-        })?
+    open.grab = Some(host.grab_input(&open.backdrop, GrabScope::Both)?);
+    let shared = Rc::clone(shared);
+    open.listening = Some(host.on_node_event(&open.backdrop, move |host, event| {
+        if let Err(error) = input(&shared, host, event) {
+            host.log_at(LogLevel::Warn, &format!("overview: {error}"));
+        }
+    })?);
+    Ok(())
+}
+
+/// A node holding a live picture of `window`, `client`'s window, and the frame round it: a node of no size (so it scales about
+/// its corner, the frame's top-left) with a `view` of the window's whole subtree under it, over the backdrop. The view's own
+/// orthographic camera looks at the middle of the window's extent, so the picture is the extent, the titlebar above the window
+/// included; it is clear where the subtree draws nothing, so the shadow and the rounded corners fall on the card.
+fn holder_of(host: &Host, window: &Node, client: &Client) -> gnoblin::Result<Node> {
+    let [left, top, width, height] = extent_of(window, client);
+    let holder = host.create_node("node")?;
+    holder.set("band", "overlay")?;
+    holder.set("input", false)?;
+    host.insert_on_top(&holder)?;
+    let camera = host.create_node("camera")?;
+    camera.set("x", left + width / 2.0)?;
+    camera.set("y", top + height / 2.0)?;
+    camera.set("z", EYE)?;
+    camera.insert_into(&holder, None)?;
+    let view = host.create_node("view")?;
+    view.set("width", width)?;
+    view.set("height", height)?;
+    view.set("transparent", true)?;
+    view.set("camera", camera.id())?;
+    view.set("source", window.id())?;
+    view.set("input", false)?;
+    view.insert_into(&holder, None)?;
+    Ok(holder)
+}
+
+/// Stands `window`'s picture at an end of the motion: on its card, or else in its own place when it is on `home`'s card and is
+/// shown there once the overview has closed, and otherwise faded out on its card. Over `timing` when given, else at once.
+fn stand(window: &Shown, on_card: bool, home: usize, scale: f64, timing: Option<&Timing>) -> gnoblin::Result<()> {
+    let (at, size, opacity) = if on_card {
+        (window.slot, scale, 1.0)
+    } else if window.card == home && !window.asleep {
+        (window.real, 1.0, 1.0)
+    } else {
+        (window.slot, scale, 0.0)
     };
-    if let Some(open) = shared.borrow_mut().open.as_mut() {
-        open.grab = Some(grab);
-        open.listening = Some(listening);
+    put(&window.holder, "x", at.x, timing)?;
+    put(&window.holder, "y", at.y, timing)?;
+    put(&window.holder, "scale", vec![size, size, 1.0], timing)?;
+    put(&window.holder, "opacity", opacity, timing)
+}
+
+/// Writes `property` of `node`: over `timing` when given, else at once.
+fn put(node: &Node, property: &str, value: impl Into<Value>, timing: Option<&Timing>) -> gnoblin::Result<()> {
+    match timing {
+        Some(timing) => node.set_timed(property, value, timing)?,
+        None => node.set(property, value)?,
     }
     Ok(())
 }
 
-/// A node holding a live picture of `client`, `real` its rectangle: a node of no size (so it scales about its corner) with a
-/// `view` of the window under it, over the backdrop.
-fn holder_of(host: &Host, client: &Client, real: Rect) -> gnoblin::Result<Node> {
-    let window: u64 = client
-        .id()?
-        .parse()
-        .map_err(|_| gnoblin::Fail::type_error("the window's id is not its node number"))?;
-    let holder = host.create_node("node")?;
-    holder.set("band", "overlay")?;
-    holder.set("input", false)?;
-    let view = host.create_node("view")?;
-    view.set("width", real.width)?;
-    view.set("height", real.height)?;
-    view.set("source", NodeId(window))?;
-    view.set("input", false)?;
-    host.insert_on_top(&holder)?;
-    view.insert_into(&holder, None)?;
-    Ok(holder)
+/// Starts the leg of the motion toward where the overview is heading (the cards while it opens, the desktop while it closes)
+/// from where it is now, and the timer that ends it. Each window the overview shows is hidden in its own place first.
+fn steer(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
+    let landed_now = {
+        let mut overview = shared.borrow_mut();
+        let animate = animates(&overview.g);
+        let Some(open) = overview.open.as_mut() else {
+            return Ok(());
+        };
+        // The windows that fly to and from their places are hidden there: the ones the output shows as it opens, and those of
+        // the workspace it will show as it closes. A window std showed meanwhile (one dropped on the shown workspace's card)
+        // is hidden too. The windows of a workspace another output shows stay there.
+        let home = open.home();
+        for window in &mut open.windows {
+            if window.card == home
+                && window.window.get_bool("visible").unwrap_or(false)
+                && window.window.set("visible", false).is_ok()
+            {
+                window.hid = true;
+            }
+        }
+        let on_cards = matches!(open.heading, Heading::In);
+        let now = Instant::now();
+        let to = if on_cards { 1.0 } else { 0.0 };
+        open.motion = if animate {
+            open.motion.toward(to, now)
+        } else {
+            Motion::rest(to, now)
+        };
+        let timing = (open.motion.seconds() > 0.0).then(|| Timing {
+            seconds: open.motion.seconds(),
+            delay: 0.0,
+            tween: None,
+            samples: motion::curve(),
+        });
+        for window in &open.windows {
+            stand(window, on_cards, home, open.scale, timing.as_ref())?;
+        }
+        put(&open.backdrop, "opacity", to, timing.as_ref())?;
+        if let Some(landing) = open.landing.take() {
+            let _ = landing.unsubscribe();
+        }
+        open.leg += 1;
+        let leg = open.leg;
+        if timing.is_some() {
+            let ms = open.motion.left(now).as_millis() as u32 + LANDING_SLACK_MS;
+            let shared = Rc::clone(shared);
+            open.landing = Some(host.after(ms, move |host| landed(&shared, host, leg))?);
+            None
+        } else {
+            Some(leg)
+        }
+    };
+    if let Some(leg) = landed_now {
+        landed(shared, host, leg);
+    }
+    Ok(())
+}
+
+/// The leg `leg` of the motion has played out. Unless it was turned round meanwhile: open, the overview stays; closed, the desktop
+/// takes over ([`finish`]).
+fn landed(shared: &Shared, host: &Host, leg: u64) {
+    let closed = {
+        let mut overview = shared.borrow_mut();
+        let Some(open) = overview.open.as_mut() else {
+            return;
+        };
+        if open.leg != leg {
+            return;
+        }
+        // The timer has fired: it is gone.
+        open.landing = None;
+        matches!(open.heading, Heading::Out { .. })
+    };
+    if closed {
+        finish(shared, host);
+    }
 }
 
 /// Draws the backdrop: the cards, each with its name, the shown workspace's outlined in the accent.
@@ -475,14 +670,7 @@ fn draw(shared: &Shared) -> gnoblin::Result<()> {
     let scale = open.backdrop.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     overview
         .painter
-        .paint(&open.backdrop, view(open), open.output.width, open.output.height, scale)?;
-    // A window's corners follow the card's scale, so they are as round on screen at any size.
-    for window in &open.windows {
-        if let Some(view) = window.holder.children()?.first() {
-            view.set("corner_radius", WINDOW_RADIUS / open.scale)?;
-        }
-    }
-    Ok(())
+        .paint(&open.backdrop, view(open), open.output.width, open.output.height, scale)
 }
 
 /// The backdrop's picture: each card where [`layout::cards`] puts it.
@@ -539,11 +727,12 @@ fn window_at(open: &Open, x: f64, y: f64) -> Option<usize> {
     open.windows.iter().rposition(|window| window.slot.contains(x, y))
 }
 
-/// Input to the backdrop while the overview holds the pointer and the keyboard.
+/// Input to the backdrop while the overview holds the pointer and the keyboard. While it closes it takes none: only a toggle
+/// turns a closing round.
 fn input(shared: &Shared, host: &Host, event: &NodeEvent) -> gnoblin::Result<()> {
     let output = match shared.borrow().open.as_ref() {
-        Some(open) => open.output,
-        None => return Ok(()),
+        Some(open) if matches!(open.heading, Heading::In) => open.output,
+        _ => return Ok(()),
     };
     let (x, y) = (output.x + event.x, output.y + event.y);
     match event.kind.as_str() {
@@ -655,35 +844,63 @@ fn dropped(shared: &Shared, index: usize, x: f64, y: f64, animate: bool) -> gnob
     {
         let window = &mut open.windows[index];
         window.card = card;
-        window.real = rect_of(&window.client);
+        window.real = frame_of(&window.window, &window.client);
+        window.asleep = false;
     }
     open.windows[index..].rotate_left(1);
     let last = open.windows.len() - 1;
     let window = &mut open.windows[last];
     window.slot = layout::place(window.real, open.output, open.cards[window.card]);
-    move_to(&window.holder, "x", window.slot.x, animate)?;
-    move_to(&window.holder, "y", window.slot.y, animate)?;
+    let timing = animate.then(|| Timing {
+        seconds: motion::FULL_S,
+        delay: 0.0,
+        tween: None,
+        samples: motion::curve(),
+    });
+    put(&window.holder, "x", window.slot.x, timing.as_ref())?;
+    put(&window.holder, "y", window.slot.y, timing.as_ref())?;
     window.client.raise()?;
     Ok(())
 }
 
-/// Closes the overview. `card` is the workspace to show (the one shown stays when `None`) and `focus` the window to focus. The
-/// windows of the workspace shown then fly back to their places and the rest fade, then every node of the overview goes.
+/// Closes the overview: the windows of the workspace it will show (`card`, or the one shown for `None`) fly back to their places
+/// and the rest fade. Once they are home, the output shows that workspace and `focus` gets the keyboard ([`finish`]). A closing
+/// already under way keeps where it was going.
 fn close(shared: &Shared, host: &Host, card: Option<usize>, focus: Option<Client>) {
-    let (open, animate) = {
+    {
         let mut overview = shared.borrow_mut();
-        let animate = animates(&overview.g);
-        (overview.open.take(), animate)
-    };
-    let Some(mut open) = open else {
+        let Some(open) = overview.open.as_mut() else {
+            return;
+        };
+        if matches!(open.heading, Heading::Out { .. }) {
+            return;
+        }
+        let card = card.unwrap_or(open.shown);
+        // Their places now: a window may have been moved to this workspace, or moved while the overview was open.
+        for window in &mut open.windows {
+            window.real = frame_of(&window.window, &window.client);
+        }
+        open.heading = Heading::Out { card, focus };
+    }
+    if let Err(error) = steer(shared, host) {
+        host.log_at(LogLevel::Warn, &format!("overview: it closes at once: {error}"));
+        finish(shared, host);
+    }
+}
+
+/// The overview has closed: the output shows the workspace it closed to, each window that flew home is shown in its place in the
+/// same frame its picture goes, the window picked gets the keyboard, and every node, grab and listener of the overview goes.
+fn finish(shared: &Shared, host: &Host) {
+    let Some(mut open) = shared.borrow_mut().open.take() else {
         return;
     };
-    for subscription in [open.grab.take(), open.listening.take()].into_iter().flatten() {
-        let _ = subscription.unsubscribe();
-    }
-    let target = card.unwrap_or(open.shown);
-    if target != open.shown
-        && let Some(workspace) = open.workspaces[target].as_ref()
+    let Heading::Out { card, focus } = std::mem::replace(&mut open.heading, Heading::In) else {
+        // Only a closing finishes; an opening that fails is torn down.
+        tear_down(host, open);
+        return;
+    };
+    if card != open.shown
+        && let Some(workspace) = open.workspaces[card].as_ref()
         && let Err(error) = workspace.show_with(&ShowOptions {
             duration: 0.0,
             progress: 0.0,
@@ -694,6 +911,18 @@ fn close(shared: &Shared, host: &Host, card: Option<usize>, focus: Option<Client
             LogLevel::Warn,
             &format!("overview: the workspace cannot be shown: {error}"),
         );
+    }
+    // The windows the overview hid and those of the workspace it switched to are shown in their places when their workspace is
+    // shown now. The rest stay hidden, as std hides the windows of a workspace no output shows.
+    for window in &mut open.windows {
+        let shown = open.workspaces[window.card]
+            .as_ref()
+            .is_none_or(|workspace| workspace.active().unwrap_or(false));
+        if (window.hid || window.card == card) && !window.asleep && shown {
+            // A window that closed meanwhile has nothing to show.
+            let _ = window.window.set("visible", true);
+        }
+        window.hid = false;
     }
     if let Some(client) = focus {
         let focused = (|| -> gnoblin::Result<()> {
@@ -708,37 +937,23 @@ fn close(shared: &Shared, host: &Host, card: Option<usize>, focus: Option<Client
             );
         }
     }
-    let mut leaving: Vec<NodeId> = vec![open.backdrop.id()];
+    tear_down(host, open);
+}
+
+/// Takes the overview away at once: the windows it hid are shown again, and its nodes, grab, listener and timer go.
+fn tear_down(host: &Host, open: Open) {
+    for subscription in [open.grab, open.listening, open.landing].into_iter().flatten() {
+        let _ = subscription.unsubscribe();
+    }
     for window in &open.windows {
-        leaving.push(window.holder.id());
-        let back = (|| -> gnoblin::Result<()> {
-            if window.card == target {
-                let real = rect_of(&window.client);
-                move_to(&window.holder, "x", real.x, animate)?;
-                move_to(&window.holder, "y", real.y, animate)?;
-                move_to(&window.holder, "scale", vec![1.0, 1.0, 1.0], animate)?;
-            } else {
-                move_to(&window.holder, "opacity", 0.0, animate)?;
-            }
-            Ok(())
-        })();
-        if let Err(error) = back {
-            host.log_at(LogLevel::Debug, &format!("overview: a window's way back: {error}"));
+        if window.hid {
+            let _ = window.window.set("visible", true);
+        }
+        if let Err(error) = window.holder.destroy() {
+            host.log_at(LogLevel::Debug, &format!("overview: a window's picture: {error}"));
         }
     }
-    let _ = move_to(&open.backdrop, "opacity", 0.0, animate);
-    let destroy = move |host: &Host| {
-        for node in &leaving {
-            let _ = host.node(*node).destroy();
-        }
-    };
-    if animate {
-        let ms = (MOTION_S * 1000.0) as u32;
-        if let Err(error) = host.after(ms, destroy.clone()) {
-            host.log_at(LogLevel::Warn, &format!("overview: its nodes go at once: {error}"));
-            destroy(host);
-        }
-    } else {
-        destroy(host);
+    if let Err(error) = open.backdrop.destroy() {
+        host.log_at(LogLevel::Debug, &format!("overview: the backdrop: {error}"));
     }
 }
