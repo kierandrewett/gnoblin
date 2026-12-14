@@ -310,6 +310,8 @@ struct Cells {
     own: (i32, i32),
     /// The size it drew last, shared with the test.
     drawn: Arc<Mutex<(i32, i32)>>,
+    /// Every size it committed, in order, shared with the test.
+    history: Arc<Mutex<Vec<(i32, i32)>>>,
 }
 
 impl Cells {
@@ -335,6 +337,7 @@ impl Cells {
         self.surface.commit();
         self.own = size;
         *self.drawn.lock().expect("the drawn size") = size;
+        self.history.lock().expect("the sizes drawn").push(size);
     }
 }
 
@@ -426,6 +429,7 @@ delegate_noop!(Cells: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecoration
 /// its own, as a terminal does. It asks for the desktop's titlebar. The thread ends when the session closes the connection.
 pub struct CellClient {
     drawn: Arc<Mutex<(i32, i32)>>,
+    history: Arc<Mutex<Vec<(i32, i32)>>>,
     _thread: JoinHandle<()>,
 }
 
@@ -435,6 +439,8 @@ impl CellClient {
         let stream = UnixStream::connect(socket).expect("the session is listening");
         let drawn = Arc::new(Mutex::new((0, 0)));
         let shared = Arc::clone(&drawn);
+        let history = Arc::new(Mutex::new(Vec::new()));
+        let committed = Arc::clone(&history);
         let app_id = app_id.to_owned();
         let thread = std::thread::Builder::new()
             .name("cell-client".to_owned())
@@ -469,16 +475,26 @@ impl CellClient {
                     pending: (0, 0, Vec::new()),
                     own: size,
                     drawn: shared,
+                    history: committed,
                 };
                 while queue.blocking_dispatch(&mut state).is_ok() {}
                 drop((toplevel, decoration, base, compositor));
             })
             .expect("the cell client's thread");
-        Self { drawn, _thread: thread }
+        Self {
+            drawn,
+            history,
+            _thread: thread,
+        }
     }
 
     /// The size the client drew last.
     pub fn drawn(&self) -> (i32, i32) {
         *self.drawn.lock().expect("the drawn size")
+    }
+
+    /// Every size the client has committed, in order: what the compositor drew of it, whatever frames were copied.
+    pub fn drawn_sizes(&self) -> Vec<(i32, i32)> {
+        self.history.lock().expect("the sizes drawn").clone()
     }
 }

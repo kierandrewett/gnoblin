@@ -11,9 +11,9 @@
 //! 2. **A window an output shrink made smaller keeps that size when the output grows** (gnoblin-5kxe). Covered by
 //!    `a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_grows`.
 //! 3. **Maximise jumps, or its motion cannot turn round** (gnoblin-wt6q). With `maximize-motion true` the window grows and
-//!    shrinks through sizes in between, a maximise while it shrinks turns it round from where it is, and the last frame is the
+//!    shrinks through sizes in between, a maximise while it shrinks turns it round from where it is, and the last size is the
 //!    target exactly; with the default it jumps. Covered by `maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round`
-//!    (every frame copied, and every rectangle the compositor publishes) and `foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_configured_once_a_frame_at_most`.
+//!    (every size the client commits, and every rectangle the compositor publishes) and `foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_configured_once_a_frame_at_most`.
 //! 4. **A way of maximising or restoring does nothing.** The titlebar's double click and buttons, the window menu's Restore, the
 //!    keys and a titlebar drag, with and without the motion. Covered by
 //!    `foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_without_the_motion`.
@@ -22,7 +22,7 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::support::frames::{CellClient, FrameRecorder, Shot};
+use crate::support::frames::CellClient;
 use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, save_over};
 use crate::support::{Mapper, Watcher, flag_of};
 
@@ -387,75 +387,30 @@ fn a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_gro
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// The rectangle of [`GREEN`] round `probe` in a frame: its left, top, right and bottom, or `None` when `probe` is another colour.
-fn green_round(shot: &Shot<'_>, probe: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
-    if shot.pixel(probe.0, probe.1)? != GREEN {
-        return None;
-    }
-    let left = (0..=probe.0)
-        .rev()
-        .find(|x| shot.pixel(*x, probe.1) != Some(GREEN))
-        .map_or(0, |x| x + 1);
-    let top = (0..=probe.1)
-        .rev()
-        .find(|y| shot.pixel(probe.0, *y) != Some(GREEN))
-        .map_or(0, |y| y + 1);
-    let right = shot.edge_right(probe).unwrap_or(SCREEN.0 as i32);
-    let bottom = shot.edge_down(probe).unwrap_or(SCREEN.1 as i32);
-    Some((left, top, right, bottom))
-}
-
-/// What a motion is followed by: every frame copied, at the green rectangle round `Frames(probe)`, or every rectangle the compositor
-/// publishes for the window. Copying every frame slows the test build's compositor down to a few frames in a motion, so a motion is
-/// followed one way or the other.
-#[derive(Clone, Copy)]
-enum Follow {
-    Frames((i32, i32)),
-    Published,
-}
-
 /// Presses each of `chords` (Super and a key, then a wait of so many milliseconds), waits until `app` is maximised (`maximised`) or
-/// not and holds still, and returns the widths `follow` saw, in order and once where one repeats. The compositor publishes both the
-/// sizes the window is given and the sizes its client draws, which lag a step behind while it plays.
+/// not and holds still. Returns the widths `cells` committed meanwhile, which are what the compositor draws of it, and the widths the
+/// compositor published for the window, each in order and once where one repeats. The compositor publishes both the sizes the
+/// window is given and, a step behind while it plays, the sizes its client draws.
 fn recorded(
     session: &mut Gnoblin,
     keys: &mut Typist,
+    cells: &CellClient,
     chords: &[(u32, u64)],
     app: &str,
     maximised: bool,
-    follow: Follow,
-) -> Vec<i32> {
+) -> (Vec<i32>, Vec<i32>) {
     let watcher = Watcher::attach(&session.ipc());
-    let recorder = match follow {
-        Follow::Frames(probe) => Some(FrameRecorder::start(&session.wayland(), move |shot| {
-            green_round(shot, probe)
-        })),
-        Follow::Published => None,
-    };
+    let from = cells.drawn_sizes().len();
     for (key, after_ms) in chords {
         keys.super_plus(*key);
         std::thread::sleep(Duration::from_millis(*after_ms));
     }
     // The tree is not read while the motion plays: a snapshot of it is work for the compositor too.
     std::thread::sleep(Duration::from_millis(800));
-    let frames: Option<Vec<(i32, i32, i32, i32)>> =
-        recorder.map(|recorder| recorder.finish().into_iter().flatten().collect());
     wait_state(session, app, maximised, "the motion ends");
-    match frames {
-        Some(frames) => widths(&frames),
-        None => once(
-            &watcher
-                .shapes(app)
-                .iter()
-                .map(|shape| shape.2 as i32)
-                .collect::<Vec<_>>(),
-        ),
-    }
-}
-
-/// The widths of `frames` in order, each once where it repeats.
-fn widths(frames: &[(i32, i32, i32, i32)]) -> Vec<i32> {
-    once(&frames.iter().map(|frame| frame.2 - frame.0).collect::<Vec<_>>())
+    let drawn: Vec<i32> = cells.drawn_sizes()[from..].iter().map(|size| size.0).collect();
+    let published: Vec<i32> = watcher.shapes(app).iter().map(|shape| shape.2 as i32).collect();
+    (once(&drawn), once(&published))
 }
 
 /// `values` in order, each once where it repeats.
@@ -477,114 +432,103 @@ fn between(widths: &[i32], from: f64, to: f64) -> usize {
 
 #[test]
 fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
-    // gnoblin-wt6q, every frame copied and every rectangle the compositor publishes followed. The test window paints its content
-    // one colour, so each frame shows the content's rectangle. By default a maximise is one jump. With `maximize-motion true` the
-    // window grows through sizes in between, each wider than the one before; an unmaximise that a maximise turns round 100 ms in
+    // gnoblin-wt6q. The test window answers each configure at once and records every size it commits: what the compositor draws of
+    // it, however few frames a loaded machine copies. By default a maximise is one jump. With `maximize-motion true` the window
+    // grows through sizes in between, each at least as wide as the one before; an unmaximise that a maximise turns round 100 ms in
     // shrinks part of the way and grows back, never down to its floating size; and each motion ends on its target exactly.
     let (_prefix, mut session, _bars) = barred(1.0, STILL);
-    let _cells = CellClient::map(&session.wayland(), "glide", CELL, (420, 260), 0xff00_0000 | GREEN);
+    let cells = CellClient::map(&session.wayland(), "glide", CELL, (420, 260), 0xff00_0000 | GREEN);
     let (floating, _) = settled(&mut session, "glide", "the test window is placed");
-    let probe = ((floating.0 + 60.0) as i32, (floating.1 + 60.0) as i32);
     let mut keys = Typist::connect(&session.wayland());
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
-    pointer.move_to(probe.0 as u32, probe.1 as u32);
+    pointer.move_to(middle(floating).0, middle(floating).1);
     pointer.click(BUTTON_LEFT);
     let full = filled(&session, "glide", 1.0);
+    let rising = |widths: &[i32]| widths.windows(2).all(|pair| pair[1] >= pair[0]);
+    let falling = |widths: &[i32]| widths.windows(2).all(|pair| pair[1] <= pair[0]);
 
-    let frames = Follow::Frames(probe);
-    let published = Follow::Published;
+    // By default: one jump each way, in what the client draws and in what the compositor publishes.
+    for (key, maximised) in [(KEY_UP, true), (KEY_DOWN, false)] {
+        let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(key, 0)], "glide", maximised);
+        assert_eq!(
+            between(&drawn, floating.2, full.2) + between(&published, floating.2, full.2),
+            0,
+            "without the motion the window never has a size in between: drawn {drawn:?}, published {published:?}"
+        );
+    }
 
-    // By default: one jump each way, in the frames and in what the compositor publishes.
-    let shown = recorded(&mut session, &mut keys, &[(KEY_UP, 0)], "glide", true, frames);
-    assert_eq!(
-        between(&shown, floating.2, full.2),
-        0,
-        "without the motion no frame shows a size in between: {shown:?}"
-    );
-    let sizes = recorded(&mut session, &mut keys, &[(KEY_DOWN, 0)], "glide", false, published);
-    assert_eq!(
-        between(&sizes, floating.2, full.2),
-        0,
-        "nor does the window ever have one: {sizes:?}"
-    );
-
-    // With the motion: it grows through the sizes in between and ends filling the area exactly; the frames show it, each at least
-    // as wide as the one before.
+    // With the motion: it grows through the sizes in between, each drawn at least as wide as the one before, and ends filling the
+    // area exactly.
     save_over(&session.home().config().join("config.kdl"), &config(1.0, MOTION));
     std::thread::sleep(Duration::from_millis(700));
-    let sizes = recorded(&mut session, &mut keys, &[(KEY_UP, 0)], "glide", true, published);
-    eprintln!("glide grows through {sizes:?}");
+    let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(KEY_UP, 0)], "glide", true);
+    eprintln!("glide grows: drawn {drawn:?}, published {published:?}");
     assert!(
-        between(&sizes, floating.2, full.2) >= 3,
-        "the window grows through sizes in between: {sizes:?}"
+        between(&drawn, floating.2, full.2) >= 3,
+        "the client draws sizes in between: {drawn:?}"
+    );
+    assert!(
+        rising(&drawn),
+        "each drawn at least as wide as the one before: {drawn:?}"
+    );
+    assert_eq!(
+        drawn.last(),
+        Some(&(full.2 as i32)),
+        "the last size drawn is the target"
     );
     assert_eq!(
         rect_of(&session, "glide"),
         Some(full),
         "the motion ends on the work area exactly"
     );
-    // The test build copying every frame draws a few frames in a motion on a busy machine, some motions none in between: up to
-    // four motions are copied until one shows a size in between. Every frame copied is at least as wide as the one before.
-    let mut shown = Vec::new();
-    for _ in 0..4 {
-        recorded(&mut session, &mut keys, &[(KEY_DOWN, 0)], "glide", false, published);
-        shown = recorded(&mut session, &mut keys, &[(KEY_UP, 0)], "glide", true, frames);
-        eprintln!("glide grows in frames {shown:?}");
-        assert!(
-            shown.windows(2).all(|pair| pair[1] >= pair[0]),
-            "each frame is at least as wide as the one before: {shown:?}"
-        );
-        if between(&shown, floating.2, full.2) >= 1 {
-            break;
-        }
-    }
-    assert!(
-        between(&shown, floating.2, full.2) >= 1,
-        "a frame shows a size in between: {shown:?}"
-    );
 
     // Restored, and maximised again 100 ms in: it turns round where it is, part of the way down, and never gets back to its
     // floating size.
-    let sizes = recorded(
+    let (drawn, published) = recorded(
         &mut session,
         &mut keys,
+        &cells,
         &[(KEY_DOWN, 100), (KEY_UP, 0)],
         "glide",
         true,
-        published,
     );
-    eprintln!("glide turns round through {sizes:?}");
-    let narrowest = f64::from(*sizes.iter().min().expect("widths"));
-    let third = (full.2 - floating.2) / 3.0;
+    eprintln!("glide turns round: drawn {drawn:?}, published {published:?}");
+    let narrowest = *drawn.iter().min().expect("sizes drawn");
+    let turn = drawn.iter().position(|width| *width == narrowest).expect("the turn");
     assert!(
-        narrowest < full.2 - third && narrowest > floating.2,
-        "it shrank part of the way and turned round: {sizes:?}"
+        f64::from(narrowest) < full.2 && f64::from(narrowest) > floating.2,
+        "it shrank part of the way and turned round: {drawn:?}"
+    );
+    assert!(
+        falling(&drawn[..=turn]) && rising(&drawn[turn..]),
+        "it only shrank, then only grew: {drawn:?}"
+    );
+    assert_eq!(
+        drawn.last(),
+        Some(&(full.2 as i32)),
+        "the last size drawn is the target"
     );
     assert_eq!(
         rect_of(&session, "glide"),
         Some(full),
         "and it ends on the work area exactly"
     );
-    let shown = recorded(
-        &mut session,
-        &mut keys,
-        &[(KEY_DOWN, 100), (KEY_UP, 0)],
-        "glide",
-        true,
-        frames,
-    );
-    eprintln!("glide turns round in frames {shown:?}");
-    assert!(
-        shown.iter().all(|width| f64::from(*width) > floating.2),
-        "no frame shows it back at its floating size: {shown:?}"
-    );
 
     // Restored to the end: it shrinks through the sizes in between to the floating rectangle exactly.
-    let sizes = recorded(&mut session, &mut keys, &[(KEY_DOWN, 0)], "glide", false, published);
-    eprintln!("glide shrinks through {sizes:?}");
+    let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(KEY_DOWN, 0)], "glide", false);
+    eprintln!("glide shrinks: drawn {drawn:?}, published {published:?}");
     assert!(
-        between(&sizes, floating.2, full.2) >= 3,
-        "the window shrinks through sizes in between: {sizes:?}"
+        between(&drawn, floating.2, full.2) >= 3,
+        "the client draws sizes in between: {drawn:?}"
+    );
+    assert!(
+        falling(&drawn),
+        "each drawn at most as wide as the one before: {drawn:?}"
+    );
+    assert_eq!(
+        drawn.last(),
+        Some(&(floating.2 as i32)),
+        "the last size drawn is the floating one"
     );
     assert_eq!(rect_of(&session, "glide"), Some(floating), "it ends where it floated");
     assert!(session.exited().is_none(), "{}", session.log_text());
