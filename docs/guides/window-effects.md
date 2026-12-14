@@ -272,8 +272,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 ### Show a window on a view
 
-A `view` draws its `source` node, and everything under it, into a picture. On GLES and Vulkan a window on a view looks as
-it does on the monitor: its titlebar, rounded corners, shadow and border are on the picture, in perspective too.
+A `view` draws its `source` node, and everything under it, into a picture. A window on a view looks as it does on the
+monitor: its titlebar, rounded corners, shadow and border are on the picture, in perspective too, and also while the
+window is hidden in its own place.
 
 | Key           | Means                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -285,7 +286,6 @@ it does on the monitor: its titlebar, rounded corners, shadow and border are on 
   it an orthographic camera centred on that area. The `cube` plugin does this for each window on a face.
 - Without `transparent`, a window's shadow and rounded corners sit on a black box.
 - A capture of a transparent view reads alpha 0 where the source draws nothing.
-- The software renderer draws a view's windows without their shadows, borders and rounded corners.
 
 ## Write your own shader
 

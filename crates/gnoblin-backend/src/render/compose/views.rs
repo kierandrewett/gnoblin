@@ -96,26 +96,29 @@ pub(super) struct ViewEmit<'a> {
     pub(super) mask: &'a Arc<Image>,
 }
 
-/// How a window looks around its pixels, which a View draws as the output does: the window's own effects but its borders
-/// (shadows, a background), its corner radius, and its frame in its node's plane (the window's rectangle with the
-/// titlebar and the other frame parts under it), which the corners round and a frame shadow follows.
-pub(super) struct WindowLook {
+/// How a node looks around its pixels, which a View draws as the output does, on every renderer and whether or not the
+/// node's window is hidden in its own place.
+///
+/// - A window's layer carries its corner radius and its effects but its borders (shadows, a background), rounded to its
+///   frame: the window's rectangle with the titlebar and the other frame parts under it, which a frame shadow follows
+///   too. Its borders are a ring of their own round the whole frame, over its children.
+/// - A decoration child of a rounded window (its titlebar) takes the window's radius and is rounded to the window's
+///   frame, so the bar and the content have one set of corners, as `Composer::push_canvas` draws it on the output.
+/// - Any other node carries its own corner radius and effects.
+pub(super) struct NodeLook {
     pub(super) effects: Effects,
     pub(super) radius: f32,
-    pub(super) frame: RectF,
+    /// The rectangle of the node's own plane, from its corner, that its corners round and a frame shadow follows, when it
+    /// is not the node's own rectangle: the frame of the window, or of the window the decoration belongs to.
+    pub(super) silhouette: Option<RectF>,
+    /// A window's borders and its frame in its node's plane, from its corner.
+    pub(super) ring: Option<(Effects, RectF)>,
 }
 
 impl ViewEmit<'_> {
     /// The layer that draws `node`'s pixels over `bounds`, placed by `model` at `opacity`, or `None` for a node with
-    /// no pixels, no extent, or one the capture omits. A window's layer carries its `look`.
-    fn layer(
-        &self,
-        node: NodeId,
-        bounds: Rect,
-        opacity: f64,
-        model: Model,
-        look: Option<&WindowLook>,
-    ) -> Option<Layer> {
+    /// no pixels, no extent, or one the capture omits. The layer carries the node's `look`.
+    fn layer(&self, node: NodeId, bounds: Rect, opacity: f64, model: Model, look: Option<&NodeLook>) -> Option<Layer> {
         if bounds.width == 0 || bounds.height == 0 {
             return None;
         }
@@ -158,12 +161,12 @@ impl ViewEmit<'_> {
         // The frame is stated on the layer's own plane, from the layer's corner, as the output's layers state it.
         let (effects, corner_radius, silhouette) = match look {
             Some(look) => {
-                let silhouette = (look.radius > 0.0 || look.effects.has_frame_shadow()).then(|| {
+                let silhouette = look.silhouette.map(|frame| {
                     Rect::new(
-                        (look.frame.x - f64::from(origin.0)).round() as i32,
-                        (look.frame.y - f64::from(origin.1)).round() as i32,
-                        look.frame.width.round() as u32,
-                        look.frame.height.round() as u32,
+                        (frame.x - f64::from(origin.0)).round() as i32,
+                        (frame.y - f64::from(origin.1)).round() as i32,
+                        frame.width.round() as u32,
+                        frame.height.round() as u32,
                     )
                 });
                 (look.effects.clone(), look.radius, silhouette)
@@ -483,16 +486,25 @@ impl Composer {
         }
         // The CPU rig draws straight alpha; a picture the compositor shows is premultiplied, which only a transparent
         // picture's edges tell apart.
+        let mut pictures = self.window_pictures(&nodes, reader);
+        let dressings = self.view_dressings(pictures.keys().copied());
         let picture = |pictures: &BTreeMap<NodeId, Image>| {
-            let image =
-                render_rig(&self.scene, source, &rig, size, |node| pictures.get(&node), transparent).into_image();
+            let image = render_rig_dressed(
+                &self.scene,
+                source,
+                &rig,
+                size,
+                |node| pictures.get(&node),
+                |node| dressings.get(&node),
+                transparent,
+            )
+            .into_image();
             if transparent {
                 Arc::new(premultiplied(&image))
             } else {
                 image
             }
         };
-        let mut pictures = self.window_pictures(&nodes, reader);
         let image = picture(&pictures);
         if secure.is_empty() {
             return DrawnView {
@@ -603,8 +615,8 @@ impl Composer {
         for child in children.iter().filter(|child| self.scene.behind(**child) == Some(true)) {
             self.emit_view_node(emit, *child, opacity, ops);
         }
-        let look = self.window_look(id, bounds);
-        if let Some(layer) = emit.layer(id, bounds, opacity, model, look.as_ref().map(|(look, _)| look)) {
+        let look = self.node_look(id, bounds);
+        if let Some(layer) = emit.layer(id, bounds, opacity, model, look.as_ref()) {
             ops.push(ViewOp::Draw(layer));
         }
         if clipping {
@@ -617,10 +629,9 @@ impl Composer {
             ops.push(ViewOp::PopClip(plane));
         }
         // A window's borders run round its whole frame, over its titlebar, as the output draws them (`push_ring`).
-        if let Some((look, borders)) = look
-            && !borders.is_empty()
+        if let Some(look) = look
+            && let Some((borders, frame)) = look.ring
         {
-            let frame = look.frame;
             let mut ring = Solid::new(
                 Rect::new(0, 0, frame.width.round() as u32, frame.height.round() as u32),
                 Color::TRANSPARENT,
@@ -636,22 +647,90 @@ impl Composer {
         }
     }
 
-    /// How the window whose node is `node` looks around its pixels, with its borders apart, or `None` for a node that is
-    /// not a window. `bounds` is the node's rectangle; the frame is stated in the node's own plane, from its corner.
-    fn window_look(&self, node: NodeId, bounds: Rect) -> Option<(WindowLook, Effects)> {
-        if self.scene.class(node) != Some("window") {
-            return None;
+    /// How `node` looks around its pixels ([`NodeLook`]), or `None` for a node with no corner radius and no effects.
+    /// `bounds` is the node's rectangle; a frame is stated in the node's own plane, from its corner.
+    pub(super) fn node_look(&self, node: NodeId, bounds: Rect) -> Option<NodeLook> {
+        let transform = self.scene.transform(node)?;
+        let effects = self.scene.effects(node).cloned().unwrap_or_default();
+        let corner = |frame: RectF, x: f64, y: f64| {
+            RectF::new(
+                frame.x - x - f64::from(bounds.x),
+                frame.y - y - f64::from(bounds.y),
+                frame.width,
+                frame.height,
+            )
+        };
+        if self.scene.class(node) == Some("window") {
+            let (effects, borders) = effects.split_borders();
+            let radius = transform.corner_radius;
+            let frame = corner(self.window_frame_local(node)?, 0.0, 0.0);
+            let silhouette = (radius > 0.0 || effects.has_frame_shadow()).then_some(frame);
+            let ring = (!borders.is_empty()).then_some((borders, frame));
+            return Some(NodeLook {
+                effects,
+                radius,
+                silhouette,
+                ring,
+            });
         }
-        let (effects, borders) = self.scene.effects(node).map(Effects::split_borders).unwrap_or_default();
-        let radius = self.scene.transform(node)?.corner_radius;
-        let frame = self.window_frame_local(node)?;
-        let frame = RectF::new(
-            frame.x - f64::from(bounds.x),
-            frame.y - f64::from(bounds.y),
-            frame.width,
-            frame.height,
-        );
-        Some((WindowLook { effects, radius, frame }, borders))
+        // A decoration of a rounded window is rounded to the window's frame; a layer over or under it (`placement`) is not.
+        let window = (transform.corner_radius <= 0.0 && self.scene.framed(node) != Some(false))
+            .then(|| self.scene.parent(node))
+            .flatten()
+            .filter(|parent| self.scene.class(*parent) == Some("window"))
+            .and_then(|parent| Some((parent, self.scene.transform(parent)?.corner_radius)))
+            .filter(|(_, radius)| *radius > 0.0);
+        let (radius, silhouette) = match window {
+            Some((parent, radius)) => {
+                let offset = transform.base.offset;
+                (
+                    radius,
+                    Some(corner(self.window_frame_local(parent)?, offset.x, offset.y)),
+                )
+            }
+            None => (transform.corner_radius, None),
+        };
+        (radius > 0.0 || !effects.passes().is_empty()).then_some(NodeLook {
+            effects,
+            radius,
+            silhouette,
+            ring: None,
+        })
+    }
+
+    /// How each node of `nodes` with pixels looks around them on the CPU rig: the pieces [`NodeLook`] adds, drawn in
+    /// the node's own plane ([`gnoblin_render_software::dress`]).
+    pub(super) fn view_dressings(&self, nodes: impl IntoIterator<Item = NodeId>) -> BTreeMap<NodeId, Dressing> {
+        let mut dressings = BTreeMap::new();
+        for node in nodes {
+            let Some(bounds) = self.scene.bounds(node) else {
+                continue;
+            };
+            let Some(look) = self.node_look(node, bounds) else {
+                continue;
+            };
+            // The rig draws a node's plane from the node's own origin, so the frames go back to it from the corner.
+            let local = |frame: RectF| {
+                Rect::new(
+                    (frame.x + f64::from(bounds.x)).round() as i32,
+                    (frame.y + f64::from(bounds.y)).round() as i32,
+                    frame.width.round() as u32,
+                    frame.height.round() as u32,
+                )
+            };
+            let ring = look.ring.as_ref().map(|(borders, frame)| (borders, local(*frame)));
+            let dressing = dress(
+                bounds,
+                &ViewLook {
+                    effects: &look.effects,
+                    radius: look.radius,
+                    silhouette: look.silhouette.map(local),
+                    ring,
+                },
+            );
+            dressings.insert(node, dressing);
+        }
+        dressings
     }
 
     /// The pixels every surface a View can draw is made of: each window's own surface and the surfaces of its tree, and each

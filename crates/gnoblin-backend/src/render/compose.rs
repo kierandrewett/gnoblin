@@ -115,7 +115,8 @@ use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::shm;
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture, size_fits};
 use gnoblin_render_software::{
-    Frustum, StereoRig, ViewCamera, ViewProjection, ViewRig, eye_pixel_matrix, eye_sizes, pick_view, render_rig,
+    Dressing, Frustum, StereoRig, ViewCamera, ViewLook, ViewProjection, ViewRig, dress, eye_pixel_matrix, eye_sizes,
+    pick_view, render_rig_dressed,
 };
 
 use crate::log;
@@ -3708,11 +3709,7 @@ impl Composer {
     fn window_shape(&self, node: NodeId, output: Rect) -> Option<WindowShape> {
         let mut area = self.scene.content_bounds(node)?;
         for child in self.scene.children(node).unwrap_or(&[]) {
-            let drawn = self.canvases.get(child).is_some_and(|picture| picture.image.is_some());
-            // A layer over or under the window (`placement`) is drawn with the window and is not part of its frame.
-            if drawn
-                && self.scene.framed(*child) != Some(false)
-                && self.scene.drawn(*child)
+            if self.frame_part(*child)
                 && let Some(bounds) = self.scene.content_bounds(*child)
             {
                 area = area.union(bounds);
@@ -3790,15 +3787,26 @@ impl Composer {
         frame.push_layer(Layer::Solid(ring));
     }
 
+    /// Whether `child`, a child of a window node, is a part of the window's frame: a decoration with a picture (a
+    /// titlebar) that is not a layer over or under the window (`placement`), and that the window shows: it is visible and
+    /// not wholly transparent. The window itself is not asked, so a hidden window has the frame it shows when shown, and a
+    /// View of it draws that frame ([`Composer::window_frame_local`]).
+    fn frame_part(&self, child: NodeId) -> bool {
+        self.canvases.get(&child).is_some_and(|picture| picture.image.is_some())
+            && self.scene.framed(child) != Some(false)
+            && self.scene.visible(child) == Some(true)
+            && self
+                .scene
+                .transform(child)
+                .is_some_and(|transform| transform.opacity > 0.0)
+    }
+
     /// The window's frame in its node's own plane: the node's rectangle together with the decoration children that are
     /// part of the frame, each where its offset puts it. [`Composer::window_shape`] is the same frame on the output.
     fn window_frame_local(&self, node: NodeId) -> Option<RectF> {
         let mut area = self.scene.bounds(node)?.to_f64();
         for child in self.scene.children(node).unwrap_or(&[]) {
-            let drawn = self.canvases.get(child).is_some_and(|picture| picture.image.is_some());
-            if drawn
-                && self.scene.framed(*child) != Some(false)
-                && self.scene.drawn(*child)
+            if self.frame_part(*child)
                 && let (Some(bounds), Some(transform)) = (self.scene.bounds(*child), self.scene.transform(*child))
             {
                 let bounds = bounds.to_f64();
