@@ -8,14 +8,15 @@
 //!
 //! # What the picture is
 //!
-//! One `RGBA8` colour image per View, the size of its picture, cleared to opaque black, and a depth-stencil image
+//! One `RGBA8` colour image per View, the size of its picture at the scale of the outputs it is on ([`ViewScene::pixels`]), cleared to opaque black, and a depth-stencil image
 //! ([`DepthTarget`]) whose stencil nests the clipping ancestors (`spatial.rs`). Both come from the allocator. The picture is
 //! kept until the scene's revision changes, its size changes, or the View is no longer on the frame's `live_views`; it is then
 //! given to the retire queue with the timeline value of the last frame that used it, so a frame still in flight never loses an
 //! image it samples. The store is the device's: two outputs showing one View share one picture, and a revision is drawn once.
 //!
-//! A capture that must not show a secure node reads a second picture drawn from the scene's capture variant. It is made only
-//! when a capture asks ([`Vulkan::view_pixels`]) and only for a scene that has a variant.
+//! A capture reads a second picture of the View's own size at scale 1, drawn from the scene's capture variant when it has one.
+//! It is made only when a capture asks ([`Vulkan::view_pixels`]) and only for a scene whose capture differs from the display
+//! picture ([`ViewScene::captured_apart`]).
 //!
 //! # Where the draw goes
 //!
@@ -64,7 +65,7 @@ use gnoblin_render_frame::frame::OutputFrame;
 #[derive(Clone, Copy)]
 pub(super) struct ViewRequest<'a> {
     pub scene: &'a ViewScene,
-    /// Whether the picture is the capture variant, which is only ever true for a scene that has one.
+    /// Whether the picture is a capture's, which is only ever true for a scene whose capture differs from the display picture.
     pub capture: bool,
 }
 
@@ -236,18 +237,22 @@ impl ViewStore {
                 picture,
                 revision,
                 used,
-            }) if *revision == scene.revision() && picture.size() == scene.size() => {
+            }) if *revision == scene.revision() && picture.size() == scene.pixels(request.capture) => {
                 *used = (*used).max(value);
                 return EnsureOutcome::Current;
             }
-            Some(ViewSlot::Refused { revision, size }) if *revision == scene.revision() && *size == scene.size() => {
+            Some(ViewSlot::Refused { revision, size })
+                if *revision == scene.revision() && *size == scene.pixels(request.capture) =>
+            {
                 return EnsureOutcome::Refused;
             }
             _ => {}
         }
         // A picture of the wrong size is replaced, not resized: its pixels are of another picture.
         let kept = match self.slots.remove(&key) {
-            Some(ViewSlot::Ready { picture, used, .. }) if picture.size() == scene.size() => Some((picture, used)),
+            Some(ViewSlot::Ready { picture, used, .. }) if picture.size() == scene.pixels(request.capture) => {
+                Some((picture, used))
+            }
             Some(ViewSlot::Ready { picture, used, .. }) => {
                 retire.push(used, picture);
                 None
@@ -256,8 +261,8 @@ impl ViewStore {
         };
         let made = match (kept, extras) {
             (Some((picture, used)), _) => Ok((picture, used)),
-            (None, Some(extras)) if size_fits(scene.size()) => {
-                PictureImages::new(context, extras, scene.size()).map(|picture| (Box::new(picture), 0))
+            (None, Some(extras)) if size_fits(scene.pixels(request.capture)) => {
+                PictureImages::new(context, extras, scene.pixels(request.capture)).map(|picture| (Box::new(picture), 0))
             }
             (None, Some(_)) => Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
             (None, None) => Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
@@ -279,8 +284,8 @@ impl ViewStore {
                 log::warn!(
                     area = "render",
                     view = scene.id(),
-                    width = scene.size().width,
-                    height = scene.size().height,
+                    width = scene.pixels(request.capture).width,
+                    height = scene.pixels(request.capture).height,
                     ?result,
                     "a View could not be drawn into an image; it shows nothing until its next change"
                 );
@@ -288,7 +293,7 @@ impl ViewStore {
                     key,
                     ViewSlot::Refused {
                         revision: scene.revision(),
-                        size: scene.size(),
+                        size: scene.pixels(request.capture),
                     },
                 );
                 EnsureOutcome::Refused
@@ -334,18 +339,21 @@ pub(super) struct SceneTextures<'a> {
     pub views: &'a [(u64, (u32, u32))],
 }
 
-/// Plans the draws of a scene into a picture of `size`: each eye's layers in painter's order, each with what lies on its
-/// plane (a window's shadows, backgrounds, rounded corners and borders, as the output draws them), and the stencil writes
-/// of its clipping ancestors in between.
-pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<'_>) -> FramePlan {
+/// Plans the draws of a scene's display picture (`capture` false) or a capture's into a picture of `size`: each eye's
+/// layers in painter's order, each with what lies on its plane (a window's shadows, backgrounds, rounded corners and
+/// borders, as an output of the picture's scale draws them), and the stencil writes of its clipping ancestors in between.
+pub(super) fn plan_scene(scene: &ViewScene, capture: bool, size: Size, textures: &SceneTextures<'_>) -> FramePlan {
     let mut built = FramePlan::default();
     let mut draws = Draws::new(PlanTarget::whole(size));
     let picture = Rect::from_size(size);
+    let scale = scene.scale(capture);
     let mut surfaces = 0;
-    for eye in eyes {
-        let Some(scissor) = eye.viewport.intersection(picture) else {
+    for eye in scene.eyes(capture) {
+        let viewport = scene.viewport(eye, capture);
+        let Some(scissor) = viewport.intersection(picture) else {
             continue;
         };
+        // The layers are placed in the eye's logical pixels, which the viewport stretches over its pixels.
         let screen = screen_matrix(eye.viewport.size());
         let placed = |model: &gnoblin_render_frame::frame::Model, dst: Rect, variant: DrawVariant| {
             let (columns, depth) = place(&screen, model, dst);
@@ -353,7 +361,7 @@ pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<
                 columns,
                 depth,
                 variant,
-                viewport: Some(eye.viewport),
+                viewport: Some(viewport),
             }
         };
         let mut depth: u8 = 0;
@@ -384,14 +392,14 @@ pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<
                         },
                         Layer::Solid(_) | Layer::Overlay(_) => None,
                     };
-                    draws.placed_scene_layer(&mut built, scissor, layer, texture, placement);
+                    draws.placed_scene_layer(&mut built, scissor, layer, texture, placement, scale);
                 }
                 ViewOp::PushClip(plane) if depth < MAX_CLIP_DEPTH => {
                     depth += 1;
                     clip(
                         &mut draws,
                         &mut built,
-                        plane.dst,
+                        quad_of(plane.dst, scale),
                         scissor,
                         placed(&plane.model, plane.dst, DrawVariant::push(depth)),
                     );
@@ -400,7 +408,7 @@ pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<
                     clip(
                         &mut draws,
                         &mut built,
-                        plane.dst,
+                        quad_of(plane.dst, scale),
                         scissor,
                         placed(&plane.model, plane.dst, DrawVariant::pop(depth)),
                     );
@@ -417,9 +425,8 @@ pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<
     built
 }
 
-/// Writes (or erases) a clip's rectangle in the stencil, drawing no colour.
-fn clip(draws: &mut Draws, built: &mut FramePlan, dst: Rect, scissor: Rect, placement: Placed) {
-    let quad = quad_of(dst, Scale::IDENTITY);
+/// Writes (or erases) a clip's rectangle, `quad` in the picture's pixels, in the stencil, drawing no colour.
+fn clip(draws: &mut Draws, built: &mut FramePlan, quad: Rect, scissor: Rect, placement: Placed) {
     if quad.is_empty() {
         return;
     }
@@ -473,7 +480,7 @@ impl Vulkan {
         if self.is_lost() {
             return Err(RenderError::Lost);
         }
-        let capture = capture && scene.has_capture_variant();
+        let capture = capture && scene.captured_apart();
         let key = (scene.id(), capture);
         let requests = [ViewRequest { scene, capture }];
         let painted = self.paint_with(&OutputFrame::new(), Scale::IDENTITY, &requests, true);

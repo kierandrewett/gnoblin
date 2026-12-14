@@ -1,7 +1,9 @@
 namespace = "tree"
 version = "0.2.0"
 
-# The `view` class: draws another node's subtree as a texture.
+# The `view` class: draws another node's subtree as a texture. On screen the picture is drawn at the largest scale of the
+# outputs the View is on, so it is as sharp as the windows it shows; a View on no output is drawn at scale 1. Its `width`
+# and `height` are logical pixels on every output.
 [[object]]
 name = "view"
 since = "0.2.0"
@@ -40,7 +42,8 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# Capture the subtree. Returns an operation id.
+# Capture the subtree. The picture is the View's `width` by `height` in pixels, at scale 1, whatever the scale of the
+# outputs it is on, so a plugin or a headset can size its buffers from those properties. Returns an operation id.
 [[object.method]]
 name = "capture"
 since = "0.2.0"

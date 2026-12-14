@@ -8,15 +8,17 @@
 //!
 //! # What the texture is
 //!
-//! One texture per View, the size of the View's picture, `RGBA8`, opaque black where nothing is drawn, with the stencil
+//! One texture per View, the size of the View's picture at the scale of the outputs it is on ([`ViewScene::pixels`]),
+//! `RGBA8`, opaque black where nothing is drawn, with the stencil
 //! buffer that nests the clipping ancestors. It is kept until the scene's `revision` changes, the size changes, or the
 //! View is no longer alive on the frame's `live_views` list, and is then deleted: Views come and go for as long as the
 //! session runs, so unlike the output's target a texture here is given back one by one
 //! ([`GlContext::release`](crate::gl::GlContext::release)).
 //!
-//! A capture that must not show a secure node reads a second texture, drawn from the scene's capture variant. It is
-//! made only when a capture asks ([`Gles::view_pixels`]) and only for a scene that has a variant, so a View without a
-//! secure node holds one texture.
+//! A capture reads a second texture of the View's own size at scale 1, drawn from the scene's capture variant when it
+//! has one. It is made only when a capture asks ([`Gles::view_pixels`]) and only for a scene whose capture differs from
+//! the display picture ([`ViewScene::captured_apart`]), so a View on outputs of scale 1 without a secure node holds one
+//! texture.
 //!
 //! # The only CPU copy
 //!
@@ -43,6 +45,7 @@ use std::collections::HashMap;
 use gnoblin_render::Mat4;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{Layer, Model, OutputFrame, Surface, SurfaceSource};
+use gnoblin_render_frame::geometry::physical_rect;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::shader::uniforms::Uniforms;
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene};
@@ -167,7 +170,7 @@ impl Gles {
     /// [`RenderError::Failed`] when the driver refuses the texture or the read, and [`RenderError::Degenerate`] for a
     /// scene with no pixels.
     pub fn view_pixels(&mut self, scene: &ViewScene, capture: bool) -> Result<Image, RenderError> {
-        let capture = capture && scene.has_capture_variant();
+        let capture = capture && scene.captured_apart();
         self.ensure_subtree(scene, capture)?;
         let Some(Slot::Ready { target, .. }) = self.subtrees.slots.get(&(scene.id(), capture)) else {
             return Err(RenderError::Failed);
@@ -190,18 +193,22 @@ impl Gles {
         let key = (scene.id(), capture);
         match self.subtrees.slots.get(&key) {
             Some(Slot::Ready { target, revision })
-                if *revision == scene.revision() && target.size() == scene.size() =>
+                if *revision == scene.revision() && target.size() == scene.pixels(capture) =>
             {
                 return Ok(());
             }
-            Some(Slot::Refused { revision, size }) if *revision == scene.revision() && *size == scene.size() => {
+            Some(Slot::Refused { revision, size })
+                if *revision == scene.revision() && *size == scene.pixels(capture) =>
+            {
                 return Err(RenderError::Failed);
             }
             _ => {}
         }
         // A texture of the wrong size is replaced, not resized: its pixels are of another picture.
         let kept = match self.subtrees.slots.remove(&key) {
-            Some(Slot::Ready { target, revision }) if target.size() == scene.size() => Some((target, revision)),
+            Some(Slot::Ready { target, revision }) if target.size() == scene.pixels(capture) => {
+                Some((target, revision))
+            }
             Some(Slot::Ready { target, .. }) => {
                 self.device.release(target);
                 None
@@ -210,7 +217,7 @@ impl Gles {
         };
         let drawn = match kept {
             Some((target, _)) => Ok(target),
-            None => self.device.subtree_target(scene.size()),
+            None => self.device.subtree_target(scene.pixels(capture)),
         }
         .and_then(|target| match self.draw_subtree(scene, capture, &target) {
             Ok(()) => Ok(target),
@@ -235,8 +242,8 @@ impl Gles {
                 log::warn!(
                     area = "render",
                     view = scene.id(),
-                    width = scene.size().width,
-                    height = scene.size().height,
+                    width = scene.pixels(capture).width,
+                    height = scene.pixels(capture).height,
                     ?error,
                     "a View could not be drawn into a texture; it shows nothing until its next change"
                 );
@@ -244,7 +251,7 @@ impl Gles {
                     key,
                     Slot::Refused {
                         revision: scene.revision(),
-                        size: scene.size(),
+                        size: scene.pixels(capture),
                     },
                 );
                 Err(error)
@@ -277,7 +284,8 @@ impl Gles {
         } = self;
         device.begin(target)?;
         device.clear_subtree(target, scene.is_transparent())?;
-        let size = scene.size();
+        let size = scene.pixels(capture);
+        let scale = scene.scale(capture);
         let mut painter = Painter {
             device,
             target,
@@ -287,7 +295,7 @@ impl Gles {
             timings: None,
             user_bytes: Vec::new(),
             physical: size,
-            scale: Scale::IDENTITY,
+            scale,
             background: Color::BLACK,
             bytes: Vec::new(),
             clip: Rect::from_size(size),
@@ -295,19 +303,27 @@ impl Gles {
             canvas: None,
         };
         for (eye, textures) in eyes.iter().zip(&textures) {
-            painter.eye(eye, textures)?;
+            painter.eye(eye, textures, scene.viewport(eye, capture), scale)?;
         }
         painter.finish()
     }
 }
 
 impl Painter<'_> {
-    /// Draws one eye: its viewport, then each of its steps in order.
-    fn eye(&mut self, eye: &ViewEye, textures: &[Option<Texture>]) -> Result<(), RenderError> {
-        if eye.viewport.is_empty() {
+    /// Draws one eye into `viewport` of the picture, `scale` pixels to the eye's logical pixel: its viewport, then each
+    /// of its steps in order.
+    fn eye(
+        &mut self,
+        eye: &ViewEye,
+        textures: &[Option<Texture>],
+        viewport: Rect,
+        scale: Scale,
+    ) -> Result<(), RenderError> {
+        if eye.viewport.is_empty() || viewport.is_empty() {
             return Ok(());
         }
-        self.device.eye(eye.viewport);
+        self.device.eye(viewport);
+        // The layers are placed in the eye's logical pixels, which the viewport stretches over its pixels.
         let screen = screen_matrix(eye.viewport.size());
         let mut depth: u8 = 0;
         for (op, texture) in eye.ops.iter().zip(textures) {
@@ -317,15 +333,15 @@ impl Painter<'_> {
                         continue;
                     };
                     let stencil = if depth > 0 { Stencil::Test(depth) } else { Stencil::Off };
-                    let placement = placement(&screen, model, layer_dst(layer), stencil);
+                    let placement = placement(&screen, model, layer_dst(layer), stencil, scale);
                     self.layer(layer, *texture, placement, crate::LayerBackdrops::default())?;
                 }
                 ViewOp::PushClip(plane) if depth < MAX_CLIP_DEPTH => {
                     depth += 1;
-                    self.clip_plane(&screen, plane, Stencil::Push(depth))?;
+                    self.clip_plane(&screen, plane, Stencil::Push(depth), scale)?;
                 }
                 ViewOp::PopClip(plane) if depth > 0 => {
-                    self.clip_plane(&screen, plane, Stencil::Pop(depth))?;
+                    self.clip_plane(&screen, plane, Stencil::Pop(depth), scale)?;
                     depth -= 1;
                 }
                 // A chain deeper than the stencil counts is left unclipped past its limit, and its pops with it.
@@ -336,8 +352,14 @@ impl Painter<'_> {
     }
 
     /// Writes (or erases) a clip's rectangle in the stencil, drawing no colour.
-    fn clip_plane(&mut self, screen: &Mat4, plane: &ClipPlane, stencil: Stencil) -> Result<(), RenderError> {
-        let quad = plane.dst;
+    fn clip_plane(
+        &mut self,
+        screen: &Mat4,
+        plane: &ClipPlane,
+        stencil: Stencil,
+        scale: Scale,
+    ) -> Result<(), RenderError> {
+        let quad = pixels(plane.dst, scale);
         if quad.is_empty() {
             return Ok(());
         }
@@ -351,7 +373,7 @@ impl Painter<'_> {
             bytes,
             quad,
             None,
-            placement(screen, &plane.model, quad, stencil),
+            placement(screen, &plane.model, plane.dst, stencil, scale),
         )
     }
 }
@@ -369,9 +391,21 @@ pub(crate) fn screen_matrix(eye: Size) -> Mat4 {
     }
 }
 
+/// A rectangle of a layer's plane in the pixels it is drawn in, `scale` to its logical pixel, as the layer's own quad is.
+fn pixels(rect: Rect, scale: Scale) -> Rect {
+    let placed = physical_rect(rect, scale);
+    Rect::new(
+        placed.loc.x,
+        placed.loc.y,
+        placed.size.w.max(0) as u32,
+        placed.size.h.max(0) as u32,
+    )
+}
+
 /// How a quad of `dst`'s size, placed by `model`, lands in the eye: through `screen`, drawn in painter's order with no
-/// depth test.
-fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadPlacement {
+/// depth test. The layer's parts are drawn in pixels, `scale` to the logical pixel, so their quads are placed against
+/// the layer's own in those pixels.
+fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil, scale: Scale) -> QuadPlacement {
     let matrix = screen
         .mul(&model.matrix)
         .mul(&Mat4::scale(f64::from(dst.width), f64::from(dst.height), 1.0));
@@ -379,7 +413,6 @@ fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadP
         let v = matrix.apply(point);
         [v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32]
     };
-    // The painter of a View draws at scale 1, so the layer's quad is `dst` and its shadows and borders lie against it.
     QuadPlacement {
         stencil,
         ..QuadPlacement::projected(
@@ -390,7 +423,7 @@ fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadP
             ],
             Depth::Off,
         )
-        .anchored(dst)
+        .anchored(pixels(dst, scale))
     }
 }
 

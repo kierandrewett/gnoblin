@@ -82,9 +82,11 @@ impl State {
         }
     }
 
-    /// Whether `view` is drawn on the GPU and has no picture read back yet, so a frame of it waits for the loop.
+    /// Whether `view` has no capture picture yet, so a frame of it waits for the loop: it is drawn on the GPU and not
+    /// read back yet, or drawn on the CPU at a scale other than 1, whose capture picture the next frame draws.
     pub(crate) fn view_awaits_readback(&self, view: NodeId) -> bool {
-        self.composer.has_view_scene(view) && !self.capture.view_pictures.contains_key(&view)
+        (self.composer.has_view_scene(view) || self.composer.view_capture_pending(view))
+            && !self.capture.view_pictures.contains_key(&view)
     }
 
     /// Queues a frame of a View session until the loop has read the View's picture back.
@@ -110,7 +112,7 @@ impl State {
 
     /// The Views some consumer is reading: the target of an open session, of a frame waiting for a read-back, and of
     /// a still waiting for one.
-    fn viewed(&self) -> BTreeSet<NodeId> {
+    pub(crate) fn viewed(&self) -> BTreeSet<NodeId> {
         let sessions = self
             .capture
             .table
