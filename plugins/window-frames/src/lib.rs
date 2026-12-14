@@ -11,7 +11,7 @@
 //! - A press on the bar moves the window (std `WindowState.begin_move`); a double, middle or right click does what std's
 //!   `WindowState.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click` say (maximise, lower, minimise or the
 //!   window menu; the bundled `window-state` plugin sets them from its block of `config.kdl`).
-//! - The buttons minimise, maximise and close; close fades the window out over 180 ms, then asks it to close, and fades it
+//! - The buttons minimise, maximise (on a maximised window, restore: its `label` is then `window-restore-symbolic`) and close; close fades the window out over 180 ms, then asks it to close, and fades it
 //!   back in when it is still there 1.5 s later (a client that asks "save changes?").
 //! - The eight handles round the window start a resize (std `WindowState.begin_resize`). They reach outside the window and
 //!   give way to windows (`yield_to_windows`): over another window's content or frame a press is that window's, and only
@@ -41,11 +41,11 @@ use gnoblin::std::prelude::*;
 use gnoblin::std::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
 use iced_core::alignment::{Horizontal, Vertical};
 use iced_core::text::{Shaping, Wrapping};
-use iced_core::{Background, Border, Color, Element, Length, Theme};
+use iced_core::{Background, Border, Color, Element, Length, Padding, Theme};
 use iced_renderer::Renderer;
-use iced_widget::{Space, container, text};
+use iced_widget::{Space, Stack, container, text};
 
-use look::{BAR_HEIGHT, BUTTONS, FILL_WIDTH, Painted, TITLE_LEFT, TitleLook, button_left, title_width};
+use look::{BAR_HEIGHT, BUTTONS, ButtonLook, FILL_WIDTH, Painted, TITLE_LEFT, TitleLook, button_left, title_width};
 use picture::Painter;
 
 /// The title's text size, in logical pixels, and how its glyphs are shaped: the picture and the measure of its width agree.
@@ -150,10 +150,12 @@ enum Button {
 impl Button {
     const ALL: [Button; 3] = [Button::Minimise, Button::Maximise, Button::Close];
 
-    /// The icon theme's name for the button's icon: its `label`.
-    fn icon(self) -> &'static str {
+    /// The icon theme's name for the button's icon: its `label`. The maximise button of a maximised window (`restores`) is the
+    /// restore button.
+    fn icon(self, restores: bool) -> &'static str {
         match self {
             Button::Minimise => "window-minimize-symbolic",
+            Button::Maximise if restores => "window-restore-symbolic",
             Button::Maximise => "window-maximize-symbolic",
             Button::Close => "window-close-symbolic",
         }
@@ -495,7 +497,7 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
     for button in Button::ALL {
         let node = host.create_node("buffer")?;
         node.set("name", "window-button")?;
-        node.set("label", button.icon())?;
+        node.set("label", button.icon(window.is_maximised()?))?;
         node.set("y", 0.0)?;
         node.set("width", BAR_HEIGHT)?;
         node.set("height", BAR_HEIGHT)?;
@@ -585,11 +587,12 @@ fn write_inset(shared: &Shared, id: NodeId, top: f64) -> gnoblin::Result<()> {
 fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
     let id = window.id();
     let fullscreen = window.is_fullscreen()?;
+    let maximised = window.is_maximised()?;
     let geometry = Geometry {
         width: window.get_f64("width")?,
         height: window.get_f64("height")?,
         fullscreen,
-        sized: !fullscreen && !window.is_maximised()? && !window.is_tiled()?,
+        sized: !fullscreen && !maximised && !window.is_tiled()?,
         reach: shared.borrow().reach,
     };
     let title = window.title()?;
@@ -640,13 +643,22 @@ fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
         }
     }
     for (at, (button, node)) in frame.buttons.iter().enumerate() {
-        let hovered = frame.hovered == Some(*button);
-        if frame.painted.wants_button(at, scale, hovered) {
-            painter.paint(node, button_view(*button, hovered, look), BAR_HEIGHT, BAR_HEIGHT, scale)?;
-            // The hover is state a test or a screen reader can read, as the label is.
-            let tags: Vec<String> = if hovered { vec!["hover".to_owned()] } else { Vec::new() };
+        let painted = ButtonLook {
+            scale,
+            hovered: frame.hovered == Some(*button),
+            restores: *button == Button::Maximise && maximised,
+        };
+        if frame.painted.wants_button(at, painted) {
+            painter.paint(node, button_view(*button, painted, look), BAR_HEIGHT, BAR_HEIGHT, scale)?;
+            // The hover and the icon are state a test or a screen reader can read.
+            let tags: Vec<String> = if painted.hovered {
+                vec!["hover".to_owned()]
+            } else {
+                Vec::new()
+            };
             node.set("tags", gnoblin::host::Value::Texts(tags))?;
-            frame.painted.painted_button(at, scale, hovered);
+            node.set("label", button.icon(painted.restores))?;
+            frame.painted.painted_button(at, painted);
         }
     }
     drop(guard);
@@ -708,10 +720,17 @@ fn title_view(title: &str) -> Element<'static, (), Theme, Renderer> {
     .into()
 }
 
-/// A window button: its glyph, centred, on a fill while the pointer is over it.
-fn button_view(button: Button, hovered: bool, look: Look) -> Element<'static, (), Theme, Renderer> {
+/// A window button: its glyph, centred, on a fill while the pointer is over it. The restore button's glyph is two squares, one
+/// behind the other, drawn as outlines.
+fn button_view(button: Button, painted: ButtonLook, look: Look) -> Element<'static, (), Theme, Renderer> {
+    let hovered = painted.hovered;
     let glyph = if hovered { look.hover_glyph } else { BUTTON_COLOR };
-    container(text(button.glyph()).size(14).color(glyph))
+    let shown: Element<'static, (), Theme, Renderer> = if painted.restores {
+        restore_glyph(glyph)
+    } else {
+        text(button.glyph()).size(14).color(glyph).into()
+    };
+    container(shown)
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(Horizontal::Center)
@@ -726,6 +745,39 @@ fn button_view(button: Button, hovered: bool, look: Look) -> Element<'static, ()
         })
         .into()
 }
+
+/// The restore glyph in `colour`: two square outlines, the front one down and left of the one behind.
+fn restore_glyph(colour: Color) -> Element<'static, (), Theme, Renderer> {
+    let square = |left: f32, top: f32| {
+        container(
+            container(Space::new())
+                .width(Length::Fixed(RESTORE_SQUARE))
+                .height(Length::Fixed(RESTORE_SQUARE))
+                .style(move |_| container::Style {
+                    border: Border {
+                        color: colour,
+                        width: 1.0,
+                        radius: 1.0.into(),
+                    },
+                    ..container::Style::default()
+                }),
+        )
+        .padding(Padding {
+            top,
+            left,
+            right: 0.0,
+            bottom: 0.0,
+        })
+    };
+    Stack::with_children([square(RESTORE_OFFSET, 0.0).into(), square(0.0, RESTORE_OFFSET).into()])
+        .width(Length::Fixed(RESTORE_SQUARE + RESTORE_OFFSET))
+        .height(Length::Fixed(RESTORE_SQUARE + RESTORE_OFFSET))
+        .into()
+}
+
+/// The side of each square of the restore glyph, and how far apart the two are, in logical pixels.
+const RESTORE_SQUARE: f32 = 8.0;
+const RESTORE_OFFSET: f32 = 3.0;
 
 /// The pointer on the bar. A press of any button takes the window as a press on it does (it gets the keyboard, and comes to the
 /// top when std's focus settings say `raise_on_click`); a left press held and moved `DRAG_THRESHOLD` becomes the std move drag; a

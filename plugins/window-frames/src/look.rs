@@ -40,8 +40,17 @@ pub(crate) struct Painted {
     /// The bar's fill: whether the window had the keyboard, and the scale.
     fill: Option<(bool, f64)>,
     title: Option<TitleLook>,
-    /// Each button's scale and hover.
-    buttons: [Option<(f64, bool)>; BUTTONS],
+    /// What each button was painted as.
+    buttons: [Option<ButtonLook>; BUTTONS],
+}
+
+/// What a window button is painted as: at a scale, with the pointer over it or not, and for the maximise button of a maximised
+/// window as the restore button.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ButtonLook {
+    pub(crate) scale: f64,
+    pub(crate) hovered: bool,
+    pub(crate) restores: bool,
 }
 
 impl Painted {
@@ -63,13 +72,13 @@ impl Painted {
         self.title = Some(look);
     }
 
-    /// Whether the button `at` is to be painted at `scale`, with the pointer over it or not.
-    pub(crate) fn wants_button(&self, at: usize, scale: f64, hovered: bool) -> bool {
-        self.buttons[at] != Some((scale, hovered))
+    /// Whether the button `at` is to be painted as `look`.
+    pub(crate) fn wants_button(&self, at: usize, look: ButtonLook) -> bool {
+        self.buttons[at] != Some(look)
     }
 
-    pub(crate) fn painted_button(&mut self, at: usize, scale: f64, hovered: bool) {
-        self.buttons[at] = Some((scale, hovered));
+    pub(crate) fn painted_button(&mut self, at: usize, look: ButtonLook) {
+        self.buttons[at] = Some(look);
     }
 }
 
@@ -99,14 +108,23 @@ mod tests {
                     counts.1 += 1;
                 }
                 for at in 0..BUTTONS {
-                    if painted.wants_button(at, 1.0, false) {
-                        painted.painted_button(at, 1.0, false);
+                    if painted.wants_button(at, plain(1.0, false)) {
+                        painted.painted_button(at, plain(1.0, false));
                         counts.2 += 1;
                     }
                 }
             }
         }
         counts
+    }
+
+    /// A button of a window that is not maximised.
+    fn plain(scale: f64, hovered: bool) -> ButtonLook {
+        ButtonLook {
+            scale,
+            hovered,
+            restores: false,
+        }
     }
 
     /// A drag across 400 px of width in 5 px steps, and back, with the height changing too.
@@ -172,8 +190,16 @@ mod tests {
             width: 40.0,
             scale: 1.0
         }));
-        assert!(painted.wants_button(2, 1.0, true), "a hover paints its button");
-        assert!(!painted.wants_button(1, 1.0, false), "and not the others");
+        assert!(painted.wants_button(2, plain(1.0, true)), "a hover paints its button");
+        assert!(!painted.wants_button(1, plain(1.0, false)), "and not the others");
+        let restore = ButtonLook {
+            restores: true,
+            ..plain(1.0, false)
+        };
+        assert!(
+            painted.wants_button(1, restore),
+            "a maximised window paints its maximise button again, as the restore button"
+        );
         assert!(painted.wants_title(&TitleLook {
             text: "foot".to_owned(),
             width: 40.0,
