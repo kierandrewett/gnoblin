@@ -4,13 +4,17 @@
 //!
 //! # Failure modes
 //!
-//! 1. **A window an output shrink made smaller keeps that size when the output grows** (gnoblin-5kxe). Covered by
+//! 1. **Unmaximise gives back a window that still fills the area** (gnoblin-pft4). A window that opened too big for the area
+//!    was fitted to exactly the area by `safe-areas`, so it looked maximised; maximised and restored, it went back to that same
+//!    rectangle, and no way of unmaximising seemed to work. Covered by
+//!    `a_window_fitted_to_the_whole_area_unmaximises_to_a_smaller_window_every_way`.
+//! 2. **A window an output shrink made smaller keeps that size when the output grows** (gnoblin-5kxe). Covered by
 //!    `a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_grows`.
-//! 2. **Maximise jumps, or its motion cannot turn round** (gnoblin-wt6q). With `maximize-motion true` the window grows and
+//! 3. **Maximise jumps, or its motion cannot turn round** (gnoblin-wt6q). With `maximize-motion true` the window grows and
 //!    shrinks through sizes in between, a maximise while it shrinks turns it round from where it is, and the last frame is the
 //!    target exactly; with the default it jumps. Covered by `maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round`
 //!    (every frame copied, and every rectangle the compositor publishes) and `foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_configured_once_a_frame_at_most`.
-//! 3. **A way of maximising or restoring does nothing.** The titlebar's double click and buttons, the window menu's Restore, the
+//! 4. **A way of maximising or restoring does nothing.** The titlebar's double click and buttons, the window menu's Restore, the
 //!    keys and a titlebar drag, with and without the motion. Covered by
 //!    `foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_without_the_motion`.
 
@@ -184,6 +188,16 @@ fn wait_state(session: &mut Gnoblin, app: &str, maximised: bool, what: &str) -> 
     }
 }
 
+/// Whether `rect` lies inside `area` and covers at most four fifths of it, give or take the rounding to whole pixels: a window that
+/// does not look maximised.
+fn smaller_inside(rect: Rect4, area: Rect4) -> bool {
+    rect.0 >= area.0
+        && rect.1 >= area.1
+        && rect.0 + rect.2 <= area.0 + area.2
+        && rect.1 + rect.3 <= area.1 + area.3
+        && rect.2 * rect.3 <= area.2 * area.3 * 0.8 + rect.2 + rect.3
+}
+
 /// The height of the titlebar `window-frames` draws over the window of `app` (its buffer above the window's node), or 0 for a window
 /// that draws its own.
 fn titlebar_height(session: &Gnoblin, app: &str) -> f64 {
@@ -253,6 +267,81 @@ fn gtk_window(session: &mut Gnoblin, env: &[(&str, &str)]) -> (Started, Rect4) {
     }
     let (rect, _) = settled(session, GTK, "gtk4-demo's window holds its place");
     (started, rect)
+}
+
+#[test]
+fn a_window_fitted_to_the_whole_area_unmaximises_to_a_smaller_window_every_way() {
+    // gnoblin-pft4: GTK 4 opens gtk4-demo at 800 by 600, bigger than the area a 640 by 480 output leaves between the bar and
+    // the dock, so `safe-areas` fits it to the whole area. Restored from maximised by each way there is, it now comes back
+    // smaller than the area, inside it: by the keys, by the header bar's double click (the client's own requests), by the window
+    // menu, and by a Super+drag. Then maximised while the output shrinks and restored while it is small, it fits the small area.
+    if !installed("gtk4-demo") || !installed("dbus-run-session") {
+        eprintln!("skipping: gtk4-demo or dbus-run-session is not on PATH");
+        return;
+    }
+    let scale = 1.6;
+    let (_prefix, mut session, _bars) = barred(scale, "");
+    let room = area(scale);
+    let (_gtk, opened) = gtk_window(&mut session, &[]);
+    assert_eq!(opened, room, "the window too big for the area is fitted to all of it");
+    let mut keys = Typist::connect(&session.wayland());
+    // The pointer's extent is the output's logical size.
+    let mut pointer = Pointer::connect(&session.wayland(), (room.2 as u32, (room.3 + BAR + DOCK) as u32));
+    pointer.move_to(middle(opened).0, middle(opened).1);
+    pointer.click(BUTTON_LEFT);
+
+    // The keys.
+    keys.super_plus(KEY_UP);
+    assert_eq!(wait_state(&mut session, GTK, true, "Super+Up maximises"), room);
+    keys.super_plus(KEY_DOWN);
+    let restored = wait_state(&mut session, GTK, false, "Super+Down restores");
+    assert!(
+        smaller_inside(restored, room),
+        "Super+Down gives a smaller window inside the area: {restored:?} in {room:?}"
+    );
+
+    // The header bar's double click: GTK asks to maximise and to unmaximise.
+    keys.super_plus(KEY_UP);
+    wait_state(&mut session, GTK, true, "Super+Up maximises again");
+    let header = |rect: Rect4| ((rect.0 + rect.2 / 2.0) as u32, (rect.1 + 16.0) as u32);
+    double_click(&mut pointer, header(room));
+    let restored = wait_state(&mut session, GTK, false, "the header bar's double click restores");
+    assert!(smaller_inside(restored, room), "{restored:?} in {room:?}");
+    double_click(&mut pointer, header(restored));
+    assert_eq!(
+        wait_state(&mut session, GTK, true, "the header bar's double click maximises"),
+        room
+    );
+
+    // The window menu, opened with Alt+space.
+    keys.alt_plus(KEY_SPACE);
+    choose(&mut session, &mut pointer, "Restore");
+    let restored = wait_state(&mut session, GTK, false, "the window menu's Restore restores");
+    assert!(smaller_inside(restored, room), "{restored:?} in {room:?}");
+
+    // A Super+drag takes the maximised window out at its smaller size, under the pointer.
+    keys.super_plus(KEY_UP);
+    wait_state(&mut session, GTK, true, "Super+Up maximises a third time");
+    super_drag(&mut keys, &mut pointer, BUTTON_LEFT, middle(room), (40, 30));
+    let dragged = wait_state(&mut session, GTK, false, "the Super+drag restores");
+    assert!(
+        dragged.2 * dragged.3 <= room.2 * room.3 * 0.8 + dragged.2 + dragged.3,
+        "the dragged window covers at most four fifths of the area: {dragged:?}"
+    );
+
+    // Maximised while the output shrinks, restored while it is small: inside the small area, and smaller than it.
+    keys.super_plus(KEY_UP);
+    wait_state(&mut session, GTK, true, "Super+Up maximises a fourth time");
+    rescale(&mut session, 2.0, "");
+    let small = area(2.0);
+    assert_eq!(
+        wait_state(&mut session, GTK, true, "the maximised window follows the small area"),
+        small
+    );
+    keys.super_plus(KEY_DOWN);
+    let restored = wait_state(&mut session, GTK, false, "Super+Down restores on the small output");
+    assert!(smaller_inside(restored, small), "{restored:?} in {small:?}");
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]

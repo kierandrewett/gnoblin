@@ -36,7 +36,7 @@ use super::stack::{self, alive, rect_in, rect_val};
 use crate::bindings::steps::{DragRule, GripChoice};
 use crate::bindings::{DragCtx, DragHandler, RuleDrag};
 use crate::builtin::Pt;
-use crate::floating::shrink;
+use crate::floating::{grow, shrink};
 use crate::nodes;
 use crate::object::client::{client_node, optional_client_node};
 use crate::object::record::{edit, enumeration, look, record};
@@ -382,7 +382,8 @@ pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
     }
 }
 
-/// Leaves maximised and returns the floating rectangle. Refused (false) when the window is not maximised. With
+/// Leaves maximised and returns the floating rectangle, made smaller when it would cover most of the work area ([`restored`]). Refused (false)
+/// when the window is not maximised. With
 /// `window_state.maximise_motion` on, the window shrinks back over a short motion (`glide.rs`), turning round from where it is when it
 /// was still growing.
 pub(crate) fn unmaximise(rt: &Rc<Runtime>, client: u64) -> bool {
@@ -397,7 +398,7 @@ fn leave_maximised(rt: &Rc<Runtime>, client: u64, moves: bool) -> bool {
     }
     let filled = glide::maximised_end(rt, client).unwrap_or_else(|| nodes::rect_of(&rt.g, client));
     nodes::write_flag(&rt.g, client, "maximised", false);
-    match forget(rt, client, |kept| kept.floating.take()) {
+    match forget(rt, client, |kept| kept.floating.take()).map(|kept| restored(rt, client, kept)) {
         Some(before) if moves && glide::begin(rt, client, false, before, filled) => {}
         Some(before) => {
             glide::stop(rt, client);
@@ -406,6 +407,64 @@ fn leave_maximised(rt: &Rc<Runtime>, client: u64, moves: bool) -> bool {
         None => glide::stop(rt, client),
     }
     true
+}
+
+/// The most of the work area a window that leaves maximised covers, as a share of the area's area.
+const MAX_RESTORED_AREA: f64 = 0.8;
+
+/// The rectangle a window that leaves maximised goes back to: `floating`, the one it floated at, unless its frame would cover more than
+/// [`MAX_RESTORED_AREA`] of the work area of its output. Such a window (one that opened too big for the area and was fitted to it, or was
+/// made that big) would still look maximised, so it is made smaller with its shape kept ([`fit_restored`]), never below the least size its
+/// client states. Leaving maximised then gives a smaller window that can be moved.
+fn restored(rt: &Runtime, client: u64, floating: Rect) -> Rect {
+    look(rt.ctx, |st| {
+        let inset = st.inset_of(client);
+        let hints = nodes::numbers(&st.g, client, "size_hints");
+        let hint = |at: usize| hints.get(at).copied().filter(|least| *least > 0.0);
+        let least = (
+            hint(0).map_or(0.0, |width| width + inset.left + inset.right),
+            hint(1).map_or(0.0, |height| height + inset.top + inset.bottom),
+        );
+        Ok(st.work_area_of_client(client).map_or(floating, |area| {
+            shrink(&fit_restored(&grow(&floating, &inset), &area, least), &inset)
+        }))
+    })
+    .unwrap_or(floating)
+}
+
+/// `frame` when it covers at most [`MAX_RESTORED_AREA`] of `area`. Else made smaller with its shape kept: a frame wider than tall becomes
+/// as wide as the area's width times the square root of the share, any other as tall as the area's height times it, the other side in
+/// proportion, neither below `least`, at whole pixels. Its top-left corner stays where it was, moved the least way that puts it inside
+/// `area` (to the area's start along a side it is as long as the area or longer).
+fn fit_restored(frame: &Rect, area: &Rect, least: (f64, f64)) -> Rect {
+    if frame.width <= 0.0
+        || frame.height <= 0.0
+        || frame.width * frame.height <= area.width * area.height * MAX_RESTORED_AREA
+    {
+        return *frame;
+    }
+    let side = MAX_RESTORED_AREA.sqrt();
+    let (width, height) = if frame.width > frame.height {
+        let width = area.width * side;
+        (width, width * frame.height / frame.width)
+    } else {
+        let height = area.height * side;
+        (height * frame.width / frame.height, height)
+    };
+    let (width, height) = (width.max(least.0).round(), height.max(least.1).round());
+    let inside = |at: f64, size: f64, start: f64, room: f64| {
+        if size >= room {
+            start
+        } else {
+            at.max(start).min(start + room - size)
+        }
+    };
+    Rect::new(
+        inside(frame.x, width, area.x, area.width),
+        inside(frame.y, height, area.y, area.height),
+        width,
+        height,
+    )
 }
 
 /// The move binding (Super+drag) took a maximised window: it leaves maximised and goes back to the size it floated at, placed so the
@@ -417,7 +476,7 @@ pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64))
         return false;
     }
     let at = nodes::rect_of(&rt.g, client);
-    let kept = rests_of(rt, client).floating;
+    let kept = rests_of(rt, client).floating.map(|kept| restored(rt, client, kept));
     leave_maximised(rt, client, false);
     if let Some(back) = kept {
         let share = |offset: f64, size: f64| {
@@ -682,7 +741,7 @@ pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bo
     let x = pressed.x;
     let at = nodes::rect_of(&rt.g, client);
     let floated = if nodes::flag(&rt.g, client, "maximised") {
-        let kept = rests_of(rt, client).floating;
+        let kept = rests_of(rt, client).floating.map(|kept| restored(rt, client, kept));
         leave_maximised(rt, client, false);
         kept
     } else {
@@ -1129,4 +1188,48 @@ fn listen_to_pointer(rt: &Rc<Runtime>) -> Result<(), gnoblin_core::host::CoreErr
     }
     rt.policy.borrow_mut().requests.listening = listening;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_that_covers_at_most_four_fifths_of_the_area_is_given_back_as_it_was() {
+        let area = Rect::new(0.0, 30.0, 1024.0, 682.0);
+        let frame = Rect::new(40.0, 60.0, 800.0, 600.0);
+        assert_eq!(fit_restored(&frame, &area, (0.0, 0.0)), frame);
+    }
+
+    #[test]
+    fn a_frame_that_covers_more_is_made_smaller_with_its_shape_kept_from_its_longer_side() {
+        // A window that opened too big and was fitted to the area: it would look maximised.
+        let area = Rect::new(0.0, 30.0, 640.0, 394.0);
+        assert_eq!(
+            fit_restored(&area, &area, (0.0, 0.0)),
+            Rect::new(0.0, 30.0, 572.0, 352.0)
+        );
+        // Taller than wide: the height is the area's times the square root of four fifths.
+        let tall = Rect::new(10.0, 40.0, 800.0, 1000.0);
+        let room = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        assert_eq!(
+            fit_restored(&tall, &room, (0.0, 0.0)),
+            Rect::new(10.0, 40.0, 572.0, 716.0)
+        );
+    }
+
+    #[test]
+    fn the_smaller_frame_keeps_its_corner_inside_the_area_and_the_least_size() {
+        let area = Rect::new(0.0, 30.0, 640.0, 394.0);
+        let off = Rect::new(100.0, 100.0, 800.0, 600.0);
+        assert_eq!(
+            fit_restored(&off, &area, (0.0, 0.0)),
+            Rect::new(68.0, 30.0, 572.0, 429.0),
+            "moved in by the least way; taller than the area, it starts at its top"
+        );
+        assert_eq!(
+            fit_restored(&area, &area, (600.0, 0.0)),
+            Rect::new(0.0, 30.0, 600.0, 352.0)
+        );
+    }
 }
