@@ -2,6 +2,9 @@
 //! `wp_cursor_shape_v1`, the session draws the themed cursor into the frame, and a
 //! screencopy with `overlay_cursor` shows the result.
 //!
+//! A client that draws its own cursor instead (`wl_pointer.set_cursor` with a surface) is read back the same way, on
+//! the software, GLES and Vulkan renderers: its pixels at the pointer minus its hotspot.
+//!
 //! The session reads its theme from `XCURSOR_PATH` in the process environment, and
 //! this workspace forbids `unsafe`, so the environment cannot be set in-process. Each
 //! test therefore re-runs this test binary as a child with its own `XCURSOR_PATH` and
@@ -24,6 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::InputEvent;
+use gnoblin_backend::headless::{Headless, HeadlessConfig};
 use gnoblin_config::Protocols;
 use gnoblin_cursor::ProviderKind;
 use gnoblin_render::transaction::{
@@ -35,7 +39,7 @@ use gnoblin_wayland::{
 };
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols::wp::cursor_shape::v1::client::{wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1};
@@ -88,6 +92,20 @@ impl Handle {
         }
     }
 
+    /// The geometry of the window of `app_id`, once it is mapped.
+    fn window(&self, app_id: &str) -> Rect {
+        let observation = self.wait_for(|observation| {
+            observation
+                .windows()
+                .any(|window| window.app_id == app_id && window.mapped)
+        });
+        observation
+            .windows()
+            .find(|window| window.app_id == app_id)
+            .expect("the window")
+            .geometry
+    }
+
     /// The geometry of the only window, once it is mapped.
     fn only_window(&self) -> Rect {
         let observation = self.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
@@ -121,6 +139,19 @@ impl Drop for StopOnDrop {
 /// directory. In the child it starts the session with `theme` and runs `body`.
 fn with_theme(test: &str, theme: &str, cursors: &[(&str, u32)], body: impl FnOnce(&Handle) + Send + 'static) {
     in_theme_child(test, cursors, || run_session(theme, body));
+}
+
+/// [`with_theme`] on the renderer `config` selects. A renderer this machine cannot make is skipped with a note.
+fn with_theme_on(
+    test: &str,
+    config: HeadlessConfig,
+    cursors: &[(&str, u32)],
+    body: impl FnOnce(&Handle) + Send + 'static,
+) {
+    in_theme_child(test, cursors, || match Headless::with_config(config) {
+        Ok(backend) => run_session_on(backend, THEME, TreeHooks::default(), body),
+        Err(error) => println!("skipping {test}: {error} (the renderer is not available on this machine)"),
+    });
 }
 
 /// [`with_theme`] for a test that has a plugin on the session's tree: `body` is given the plugin's side of it.
@@ -163,6 +194,11 @@ fn run_session(theme: &str, body: impl FnOnce(&Handle) + Send + 'static) {
 
 /// [`run_session`] with a tree for a plugin to hold.
 fn run_session_with(theme: &str, tree: TreeHooks, body: impl FnOnce(&Handle) + Send + 'static) {
+    run_session_on(Headless::new(), theme, tree, body);
+}
+
+/// [`run_session_with`] on `backend`.
+fn run_session_on(backend: Headless, theme: &str, tree: TreeHooks, body: impl FnOnce(&Handle) + Send + 'static) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let socket = directory.path().join("wayland-0.sock");
     let config = Config {
@@ -176,7 +212,7 @@ fn run_session_with(theme: &str, tree: TreeHooks, body: impl FnOnce(&Handle) + S
         tree,
         ..crate::stock::config()
     };
-    let server = Server::new(Box::new(gnoblin_backend::headless::Headless::new()), config).expect("the session starts");
+    let server = Server::new(Box::new(backend), config).expect("the session starts");
     let handle = Handle {
         socket,
         control: server.control(),
@@ -293,6 +329,8 @@ struct App {
     screencopy_size: Option<(u32, u32, u32)>,
     screencopy_ready: u32,
     screencopy_failed: u32,
+    /// The frame callbacks answered.
+    frames_done: u32,
 }
 
 /// One client connection and the globals it bound.
@@ -381,16 +419,21 @@ impl Client {
 
     /// Maps a red window of the given size and leaves it mapped for the test.
     fn map_red_window(&mut self, width: u32, height: u32) {
+        self.map_window("org.gnoblin.Red", width, height, RED);
+    }
+
+    /// Maps a window of `app_id` filled with `colour` and leaves it mapped for the test.
+    fn map_window(&mut self, app_id: &str, width: u32, height: u32, colour: u32) {
         let compositor = self.compositor.clone().expect("wl_compositor");
         let wm_base = self.wm_base.clone().expect("xdg_wm_base");
         let surface = compositor.create_surface(&self.qh, ());
         let xdg = wm_base.get_xdg_surface(&surface, &self.qh, ());
         let toplevel = xdg.get_toplevel(&self.qh, ());
-        toplevel.set_app_id("org.gnoblin.Red".to_owned());
-        toplevel.set_title("Red".to_owned());
+        toplevel.set_app_id(app_id.to_owned());
+        toplevel.set_title(app_id.to_owned());
         surface.commit();
         self.roundtrip();
-        let shm = Shm::new(self, width, height, RED);
+        let shm = Shm::new(self, width, height, colour);
         surface.attach(Some(&shm.buffer), 0, 0);
         surface.damage(0, 0, width as i32, height as i32);
         surface.commit();
@@ -529,6 +572,21 @@ impl Dispatch<zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1, ()> for App {
             zwlr_screencopy_frame_v1::Event::Ready { .. } => state.screencopy_ready += 1,
             zwlr_screencopy_frame_v1::Event::Failed => state.screencopy_failed += 1,
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for App {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.frames_done += 1;
         }
     }
 }
@@ -1088,6 +1146,306 @@ fn a_pointer_grab_takes_the_clients_cursor_away_and_the_client_has_to_set_it_aga
             plugin.call("ungrab", vec![1], "");
             app.set_pointer_shape(wp_cursor_shape_device_v1::Shape::Text);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
+        },
+    );
+}
+
+// ---- A client's own cursor surface ---------------------------------------------------------------------------------
+
+/// The first picture of the cursor surface: opaque yellow.
+const YELLOW: u32 = 0xFFFF_FF00;
+/// The picture a later commit of the cursor surface draws: opaque orange.
+const ORANGE: u32 = 0xFFFF_8000;
+/// The picture of a commit at buffer scale 2: opaque cyan.
+const CYAN: u32 = 0xFF00_FFFF;
+/// The second application's window: opaque grey.
+const GREY: u32 = 0xFF80_8080;
+/// The cursor surface's buffers are this many pixels on a side.
+const CURSOR_EDGE: u32 = 16;
+
+impl Client {
+    /// Waits for the pointer to enter this client's window after `before`, the last enter serial it saw, and returns
+    /// the new enter's serial.
+    fn entered_after(&mut self, before: Option<u32>) -> u32 {
+        self.wait_until(
+            |state| state.enter_serial.is_some() && state.enter_serial != before,
+            "the pointer enter",
+        );
+        self.state.enter_serial.expect("an enter serial")
+    }
+
+    /// Attaches a fresh `CURSOR_EDGE`-pixel square of `colour` to `surface`, commits it and returns the buffer, which
+    /// the caller keeps alive while it is shown.
+    fn draw_cursor(&mut self, surface: &wl_surface::WlSurface, colour: u32) -> Shm {
+        let shm = Shm::new(self, CURSOR_EDGE, CURSOR_EDGE, colour);
+        surface.attach(Some(&shm.buffer), 0, 0);
+        surface.damage_buffer(0, 0, CURSOR_EDGE as i32, CURSOR_EDGE as i32);
+        surface.commit();
+        self.roundtrip();
+        shm
+    }
+
+    /// Makes a cursor surface of `colour` and sets it as the pointer's with `hotspot`, under the enter `serial`.
+    fn set_cursor_surface(&mut self, serial: u32, colour: u32, hotspot: (i32, i32)) -> (wl_surface::WlSurface, Shm) {
+        let compositor = self.compositor.clone().expect("wl_compositor");
+        let surface = compositor.create_surface(&self.qh, ());
+        let shm = self.draw_cursor(&surface, colour);
+        let pointer = self.state.pointer.clone().expect("a pointer");
+        pointer.set_cursor(serial, Some(&surface), hotspot.0, hotspot.1);
+        self.roundtrip();
+        (surface, shm)
+    }
+}
+
+/// A pixel position of a frame from a point that the test keeps inside the output.
+fn pixel_at(x: i32, y: i32) -> (u32, u32) {
+    (
+        u32::try_from(x).expect("inside the output"),
+        u32::try_from(y).expect("inside the output"),
+    )
+}
+
+/// Whether `frame` shows `colour` at (`x`, `y`).
+fn shows(frame: &Shm, x: i32, y: i32, colour: u32) -> bool {
+    let (x, y) = pixel_at(x, y);
+    frame.pixel(x, y) == colour
+}
+
+/// The colour at (`x`, `y`), for an assertion's message.
+fn colour(frame: &Shm, x: i32, y: i32) -> String {
+    let (x, y) = pixel_at(x, y);
+    format!("{:#010x}", frame.pixel(x, y))
+}
+
+/// A point of `inside` a few pixels clear of `outside` and of its own edges, for a pointer to rest on: its
+/// [`tip_sample`] is in `inside` alone.
+fn only_in(inside: Rect, outside: Rect) -> Point {
+    let reach = 6;
+    let clear = |x: i32, y: i32| {
+        x + reach < outside.x
+            || y + reach < outside.y
+            || x - reach > outside.x + outside.width as i32
+            || y - reach > outside.y + outside.height as i32
+    };
+    (inside.y + reach..inside.y + inside.height as i32 - reach)
+        .step_by(5)
+        .flat_map(|y| {
+            (inside.x + reach..inside.x + inside.width as i32 - reach)
+                .step_by(5)
+                .map(move |x| (x, y))
+        })
+        .find(|&(x, y)| clear(x, y))
+        .map(|(x, y)| Point::new(x, y))
+        .unwrap_or_else(|| panic!("no point of {inside:?} is clear of {outside:?}"))
+}
+
+/// A client sets a cursor surface over its window: the frame shows its pixels from the pointer minus its hotspot, a
+/// later commit with an offset redraws it where the offset moved it and answers its frame callback, a buffer at scale
+/// 2 is drawn at half its pixel size, and `set_cursor` with no surface hides it.
+fn a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot(session: &Handle) {
+    let mut app = Client::app(&session.socket);
+    app.map_red_window(200, 150);
+    let at = pointer_inside(session.only_window());
+    session.move_pointer(at);
+    let serial = app.entered_after(None);
+    let (cursor, _yellow) = app.set_cursor_surface(serial, YELLOW, (4, 6));
+    let mut capture = Client::capturer(&session.socket);
+
+    let (left, top) = (at.x - 4, at.y - 6);
+    let edge = CURSOR_EDGE as i32;
+    let frame = capture_until(&mut capture, |frame| shows(frame, left, top, YELLOW));
+    for (x, y) in [
+        (left + edge - 1, top),
+        (left, top + edge - 1),
+        (left + edge - 1, top + edge - 1),
+    ] {
+        assert!(
+            shows(&frame, x, y, YELLOW),
+            "the cursor's corner ({x}, {y}) is {}",
+            colour(&frame, x, y)
+        );
+    }
+    for (x, y) in [(left - 1, top), (left, top - 1), (left + edge, top), (left, top + edge)] {
+        assert!(
+            shows(&frame, x, y, RED),
+            "outside the cursor ({x}, {y}) is {}",
+            colour(&frame, x, y)
+        );
+    }
+    let bare = capture.capture(0);
+    assert!(
+        shows(&bare, left, top, RED),
+        "a capture without the cursor leaves it out"
+    );
+
+    // A later commit, as an animated cursor makes, moved by an offset: the hotspot stays on the same pixel of the
+    // content, so the picture's corner moves from the pointer by the hotspot less the offset.
+    let callback = cursor.frame(&app.qh, ());
+    let done = app.state.frames_done;
+    cursor.offset(2, 3);
+    let _orange = app.draw_cursor(&cursor, ORANGE);
+    let (left, top) = (at.x - 2, at.y - 3);
+    let frame = capture_until(&mut capture, |frame| shows(frame, left, top, ORANGE));
+    assert!(
+        shows(&frame, at.x - 4, at.y - 6, RED),
+        "where the cursor was shows the window again: {}",
+        colour(&frame, at.x - 4, at.y - 6)
+    );
+    assert!(
+        shows(&frame, left - 1, top, RED),
+        "left of the moved cursor: {}",
+        colour(&frame, left - 1, top)
+    );
+    app.wait_until(|state| state.frames_done > done, "the cursor surface's frame callback");
+    drop(callback);
+
+    // A buffer at scale 2 covers half its pixels in logical space.
+    cursor.set_buffer_scale(2);
+    let _cyan = app.draw_cursor(&cursor, CYAN);
+    let half = edge / 2;
+    let frame = capture_until(&mut capture, |frame| shows(frame, left, top, CYAN));
+    assert!(
+        shows(&frame, left + half - 1, top + half - 1, CYAN),
+        "the scaled cursor's last pixel: {}",
+        colour(&frame, left + half - 1, top + half - 1)
+    );
+    assert!(
+        shows(&frame, left + half, top + half, RED),
+        "past the scaled cursor: {}",
+        colour(&frame, left + half, top + half)
+    );
+
+    // No surface: the pointer shows nothing.
+    let pointer = app.state.pointer.clone().expect("a pointer");
+    pointer.set_cursor(serial, None, 0, 0);
+    app.roundtrip();
+    let corner = Point::new(at.x - 8, at.y - 8);
+    capture_until(&mut capture, |frame| !differs_near(frame, &bare, corner));
+}
+
+#[test]
+fn a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot_in_software() {
+    with_theme_on(
+        "a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot_in_software",
+        HeadlessConfig::new(),
+        &[("default", GREEN)],
+        a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot,
+    );
+}
+
+#[test]
+fn a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot_on_gles() {
+    with_theme_on(
+        "a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot_on_gles",
+        HeadlessConfig::gles(),
+        &[("default", GREEN)],
+        a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot,
+    );
+}
+
+#[test]
+fn a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot_on_vulkan() {
+    with_theme_on(
+        "a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot_on_vulkan",
+        HeadlessConfig::vulkan(),
+        &[("default", GREEN)],
+        a_cursor_surface_is_drawn_at_the_pointer_minus_its_hotspot,
+    );
+}
+
+/// The pointer moves from a window whose client sets a cursor surface to another client's window that names a shape,
+/// and back: each draws its own cursor, and the surface is drawn again once its client sets it on entering.
+fn a_named_shape_from_another_client_follows_a_cursor_surface(session: &Handle) {
+    let mut app = Client::app(&session.socket);
+    app.map_window("org.gnoblin.Red", 200, 150, RED);
+    let mut other = Client::app(&session.socket);
+    other.map_window("org.gnoblin.Grey", 150, 200, GREY);
+    let (red, grey) = (session.window("org.gnoblin.Red"), session.window("org.gnoblin.Grey"));
+    let (on_red, on_grey) = (only_in(red, grey), only_in(grey, red));
+    let mut capture = Client::capturer(&session.socket);
+
+    session.move_pointer(on_red);
+    let serial = app.entered_after(None);
+    let (_cursor, _yellow) = app.set_cursor_surface(serial, YELLOW, (0, 0));
+    let (x, y) = tip_sample(on_red);
+    capture_until(&mut capture, |frame| frame.pixel(x, y) == YELLOW);
+
+    session.move_pointer(on_grey);
+    other.entered_after(None);
+    other.set_pointer_shape(wp_cursor_shape_device_v1::Shape::Text);
+    let (gx, gy) = tip_sample(on_grey);
+    let frame = capture_until(&mut capture, |frame| frame.pixel(gx, gy) == BLUE);
+    assert_eq!(
+        frame.pixel(x, y),
+        RED,
+        "the cursor surface is not drawn where the pointer left it"
+    );
+
+    // Back on the first window: its client sets its cursor again as it is entered, as the protocol asks.
+    session.move_pointer(on_red);
+    let serial = app.entered_after(Some(serial));
+    let (_again, _yellow_again) = app.set_cursor_surface(serial, YELLOW, (0, 0));
+    let frame = capture_until(&mut capture, |frame| frame.pixel(x, y) == YELLOW);
+    assert_eq!(
+        frame.pixel(gx, gy),
+        GREY,
+        "the shape is not drawn where the pointer left it"
+    );
+}
+
+#[test]
+fn a_named_shape_from_another_client_follows_a_cursor_surface_in_software() {
+    with_theme_on(
+        "a_named_shape_from_another_client_follows_a_cursor_surface_in_software",
+        HeadlessConfig::new(),
+        &[("default", GREEN), ("text", BLUE)],
+        a_named_shape_from_another_client_follows_a_cursor_surface,
+    );
+}
+
+#[test]
+fn a_named_shape_from_another_client_follows_a_cursor_surface_on_gles() {
+    with_theme_on(
+        "a_named_shape_from_another_client_follows_a_cursor_surface_on_gles",
+        HeadlessConfig::gles(),
+        &[("default", GREEN), ("text", BLUE)],
+        a_named_shape_from_another_client_follows_a_cursor_surface,
+    );
+}
+
+#[test]
+fn a_named_shape_from_another_client_follows_a_cursor_surface_on_vulkan() {
+    with_theme_on(
+        "a_named_shape_from_another_client_follows_a_cursor_surface_on_vulkan",
+        HeadlessConfig::vulkan(),
+        &[("default", GREEN), ("text", BLUE)],
+        a_named_shape_from_another_client_follows_a_cursor_surface,
+    );
+}
+
+#[test]
+fn a_plugins_cursor_shape_replaces_a_cursor_surface_until_the_plugin_clears_it() {
+    with_plugin_theme(
+        "a_plugins_cursor_shape_replaces_a_cursor_surface_until_the_plugin_clears_it",
+        THEME,
+        &[("default", GREEN), ("text", BLUE)],
+        |session, plugin| {
+            let mut app = Client::app(&session.socket);
+            app.map_red_window(200, 150);
+            let at = pointer_inside(session.only_window());
+            session.move_pointer(at);
+            let serial = app.entered_after(None);
+            let (_cursor, _yellow) = app.set_cursor_surface(serial, YELLOW, (0, 0));
+            let (x, y) = tip_sample(at);
+            let mut capture = Client::capturer(&session.socket);
+            capture_until(&mut capture, |frame| frame.pixel(x, y) == YELLOW);
+
+            plugin.attach();
+            plugin.write(&[("cursor_shape", TreeValue::Text("text".to_owned()))]);
+            capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
+
+            plugin.write(&[("cursor_shape", TreeValue::Text(String::new()))]);
+            capture_until(&mut capture, |frame| frame.pixel(x, y) == YELLOW);
         },
     );
 }

@@ -1,9 +1,10 @@
-//! The pointer the session draws: the client's named shape or the plugin's choice, from the cursor theme.
+//! The pointer the session draws: the client's named shape or its own cursor surface, or the plugin's choice.
 //!
 //! `wp_cursor_shape_v1` and `wl_pointer.set_cursor` both end in [`SeatHandler::cursor_image`], so the
 //! renderer has one value to read. The protocol is `gnoblin-wayland-wp-cursor-shape-v1`; what is here is
-//! what the compositor does with the answer: it records it, builds the overlay that draws the theme's image
-//! at the pointer, and tells the composer where the cursor stands so its old and new places are damaged.
+//! what the compositor does with the answer: it records it, builds the overlay that draws the theme's image,
+//! or the client's surface (`cursor_surface.rs`), at the pointer, and tells the composer where the cursor
+//! stands so its old and new places are damaged.
 
 use crate::State;
 use crate::plugin_cursor::CursorChoice;
@@ -37,6 +38,7 @@ impl State {
             "a client set the pointer image"
         );
         self.cursor_image = image;
+        self.follow_cursor_surface();
         // Called from inside smithay's seat callback, where the pointer is locked, so the
         // composer is updated at the next frame instead.
         self.cursor_shape_changed = true;
@@ -75,8 +77,7 @@ pub(crate) const CURSOR_CACHE_BYTES: usize = 8 * 1024 * 1024;
 
 impl State {
     /// The cursor to draw on `output` this frame: the plugin's choice while one stands (see `plugin_cursor`), else the
-    /// client's. A named shape is drawn when the pointer is on that output; a client's own surface cursor is not drawn
-    /// here.
+    /// client's: a named shape, or its own surface (`cursor_surface`). It is drawn when the pointer is on that output.
     pub(crate) fn pointer_cursor(
         &self,
         output: gnoblin_types::OutputId,
@@ -85,6 +86,7 @@ impl State {
             CursorChoice::Hidden => return None,
             CursorChoice::Client => match &self.cursor_image {
                 smithay::input::pointer::CursorImageStatus::Named(icon) => CursorChoice::Named(icon.name()),
+                smithay::input::pointer::CursorImageStatus::Surface(_) => CursorChoice::Client,
                 _ => return None,
             },
             choice => choice,
@@ -94,11 +96,7 @@ impl State {
         let pointer = self.pointer_position;
         let rect = self.output_rect(output)?;
         let scale = self.output_scale(output)?;
-        let inside = pointer.x >= f64::from(rect.x)
-            && pointer.y >= f64::from(rect.y)
-            && pointer.x < f64::from(rect.x) + f64::from(rect.width)
-            && pointer.y < f64::from(rect.y) + f64::from(rect.height);
-        if !inside {
+        if !holds(rect, pointer) {
             return None;
         }
         let at = (pointer.x - f64::from(rect.x), pointer.y - f64::from(rect.y));
@@ -109,9 +107,33 @@ impl State {
                 let images = self.cursor_chain.lookup(name, self.cursor_size, output_scale);
                 cursor_overlay(&images, at, scale)
             }
-            CursorChoice::Hidden | CursorChoice::Client => None,
+            CursorChoice::Client => self.cursor_surface_overlay(at),
+            CursorChoice::Hidden => None,
         }
     }
+
+    /// Whether the client's own cursor surface is what the pointer shows: no plugin's choice stands over it and the
+    /// pointer is on an output.
+    pub(crate) fn client_cursor_on_screen(&self) -> bool {
+        matches!(self.cursor_choice(), CursorChoice::Client)
+            && matches!(
+                self.cursor_image,
+                smithay::input::pointer::CursorImageStatus::Surface(_)
+            )
+            && self
+                .outputs
+                .iter()
+                .filter_map(|entry| self.output_rect(entry.backend))
+                .any(|rect| holds(rect, self.pointer_position))
+    }
+}
+
+/// Whether `point`, in global layout coordinates, is on the output at `rect`.
+fn holds(rect: gnoblin_types::Rect, point: smithay::utils::Point<f64, smithay::utils::Logical>) -> bool {
+    point.x >= f64::from(rect.x)
+        && point.y >= f64::from(rect.y)
+        && point.x < f64::from(rect.x) + f64::from(rect.width)
+        && point.y < f64::from(rect.y) + f64::from(rect.height)
 }
 
 /// Builds the overlay that draws the first frame of `images` with its hotspot at `at`,
