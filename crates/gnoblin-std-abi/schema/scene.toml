@@ -41,7 +41,7 @@ values = [
     "bottom",
     # With the windows: over the `bottom` layer and under the `top` layer.
     "normal",
-    # Over the `top` layer (a bar) and under the `overlay` layer.
+    # Over the `top` layer (a bar) and under the windows' popups and the `overlay` layer.
     "top",
     # Over every layer surface: only the popups of layer surfaces are over it.
     "overlay",

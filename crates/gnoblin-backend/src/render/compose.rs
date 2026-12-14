@@ -72,6 +72,9 @@
 //!     for a subsurface placed below its parent, behind) the toplevel surface in the order the client set:
 //!     `a_popup_past_the_window_edge_is_drawn_at_its_offset_above_the_window`,
 //!     `a_subsurface_below_its_parent_is_drawn_behind_it`.
+//!     A window's popups are drawn above every window and the `top` layer, under the `overlay` layer ([`STACKING`]), so a
+//!     menu that hangs over a bar or a dock is not drawn under it:
+//!     `a_window_popup_is_drawn_above_the_top_layer_and_under_the_overlay_layer`.
 //! 11. **A secure window shows through its popups.** The window's mark is on every surface of its tree:
 //!     `a_popup_of_a_secure_window_is_secure`.
 //! 12. **A secure node is judged by what reads it.** Every path asks the one set `Composer::find_secure` makes for the
@@ -409,6 +412,39 @@ pub enum TreeOwner {
     /// A layer surface, by the node the composer made for it ([`Composer::add_layer_node`]).
     Layer(NodeId),
 }
+
+/// One part of a frame's stacking: a frame draws the parts in [`STACKING`]'s order, bottom first, and the pointer finds what
+/// is drawn in the same order from the top, so what is drawn on top under the pointer is what takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stratum {
+    /// The surfaces of one layer of the layer-shell protocol, each with its subsurfaces and without its popups.
+    Layer(LayerBand),
+    /// The plugin's nodes in one band other than `normal`.
+    Band(Band),
+    /// The windows, with the plugin's nodes and Views of the `normal` band among and above them.
+    Windows,
+    /// The popups of every window, in the windows' order, except one the plugin put behind its window.
+    WindowPopups,
+    /// The popups of every layer surface.
+    LayerPopups,
+}
+
+/// The frame's stacking, bottom first. A window's popups are above every window and the `top` layer, so a menu that hangs
+/// past its window over a bar or a dock is drawn over it and takes the pointer there; the `overlay` layer stays above them.
+/// A layer surface's popups are above everything, so a bar's menu is not hidden by what it opens over.
+pub const STACKING: [Stratum; 11] = [
+    Stratum::Layer(LayerBand::Background),
+    Stratum::Band(Band::Background),
+    Stratum::Layer(LayerBand::Bottom),
+    Stratum::Band(Band::Bottom),
+    Stratum::Windows,
+    Stratum::Layer(LayerBand::Top),
+    Stratum::Band(Band::Top),
+    Stratum::WindowPopups,
+    Stratum::Layer(LayerBand::Overlay),
+    Stratum::Band(Band::Overlay),
+    Stratum::LayerPopups,
+];
 
 /// The surfaces below an owner's root surface and the scene nodes made for the ones that are drawn.
 #[derive(Clone, Debug, Default)]
@@ -2863,15 +2899,6 @@ impl Composer {
         }
     }
 
-    /// Whether the surface `key` (its protocol id) of an owner's tree is drawn above the plugin's node `node`: a ray at a point
-    /// where both are would meet the surface first, if it took input. A surface the tree has no node for is drawn nowhere.
-    #[must_use]
-    pub fn surface_above_node(&self, owner: TreeOwner, key: u64, node: NodeId) -> bool {
-        self.tree_ref(owner)
-            .and_then(|tree| tree.nodes.get(&key))
-            .is_some_and(|surface| self.scene.hit_before(surface.node, node))
-    }
-
     /// Where a ray at a point on the output plane lands among the nodes drawn in `band` ([`Scene::drawn_band`]), or
     /// `None` when no node of the band takes input there, so the ray goes on to what the frame draws under the band.
     /// The windows are in the `normal` band, so only there does a window take the ray, and it hides the plugin's nodes
@@ -3482,7 +3509,8 @@ impl Composer {
         // A canvas draws in the scene's paint order against the windows: above its parent and what is under that,
         // below what the tree puts after it. Windows keep the stacking order; canvases wait their turn. So does a
         // window's border ring, which is drawn over the whole frame: after the window's own surfaces and after every
-        // canvas of its subtree (its titlebar), and before the window's popups and the next window.
+        // canvas of its subtree (its titlebar), and before the next window. The windows' popups are drawn later, in their
+        // own place of the stacking ([`STACKING`]).
         let ringed: Vec<(WindowId, NodeId)> = if self.effect_kinds.contains(&"border") {
             self.order
                 .iter()
@@ -3507,6 +3535,38 @@ impl Composer {
         // A canvas or View the plugin put in another band than `normal` waits for that band's turn, after the layer
         // surfaces of the layer the band names.
         let bands = self.band_pictures(&views, &ranks);
+        // The frame is drawn in the session's stacking order, bottom first: the order the pointer finds what is drawn in,
+        // from the top.
+        let stack = self.layer_stack();
+        let mut drawn = Vec::new();
+        for stratum in STACKING {
+            match stratum {
+                Stratum::Layer(layer) => self.push_layer_surfaces(&stack, layer, rect, frame, &mut spatial),
+                Stratum::Band(band) => self.push_band(band, &bands, rect, frame, &mut spatial),
+                Stratum::Windows => drawn = self.push_windows(&ringed, &ranks, &views, rect, frame, &mut spatial),
+                Stratum::WindowPopups => self.push_window_popups(&drawn, rect, frame, &mut spatial),
+                Stratum::LayerPopups => self.push_layer_popups(&stack, rect, frame, &mut spatial),
+            }
+        }
+        // A shader source the watchdog has switched off is left out, so its node draws without it.
+        self.drop_switched_shaders(frame);
+        // A blurred layer reads pixels around its damage, which only the backdrop may fill: it is redrawn whole.
+        frame.expand_damage_for_blur();
+        !frame.is_empty()
+    }
+
+    /// Adds the windows to `frame` with what is drawn among them (`Stratum::Windows`): the plugin's canvases of the `normal`
+    /// band, each window's border ring (`ringed`), and the Views of the `normal` band above them. `ranks` is the scene's paint
+    /// order. Returns the windows it drew, bottom first, whose popups [`Composer::push_window_popups`] draws later.
+    fn push_windows(
+        &self,
+        ringed: &[(WindowId, NodeId)],
+        ranks: &BTreeMap<NodeId, u32>,
+        views: &BTreeSet<NodeId>,
+        rect: Rect,
+        frame: &mut OutputFrame,
+        spatial: &mut bool,
+    ) -> Vec<WindowId> {
         // Keyed by twice the paint rank, so a ring (the odd key after the last rank of its subtree) sorts after the
         // canvases under it and before the next node.
         // The canvases `placement` puts under a window are painted before it, in their own paint order.
@@ -3520,21 +3580,13 @@ impl Composer {
             .filter_map(|(node, _)| Some((u64::from(*ranks.get(node)?) * 2, QueuedLayer::Canvas(*node))))
             .collect();
         for (window, node) in ringed {
-            if let Some(rank) = ranks.get(&node) {
-                let last = u64::from(*rank) + self.descendants(node);
-                queue.push((last * 2 + 1, QueuedLayer::Ring(window)));
+            if let Some(rank) = ranks.get(node) {
+                let last = u64::from(*rank) + self.descendants(*node);
+                queue.push((last * 2 + 1, QueuedLayer::Ring(*window)));
             }
         }
         queue.sort_unstable_by_key(|(key, _)| *key);
         let mut waiting = queue.into_iter().peekable();
-        // The background and bottom layers are under every window, and under the plugin's own nodes with them: a surface of
-        // the protocol's lowest layers is what everything else is drawn on. A node the plugin put in the `background` or
-        // `bottom` band is drawn over the surfaces of that layer.
-        let stack = self.layer_stack();
-        self.push_layer_surfaces(&stack, LayerBand::Background, rect, frame, &mut spatial);
-        self.push_band(Band::Background, &bands, rect, frame, &mut spatial);
-        self.push_layer_surfaces(&stack, LayerBand::Bottom, rect, frame, &mut spatial);
-        self.push_band(Band::Bottom, &bands, rect, frame, &mut spatial);
         // The windows are drawn in the order the scene's hit test reads (`paint_order`), so a window the plugin raised in the
         // tree is drawn over the others with its frame, and is the one the pointer reaches.
         let order = self.paint_order();
@@ -3542,6 +3594,7 @@ impl Composer {
             .iter()
             .filter_map(|window| ranks.get(&self.windows.get(window)?.node?).copied())
             .collect();
+        let mut drawn = Vec::with_capacity(order.len());
         for window in order.iter() {
             let Some(entry) = self.windows.get(window) else {
                 continue;
@@ -3552,7 +3605,7 @@ impl Composer {
             let rank = ranks.get(&window_node).copied();
             if let Some(rank) = rank {
                 while let Some((_, item)) = waiting.next_if(|(key, _)| *key < u64::from(rank) * 2) {
-                    self.push_waiting(item, rect, frame, &mut spatial);
+                    self.push_waiting(item, rect, frame, spatial);
                 }
             }
             // A window whose node the plugin hid, or that hangs under a hidden node (the windows of a workspace that is not shown),
@@ -3565,16 +3618,17 @@ impl Composer {
                     && self.scene.drawn(*canvas)
                     && self.scene.drawn_band(*canvas) == Band::Normal
                 {
-                    self.push_canvas(*canvas, rect, frame, &mut spatial);
+                    self.push_canvas(*canvas, rect, frame, spatial);
                 }
             }
             let Some(paint) = self.window_paint(*window, entry, window_node, rect) else {
                 continue;
             };
-            self.push_window(&paint, entry, frame, &mut spatial);
-            // The window's popups are drawn over everything of the window: its surfaces, the canvases of its subtree (its
-            // titlebar) and its ring, which wait until here. A window that hangs in this one's subtree keeps its place
-            // in the paint order, so what waits after it is drawn after it.
+            self.push_window(&paint, entry, frame, spatial);
+            drawn.push(*window);
+            // The canvases of the window's subtree (its titlebar) and its ring wait until here, over the window's surfaces. A
+            // window that hangs in this one's subtree keeps its place in the paint order, so what waits after it is drawn after
+            // it.
             if let Some(rank) = rank {
                 let ring = (u64::from(rank) + self.descendants(window_node)) * 2 + 1;
                 let next = window_ranks
@@ -3582,13 +3636,12 @@ impl Composer {
                     .find(|next| **next > rank)
                     .map_or(u64::MAX, |next| u64::from(*next) * 2);
                 while let Some((_, item)) = waiting.next_if(|(key, _)| *key <= ring && *key < next) {
-                    self.push_waiting(item, rect, frame, &mut spatial);
+                    self.push_waiting(item, rect, frame, spatial);
                 }
             }
-            self.push_popups(&paint, window_node, Some(false), frame, &mut spatial);
         }
         for (_, item) in waiting {
-            self.push_waiting(item, rect, frame, &mut spatial);
+            self.push_waiting(item, rect, frame, spatial);
         }
         // A View draws its source's picture at its own rectangle, above the windows it is
         // painted over and below the `top` layer, unless the plugin put it in another band.
@@ -3603,24 +3656,28 @@ impl Composer {
                 .map(|(view, _)| view.get())
                 .collect(),
         );
-        for view in &views {
+        for view in views {
             if self.scene.drawn_band(*view) == Band::Normal {
-                self.push_view(*view, rect, frame, &mut spatial);
+                self.push_view(*view, rect, frame, spatial);
             }
         }
-        // The top and overlay layers are above the windows, the plugin's own nodes and the Views of the `normal` band, each
-        // with the nodes the plugin put in its band just over it, and the popups of every layer surface are above those: a
-        // menu that opens from a bar belongs over what it opens over.
-        self.push_layer_surfaces(&stack, LayerBand::Top, rect, frame, &mut spatial);
-        self.push_band(Band::Top, &bands, rect, frame, &mut spatial);
-        self.push_layer_surfaces(&stack, LayerBand::Overlay, rect, frame, &mut spatial);
-        self.push_band(Band::Overlay, &bands, rect, frame, &mut spatial);
-        self.push_layer_popups(&stack, rect, frame, &mut spatial);
-        // A shader source the watchdog has switched off is left out, so its node draws without it.
-        self.drop_switched_shaders(frame);
-        // A blurred layer reads pixels around its damage, which only the backdrop may fill: it is redrawn whole.
-        frame.expand_damage_for_blur();
-        !frame.is_empty()
+        drawn
+    }
+
+    /// Adds the popups of each of `windows` (bottom first, as [`Composer::push_windows`] drew them) to `frame`, each with
+    /// what hangs from it (`Stratum::WindowPopups`). A popup the plugin put behind its window is drawn with the window instead.
+    fn push_window_popups(&self, windows: &[WindowId], output: Rect, frame: &mut OutputFrame, spatial: &mut bool) {
+        for window in windows {
+            let Some(entry) = self.windows.get(window) else {
+                continue;
+            };
+            let Some(node) = entry.node else {
+                continue;
+            };
+            if let Some(paint) = self.window_paint(*window, entry, node, output) {
+                self.push_popups(&paint, node, Some(false), frame, spatial);
+            }
+        }
     }
 
     /// The position of every node in the scene's paint order, bottom first: a depth-first walk that visits a node
@@ -4166,8 +4223,8 @@ impl Composer {
     }
 
     /// Adds the layers of a window's surface tree to `frame`, without its popups: the surfaces behind the toplevel
-    /// surface, the toplevel surface, then every other surface above it, each in paint order. The popups above the
-    /// window are drawn over its frame ([`Composer::compose`]).
+    /// surface, the toplevel surface, then every other surface above it, each in paint order. Its popups are drawn
+    /// above every window and the `top` layer ([`Composer::push_window_popups`]).
     fn push_window(&self, paint: &Paint, entry: &WindowNode, frame: &mut OutputFrame, spatial: &mut bool) {
         let (node, output) = (paint.node, paint.output);
         let Some(transform) = self.scene.transform(node).copied() else {
@@ -4211,7 +4268,7 @@ impl Composer {
 
     /// Adds the layers of the surfaces under `parent` that paint behind it (`behind`) or in front of it, each with
     /// the surfaces under it. `skip_popups` leaves out the popups that hang straight from `parent`: a layer surface's
-    /// popups are drawn above every layer, and a window's above its frame ([`Composer::push_popups`]).
+    /// popups are drawn above everything, and a window's above every window and the `top` layer ([`STACKING`]).
     fn push_children(
         &self,
         paint: &Paint,

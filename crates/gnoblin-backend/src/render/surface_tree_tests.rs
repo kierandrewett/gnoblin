@@ -1598,6 +1598,53 @@ fn the_pick_order_is_the_draw_order_with_popups_above_everything() {
     );
 }
 
+/// A window's popups are drawn apart from the window, above every window and the `top` layer, except one the plugin put behind
+/// the window, which is drawn with it: the pointer finds that one with the window's surfaces, where it is drawn.
+#[test]
+fn a_popup_the_plugin_put_behind_its_window_is_picked_with_the_window() {
+    let (mut composer, _output, window) = drawing();
+    composer.set_window_surfaces(window, vec![popup(12, (90, 90), (40, 40), BLUE)]);
+    let picked = |composer: &Composer| composer.pick_order(TreeOwner::Window(window));
+    assert_eq!(
+        picked(&composer)[0],
+        PickSurface {
+            key: Some(12),
+            popup: true,
+            origin: (90, 90)
+        },
+        "the control: a popup in front of its window is drawn with the popups"
+    );
+
+    plugin_holds(&mut composer, true);
+    let node = tree_node(&composer, window, 12);
+    plugin_writes(
+        &mut composer,
+        node,
+        None,
+        &[
+            ("placement_override", TreeValue::Bool(true)),
+            ("stack", TreeValue::Int(-1)),
+        ],
+    );
+    composer.follow_surface_plugin();
+    assert_eq!(
+        picked(&composer),
+        vec![
+            PickSurface {
+                key: None,
+                popup: false,
+                origin: (0, 0)
+            },
+            PickSurface {
+                key: Some(12),
+                popup: false,
+                origin: (90, 90)
+            },
+        ],
+        "behind its window it is drawn and picked with the window, under it"
+    );
+}
+
 #[test]
 fn a_subsurface_the_plugin_moved_outside_its_window_is_reachable_there() {
     let (mut composer, _output, window) = drawing();
@@ -1793,6 +1840,29 @@ fn a_plugin_node_at_overlay_covers_every_layer_surface_but_the_popup_of_one() {
     assert_eq!(probe(&image, 400, 10), WHITE, "at top the flash covers the bar");
     assert_eq!(probe(&image, 610, 310), YELLOW, "and the launcher covers the flash");
     assert_eq!(probe(&image, 40, 40), BLUE, "the menu is over every band");
+}
+
+/// gnoblin #783: a window's popups are drawn above every window and the `top` layer, so a menu that hangs past its window over a
+/// dock is drawn over the dock, and the `overlay` layer is drawn over them.
+#[test]
+fn a_window_popup_is_drawn_above_the_top_layer_and_under_the_overlay_layer() {
+    let (mut composer, output, window) = drawing();
+    // The popup spans (190, 190) to (230, 230): over the window's corner, another window and a dock across the output.
+    composer.set_window_surfaces(window, vec![popup(10, (90, 90), (40, 40), BLUE)]);
+    map_window(&mut composer, WindowId::new(2), Rect::new(185, 185, 10, 10));
+    let _dock = layer_surface(&mut composer, LayerBand::Top, Rect::new(0, 205, 800, 60), GREEN);
+    let _osd = layer_surface(&mut composer, LayerBand::Overlay, Rect::new(220, 220, 20, 20), YELLOW);
+    let image = shown(&mut composer, output);
+    assert_eq!(probe(&image, 300, 230), GREEN, "the control: the dock is drawn");
+    assert_eq!(probe(&image, 187, 187), RED, "and the other window");
+    assert_eq!(probe(&image, 210, 210), BLUE, "the popup is drawn over the dock");
+    assert_eq!(probe(&image, 192, 192), BLUE, "and over the other window");
+    assert_eq!(
+        probe(&image, 225, 225),
+        YELLOW,
+        "the overlay layer is drawn over the popup"
+    );
+    assert_eq!(probe(&image, 215, 225), BLUE, "the popup shows beside it");
 }
 
 /// The bands under the windows: a node at `background` is over the wallpaper and under a surface of the `bottom` layer,
