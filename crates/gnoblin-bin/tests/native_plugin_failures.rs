@@ -14,7 +14,8 @@
 //! 4. **A plugin that ends does not end the session.** It asks to exit with an error code: the host stops it alone, `plugin list`
 //!    shows it `failed` with the code, the compositor's own window management takes the windows, and the session goes on.
 //! 5. **A plugin that cannot load is the same.** The `init` that fails is logged with its reason, `plugin list` shows it `failed`,
-//!    and the session runs without it.
+//!    and the session runs without it. A plugin whose start spent the plugin host's tree link (here: its attach was refused while
+//!    another connection held the tree) leaves the plugins that start after it a fresh link: the next one attaches and places windows.
 //! 6. **The lock screen's failures never open the lock.** With the fixture holding the lock screen and the session locked:
 //!    - a panic in one of its callbacks is contained; the screen stays up and its password check still answers;
 //!    - callbacks past the budget degrade it; its generation retires (its screen goes) and it loads again after the back-off and
@@ -382,6 +383,51 @@ fn a_plugin_that_cannot_load_is_logged_with_its_reason_and_the_session_runs_with
         !placed_by_the_plugin(window, 0)
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_plugin_whose_start_spent_the_tree_link_leaves_the_plugin_after_it_a_fresh_one() {
+    let home = Home::new();
+    let config = home.write("config/gnoblin/config.kdl", "// no plugin yet\n");
+    let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
+    session.wait_serving();
+    let ipc = session.ipc();
+    // Another connection holds the tree, so the fixture's attach is refused: its start fails, and so does the link the compositor
+    // gave the plugin host.
+    let hold = support::TreeHold::take(&ipc);
+    let fault = &plugins().fault;
+    let fault_block = plugin_block(&plugin_name(fault), fault);
+    save_over(&config, &fault_block);
+    let refused = session.wait_log("the fixture's start fails", |line| {
+        line.contains("the plugin fixture_plugin_fault did not start, the others run: ")
+    });
+    assert!(refused.text.contains("plugin-already-attached"), "{}", refused.text);
+    hold.release(&ipc);
+
+    // The next plugin attaches over a fresh link: it runs, and places the windows.
+    let minimal = &plugins().minimal;
+    let name = plugin_name(minimal);
+    save_over(&config, &format!("{fault_block}{}", plugin_block(&name, minimal)));
+    let (runs, failed) = (
+        format!("the plugin {name} runs from "),
+        format!("the plugin {name} did not start"),
+    );
+    session.wait_for("the next plugin starts or fails", |session| {
+        session
+            .find(|line| line.contains(&runs) || line.contains(&failed))
+            .is_some()
+    });
+    assert!(
+        session.find(|line| line.contains(&failed)).is_none(),
+        "the plugin after the failed one did not start:\n{}",
+        session.log_text()
+    );
+    wait_plugin_state(&mut session, &name, "running");
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("window", "Window");
+    wait_for_window(&mut session, "the next plugin places the window", "window", |window| {
+        (window.x - 60.0).abs() < 0.5 && (window.y - 60.0).abs() < 0.5
+    });
 }
 
 #[test]

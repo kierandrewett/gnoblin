@@ -9,7 +9,6 @@
 //! The answer is on standard output: a first line, `ok` or `error`, and for an error the words the loader gave, as many lines as
 //! they take. The exit code is 0 for `ok` and 1 for `error`.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use gnoblin_compositor::inproc_plugin::PluginReports;
@@ -19,8 +18,7 @@ use gnoblin_tree_client::tree_mirror::{
     Attached, LinkError, MirrorValue, SnapshotNode, TreeIncoming, TreeLink, TreeTx,
 };
 
-use crate::host;
-use crate::native_plugin::OneLink;
+use crate::host::{self, AttachMode, TreeLinkProvider};
 use crate::role::{EXIT_FAILED, PluginModule};
 
 /// The id of the inert tree's root node.
@@ -79,6 +77,15 @@ impl TreeLink for InertTree {
     }
 }
 
+/// What `tree_attach` opens: a fresh inert tree each time.
+struct Inert;
+
+impl TreeLinkProvider for Inert {
+    fn open(&self, _mode: AttachMode) -> Result<Box<dyn TreeLink>, LinkError> {
+        Ok(Box::<InertTree>::default())
+    }
+}
+
 /// What the plugin reports to nobody.
 struct Nobody;
 
@@ -92,7 +99,7 @@ pub(crate) fn serve(module: &PluginModule) -> i32 {
     };
     let _log = init(ProcessRole::Compositor, &LogOptions::from_environment(&settings));
     host::reset_session();
-    host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(Box::<InertTree>::default())))));
+    host::set_tree_link_provider(Box::new(Inert));
     host::set_reports(Arc::new(Nobody));
     let name = crate::native_plugin::plugin_name(&module.path);
     let mut plugin = host::native_plugin(host::PluginRef::new(1, name), &module.path);
