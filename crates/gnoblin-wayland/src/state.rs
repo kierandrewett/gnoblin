@@ -3236,7 +3236,13 @@ impl State {
 
     /// Applies the plugin's queued transactions to the scene, publishes the frame's batch, and sends the replies once the
     /// work they promise is done.
+    ///
+    /// The composer's own changes since the last drain go to the tree first. They are in the scene already, so a read in
+    /// this drain (an attach's snapshot) holds them, and a later batch that announced them would tell that holder of them
+    /// twice. They also lead the batch ahead of the events queued with them (a virtual pointer's motion that a wait for
+    /// the clients took), so the plugin never hears a motion before the seat's pointer has moved there.
     fn drain_tree(&mut self) {
+        self.record_compositor_changes();
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
         // A resize the plugin runs from a toplevel's left or top side, which it names in `resize_edges`, holds the right or
@@ -3427,10 +3433,6 @@ impl State {
             .await_submission(FRAME_PARTS_WAIT.saturating_sub(since.elapsed()))
         {
             self.frame_parts_misses = 0;
-            // The commit wait dispatched the clients, and input it took (a virtual pointer's motion) queued events for
-            // the plugin whose seat changes are still the composer's: they lead this batch too, so the plugin never
-            // hears a motion before the seat's pointer has moved there.
-            self.record_compositor_changes();
             self.drain_tree();
             // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
             // before its drain, which would otherwise overwrite the write before anything read it.
@@ -4997,8 +4999,6 @@ impl Host for State {
         self.update_cursor(redraw);
         // So is the drag icon's, which follows the pointer or the touch point that drags.
         self.update_drag_icon();
-        // The compositor's own changes since the last frame lead the batch the drain publishes.
-        self.record_compositor_changes();
         for node in self.composer.take_tree_ready() {
             log::debug!(area = "window", %node, "the window is announced to the plugin as ready");
             self.tree.ready(node);

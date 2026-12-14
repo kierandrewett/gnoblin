@@ -807,10 +807,14 @@ mod tests {
     //! The plugin host without a compositor: the test thread plays the compositor thread, driving a `TreeFrame` the way
     //! the session's loop does, and a real plugin thread talks to it through the link.
 
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::sync::mpsc::{Receiver, channel};
 
-    use gnoblin_render::transaction::{TreeOp, TreeTransaction};
+    use gnoblin_render::scene_ids::COMPOSITOR_ID_BASE;
+    use gnoblin_render::transaction::{TreeChange, TreeOp, TreeTransaction};
     use gnoblin_render::{Actor, NodeSpec, Scene};
+    use gnoblin_tree_client::session::TreeSession;
     use gnoblin_tree_client::tree_mirror::{TxOp, TxReply};
     use gnoblin_types::{NodeId, Rect};
     use gnoblin_wayland::TreeFrame;
@@ -1295,6 +1299,102 @@ mod tests {
         rig.pump();
         assert_eq!(reply.expect("a reply").code, "not-privileged");
         assert_eq!(plugin.stop(), PluginEnd::Returned);
+    }
+
+    /// A plugin's link that runs the compositor's next frame as soon as the attach is sent, on the test's thread, so the attach
+    /// and the frame that decides it happen in one known order.
+    struct FramedLink {
+        link: InProcLink,
+        rig: Rc<RefCell<Rig>>,
+    }
+
+    impl TreeLink for FramedLink {
+        fn attach(&mut self, version: u64) -> Result<(), LinkError> {
+            self.link.attach(version)?;
+            self.rig.borrow_mut().pump();
+            Ok(())
+        }
+
+        fn transact(&mut self, tx: &TreeTx) -> Result<(), LinkError> {
+            self.link.transact(tx)
+        }
+
+        fn poll(&mut self) -> Result<Vec<TreeIncoming>, LinkError> {
+            self.link.poll()
+        }
+    }
+
+    #[test]
+    fn a_plugin_that_attaches_in_the_frame_that_announces_a_node_the_compositor_made_hears_of_it_once() {
+        let rig = Rc::new(RefCell::new(Rig::new()));
+        // An observer keeps the tree attached, as the session's services do when they follow the lock, so the compositor
+        // announces its own changes.
+        let observer = ClientId::new(5);
+        rig.borrow().host.attach(observer, 1, true, AttachMode::Observer);
+        rig.borrow_mut().pump();
+        // The compositor makes a node of its own, as it does for a screen: it is in the scene at once, and the next frame
+        // announces it.
+        let node = NodeId::new(COMPOSITOR_ID_BASE + 4);
+        {
+            let mut rig = rig.borrow_mut();
+            let mut spec = NodeSpec::new(Rect::new(0, 0, 10, 10));
+            spec.parent = Some(ROOT);
+            rig.scene
+                .insert_as(Actor::Compositor, node, spec)
+                .expect("the compositor's node inserts");
+            rig.scene
+                .set_class(node, Some("node".to_owned()))
+                .expect("the node takes a class");
+            rig.frame.record(TreeChange::Created {
+                node,
+                class: "node".to_owned(),
+                index: 0,
+            });
+            rig.frame.record(TreeChange::Parented {
+                node,
+                parent: ROOT,
+                index: 0,
+            });
+        }
+        // The plugin attaches, and that very frame decides the attach.
+        let client = ClientId::new(FIRST_CLIENT);
+        let mailbox = Arc::new(Mailbox::new(MailboxLimits::default()).expect("a mailbox"));
+        let host = rig.borrow().host.clone();
+        host.serve_locally(client, Arc::clone(&mailbox) as Arc<dyn LocalSink>);
+        let link = FramedLink {
+            link: InProcLink {
+                host,
+                client,
+                mailbox,
+                next_request: 1,
+                pending: Vec::new(),
+            },
+            rig: Rc::clone(&rig),
+        };
+        let mut tree = TreeSession::attach(Box::new(link), Duration::from_secs(10)).expect("the plugin attaches");
+        tree.pump()
+            .expect("the plugin's mirror takes every batch it is sent after its snapshot");
+        assert!(
+            tree.exists(node.get()),
+            "the plugin's snapshot holds the compositor's node"
+        );
+        // The observer heard of the node once.
+        let mut heard = 0;
+        while let Ok(event) = rig.borrow().events.try_recv() {
+            if let IpcEvent::Tree {
+                client: to,
+                delivery: TreeDelivery::Changed(batch),
+            } = event
+                && to == observer
+            {
+                heard += batch
+                    .changes
+                    .iter()
+                    .filter(|change| matches!(change, TreeChange::Created { node: made, .. } if *made == node))
+                    .count();
+            }
+        }
+        assert_eq!(heard, 1, "the observer hears of the compositor's node once");
     }
 
     /// A reporter whose descriptor is a pipe the test reads, and the pipe's read end.

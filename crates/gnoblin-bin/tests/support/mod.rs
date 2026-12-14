@@ -236,6 +236,73 @@ pub fn take_lock(ipc: &Path) {
     }
 }
 
+/// A connection that holds the tree as a plugin host does, until [`TreeHold::release`]: meanwhile the session's own plugin host is
+/// refused the tree (`plugin-already-attached`). It makes one node, so that its release can be seen: the compositor reaps the nodes
+/// of a holder once it has let go of the hold.
+pub struct TreeHold {
+    stream: UnixStream,
+    node: u64,
+}
+
+impl TreeHold {
+    /// Takes the tree and makes the node.
+    pub fn take(ipc: &Path) -> Self {
+        use gnoblin_proto::tree::op::Properties as Op;
+        use gnoblin_proto::tree::tree::{ReplyPayload, TransactArgs};
+        let (mut stream, _, serial) = attach_at(ipc, "holder");
+        // An id of the plugins' range, below the compositor's.
+        let node = (1 << 32) | 1;
+        write_frame(
+            &mut stream,
+            &Envelope::request_message(
+                "tree",
+                "transact",
+                2,
+                &TransactArgs {
+                    base_serial: serial,
+                    serial: serial + 1,
+                    ops: vec![Op {
+                        kind: "new".to_owned(),
+                        id: node,
+                        class: "node".to_owned(),
+                        ..Default::default()
+                    }],
+                },
+            ),
+        )
+        .expect("the transaction");
+        loop {
+            let envelope = read_frame(&mut stream)
+                .expect("a frame")
+                .expect("the session answers the transaction");
+            if envelope.member == "transact" {
+                let reply: ReplyPayload = envelope.payload_as().expect("the reply decodes");
+                assert!(reply.applied, "the holder makes its node: {reply:?}");
+                break;
+            }
+        }
+        assert!(
+            snapshot(ipc).iter().any(|seen| seen.id == node),
+            "the holder's node is in the tree"
+        );
+        Self { stream, node }
+    }
+
+    /// Closes the connection and waits until the compositor has let go of the hold: the node is gone from the tree.
+    pub fn release(self, ipc: &Path) {
+        let Self { stream, node } = self;
+        drop(stream);
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while snapshot(ipc).iter().any(|seen| seen.id == node) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the compositor never let go of the closed connection's hold"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
 /// Unlocks the locked session the way a lock screen does: a connection that holds the tree asks the compositor to check
 /// `password` (the lock node's `authenticate`) and waits until the lock's state is `not-locked`. The connection is dropped
 /// afterwards, so the tree is free again. Panics when the session is not unlocked within a minute.
