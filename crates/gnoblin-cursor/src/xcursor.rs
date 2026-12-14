@@ -164,4 +164,94 @@ mod tests {
         assert!(inherits(b"[Icon Theme]\nName=Test\n").is_empty());
         assert!(inherits(b"Inherits=\n").is_empty());
     }
+
+    /// The Xcursor chunk type of an image.
+    const IMAGE: u32 = 0xfffd_0002;
+
+    /// An Xcursor file of `frames` frames at each nominal size of `sizes`, as a stock animated cursor is laid out:
+    /// every frame a square of its size, filled with its frame number, shown for 20 ms.
+    fn animated(sizes: &[u32], frames: u32) -> Vec<u8> {
+        let images: Vec<(u32, u32)> = sizes
+            .iter()
+            .flat_map(|&size| (0..frames).map(move |frame| (size, frame)))
+            .collect();
+        let count = u32::try_from(images.len()).expect("a test file's image count");
+        let mut file = Vec::new();
+        let word = |file: &mut Vec<u8>, value: u32| file.extend_from_slice(&value.to_le_bytes());
+        file.extend_from_slice(b"Xcur");
+        for value in [16, 0x1_0000, count] {
+            word(&mut file, value);
+        }
+        let mut position = 16 + 12 * count;
+        for &(size, _) in &images {
+            for value in [IMAGE, size, position] {
+                word(&mut file, value);
+            }
+            position += 36 + size * size * 4;
+        }
+        for &(size, frame) in &images {
+            for value in [36, IMAGE, size, 1, size, size, size / 2, size / 2, 20] {
+                word(&mut file, value);
+            }
+            for _ in 0..size * size {
+                word(&mut file, 0xff00_0000 | frame);
+            }
+        }
+        file
+    }
+
+    fn request(physical: u32) -> CursorRequest<'static> {
+        CursorRequest {
+            theme: "Stock",
+            shape: "progress",
+            physical,
+        }
+    }
+
+    #[test]
+    fn a_stock_animated_cursor_past_a_megabyte_loads_every_frame() {
+        // Adwaita's `progress`: 60 frames at six sizes, about 4.5 MiB.
+        let file = animated(&[24, 30, 36, 48, 72, 96], 60);
+        assert!(
+            file.len() as u64 > crate::MAX_FILE_BYTES,
+            "the file is past the old limit"
+        );
+        let files = crate::MemoryFiles::new().with_file(SearchPath::Xcursor, "Stock/cursors/progress", file);
+        let Lookup::Found(images) = Xcursor.lookup(&request(24), &files) else {
+            panic!("a stock animated cursor loads");
+        };
+        assert_eq!(images.frames().len(), 60, "every frame of the size drawn");
+        assert_eq!(images.width(), 24, "drawn at the size asked for");
+    }
+
+    #[test]
+    fn an_xcursor_file_past_its_limit_is_a_named_failure() {
+        let limit = crate::MAX_XCURSOR_FILE_BYTES;
+        let oversized = vec![0; usize::try_from(limit + 1).expect("the limit fits memory")];
+        let files = crate::MemoryFiles::new().with_file(SearchPath::Xcursor, "Stock/cursors/progress", oversized);
+        assert_eq!(
+            Xcursor.lookup(&request(24), &files),
+            Lookup::Failed(format!("Stock/cursors/progress: larger than {limit} bytes"))
+        );
+    }
+
+    #[test]
+    fn the_installed_adwaita_progress_cursor_loads() {
+        // The real file, when the machine has the theme; the synthetic one above runs everywhere.
+        let path = std::path::Path::new("/usr/share/icons/Adwaita/cursors/progress");
+        if !path.is_file() {
+            eprintln!("skipped: {} is not installed", path.display());
+            return;
+        }
+        let files = crate::FsFiles::from_environment();
+        let request = CursorRequest {
+            theme: "Adwaita",
+            shape: "progress",
+            physical: 24,
+        };
+        match Xcursor.lookup(&request, &files) {
+            Lookup::Found(images) => assert!(images.frames().len() > 1, "the busy pointer is animated"),
+            other => panic!("Adwaita's progress cursor does not load: {other:?}"),
+        }
+    }
 }

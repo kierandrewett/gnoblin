@@ -54,7 +54,9 @@ pub use builtin::arrow;
 /// The ordered provider chain and the physical size helper.
 pub use chain::{CursorChain, physical_size};
 /// File access for theme trees: the trait, the filesystem and memory sources, and path checks.
-pub use files::{CursorFiles, FileError, FsFiles, MAX_FILE_BYTES, MemoryFiles, SearchPath, is_contained};
+pub use files::{
+    CursorFiles, FileError, FsFiles, MAX_FILE_BYTES, MAX_XCURSOR_FILE_BYTES, MemoryFiles, SearchPath, is_contained,
+};
 /// Decoded cursor frames, the image providers and pixel packing helpers.
 pub use image::{CursorFrame, CursorImages, ImageError, MAX_IMAGE_EDGE, MAX_PHYSICAL_SIZE, pack_argb, premultiplied};
 /// A cursor a program supplies as a PNG, decoded at its own size, and why one is refused.

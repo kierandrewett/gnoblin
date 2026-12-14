@@ -282,6 +282,17 @@ mod tests {
     }
 
     #[test]
+    fn an_xcursor_file_past_its_limit_draws_the_built_in_arrow() {
+        // The pointer never vanishes: a theme file the provider refuses leaves the shape to the arrow drawn in code.
+        let oversized = vec![0; usize::try_from(crate::MAX_XCURSOR_FILE_BYTES + 1).expect("the limit fits memory")];
+        let files: Arc<dyn CursorFiles> =
+            Arc::new(MemoryFiles::new().with_file(SearchPath::Xcursor, "default/cursors/progress", oversized));
+        let chain = CursorChain::new(files, "default", vec![ProviderKind::Xcursor.provider()], BIG_CAP);
+        assert_eq!(*chain.lookup("progress", 24, Scale::IDENTITY), builtin::arrow(24));
+        assert_eq!(chain.reported_failures(), 1, "and the refusal is logged");
+    }
+
+    #[test]
     fn a_panicking_provider_is_a_failure() {
         let chain = CursorChain::new(
             files(),

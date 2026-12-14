@@ -13,12 +13,24 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-/// The largest theme file a provider will read, in bytes.
+/// The largest scalable or Hyprcursor theme file a provider will read, in bytes.
 ///
 /// A larger file is a [`FileError::TooLarge`], which the provider reports as a
 /// named failure and the chain moves past. This bounds the memory and the
-/// rasterisation time one hostile file can take.
+/// rasterisation time one hostile file can take: these files are SVG documents
+/// and compressed archives of them, which cost far more to draw than to store.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// The largest Xcursor file a provider will read, in bytes.
+///
+/// An Xcursor file holds every frame at every nominal size as raw pixels, so an
+/// animated cursor is large by nature: the stock Adwaita `progress` and `wait`
+/// cursors are 60 frames at six sizes, about 4.5 MiB. The bound leaves room for
+/// a theme with a size more and still refuses a file that is mostly hostile
+/// padding. The parser decodes every image in the file, so a file at the bound
+/// takes about three times its size in memory while one lookup reads it; only
+/// the frames of the size drawn are kept, at most [`crate::MAX_FRAMES`] of them.
+pub const MAX_XCURSOR_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Which family of theme directories a read searches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -32,20 +44,36 @@ pub enum SearchPath {
     Scalable,
 }
 
+impl SearchPath {
+    /// The largest file a read of this family takes, in bytes:
+    /// [`MAX_XCURSOR_FILE_BYTES`] for Xcursor themes, [`MAX_FILE_BYTES`] for the others.
+    #[must_use]
+    pub const fn max_file_bytes(self) -> u64 {
+        match self {
+            Self::Xcursor => MAX_XCURSOR_FILE_BYTES,
+            Self::Hyprcursor | Self::Scalable => MAX_FILE_BYTES,
+        }
+    }
+}
+
 /// Why a theme file could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileError {
     /// The file exists but could not be read; the message is the IO error.
     Unreadable(String),
-    /// The file is larger than [`MAX_FILE_BYTES`].
-    TooLarge,
+    /// The file is larger than `limit` bytes, its family's
+    /// [`SearchPath::max_file_bytes`].
+    TooLarge {
+        /// The limit the file is over, in bytes.
+        limit: u64,
+    },
 }
 
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unreadable(reason) => write!(f, "unreadable: {reason}"),
-            Self::TooLarge => write!(f, "larger than {MAX_FILE_BYTES} bytes"),
+            Self::TooLarge { limit } => write!(f, "larger than {limit} bytes"),
         }
     }
 }
@@ -148,6 +176,7 @@ impl CursorFiles for FsFiles {
         if !is_contained(theme) || !is_contained(relative) {
             return Ok(None);
         }
+        let limit = root.max_file_bytes();
         for directory in self.roots(root) {
             let path = directory.join(theme).join(relative);
             let metadata = match fs::metadata(&path) {
@@ -158,16 +187,18 @@ impl CursorFiles for FsFiles {
             if !metadata.is_file() {
                 continue;
             }
-            if metadata.len() > MAX_FILE_BYTES {
-                return Err(FileError::TooLarge);
+            if metadata.len() > limit {
+                return Err(FileError::TooLarge { limit });
             }
             let file = fs::File::open(&path).map_err(|error| FileError::Unreadable(error.to_string()))?;
-            let mut bytes = Vec::new();
-            file.take(MAX_FILE_BYTES + 1)
+            // Sized from the metadata, which is within the limit; the read below is still bounded in case the file
+            // grew since.
+            let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+            file.take(limit + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|error| FileError::Unreadable(error.to_string()))?;
-            if bytes.len() as u64 > MAX_FILE_BYTES {
-                return Err(FileError::TooLarge);
+            if bytes.len() as u64 > limit {
+                return Err(FileError::TooLarge { limit });
             }
             return Ok(Some(bytes));
         }
@@ -236,8 +267,9 @@ impl CursorFiles for MemoryFiles {
         let Some(bytes) = self.files.get(&(root, format!("{theme}/{relative}"))) else {
             return Ok(None);
         };
-        if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Err(FileError::TooLarge);
+        let limit = root.max_file_bytes();
+        if bytes.len() as u64 > limit {
+            return Err(FileError::TooLarge { limit });
         }
         Ok(Some(bytes.clone()))
     }
