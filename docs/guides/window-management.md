@@ -161,7 +161,9 @@ The [bundled plugins](/plugins#bundled-plugins) give every window these controls
 With none of these plugins running, no drag and no request from the window itself moves or resizes it: the window stays
 where it is and keeps its size.
 
-A maximised or snapped window that you drag away gets back the size it had before.
+A maximised or snapped window that you drag away gets back the size it had before, under the pointer. This works with
+the titlebar `window-frames` draws, with `Super`, and with the title bar an app draws itself, such as a GTK app's header
+bar.
 
 ### Grab an edge from further out
 

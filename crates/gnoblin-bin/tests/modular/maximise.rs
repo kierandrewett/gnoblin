@@ -17,6 +17,9 @@
 //! 4. **A way of maximising or restoring does nothing.** The titlebar's double click and buttons, the window menu's Restore, the
 //!    keys and a titlebar drag, with and without the motion. Covered by
 //!    `foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_without_the_motion`.
+//! 5. **A maximised window dragged by the title bar its app draws does nothing** (#781). GTK asks to move its window when its header
+//!    bar is dragged, and the move was refused for a maximised window. Covered by
+//!    `a_maximised_gtk_window_dragged_by_its_header_bar_floats_under_the_pointer_and_follows`.
 
 use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
@@ -718,5 +721,250 @@ fn foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_witho
         );
         floating = dragged;
     }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Presses the left button at `press`, drags the pointer `by` in ten steps (a toolkit asks to move its window once the pointer has gone
+/// past its own threshold), waits up to ten seconds for `moving` while the button is held, and lets go. Answers whether `moving` held.
+fn drag_header(
+    session: &mut Gnoblin,
+    pointer: &mut Pointer,
+    press: (u32, u32),
+    by: (i32, i32),
+    mut moving: impl FnMut(&Gnoblin) -> bool,
+) -> bool {
+    pointer.move_to(press.0, press.1);
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        let along = |origin: u32, total: i32| (i64::from(origin) + i64::from(total) * step / 10) as u32;
+        pointer.move_to(along(press.0, by.0), along(press.1, by.1));
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut held = moving(session);
+    while !held && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+        held = moving(session);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    held
+}
+
+/// Where a maximised window at `at` taken at `press` floats at `size`, before the drag moves it: the press holds it at the same share of
+/// its width, at whole pixels, with its top where it was.
+fn floated_under(at: Rect4, press: (u32, u32), size: (f64, f64)) -> (f64, f64) {
+    let share = ((f64::from(press.0) - at.0) / at.2).clamp(0.0, 1.0);
+    ((f64::from(press.0) - share * size.0).round(), at.1)
+}
+
+/// What a client's `WAYLAND_DEBUG` log after `from` bytes says of its first `xdg_toplevel.move`: how many pointer motions it heard
+/// between the last button press before the request and the request, and how far the last of them was from where the pointer was at
+/// the press, in surface pixels. `None` when it asked for no move.
+fn move_after_press(log: &str, from: usize) -> Option<(usize, f64)> {
+    let lines: Vec<&str> = log.get(from..).unwrap_or_default().lines().collect();
+    let asked = lines
+        .iter()
+        .position(|line| line.contains("-> xdg_toplevel") && line.contains(".move("))?;
+    let pressed = lines[..asked].iter().rposition(|line| {
+        !line.contains("->")
+            && line.contains("wl_pointer")
+            && line.contains(".button(")
+            && line.trim_end().ends_with(", 1)")
+    })?;
+    let place = |line: &str| -> Option<(f64, f64)> {
+        let args = line.split_once(".motion(")?.1.trim_end().trim_end_matches(')');
+        let numbers: Vec<f64> = args
+            .split(',')
+            .skip(1)
+            .filter_map(|part| part.trim().parse().ok())
+            .collect();
+        Some((*numbers.first()?, *numbers.get(1)?))
+    };
+    let motion = |line: &str| !line.contains("->") && line.contains("wl_pointer") && line.contains(".motion(");
+    let at_press = lines[..pressed]
+        .iter()
+        .rev()
+        .find(|line| motion(line))
+        .and_then(|line| place(line));
+    let moved: Vec<&str> = lines[pressed..asked]
+        .iter()
+        .copied()
+        .filter(|line| motion(line))
+        .collect();
+    let last = moved.last().and_then(|line| place(line));
+    let distance = match (at_press, last) {
+        (Some(a), Some(b)) => ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt(),
+        _ => 0.0,
+    };
+    Some((moved.len(), distance))
+}
+
+/// Whether `rect` is `want` within a pixel on every side.
+fn within_a_pixel(rect: Rect4, want: Rect4) -> bool {
+    [(rect.0, want.0), (rect.1, want.1), (rect.2, want.2), (rect.3, want.3)]
+        .iter()
+        .all(|(one, other)| (one - other).abs() <= 1.0)
+}
+
+#[test]
+fn a_maximised_gtk_window_dragged_by_its_header_bar_floats_under_the_pointer_and_follows() {
+    // #781: gtk4-demo draws its own header bar and asks to move its window when it is dragged. Maximised, a click on its header bar
+    // leaves it maximised; a drag of the header bar floats it at the size it had, under the pointer at the same share of its width, at
+    // once with `maximize-motion` on too, and the window follows the pointer from there: the drag moves it down by what the pointer
+    // moved. Its `WAYLAND_DEBUG` log shows that it asks for the move only after pointer motions past the press.
+    if !installed("gtk4-demo") || !installed("dbus-run-session") {
+        eprintln!("skipping: gtk4-demo or dbus-run-session is not on PATH");
+        return;
+    }
+    let (_prefix, mut session, _bars) = barred(1.0, MOTION);
+    let (_gtk, floating) = gtk_window(&mut session, &[("WAYLAND_DEBUG", "client")]);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to(middle(floating).0, middle(floating).1);
+    pointer.click(BUTTON_LEFT);
+    keys.super_plus(KEY_UP);
+    let filled = wait_state(&mut session, GTK, true, "Super+Up maximises");
+    // On the header bar, right of its middle, clear of its buttons.
+    let press = ((filled.0 + filled.2 * 0.65) as u32, (filled.1 + 16.0) as u32);
+
+    // A click with no motion is no move: GTK asks for none, and the window stays maximised.
+    let from = client_log(&session, "gtk4-demo").len();
+    pointer.move_to(press.0, press.1);
+    pointer.click(BUTTON_LEFT);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(
+        move_after_press(&client_log(&session, "gtk4-demo"), from),
+        None,
+        "a click on the header bar asks for no move"
+    );
+    assert_eq!(
+        wait_state(&mut session, GTK, true, "the click leaves the window maximised"),
+        filled
+    );
+
+    let from = client_log(&session, "gtk4-demo").len();
+    let by = (0, 60);
+    let (x, y) = floated_under(filled, press, (floating.2, floating.3));
+    let want = (x, y + f64::from(by.1), floating.2, floating.3);
+    let followed = drag_header(&mut session, &mut pointer, press, by, |session| {
+        !flag_of(&session.ipc(), GTK, "maximised")
+            && rect_of(session, GTK).is_some_and(|rect| (rect.2, rect.3) == (floating.2, floating.3) && rect.1 > y)
+    });
+    assert!(
+        followed,
+        "the window follows the pointer while the button is held: {:?}",
+        rect_of(&session, GTK)
+    );
+    let dropped = wait_state(&mut session, GTK, false, "the drag floats the window");
+    // GTK asks for the move only once the pointer has gone past its drag threshold from the press, so a move request is always a
+    // drag the user started.
+    let asked = move_after_press(&client_log(&session, "gtk4-demo"), from);
+    eprintln!("MEASURE gtk4-demo asked to move after (motions, pixels from the press): {asked:?}");
+    assert!(
+        asked.is_some_and(|(motions, distance)| motions > 0 && distance > 0.0),
+        "GTK asks to move after the pointer moved, not on the press: {asked:?}"
+    );
+    assert!(
+        within_a_pixel(dropped, want),
+        "the window floats at its size under the pointer, moved by the drag: {dropped:?}, want {want:?}"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_maximised_firefox_window_clicked_on_its_titlebar_stays_maximised_and_dragged_floats() {
+    // #781 with Firefox, which draws its own titlebar with the tabs in it. A click on the empty titlebar beside the tab leaves the
+    // maximised window maximised and asks for no move; a drag of it asks for the move only after the pointer has moved, floats the
+    // window under the pointer and moves it with the pointer.
+    if !installed("firefox-esr") || !installed("dbus-run-session") {
+        eprintln!("skipping: firefox-esr or dbus-run-session is not on PATH");
+        return;
+    }
+    let (_prefix, mut session, _bars) = barred(1.0, "");
+    let profile = session.home().root().join("firefox-profile");
+    std::fs::create_dir_all(&profile).expect("a profile");
+    std::fs::write(
+        profile.join("user.js"),
+        "user_pref(\"browser.tabs.inTitlebar\", 1);\n\
+         user_pref(\"browser.aboutwelcome.enabled\", false);\n\
+         user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\n\
+         user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);\n\
+         user_pref(\"toolkit.telemetry.reportingpolicy.firstRun\", false);\n",
+    )
+    .expect("the profile's prefs");
+    let profile = profile.display().to_string();
+    let _firefox = run(
+        &session,
+        "firefox-esr",
+        &["--no-remote", "--new-instance", "--profile", &profile, "about:blank"],
+        &[("MOZ_ENABLE_WAYLAND", "1"), ("WAYLAND_DEBUG", "client")],
+    );
+    let app = "firefox-esr";
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while rect_of(&session, app).is_none_or(|rect| rect.2 <= 0.0) {
+        assert!(Instant::now() < deadline, "Firefox never opened a window");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let (floating, maximised) = settled(&mut session, app, "Firefox's window holds its place");
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let floating = if maximised {
+        keys.super_plus(KEY_DOWN);
+        wait_state(&mut session, app, false, "Super+Down restores Firefox")
+    } else {
+        floating
+    };
+    pointer.move_to(middle(floating).0, middle(floating).1);
+    pointer.click(BUTTON_LEFT);
+    keys.super_plus(KEY_UP);
+    let filled = wait_state(&mut session, app, true, "Super+Up maximises Firefox");
+    // The empty titlebar right of the one tab, clear of the window buttons at the right end.
+    let press = ((filled.0 + filled.2 * 0.6) as u32, (filled.1 + 14.0) as u32);
+
+    let from = client_log(&session, "firefox-esr").len();
+    pointer.move_to(press.0, press.1);
+    pointer.click(BUTTON_LEFT);
+    std::thread::sleep(Duration::from_millis(800));
+    let clicked = move_after_press(&client_log(&session, "firefox-esr"), from);
+    eprintln!("MEASURE firefox-esr asked to move on a click (motions, pixels from the press): {clicked:?}");
+    assert_eq!(clicked, None, "a click on the titlebar asks for no move");
+    assert_eq!(
+        wait_state(&mut session, app, true, "the click leaves Firefox maximised"),
+        filled,
+        "a click on the titlebar leaves Firefox maximised"
+    );
+
+    let from = client_log(&session, "firefox-esr").len();
+    // To the left: Firefox comes back too tall to move down inside the area (its longer side, the width, is what the restore bounds),
+    // so it follows the pointer across.
+    let by = (-40, 0);
+    let share = (f64::from(press.0) - filled.0) / filled.2;
+    let followed = drag_header(&mut session, &mut pointer, press, by, |session| {
+        !flag_of(&session.ipc(), app, "maximised")
+            && rect_of(session, app).is_some_and(|rect| {
+                let under = (f64::from(press.0) - share * rect.2).round() + f64::from(by.0);
+                rect.2 < filled.2 && (rect.0 - under).abs() <= 1.0
+            })
+    });
+    let asked = move_after_press(&client_log(&session, "firefox-esr"), from);
+    eprintln!(
+        "MEASURE firefox-esr asked to move after (motions, pixels from the press): {asked:?}; followed {followed}, now {:?} maximised {}",
+        rect_of(&session, app),
+        flag_of(&session.ipc(), app, "maximised")
+    );
+    assert!(
+        followed,
+        "Firefox floats under the pointer and follows it while the button is held"
+    );
+    assert!(
+        asked.is_some_and(|(motions, distance)| motions > 0 && distance > 0.0),
+        "Firefox asks to move after the pointer moved, not on the press: {asked:?}"
+    );
+    let dropped = wait_state(&mut session, app, false, "the drag floats Firefox");
+    // Its size is the one it floated at, or smaller when that covers most of the work area.
+    assert!(
+        dropped.2 <= floating.2 && dropped.3 <= floating.3 && dropped.2 < filled.2,
+        "Firefox floats at its size or smaller: {dropped:?}, floated at {floating:?}"
+    );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

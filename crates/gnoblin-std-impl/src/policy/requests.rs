@@ -15,11 +15,11 @@
 //!   gives it the keyboard only when nothing else has it.
 //! - `activate` presents a window of the shown workspace: it comes back if minimised, and is focused and raised. A window of another workspace is
 //!   left alone.
-//! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled, fullscreen or maximised window is not dragged. The
-//!   pointer chooses the side or the corner a resize takes.
+//! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled or fullscreen window is not dragged, and a
+//!   maximised one is not resized. The pointer chooses the side or the corner a resize takes.
 //! - A drag on a frame's titlebar is the same move drag, so a drop at a screen edge tiles the window when the seat's `edge_tiling` is on.
-//!   A maximised or snapped window taken by its titlebar goes back to the size it floated at first; a window a tiling layout places is not
-//!   dragged.
+//! - A maximised or snapped window that a `move` or a titlebar takes goes back to the size it floated at first, under the pointer: a
+//!   client that draws its own title bar asks for the `move` when it is dragged by it. A window a tiling layout places is not dragged.
 //!
 //! The floating and windowed rectangles a window goes back to are kept in the library's record of the window (`plugin_state.rs` `Rests`),
 //! which every plugin shares: a window one plugin maximised is restored to its size by another (the move binding, a titlebar, a menu).
@@ -696,12 +696,21 @@ fn start_drag(
     true
 }
 
-/// Starts the stock move drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
-/// is when that is `None`. False when none starts.
-pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
-    begin(rt, client, pressed, |_, _| DragRule::Move {
+/// The rule of every move drag the requests start: a drop on a screen edge tiles the window when the seat's `edge_tiling` is on.
+fn move_rule(_: &Rect, _: Pt) -> DragRule {
+    DragRule::Move {
         snap: Some(SNAP_MARGIN),
-    })
+    }
+}
+
+/// Starts the stock move drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
+/// is when that is `None`. A maximised or snapped window first floats under the pointer, as one taken by its titlebar does
+/// ([`float_for_move`]): a client that draws its own title bar asks for this move when it is dragged. False when none starts.
+pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
+    let Some(at) = pressed.or_else(|| rt.pointer_place().map(|(x, y)| Pt { x, y })) else {
+        return false;
+    };
+    float_for_move(rt, client, at) && start_drag(rt, client, move_rule, false, pressed)
 }
 
 /// Starts the stock resize drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the
@@ -732,9 +741,18 @@ pub(super) fn begin_frame_resize(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> 
 
 /// Starts the stock move drag for `client` from its titlebar, as a `move` request does: the window follows the seat's pointer from
 /// `pressed`, where the press went down in the root's coordinates, and a drop at a screen edge tiles it when the seat's `edge_tiling` is
-/// on. A maximised or snapped window first goes back to the size it floated at, under the pointer at the same place across its width.
-/// False when none starts: the window is gone or fullscreen, or a tiling layout places it.
+/// on. A maximised or snapped window first floats under the pointer ([`float_for_move`]). False when none starts: the window is gone or
+/// fullscreen, or a tiling layout places it.
 pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
+    float_for_move(rt, client, pressed) && start_drag(rt, client, move_rule, true, Some(pressed))
+}
+
+/// Takes `client` out of maximised, or out of its snap zone, for a move whose press went down at `pressed` (the root's coordinates): it
+/// goes back to the size it floated at (made smaller when that would cover most of the work area, [`restored`]), placed so the press
+/// holds it at the same share of its width, at whole pixels, with its top where it was. It goes at once, with no motion even when
+/// `maximise_motion` is on, so the drag that follows moves the window from there and nothing else moves it. A floating window is left as
+/// it is. False when no move takes the window: it is gone or fullscreen, or a tiling layout places it.
+fn float_for_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
     if !alive(rt, client) || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
@@ -764,15 +782,7 @@ pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bo
         None => at,
     };
     nodes::write_rect(&rt.g, client, &moved);
-    start_drag(
-        rt,
-        client,
-        |_, _| DragRule::Move {
-            snap: Some(SNAP_MARGIN),
-        },
-        true,
-        Some(pressed),
-    )
+    true
 }
 
 /// Moves the drag to the pointer's place now. A window that is gone or an expired limit ends the drag.
