@@ -1098,13 +1098,6 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Whether two rectangles are within half a pixel of each other on every side.
-fn near(a: Rect4, b: Rect4) -> bool {
-    [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)]
-        .iter()
-        .all(|(one, other)| (one - other).abs() < 0.5)
-}
-
 #[test]
 fn super_right_drag_holds_the_far_corner_whatever_size_the_client_draws_and_super_drag_unmaximises() {
     // gnoblin-06sn: a Super+right-drag from the top left resized the window from that corner, and a terminal that drew a size of whole
@@ -1179,11 +1172,18 @@ fn super_right_drag_holds_the_far_corner_whatever_size_the_client_draws_and_supe
         held.2,
         held.3,
     );
+    // The window goes back at whole pixels, so its place is the share's place rounded: within a pixel of it.
     session.wait_for(
         "the Super+drag takes the window out of maximised and moves it",
         |session| {
             !flag_of(&session.ipc(), "cells", "maximised")
-                && rect_of(session, "cells").is_some_and(|rect| near(rect, moved))
+                && rect_of(session, "cells").is_some_and(|rect| {
+                    rect.0.fract() == 0.0
+                        && rect.1.fract() == 0.0
+                        && (rect.0 - moved.0).abs() <= 1.0
+                        && (rect.1 - moved.1).abs() <= 1.0
+                        && (rect.2, rect.3) == (moved.2, moved.3)
+                })
         },
     );
     pointer.button(BUTTON_LEFT, false);
