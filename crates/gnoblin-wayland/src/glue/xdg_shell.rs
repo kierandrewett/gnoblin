@@ -22,6 +22,7 @@
 //! commit. Grabs, the popup under the pointer and dismissal are in `popup.rs`.
 
 use smithay::desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords};
+use smithay::input::pointer::CursorIcon;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
@@ -34,6 +35,7 @@ use smithay::wayland::shell::xdg::{
 
 use crate::State;
 use crate::observation::{MenuAnchor, MenuSource};
+use crate::request_drag::resize_cursor;
 use crate::state::xdg_geometry;
 use crate::tree_frame::TreeRequest;
 use gnoblin_wayland_types::window::WindowRequest;
@@ -139,7 +141,7 @@ impl XdgShellHandler for State {
             return;
         }
         // The drag is the plugin's. With no plugin nothing answers the request, so the window does not move.
-        self.request_to_plugin(surface.wl_surface(), TreeRequest::Move);
+        self.request_to_plugin(surface.wl_surface(), TreeRequest::Move, CursorIcon::Grabbing);
     }
 
     fn resize_request(
@@ -147,13 +149,13 @@ impl XdgShellHandler for State {
         surface: ToplevelSurface,
         _seat: wl_seat::WlSeat,
         _serial: Serial,
-        _edges: xdg_toplevel::ResizeEdge,
+        edges: xdg_toplevel::ResizeEdge,
     ) {
         if self.client_drag_holds_pointer("resize") {
             return;
         }
         // The resize is the plugin's. With no plugin nothing answers the request, so the window keeps its size.
-        self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize);
+        self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize, resize_cursor(edges));
     }
 
     fn ack_configure(&mut self, surface: WlSurface, configure: Configure) {

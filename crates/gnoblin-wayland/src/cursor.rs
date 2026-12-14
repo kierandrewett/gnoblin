@@ -29,13 +29,24 @@ pub(crate) fn cursor_chain(cursor: &CursorSettings) -> gnoblin_cursor::CursorCha
 }
 
 impl State {
-    /// Records the cursor a client asked for.
+    /// Records the cursor a client asked for, or the seat's arrow as a client loses the pointer. A drag a client asked
+    /// for keeps its own shape until it ends (`request_drag.rs`): the seat still lets the client whose press started it
+    /// set the cursor, and nothing it sets then is drawn.
     pub(crate) fn set_cursor_image(&mut self, image: smithay::input::pointer::CursorImageStatus) {
+        if let Some(shape) = self.request_drag_cursor {
+            log::debug!(area = "cursor", ?shape, "a drag a client asked for keeps its cursor");
+            return;
+        }
+        self.show_cursor_image(image);
+    }
+
+    /// Draws `image` from the next frame.
+    pub(crate) fn show_cursor_image(&mut self, image: smithay::input::pointer::CursorImageStatus) {
         log::debug!(area = "cursor", shape = ?match &image {
                 smithay::input::pointer::CursorImageStatus::Named(icon) => Some(*icon),
                 _ => None,
             },
-            "a client set the pointer image"
+            "the pointer image changed"
         );
         self.cursor_image = image;
         self.follow_cursor_surface();

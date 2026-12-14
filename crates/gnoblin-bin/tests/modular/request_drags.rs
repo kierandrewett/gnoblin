@@ -6,13 +6,28 @@
 //! drag's, not the client's: the client is told `wl_pointer.leave` before the pointer moves, hears nothing while the drag
 //! lasts, and is told `enter` once the button is released over its window. A client that keeps the pointer through its own
 //! move takes the drag's motion as its own (a toolkit's press on a titlebar button) and never learns the drag ended.
+//!
+//! The pointer stays visible for the whole drag. The session's cursor theme here draws each cursor as a solid square of its
+//! own colour, and every frame is copied with the cursor drawn in it, so a test reads which cursor a person saw in each
+//! frame: the theme's `grabbing` cursor while a move runs, the resize cursor of the edge the client named while a resize
+//! runs, and the client's own cursor again once the release gives it the pointer back. A client that names its cursor
+//! shape each time the pointer enters it (as toolkits do) is the client in every test, and a GTK 4 window, which draws
+//! its own titlebar and asks for these drags itself, is dragged the same way when `gtk4-demo` is installed. A titlebar
+//! the window frames draw and a Super drag keep a visible pointer too.
 
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
 
 use crate::client_dnd::{bundled_session, placed};
-use crate::desktop_windows::window_of;
+use crate::desktop_windows::{NO_PINGS, titlebar_of, window_of};
 use crate::screen_of;
-use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Pointer};
+use crate::support::frames::{FrameRecorder, Shot};
+use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, PointerEvent, Window};
 
 /// The client's window, which the request moves or resizes.
@@ -21,7 +36,8 @@ const APP: &str = "dragged";
 /// How many steps the pointer takes on its way, as a hand drags.
 const STEPS: u32 = 5;
 
-/// A client with a window and the virtual pointer holding the left button down at `at`, a point of that window.
+/// A client with a window and the virtual pointer holding the left button down at `at`, a point of that window. The client
+/// names the text cursor each time the pointer enters its window.
 struct Pressed {
     client: Mapper,
     pointer: Pointer,
@@ -33,7 +49,7 @@ struct Pressed {
 fn press(session: &mut Gnoblin, inside: impl FnOnce(&Window) -> (f64, f64)) -> Pressed {
     let (width, height) = screen_of(session);
     let mut client = Mapper::connect(&session.wayland());
-    client.listen_pointer();
+    client.show_shape(Shape::Text);
     client.map_window_sized(APP, "Dragged", 400, 300);
     let before = placed(session, APP);
     let at = inside(&before);
@@ -134,5 +150,462 @@ fn a_resize_request_takes_the_pointer_until_the_release() {
     });
     assert_left_for_the_drag(&log.events()[asked..]);
     release_and_assert_entered(&mut session, &mut pressed);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+// ---- The pointer the drag shows ------------------------------------------------------------------------------------
+
+/// The session's cursor theme: every cursor a test tells apart is a solid square of its own colour.
+const THEME: &str = "drag-test";
+
+/// The edge of each cursor's square, in pixels. Its hotspot is its top-left corner.
+const CURSOR_EDGE: u32 = 24;
+
+/// The theme's cursors and their colours, which no window here draws.
+const CURSORS: [(&str, u32); 5] = [
+    ("default", 0x10_e0_20),
+    ("grabbing", 0xe0_10_d0),
+    ("e-resize", 0x10_d0_e0),
+    ("se-resize", 0xe0_d0_10),
+    ("text", 0x20_40_f0),
+];
+
+/// Appends `value` to an Xcursor file, little-endian.
+fn push(bytes: &mut Vec<u8>, value: u32) {
+    bytes.extend_from_slice(&value.to_le_bytes());
+}
+
+/// Writes the cursor `name` of [`THEME`] in `themes`: an Xcursor file of one opaque square of `colour`.
+fn install_cursor(themes: &Path, name: &str, colour: u32) {
+    const IMAGE: u32 = 0xfffd_0002;
+    let directory = themes.join(THEME).join("cursors");
+    std::fs::create_dir_all(&directory).expect("the theme's directory");
+    let mut bytes = b"Xcur".to_vec();
+    // The file header (its size, the version, one table entry) and the entry: an image of the nominal size at byte 28.
+    for value in [16, 0x0001_0000, 1, IMAGE, CURSOR_EDGE, 28] {
+        push(&mut bytes, value);
+    }
+    // The image's header (its size, type, nominal size, version), then its size, its hotspot and its delay.
+    for value in [36, IMAGE, CURSOR_EDGE, 1, CURSOR_EDGE, CURSOR_EDGE, 0, 0, 0] {
+        push(&mut bytes, value);
+    }
+    for _ in 0..CURSOR_EDGE * CURSOR_EDGE {
+        push(&mut bytes, 0xff00_0000 | colour);
+    }
+    std::fs::write(directory.join(name), bytes).expect("the cursor file");
+}
+
+/// A session of every bundled plugin with [`THEME`] as its cursor theme, once the last bundled plugin runs.
+fn themed_session() -> (Prefix, Gnoblin) {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let themes = home.root().join("home/.icons");
+    for (name, colour) in CURSORS {
+        install_cursor(&themes, name, colour);
+    }
+    home.write(
+        "config/gnoblin/config.kdl",
+        &format!("{NO_PINGS}cursor {{\n    theme \"{THEME}\"\n}}\n"),
+    );
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    (prefix, session)
+}
+
+/// The theme's cursor a frame shows, by its index in [`CURSORS`], or `None` when it shows none of them.
+fn drawn_cursor(shot: &Shot<'_>, (width, height): (i32, i32)) -> Option<usize> {
+    let mut counts = [0_u32; CURSORS.len()];
+    for y in (0..height).step_by(2) {
+        for x in (0..width).step_by(2) {
+            if let Some(index) = shot
+                .pixel(x, y)
+                .and_then(|pixel| CURSORS.iter().position(|(_, colour)| *colour == pixel))
+            {
+                counts[index] += 1;
+            }
+        }
+    }
+    // A whole square is 144 samples, and one the screen's edge cuts is fewer; a few stray pixels are never this many.
+    let (index, count) = counts.iter().enumerate().max_by_key(|(_, count)| **count)?;
+    (*count >= 40).then_some(index)
+}
+
+/// The part of a drag a frame was copied in: before the window first followed the pointer.
+const BEFORE: u8 = 0;
+/// The window has followed the pointer, and the button is still down.
+const DRAGGING: u8 = 1;
+/// The button is about to be released, or has been.
+const AFTER: u8 = 2;
+
+/// Records which cursor every frame draws, and in which part of the drag the frame was copied.
+struct Cursors {
+    recorder: FrameRecorder<(u8, Option<usize>)>,
+    part: Arc<AtomicU8>,
+    /// The index in [`CURSORS`] of the cursor the last frame drew, or `u32::MAX` for none.
+    last: Arc<AtomicU32>,
+}
+
+impl Cursors {
+    fn start(session: &Gnoblin) -> Self {
+        let (width, height) = screen_of(session);
+        let size = (width as i32, height as i32);
+        let part = Arc::new(AtomicU8::new(BEFORE));
+        let last = Arc::new(AtomicU32::new(u32::MAX));
+        let (reading, showing) = (Arc::clone(&part), Arc::clone(&last));
+        // The recorder asks for the next copy as soon as it has measured one, and that copy is the next frame drawn after
+        // the asking. A frame is labelled with the part of the drag when it was asked for, so a frame drawn before the drag
+        // reached a step is never taken for one drawn after it.
+        let mut asked = BEFORE;
+        let recorder = FrameRecorder::start_with_cursor(&session.wayland(), move |shot| {
+            let cursor = drawn_cursor(shot, size);
+            showing.store(cursor.map_or(u32::MAX, |index| index as u32), Ordering::SeqCst);
+            let part = asked;
+            asked = reading.load(Ordering::SeqCst);
+            (part, cursor)
+        });
+        Self { recorder, part, last }
+    }
+
+    /// Marks the frames asked for from now on as copied in `part`.
+    fn now(&self, part: u8) {
+        self.part.store(part, Ordering::SeqCst);
+    }
+
+    /// Whether the last frame copied draws the theme's cursor `name`.
+    fn shows(&self, name: &str) -> bool {
+        let last = self.last.load(Ordering::SeqCst);
+        CURSORS.get(last as usize).is_some_and(|(cursor, _)| *cursor == name)
+    }
+
+    /// Stops recording and checks the frames: every one draws a cursor and, when `dragging` names one, every frame copied
+    /// while the drag ran draws it, and there is at least one such frame.
+    fn assert_drawn(self, dragging: Option<&str>) {
+        let frames = self.recorder.finish();
+        let name = |cursor: Option<usize>| cursor.map_or("none", |index| CURSORS[index].0);
+        let seen: Vec<String> = frames
+            .iter()
+            .map(|(part, cursor)| format!("{part}:{}", name(*cursor)))
+            .collect();
+        assert!(
+            frames.iter().all(|(_, cursor)| cursor.is_some()),
+            "a frame draws no pointer (part:cursor of each frame): {seen:?}"
+        );
+        let Some(dragging) = dragging else {
+            return;
+        };
+        assert!(
+            frames.iter().any(|(part, _)| *part == DRAGGING),
+            "no frame was copied while the drag ran: {seen:?}"
+        );
+        assert!(
+            frames
+                .iter()
+                .filter(|(part, _)| *part == DRAGGING)
+                .all(|(_, cursor)| name(*cursor) == dragging),
+            "the drag does not draw {dragging} in every frame (part:cursor of each frame): {seen:?}"
+        );
+    }
+}
+
+/// Waits until the frames draw the theme's cursor `name`, dispatching `client` meanwhile so it answers what it is told.
+fn wait_drawn(session: &mut Gnoblin, cursors: &Cursors, client: &mut Mapper, name: &str, what: &str) {
+    session.wait_for(what, |_| {
+        client.roundtrip();
+        cursors.shows(name)
+    });
+}
+
+/// Drags `pointer` from `from` by `by` in [`STEPS`] steps, the button down, waiting after each until `followed` sees the
+/// window follow that share of the way, and marks the frames from the first step the window followed as the drag's.
+fn drag_followed(
+    session: &mut Gnoblin,
+    cursors: &Cursors,
+    pointer: &mut Pointer,
+    from: (f64, f64),
+    by: (f64, f64),
+    mut followed: impl FnMut(&Gnoblin, f64) -> bool,
+) {
+    for step in 1..=STEPS {
+        let share = f64::from(step) / f64::from(STEPS);
+        pointer.move_to((from.0 + by.0 * share) as u32, (from.1 + by.1 * share) as u32);
+        session.wait_for(&format!("the window follows step {step} of the drag"), |session| {
+            followed(session, share)
+        });
+        cursors.now(DRAGGING);
+    }
+}
+
+/// A move request draws the theme's `grabbing` cursor in every frame of the drag, whatever cursor the client names
+/// meanwhile, and the client's own cursor once the release gives it the pointer back.
+#[test]
+fn a_move_request_draws_the_grabbing_cursor_for_the_whole_drag() {
+    let (_prefix, mut session) = themed_session();
+    let mut pressed = press(&mut session, |window| (window.x + 40.0, window.y + 40.0));
+    let cursors = Cursors::start(&session);
+    wait_drawn(
+        &mut session,
+        &cursors,
+        &mut pressed.client,
+        "text",
+        "the client's text cursor is drawn",
+    );
+    pressed.client.request_move(0);
+    // The seat still takes a cursor from the client whose press started the drag; none it names is drawn until the release.
+    pressed.client.name_shape(Shape::Text);
+    let (before, by) = (pressed.before.clone(), (120.0, 80.0));
+    drag_followed(
+        &mut session,
+        &cursors,
+        &mut pressed.pointer,
+        pressed.at,
+        by,
+        |session, share| {
+            window_of(session, APP).is_some_and(|window| {
+                (window.x - (before.x + by.0 * share)).abs() < 1.0 && (window.y - (before.y + by.1 * share)).abs() < 1.0
+            })
+        },
+    );
+    cursors.now(AFTER);
+    release_and_assert_entered(&mut session, &mut pressed);
+    wait_drawn(
+        &mut session,
+        &cursors,
+        &mut pressed.client,
+        "text",
+        "the client's cursor is drawn after the release",
+    );
+    cursors.assert_drawn(Some("grabbing"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// A resize request from the bottom-right corner draws the theme's `se-resize` cursor in every frame of the drag, and the
+/// client's own cursor once the release gives it the pointer back.
+#[test]
+fn a_resize_request_draws_the_resize_cursor_of_its_edge_for_the_whole_drag() {
+    let (_prefix, mut session) = themed_session();
+    let mut pressed = press(&mut session, |window| {
+        (window.x + window.width - 8.0, window.y + window.height - 8.0)
+    });
+    let cursors = Cursors::start(&session);
+    wait_drawn(
+        &mut session,
+        &cursors,
+        &mut pressed.client,
+        "text",
+        "the client's text cursor is drawn",
+    );
+    pressed.client.request_resize(0, ResizeEdge::BottomRight);
+    let (before, by) = (pressed.before.clone(), (-60.0, -40.0));
+    let client = &mut pressed.client;
+    drag_followed(
+        &mut session,
+        &cursors,
+        &mut pressed.pointer,
+        pressed.at,
+        by,
+        |_, share| {
+            client.roundtrip();
+            client.configured(0).is_some_and(|(width, height)| {
+                (f64::from(width) - (before.width + by.0 * share)).abs() <= 1.0
+                    && (f64::from(height) - (before.height + by.1 * share)).abs() <= 1.0
+            })
+        },
+    );
+    cursors.now(AFTER);
+    release_and_assert_entered(&mut session, &mut pressed);
+    wait_drawn(
+        &mut session,
+        &cursors,
+        &mut pressed.client,
+        "text",
+        "the client's cursor is drawn after the release",
+    );
+    cursors.assert_drawn(Some("se-resize"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// A titlebar the window frames draw, dragged, and a window dragged with Super held both keep a pointer in every frame.
+#[test]
+fn a_framed_titlebar_drag_and_a_super_drag_keep_the_pointer_drawn() {
+    let (_prefix, mut session) = themed_session();
+    let (width, height) = screen_of(&session);
+    let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
+    client.show_shape(Shape::Text);
+    client.map_window_sized(APP, "Dragged", 400, 300);
+    let before = placed(&mut session, APP);
+    session.wait_for("the window frames draw its titlebar", |session| {
+        titlebar_of(session, APP).is_some()
+    });
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+
+    // The titlebar: the frames' plugin drags the window.
+    let at = titlebar_of(&session, APP).expect("the titlebar");
+    pointer.move_to(at.0 as u32, at.1 as u32);
+    let cursors = Cursors::start(&session);
+    pointer.button(BTN_LEFT, true);
+    let by = (100.0, 60.0);
+    drag_followed(&mut session, &cursors, &mut pointer, at, by, |session, share| {
+        window_of(session, APP).is_some_and(|window| {
+            (window.x - (before.x + by.0 * share)).abs() < 1.0 && (window.y - (before.y + by.1 * share)).abs() < 1.0
+        })
+    });
+    cursors.now(AFTER);
+    pointer.button(BTN_LEFT, false);
+    let log = client.pointer();
+    let inside = window_of(&session, APP).expect("the window");
+    pointer.move_to((inside.x + 60.0) as u32, (inside.y + 60.0) as u32);
+    session.wait_for("the client has the pointer after the titlebar drag", |_| {
+        client.roundtrip();
+        log.over()
+    });
+    wait_drawn(
+        &mut session,
+        &cursors,
+        &mut client,
+        "text",
+        "the client's cursor is drawn after the titlebar drag",
+    );
+    cursors.assert_drawn(None);
+
+    // Super held: the move binding drags the window from inside it.
+    let before = window_of(&session, APP).expect("the window");
+    let at = (before.x + 60.0, before.y + 60.0);
+    pointer.move_to(at.0 as u32, at.1 as u32);
+    let mut keys = Typist::connect(&session.wayland());
+    let cursors = Cursors::start(&session);
+    keys.hold_super();
+    pointer.button(BTN_LEFT, true);
+    let by = (-80.0, 40.0);
+    drag_followed(&mut session, &cursors, &mut pointer, at, by, |session, share| {
+        window_of(session, APP).is_some_and(|window| {
+            (window.x - (before.x + by.0 * share)).abs() < 1.0 && (window.y - (before.y + by.1 * share)).abs() < 1.0
+        })
+    });
+    cursors.now(AFTER);
+    pointer.button(BTN_LEFT, false);
+    keys.release_super();
+    wait_drawn(
+        &mut session,
+        &cursors,
+        &mut client,
+        "text",
+        "the client's cursor is drawn after the Super drag",
+    );
+    cursors.assert_drawn(None);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The GTK 4 demo, started on the session with no other display.
+struct Gtk4Demo {
+    child: Child,
+}
+
+impl Gtk4Demo {
+    /// The demo's app id.
+    const APP: &str = "gtk4-demo";
+
+    /// Starts `gtk4-demo` on the session, or `None` when it is not installed.
+    fn start(session: &Gnoblin) -> Option<Self> {
+        let mut command = Command::new("gtk4-demo");
+        for (key, value) in session.home().environment() {
+            command.env(key, value);
+        }
+        // The system's data directories: GTK reads its schemas and icons there.
+        let child = command
+            .env("WAYLAND_DISPLAY", session.wayland())
+            .env_remove("DISPLAY")
+            .env("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            .env("GTK_A11Y", "none")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        Some(Self { child })
+    }
+}
+
+impl Drop for Gtk4Demo {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// GTK 4 draws its own titlebar and resize borders and asks for the move and the resize itself, with the cursor shapes it
+/// names: a drag of its header bar draws `grabbing` in every frame, and a drag of its right border draws `e-resize`.
+#[test]
+fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_drawn() {
+    if Command::new("gtk4-demo").arg("--help").output().is_err() {
+        eprintln!("skipping: gtk4-demo is not on PATH (install gtk-4-examples)");
+        return;
+    }
+    let (_prefix, mut session) = themed_session();
+    let (width, height) = screen_of(&session);
+    let _demo = Gtk4Demo::start(&session).expect("gtk4-demo starts");
+    let before = placed(&mut session, Gtk4Demo::APP);
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+
+    // The header bar: GTK asks for the move once the pointer has left its drag threshold.
+    let at = (before.x + before.width / 2.0, before.y + 20.0);
+    pointer.move_to(at.0 as u32 - 30, at.1 as u32);
+    pointer.move_to(at.0 as u32, at.1 as u32);
+    let cursors = Cursors::start(&session);
+    pointer.button(BTN_LEFT, true);
+    let by = (120.0, 80.0);
+    for step in 1..=STEPS * 4 {
+        let share = f64::from(step) / f64::from(STEPS * 4);
+        pointer.move_to((at.0 + by.0 * share) as u32, (at.1 + by.1 * share) as u32);
+        session.wait_for(&format!("step {step} of the header bar drag is seen"), |session| {
+            window_of(session, Gtk4Demo::APP).is_some_and(|window| {
+                let moved = (window.x - before.x, window.y - before.y);
+                // GTK asks once its threshold is passed: from then the window keeps up with the pointer.
+                moved == (0.0, 0.0) || ((moved.0 - by.0 * share).abs() <= 1.0 && (moved.1 - by.1 * share).abs() <= 1.0)
+            })
+        });
+        if window_of(&session, Gtk4Demo::APP).is_some_and(|window| window.x != before.x) {
+            cursors.now(DRAGGING);
+        }
+    }
+    cursors.now(AFTER);
+    pointer.button(BTN_LEFT, false);
+    let moved = window_of(&session, Gtk4Demo::APP).expect("the window");
+    assert!(
+        (moved.x - (before.x + by.0)).abs() <= 1.0 && (moved.y - (before.y + by.1)).abs() <= 1.0,
+        "the header bar drag moved the window by {by:?}: {before:?} to {moved:?}"
+    );
+    cursors.assert_drawn(Some("grabbing"));
+
+    // The right border, in the margin outside the window that GTK keeps for its resize borders, reached from inside.
+    let at = (moved.x + moved.width + 3.0, moved.y + moved.height / 2.0);
+    let cursors = Cursors::start(&session);
+    pointer.move_to(at.0 as u32 - 30, at.1 as u32);
+    pointer.move_to(at.0 as u32, at.1 as u32);
+    session.wait_for("GTK names the right border's resize cursor", |_| {
+        cursors.shows("e-resize")
+    });
+    pointer.button(BTN_LEFT, true);
+    let by = -90.0;
+    for step in 1..=STEPS {
+        let share = f64::from(step) / f64::from(STEPS);
+        pointer.move_to((at.0 + by * share) as u32, at.1 as u32);
+        session.wait_for(
+            &format!("step {step} of the border drag narrows the window"),
+            |session| {
+                window_of(session, Gtk4Demo::APP)
+                    .is_some_and(|window| (window.width - (moved.width + by * share)).abs() <= 1.0)
+            },
+        );
+        cursors.now(DRAGGING);
+    }
+    cursors.now(AFTER);
+    pointer.button(BTN_LEFT, false);
+    cursors.assert_drawn(Some("e-resize"));
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
