@@ -106,6 +106,43 @@ fn the_current_mode_must_be_one_of_the_outputs_modes() {
 }
 
 #[test]
+fn a_resize_to_a_size_no_output_listed_is_reported_once_it_is_whole() {
+    // The failure mode: a virtual output lists only the mode it is in, and the compositor
+    // publishes a resize one property at a time, `mode` before `modes`. Between the two
+    // the output names a current mode it does not list. That half of the change is not
+    // reported and does not end the link; the whole change is reported once it arrives.
+    let only = |mode: &str| Value::List(vec![Value::Text(mode.to_owned())]);
+    let mut server = server();
+    let mut properties = output_properties("HEADLESS-1", 1.0, true);
+    properties.insert("modes".to_owned(), only("1280x800@60.000"));
+    properties.insert("mode".to_owned(), Value::Text("1280x800@60.000".to_owned()));
+    let output = server
+        .create(TypeKey::gnoblin("output"), properties)
+        .expect("the output type and its properties are in the schema");
+    let client = server.connect(VERSION).expect("the versions match");
+    let mut link = DisplayLink::connect(client).expect("one output in its one mode is a state");
+
+    server
+        .set(output, "mode", Value::Text("1322x800@60.000".to_owned()))
+        .expect("mode is a property of an output");
+    link.drain().expect("half a change does not end the link");
+    assert_eq!(
+        link.state().outputs[0].mode.id,
+        "1280x800@60.000",
+        "the half-applied change is not reported"
+    );
+
+    server
+        .set(output, "modes", only("1322x800@60.000"))
+        .expect("modes is a property of an output");
+    link.drain().expect("the rest of the change folds");
+    let reported = &link.state().outputs[0];
+    assert_eq!(reported.mode.id, "1322x800@60.000", "the new size is the current mode");
+    assert_eq!((reported.mode.width, reported.mode.height), (1322, 800));
+    assert_eq!(reported.modes, vec![reported.mode.clone()], "and the one mode listed");
+}
+
+#[test]
 fn a_tree_without_a_lock_node_is_refused() {
     // The failure mode: the gate's embargo is built from a guess because nothing told the
     // adapter whether the session is locked. It fails closed at connect instead.

@@ -208,6 +208,9 @@ If a shape is missing from one kind of theme, Gnoblin tries the next in the list
 A theme name that is not installed shows the default cursor. The theme name is the name of its directory in
 `~/.local/share/icons/`, `~/.icons/` or `/usr/share/icons/`.
 
+A theme file over its size limit is skipped the same way, and the log names it. The limit is 16 MiB for an Xcursor file
+and 1 MiB for a scalable or Hyprcursor file.
+
 Install a compiled Hyprcursor theme in `~/.local/share/icons/<theme>/` or `~/.icons/<theme>/` and select it by its installed
 name. The upstream [theme guide](https://github.com/hyprwm/hyprcursor/blob/main/docs/MAKING_THEMES.md) describes the theme
 files.
