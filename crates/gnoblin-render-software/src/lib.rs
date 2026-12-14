@@ -96,11 +96,13 @@ use gnoblin_render_frame::image::READBACK_FORMAT;
 
 mod blur;
 mod colour;
+mod dress;
 mod layers;
 mod raster;
 mod stereo;
 mod view;
-pub use stereo::{Frustum, StereoRig, ViewRig, eye_sizes, render_rig};
+pub use dress::{Dressing, ViewLook, dress};
+pub use stereo::{Frustum, StereoRig, ViewRig, eye_sizes, render_rig, render_rig_dressed};
 pub use view::{ViewCamera, ViewImage, ViewProjection, eye_pixel_matrix, pick_view, render_view};
 
 gnoblin_log::logger!(log = "render");

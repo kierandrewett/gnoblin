@@ -21,6 +21,7 @@ use gnoblin_render::Scene;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{NodeId, Size, Vec3};
 
+use crate::dress::Dressing;
 use crate::view::{ViewCamera, ViewImage, ViewProjection, empty_picture, render_eye, rotation_matrix};
 
 /// An asymmetric view frustum, in radians.
@@ -213,9 +214,27 @@ pub fn render_rig<'a, F>(
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
+    render_rig_dressed(scene, root, rig, size, buffers, |_| None, transparent)
+}
+
+/// [`render_rig`], with each node's look around its pixels that `dressings` gives ([`crate::dress`]) drawn with them:
+/// a View of a window shows its shadows, its rounded corners and its borders as the output does.
+pub fn render_rig_dressed<'a, F, D>(
+    scene: &Scene,
+    root: NodeId,
+    rig: &ViewRig,
+    size: Size,
+    buffers: F,
+    dressings: D,
+    transparent: bool,
+) -> ViewImage
+where
+    F: Fn(NodeId) -> Option<&'a Image>,
+    D: Fn(NodeId) -> Option<&'a Dressing>,
+{
     let blank = || ViewImage::from_image(empty_picture(size, transparent));
     match rig {
-        ViewRig::Mono(camera) => render_eye(scene, root, camera, size, buffers, transparent),
+        ViewRig::Mono(camera) => render_eye(scene, root, camera, size, &buffers, &dressings, transparent),
         ViewRig::Blank => blank(),
         ViewRig::Stereo(stereo) => {
             let [left_size, right_size] = eye_sizes(size);
@@ -223,8 +242,8 @@ where
             let (Some([left_eye, right_eye]), true) = (eyes, left_size.width > 0) else {
                 return blank();
             };
-            let left = render_eye(scene, root, &left_eye, left_size, &buffers, transparent);
-            let right = render_eye(scene, root, &right_eye, right_size, &buffers, transparent);
+            let left = render_eye(scene, root, &left_eye, left_size, &buffers, &dressings, transparent);
+            let right = render_eye(scene, root, &right_eye, right_size, &buffers, &dressings, transparent);
             join(size, &left, &right)
         }
     }
