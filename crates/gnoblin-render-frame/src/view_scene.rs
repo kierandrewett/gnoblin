@@ -25,11 +25,19 @@
 //! A scene carries the `revision` the composer drew it at. A renderer that has already drawn a scene of the same `id`
 //! and `revision` at the same size keeps its texture and draws nothing, which is what makes an unchanged View free.
 //!
+//! # Scale
+//!
+//! The eyes are stated in the View's logical pixels. The picture the display samples is drawn at the scale of the
+//! outputs the View is on ([`ViewScene::scale`]): its texture has [`ViewScene::pixels`] and each eye's viewport is its
+//! logical rectangle at that scale, with both edges rounded as an output places a rectangle. A layer's shadows, corners
+//! and borders are drawn in those pixels, as on an output of that scale.
+//!
 //! # The capture variant
 //!
 //! A View's capture never shows a secure node's pixels. When the source holds a secure node the scene carries a second
 //! list of eyes, the same subtree with each secure node replaced the way an output capture replaces a secure layer.
-//! [`ViewScene::eyes`] answers the one a reader wants.
+//! [`ViewScene::eyes`] answers the one a reader wants. A capture is always the View's own size, at scale 1, whatever
+//! the display's scale: when the two differ ([`ViewScene::captured_apart`]) a capture draws a picture of its own.
 //!
 //! # Failure modes
 //!
@@ -38,7 +46,9 @@
 
 use std::sync::Arc;
 
-use gnoblin_types::{Rect, Size};
+use gnoblin_types::{Rect, Scale, Size};
+
+use crate::geometry::physical_rect;
 
 use crate::frame::{Layer, Model};
 
@@ -88,12 +98,13 @@ pub struct ViewEye {
     pub ops: Vec<ViewOp>,
 }
 
-/// A View's source subtree, ready for a GPU renderer to draw into a texture of `size`.
+/// A View's source subtree, ready for a GPU renderer to draw into a texture of `size` at `scale`.
 #[derive(Clone, Debug)]
 pub struct ViewScene {
     id: u64,
     revision: u64,
     size: Size,
+    scale: Scale,
     display: Vec<ViewEye>,
     capture: Option<Vec<ViewEye>>,
     transparent: bool,
@@ -110,10 +121,50 @@ impl ViewScene {
             id,
             revision,
             size,
+            scale: Scale::IDENTITY,
             display,
             capture,
             transparent: false,
         }
+    }
+
+    /// The same scene, its display picture drawn at `scale`: the largest scale of the outputs the View is on.
+    #[must_use]
+    pub fn at_scale(self, scale: Scale) -> Self {
+        Self { scale, ..self }
+    }
+
+    /// The scale the display picture is drawn at; a capture is drawn at scale 1.
+    #[must_use]
+    pub fn scale(&self, capture: bool) -> Scale {
+        if capture { Scale::IDENTITY } else { self.scale }
+    }
+
+    /// The size in pixels of the display picture (`capture` false) or of a capture's.
+    #[must_use]
+    pub fn pixels(&self, capture: bool) -> Size {
+        let scale = self.scale(capture).as_f64();
+        let side = |logical: u32| (f64::from(logical) * scale).round() as u32;
+        Size::new(side(self.size.width), side(self.size.height))
+    }
+
+    /// Where `eye` draws in the display picture (`capture` false) or a capture's, in its pixels.
+    #[must_use]
+    pub fn viewport(&self, eye: &ViewEye, capture: bool) -> Rect {
+        let placed = physical_rect(eye.viewport, self.scale(capture));
+        Rect::new(
+            placed.loc.x,
+            placed.loc.y,
+            placed.size.w.max(0) as u32,
+            placed.size.h.max(0) as u32,
+        )
+    }
+
+    /// Whether a capture reads a picture of its own rather than the display's: the source holds a secure node, or the
+    /// display picture is drawn at a scale other than 1.
+    #[must_use]
+    pub fn captured_apart(&self) -> bool {
+        self.capture.is_some() || !self.scale.is_identity()
     }
 
     /// The same scene, its picture starting transparent (`true`) or opaque black (`false`): the View's `transparent`.
@@ -140,7 +191,7 @@ impl ViewScene {
         self.revision
     }
 
-    /// The picture's size in pixels.
+    /// The View's size in logical pixels: the size of a capture's picture.
     #[must_use]
     pub fn size(&self) -> Size {
         self.size

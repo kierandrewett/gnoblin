@@ -238,7 +238,7 @@ failed. A nested session is not a login: see [Verify on real hardware](#verify-o
 | `just dist-check`                  | How the session links and what it installs, in three prefixes       |
 | `just script-tests`                | The scripts' syntax and their tests; no build needed                |
 | `scripts/wlcs.sh`                  | The Wayland Conformance Suite against `tests/wlcs/expected.toml`    |
-| `scripts/real-host-conformance.sh` | The nested backend under a real Sway or Weston                      |
+| `scripts/real-host-conformance.sh` | Nested backend under real Sway or Weston; devkit window under Sway   |
 | `tests/x11-clients-e2e.sh OUT_DIR` | Real X11 clients under Xwayland in a real session                   |
 
 Unit tests sit beside their code. Tests that start a real compositor are in `crates/gnoblin-bin/tests`.

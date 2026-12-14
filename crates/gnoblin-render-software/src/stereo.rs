@@ -19,9 +19,10 @@
 
 use gnoblin_render::Scene;
 use gnoblin_render_frame::image::Image;
-use gnoblin_types::{NodeId, Size, Vec3};
+use gnoblin_types::{NodeId, Scale, Size, Vec3};
 
-use crate::view::{ViewCamera, ViewImage, ViewProjection, empty_picture, render_eye, rotation_matrix};
+use crate::dress::Dressing;
+use crate::view::{Eye, ViewCamera, ViewImage, ViewProjection, empty_picture, pixel_size, render_eye, rotation_matrix};
 
 /// An asymmetric view frustum, in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -213,9 +214,40 @@ pub fn render_rig<'a, F>(
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
-    let blank = || ViewImage::from_image(empty_picture(size, transparent));
+    render_rig_dressed(scene, root, rig, size, Scale::IDENTITY, buffers, |_| None, transparent)
+}
+
+/// [`render_rig`] into a picture of [`crate::pixel_size`] of `size` at `scale`, with each node's look around its pixels
+/// that `dressings` gives ([`crate::dress`], drawn at the same scale) drawn with them: a View of a window shows its
+/// shadows, its rounded corners and its borders as an output of that scale does. Each eye of a stereo rig takes the
+/// pixels its half of the logical picture covers, with both edges rounded.
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_dressed<'a, F, D>(
+    scene: &Scene,
+    root: NodeId,
+    rig: &ViewRig,
+    size: Size,
+    scale: Scale,
+    buffers: F,
+    dressings: D,
+    transparent: bool,
+) -> ViewImage
+where
+    F: Fn(NodeId) -> Option<&'a Image>,
+    D: Fn(NodeId) -> Option<&'a Dressing>,
+{
+    let pixels = pixel_size(size, scale);
+    let ratio = scale.as_f64();
+    let blank = || ViewImage::from_image(empty_picture(pixels, transparent));
     match rig {
-        ViewRig::Mono(camera) => render_eye(scene, root, camera, size, buffers, transparent),
+        ViewRig::Mono(camera) => {
+            let eye = Eye {
+                logical: size,
+                scale: ratio,
+                pixels,
+            };
+            render_eye(scene, root, camera, eye, &buffers, &dressings, transparent)
+        }
         ViewRig::Blank => blank(),
         ViewRig::Stereo(stereo) => {
             let [left_size, right_size] = eye_sizes(size);
@@ -223,9 +255,20 @@ where
             let (Some([left_eye, right_eye]), true) = (eyes, left_size.width > 0) else {
                 return blank();
             };
-            let left = render_eye(scene, root, &left_eye, left_size, &buffers, transparent);
-            let right = render_eye(scene, root, &right_eye, right_size, &buffers, transparent);
-            join(size, &left, &right)
+            let split = pixel_size(left_size, scale).width.min(pixels.width);
+            let left = Eye {
+                logical: left_size,
+                scale: ratio,
+                pixels: Size::new(split, pixels.height),
+            };
+            let right = Eye {
+                logical: right_size,
+                scale: ratio,
+                pixels: Size::new(pixels.width - split, pixels.height),
+            };
+            let left = render_eye(scene, root, &left_eye, left, &buffers, &dressings, transparent);
+            let right = render_eye(scene, root, &right_eye, right, &buffers, &dressings, transparent);
+            join(pixels, &left, &right)
         }
     }
 }

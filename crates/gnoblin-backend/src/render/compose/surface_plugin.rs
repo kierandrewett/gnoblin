@@ -44,7 +44,8 @@ pub struct SurfacePlugin {
 pub struct PickSurface {
     /// The surface's key, or `None` for the root surface: a window's toplevel surface or a layer surface's own.
     pub key: Option<u64>,
-    /// Whether the surface is a popup or hangs from one.
+    /// Whether the surface is drawn with the popups of its owner rather than with its root ([`super::Stratum`]): a popup and
+    /// what hangs from it, except a window's popup the plugin put behind the window, which is drawn with the window.
     pub popup: bool,
     /// Where the surface's top left corner is, in the root node's plane. A window's node starts at the window geometry's
     /// origin, a layer surface's node where its surface does.
@@ -175,26 +176,31 @@ impl Composer {
         let (Some(tree), Some((node, offset))) = (self.tree_ref(owner), self.tree_root(owner)) else {
             return Vec::new();
         };
+        // A layer surface's popups are drawn apart from it on either side of it, a window's only in front of it.
+        let apart_behind = matches!(owner, TreeOwner::Layer(_));
         let mut painted = Vec::new();
-        self.collect_painted(tree, node, (0, 0), false, true, &mut painted);
+        self.collect_painted(tree, node, (0, 0), None, apart_behind, true, &mut painted);
         painted.push(PickSurface {
             key: None,
             popup: false,
             origin: (-offset.0, -offset.1),
         });
-        self.collect_painted(tree, node, (0, 0), false, false, &mut painted);
+        self.collect_painted(tree, node, (0, 0), None, apart_behind, false, &mut painted);
         painted.reverse();
         painted
     }
 
     /// Adds the surfaces under `parent` that paint behind it (`behind`) or in front of it, each with the surfaces under it,
-    /// in the order [`Composer::push_children`] draws them.
+    /// in the order [`Composer::push_children`] draws them. `in_popup` says whether `parent` is drawn with the popups, or is
+    /// `None` for the root, where a popup is drawn apart from it when it is in front of it, or behind it and `apart_behind`.
+    #[allow(clippy::too_many_arguments)]
     fn collect_painted(
         &self,
         tree: &SurfaceTree,
         parent: NodeId,
         parent_origin: (i32, i32),
-        in_popup: bool,
+        in_popup: Option<bool>,
+        apart_behind: bool,
         behind: bool,
         out: &mut Vec<PickSurface>,
     ) {
@@ -210,14 +216,14 @@ impl Composer {
             };
             let at = self.node_origin(*child);
             let origin = (parent_origin.0 + at.0, parent_origin.1 + at.1);
-            let popup = in_popup || node.role == TreeSurfaceRole::Popup;
-            self.collect_painted(tree, *child, origin, popup, true, out);
+            let popup = in_popup.unwrap_or(node.role == TreeSurfaceRole::Popup && (apart_behind || !behind));
+            self.collect_painted(tree, *child, origin, Some(popup), apart_behind, true, out);
             out.push(PickSurface {
                 key: Some(*key),
                 popup,
                 origin,
             });
-            self.collect_painted(tree, *child, origin, popup, false, out);
+            self.collect_painted(tree, *child, origin, Some(popup), apart_behind, false, out);
         }
     }
 

@@ -703,7 +703,7 @@ impl Vulkan {
                 sizes: &prepared.sizes,
                 views: &view_sizes,
             };
-            let plan = plan_scene(request.scene.eyes(request.capture), handles.size, &textures).append_to(&mut batch);
+            let plan = plan_scene(request.scene, request.capture, handles.size, &textures).append_to(&mut batch);
             jobs.push(Job::View {
                 colour: handles.colour,
                 framebuffer: handles.framebuffer,

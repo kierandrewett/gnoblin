@@ -380,6 +380,37 @@ fn window(composer: &mut Composer, at: Rect) -> NodeId {
     composer.window_node(window).expect("the window's node")
 }
 
+/// Gives window 1 a buffer of `size` pixels over its whole geometry, its picture the run of four colours [`window`]
+/// gives it: a client's buffer for an output of another scale.
+fn set_window_buffer(composer: &mut Composer, size: Size) {
+    let window = WindowId::new(1);
+    let geometry = composer
+        .window_node(window)
+        .and_then(|node| composer.with_scene(|scene| scene.bounds(node)));
+    let geometry = geometry.expect("the window's node");
+    composer.set_window_content(
+        window,
+        Some(Content {
+            src: RectF::new(0.0, 0.0, f64::from(size.width), f64::from(size.height)),
+            size: geometry.size(),
+            transform: Transform::Normal,
+        }),
+    );
+    let pixels = [RED, GREEN, BLUE, GREY]
+        .iter()
+        .cycle()
+        .take(size.width as usize * size.height as usize)
+        .flatten()
+        .copied()
+        .collect();
+    composer.set_window_source(
+        window,
+        Some(SurfaceSource::Snapshot(Arc::new(
+            Image::new(size, size.width as usize * 4, pixels).expect("an image of the buffer's size"),
+        ))),
+    );
+}
+
 /// Adds the View, `size` big at (10, 20), of `source`.
 fn view_of(composer: &mut Composer, source: NodeId, size: Size) {
     composer.with_scene(|scene| {
@@ -1147,6 +1178,356 @@ fn a_transparent_view_is_clear_where_its_source_draws_nothing() {
         Some([0, 0, 0, 255]),
         "opaque black"
     );
+}
+
+/// The look the window rules give every window of a desktop: rounded corners, a soft shadow that follows the whole frame
+/// and a hairline border round it, as the style library writes them on the window's node.
+fn framed_look(composer: &mut Composer, node: NodeId) {
+    let mut effects = Effects::new();
+    effects
+        .push(Pass::Shadow(gnoblin_render::Shadow {
+            offset: Vec3::new(0.0, 8.0, 0.0),
+            blur: 28.0,
+            spread: 0.0,
+            opacity: 1.0,
+            color: Color::new(0.0, 0.0, 0.0, 0.4),
+            frame: true,
+            inset: false,
+        }))
+        .expect("a pass in range");
+    effects
+        .push(Pass::Border(gnoblin_render::Border {
+            width: 1.0,
+            offset: 0.0,
+            inset: false,
+            color: Color::new(1.0, 1.0, 1.0, 0.1),
+        }))
+        .expect("a pass in range");
+    composer.with_scene(|scene| {
+        scene.set_effects(node, effects).expect("the window's effects");
+        let mut transform = *scene.transform(node).expect("the window's transform");
+        transform.corner_radius = 12.0;
+        scene.set_transform(node, transform).expect("the window's corners");
+    });
+}
+
+/// A renderer of whole output frames, to compare a View's picture on the output with the window it shows.
+enum OutputRenderer {
+    Software(Box<gnoblin_render_software::Software>),
+    Gles(Box<Gles>),
+    #[cfg(feature = "vulkan")]
+    Vulkan(Box<gnoblin_render_vulkan::Vulkan>),
+}
+
+impl OutputRenderer {
+    /// Every renderer this machine has for an output of `size`, each with its name: the software one always, the GPU ones
+    /// where there is a device (a printed reason for each that is missing).
+    fn all(size: Size) -> Vec<(&'static str, Self)> {
+        let mut renderers = vec![(
+            "software",
+            Self::Software(Box::new(
+                gnoblin_render_software::Software::new(size).expect("the software renderer"),
+            )),
+        )];
+        match Gles::new(size) {
+            Ok(gles) => renderers.push(("GLES", Self::Gles(Box::new(gles)))),
+            Err(error) => println!("skipping GLES: {error} (no surfaceless EGL context on this machine)"),
+        }
+        #[cfg(feature = "vulkan")]
+        match gnoblin_render_vulkan::Vulkan::new(size) {
+            Ok(vulkan) => renderers.push(("Vulkan", Self::Vulkan(Box::new(vulkan)))),
+            Err(error) => println!("skipping Vulkan: {error} (no Vulkan device on this machine)"),
+        }
+        renderers
+    }
+
+    /// Whether the renderer draws a View's subtree itself, as the session tells the composer.
+    fn gpu_views(&self) -> bool {
+        !matches!(self, Self::Software(_))
+    }
+
+    /// Draws `frame` at `scale` and reads the output back.
+    fn picture(&mut self, frame: &OutputFrame, scale: Scale) -> Image {
+        match self {
+            Self::Software(renderer) => {
+                renderer.draw(frame, scale).expect("the frame is drawn");
+                renderer.capture(false).expect("the output is read")
+            }
+            Self::Gles(renderer) => {
+                renderer.draw(frame, scale).expect("the frame is drawn");
+                renderer.capture(false).expect("the output is read")
+            }
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan(renderer) => {
+                renderer.draw(frame, scale).expect("the frame is drawn");
+                renderer.capture(false).expect("the output is read")
+            }
+        }
+    }
+}
+
+/// The pixels of `area` that differ by more than [`TOLERANCE`] on some channel between two pictures of the output, with
+/// the largest difference seen.
+fn differences(a: &Image, b: &Image, area: Rect) -> (Vec<(i32, i32)>, u8) {
+    let mut wrong = Vec::new();
+    let mut largest = 0;
+    for y in area.y..area.y + area.height as i32 {
+        for x in area.x..area.x + area.width as i32 {
+            let (Some(one), Some(other)) = (a.colour_at(x, y), b.colour_at(x, y)) else {
+                continue;
+            };
+            let most = one.iter().zip(other).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+            largest = largest.max(most);
+            if most > TOLERANCE {
+                wrong.push((x, y));
+            }
+        }
+    }
+    (wrong, largest)
+}
+
+/// The overview's picture of a window, at the window's own size and in its place, is the window as the output draws it,
+/// pixel for pixel on every renderer and at every output scale: its titlebar, its corners rounded round the whole frame,
+/// the shadow cast by the whole frame and the border round it. The window is hidden in its place while the picture shows
+/// it, as the overview hides it, and the picture is a transparent View of the window's extent through an orthographic
+/// camera centred on it.
+///
+/// A View of a hidden window once lost the titlebar from the window's frame, so its shadow and border ran round the
+/// content alone and the bar had square corners; and a View drawn on the CPU (the software renderer) drew no shadow, no
+/// border and no rounded corner at all.
+#[test]
+fn the_picture_of_a_hidden_framed_window_at_its_own_size_is_the_window_as_the_output_draws_it() {
+    let mut failures = Vec::new();
+    for scale in [Scale::IDENTITY, Scale::new(5, 4), Scale::new(3, 2), Scale::integral(2)] {
+        for (name, wrong, largest) in view_against_window(scale) {
+            println!(
+                "scale {}: {name}: {} pixels differ by more than {TOLERANCE}, the largest by {largest}",
+                scale.as_f64(),
+                wrong.len()
+            );
+            if !wrong.is_empty() {
+                failures.push(format!(
+                    "scale {}: {name}: {} pixels of the window's place differ by more than {TOLERANCE} (the largest by \
+                     {largest}) between the window and its picture, the first at {:?}",
+                    scale.as_f64(),
+                    wrong.len(),
+                    &wrong[..wrong.len().min(8)]
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A renderer's name, the pixels that differ by more than [`TOLERANCE`] and the largest difference of a channel.
+type Comparison = (&'static str, Vec<(i32, i32)>, u8);
+
+/// For each renderer this machine has, the physical pixels round a window's place that differ by more than [`TOLERANCE`]
+/// between the window with its look drawn on an output of `scale` and a hidden window's picture in its place, and the
+/// largest difference of a channel.
+fn view_against_window(scale: Scale) -> Vec<Comparison> {
+    const WALL: u64 = 120;
+    const BAR: u64 = 121;
+    let physical = |logical: u32| (f64::from(logical) * scale.as_f64()).round() as u32;
+    let mut results = Vec::new();
+    for (name, mut renderer) in OutputRenderer::all(Size::new(physical(800), physical(600))) {
+        let (mut composer, output) = composer();
+        composer.set_output_scale(output, scale);
+        composer.set_gpu_views(renderer.gpu_views());
+        composer.with_scene(|scene| {
+            scene
+                .insert(NodeId::new(WALL), NodeSpec::new(Rect::new(0, 0, 800, 600)))
+                .expect("the wallpaper");
+            scene
+                .set_class(NodeId::new(WALL), Some(member::class::BUFFER.to_owned()))
+                .expect("its class");
+            let wall = [200, 200, 200, 255];
+            scene
+                .set_pixels(NodeId::new(WALL), picture((800.0, 600.0), wall, wall))
+                .expect("its picture");
+        });
+        // The window's buffer and its titlebar's picture are in the output's pixels, as a client and a plugin draw them
+        // for an output of this scale.
+        let node = window(&mut composer, Rect::new(250, 200, 300, 200));
+        let buffer = Size::new(physical(300), physical(200));
+        set_window_buffer(&mut composer, buffer);
+        composer.with_scene(|scene| {
+            let mut spec = NodeSpec::new(Rect::new(0, 0, 300, 28));
+            spec.parent = Some(node);
+            scene.insert(NodeId::new(BAR), spec).expect("the titlebar");
+            scene
+                .set_class(NodeId::new(BAR), Some(member::class::BUFFER.to_owned()))
+                .expect("its class");
+            let size = (physical(300) as f32, physical(28) as f32);
+            scene
+                .set_pixels(NodeId::new(BAR), picture(size, GREY, BLUE))
+                .expect("its picture");
+        });
+        transform(&mut composer, BAR, |bar| bar.base.offset = Vec3::new(0.0, -28.0, 0.0));
+        framed_look(&mut composer, node);
+        draw(&mut composer, output);
+        let shown = renderer.picture(&draw(&mut composer, output), scale);
+
+        let extent = composer
+            .with_scene(|scene| scene.subtree_extent(node))
+            .expect("the window's extent");
+        assert_eq!(
+            extent,
+            Rect::new(-28, -28 - 20, 300 + 2 * 28, 20 + 28 + 200 + 8 + 28),
+            "{name}: the extent holds the titlebar and the shadow round the frame (28 of blur, 8 down)"
+        );
+        let place = Rect::new(250 + extent.x, 200 + extent.y, extent.width, extent.height);
+        composer.with_scene(|scene| {
+            scene
+                .set_visible(node, false)
+                .expect("the window is hidden in its place");
+            scene
+                .insert(VIEW, NodeSpec::new(Rect::new(0, 0, extent.width, extent.height)))
+                .expect("the view");
+            scene
+                .set_class(VIEW, Some("view".to_owned()))
+                .expect("the view's class");
+            scene.set_source(VIEW, Some(node)).expect("the view's source");
+            scene
+                .set_value(VIEW, "transparent", TreeValue::Bool(true))
+                .expect("the view is transparent");
+            let mut at = *scene.transform(VIEW).expect("the view's transform");
+            at.base.offset = Vec3::new(f64::from(place.x), f64::from(place.y), 0.0);
+            scene.set_transform(VIEW, at).expect("the view in the window's place");
+        });
+        let centre = Vec3::new(
+            f64::from(extent.x) + f64::from(extent.width) / 2.0,
+            f64::from(extent.y) + f64::from(extent.height) / 2.0,
+            100.0,
+        );
+        camera(&mut composer, "orthographic", centre, &[]);
+        draw(&mut composer, output);
+        let pictured = renderer.picture(&draw(&mut composer, output), scale);
+
+        let around = gnoblin_render_frame::geometry::physical_rect(
+            Rect::new(place.x - 4, place.y - 4, place.width + 8, place.height + 8),
+            scale,
+        );
+        let around = Rect::new(around.loc.x, around.loc.y, around.size.w as u32, around.size.h as u32);
+        let (wrong, largest) = differences(&shown, &pictured, around);
+        // What the comparison covers: the shadow above the titlebar and below the window, and the border.
+        let at = |x: i32, y: i32| {
+            let ratio = scale.as_f64();
+            let pixel = |axis: i32| (f64::from(axis) * ratio).round() as i32;
+            shown.colour_at(pixel(x), pixel(y)).expect("a pixel")
+        };
+        let (wall, above, below) = (at(400, place.y + 2), at(400, 200 - 28 - 4), at(400, 200 + 200 + 12));
+        assert!(
+            above[0] < wall[0] && below[0] < above[0],
+            "{name}: a shadow above the titlebar ({above:?}) and a deeper one below ({below:?}), on {wall:?}"
+        );
+        results.push((name, wrong, largest));
+    }
+    results
+}
+
+/// A View on an output of scale 2 is drawn at that scale for the display, so it is as sharp as the window it shows, and
+/// a capture of it is still the View's own size, as plugins and headsets size their buffers from it. A View on no output
+/// is drawn at scale 1.
+#[test]
+fn a_view_on_a_scaled_output_is_drawn_at_its_scale_and_captured_at_its_own_size() {
+    let doubled = Size::new(FLAT.width * 2, FLAT.height * 2);
+    let build = |composer: &mut Composer| {
+        view_of_source(composer, FLAT);
+        canvas(composer, 1, 101, Rect::new(2, 2, 40, 30), RED, BLUE);
+    };
+    let at_scale = |gpu: bool, scale: Scale, away: bool| {
+        let (mut composer, output) = composer();
+        composer.set_output_scale(output, scale);
+        composer.set_gpu_views(gpu);
+        build(&mut composer);
+        if away {
+            transform(&mut composer, VIEW.get(), |pose| {
+                pose.base.offset = Vec3::new(5000.0, 5000.0, 0.0)
+            });
+        }
+        let frame = draw(&mut composer, output);
+        (composer, frame)
+    };
+
+    // The CPU path: the layer samples a picture of twice the View's size. With no consumer reading the View, that is the
+    // one picture a redraw draws, and a capture has none yet; once one reads it, the next frame draws the View at scale 1
+    // for it, though nothing in the View changed.
+    let (mut cpu, frame) = at_scale(false, Scale::integral(2), false);
+    let sampled = frame
+        .layers()
+        .iter()
+        .find_map(|layer| match layer {
+            Layer::Surface(surface) if surface.dst.size() == FLAT => Some(surface.src),
+            _ => None,
+        })
+        .expect("the View's layer");
+    assert_eq!(
+        (sampled.width, sampled.height),
+        (f64::from(doubled.width), f64::from(doubled.height)),
+        "the display picture is drawn at the output's scale"
+    );
+    assert!(
+        cpu.views.get(&VIEW).is_some_and(|picture| picture.capture.is_none()),
+        "no capture is pending: one picture is drawn"
+    );
+    assert!(
+        cpu.view_capture_pending(VIEW),
+        "a consumer that asks now waits for the next frame"
+    );
+    assert!(
+        cpu.view_pictures().iter().all(|(view, _)| *view != VIEW),
+        "no picture of the wrong size is handed to a capture"
+    );
+    cpu.set_captured_views(BTreeSet::from([VIEW]));
+    cpu.begin_frame();
+    cpu.end_frame();
+    assert!(!cpu.view_capture_pending(VIEW), "the frame drew the capture's picture");
+    let captured = cpu_picture(&cpu);
+    let (plain, _) = at_scale(false, Scale::IDENTITY, false);
+    assert_eq!(captured.size(), FLAT, "a capture is the View's own size");
+    assert_eq!(
+        captured.data(),
+        cpu_picture(&plain).data(),
+        "and the picture a View at scale 1 draws"
+    );
+    assert_eq!(cpu.view_size(VIEW), Some(FLAT), "the size a capture source is told");
+    cpu.set_captured_views(BTreeSet::new());
+    transform(&mut cpu, 1, |canvas| canvas.opacity = 0.5);
+    cpu.begin_frame();
+    cpu.end_frame();
+    assert!(
+        cpu.views.get(&VIEW).is_some_and(|picture| picture.capture.is_none()),
+        "once nobody reads the View, a redraw draws one picture again"
+    );
+
+    // The GPU path: the scene's display picture is twice the size, its capture the View's own.
+    let (gpu, _) = at_scale(true, Scale::integral(2), false);
+    let scene = scene_of(&gpu);
+    assert_eq!(scene.pixels(false), doubled);
+    assert_eq!(scene.pixels(true), FLAT);
+    assert!(scene.captured_apart(), "a capture draws a picture of its own");
+    let (away, _) = at_scale(true, Scale::integral(2), true);
+    assert_eq!(
+        scene_of(&away).pixels(false),
+        FLAT,
+        "a View on no output is drawn at scale 1"
+    );
+    let Some(mut readers) = readers() else {
+        return;
+    };
+    for (driver, picture) in readers.pictures(&scene, false).expect("the display pictures") {
+        assert_eq!(picture.size(), doubled, "{driver}: the display picture");
+    }
+    let expected = cpu_picture(&plain);
+    for (driver, picture) in readers.pictures(&scene, true).expect("the capture pictures") {
+        assert_eq!(picture.size(), FLAT, "{driver}: a capture is the View's own size");
+        assert_eq!(
+            differing(&expected, &picture),
+            0,
+            "{driver}: and the picture a View at scale 1 draws"
+        );
+    }
 }
 
 /// What one redraw of a View costs on each path.

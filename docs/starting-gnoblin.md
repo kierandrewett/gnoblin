@@ -108,6 +108,8 @@ bar, a menu of session actions (outputs, plugins, the log), and the session's in
 
 - The window shows what a monitor would show, the lock screen too while the session is locked.
 - It shows only the session it starts.
+- While your desktop does not show the window, on another workspace for example, the session goes on at a few frames
+  a second, and the window shows its newest frame once it is shown again.
 
 It is the way to see Gnoblin draw with OpenGL ES or Vulkan in a window:
 

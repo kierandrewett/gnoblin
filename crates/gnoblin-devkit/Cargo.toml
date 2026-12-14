@@ -73,6 +73,9 @@ wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 [dev-dependencies]
 # The tests' private homes and prefixes.
 tempfile = "3.23.0"
+# `tests/host_window.rs` moves and presses the host's pointer through `zwlr_virtual_pointer_v1`; the release the lock already
+# has through the window stack.
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
 # The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, the output texture module
 # (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`, the EGL module

@@ -4,7 +4,7 @@
 //! code runs, and the compositor's own thread never waits for it. In order:
 //!
 //! 1. the thread gives the core the tree link the compositor made for it ([`host::set_tree_link_provider`]), so the first read of the
-//!    tree opens it;
+//!    tree opens it, and a fresh one each time the plugins attach again after the tree was dropped ([`HostLink`]);
 //! 2. std is opened on a context of the host's own that never retires ([`crate::std_host::install`]): its one object model (windows,
 //!    outputs, workspaces) is shared by every plugin and outlives each of them;
 //! 3. the plugin set is read from the session's configuration (`gnoblin --config FILE`, else `config.kdl`: bundled plugins first,
@@ -19,13 +19,15 @@
 //!    compositor's own watch says when ([`PluginControl::config_read`]): it follows every file the configuration reads (the main file,
 //!    each include, and each file an include's glob matches, new ones too), and `config reload`.
 //!
-//! A plugin that fails to load, or that the budget degraded, is `failed` or `degraded` with its error, and the others run. Every
-//! transition is one log line whose `plugin` field names the plugin, and `gnoblinctl plugin list` reads the same rows
-//! ([`PluginControl`]), with each plugin's callback budget as it is when the list is read.
+//! A plugin that fails to load, or that the budget degraded, is `failed` or `degraded` with its error, and the others run: one whose
+//! start broke the tree link leaves the next plugin a fresh link to attach over. Every transition is one log line whose `plugin`
+//! field names the plugin, and `gnoblinctl plugin list` reads the same rows ([`PluginControl`]), with each plugin's callback budget
+//! as it is when the list is read.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -73,8 +75,7 @@ pub(crate) fn spec() -> InProcPluginSpec {
         rows: rows.clone(),
         config_read: Arc::clone(&config_read),
     });
-    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, &context))
-        .with_control(control)
+    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, context)).with_control(control)
 }
 
 /// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change, each with
@@ -132,15 +133,25 @@ impl PluginControl for HostControl {
     }
 }
 
-/// What `tree_attach` opens: the one link the compositor made for the host.
-pub(crate) struct OneLink(pub(crate) RefCell<Option<Box<dyn TreeLink>>>);
+/// What `tree_attach` opens: the link the compositor made for the host, and after it a fresh one over the same connection
+/// ([`InProcContext::relink`]) each time the plugins attach again because the tree was dropped: the link failed, the compositor
+/// refused the attach, or the snapshot did not come. Every plugin of the host shares the one tree, so a plugin whose start broke the
+/// link would otherwise leave each plugin after it with none. Once the compositor is stopping, or it detached the host for not
+/// reading its link, it gives no fresh one.
+struct HostLink {
+    first: RefCell<Option<Box<dyn TreeLink>>>,
+    context: Rc<InProcContext>,
+}
 
-impl TreeLinkProvider for OneLink {
+impl TreeLinkProvider for HostLink {
     fn open(&self, _mode: AttachMode) -> Result<Box<dyn TreeLink>, LinkError> {
-        self.0
-            .borrow_mut()
-            .take()
-            .ok_or_else(|| LinkError("the tree link was used already".to_owned()))
+        if let Some(link) = self.first.borrow_mut().take() {
+            return Ok(link);
+        }
+        log::info!("the plugin host attaches to the tree again, over a fresh link");
+        self.context.relink().ok_or_else(|| {
+            LinkError("no fresh tree link: the compositor is stopping, or it detached the plugin host".to_owned())
+        })
     }
 }
 
@@ -1066,13 +1077,17 @@ fn run(
     rows: &Rows,
     config_read: &AtomicBool,
     link: Box<dyn TreeLink>,
-    context: &InProcContext,
+    context: InProcContext,
 ) -> Result<(), PluginError> {
     host::reset_session();
     crate::wake::host_loop(true);
     // A stop is a poke: a host with no generation to dispatch for sleeps on no link, so it is told.
     context.stop.on_request(crate::wake::poke);
-    host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
+    let context = Rc::new(context);
+    host::set_tree_link_provider(Box::new(HostLink {
+        first: RefCell::new(Some(link)),
+        context: Rc::clone(&context),
+    }));
     host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_document_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_slot_link_provider(Arc::new(crate::slots::OwnerSlots::from_environment()));

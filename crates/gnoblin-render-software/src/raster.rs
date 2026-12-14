@@ -117,6 +117,13 @@ fn coverage(distance: f32) -> f32 {
     1.0 - smoothstep(-0.5, 0.5, distance)
 }
 
+/// The share of the point (`x`, `y`), a pixel centre measured from the corner of a rounded box of `width` by `height`
+/// with corner `radius`, inside the box: what [`RoundedShape::coverage`] gives a pixel of the output, for a point of a
+/// View's node plane.
+pub(crate) fn point_coverage(x: f32, y: f32, width: f32, height: f32, radius: f32) -> f32 {
+    coverage(sdf(x, y, width, height, radius))
+}
+
 /// A rounded rectangle on the output, the shape a layer's corners, borders and shadows follow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RoundedShape {

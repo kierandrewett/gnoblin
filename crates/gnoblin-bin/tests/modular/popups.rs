@@ -2,7 +2,8 @@
 //! and a real pointer (`zwlr_virtual_pointer_v1`). The window is moved the way a client asks for it, `xdg_toplevel.move` with
 //! the press of a button the pointer holds, which the `pointer-drags` plugin carries out.
 //!
-//! What is asserted is what the client is told: which of its surfaces the pointer entered, and where each popup was configured.
+//! What is asserted is what the client is told: which of its surfaces the pointer entered, where each popup was configured, and
+//! which client heard a press. Layer-shell surfaces (a dock, an overlay) come from clients of their own.
 
 use crate::client_dnd::{bundled_session, placed};
 use crate::desktop_windows::{drag_titlebar, open, titlebar_of, window_of};
@@ -124,6 +125,83 @@ fn a_popup_over_the_titlebar_of_a_window_beneath_takes_the_pointer() {
     session.wait_for("the pointer enters the popup over the titlebar", |_| {
         above.roundtrip();
         log.surface() == surface
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The height of the dock [`a_popup_over_a_dock_takes_the_pointer_and_the_press`] maps along the bottom of the output.
+const DOCK: u32 = 56;
+
+/// gnoblin #783: a window's popup that hangs past its window into a dock's area takes the pointer and the press there. The dock is
+/// a layer surface on the `top` layer across the whole width of the output that takes the pointer everywhere, as a Waybar dock
+/// that draws only its middle does: the popup was drawn under it, so the dock took the pointer though the popup showed through.
+#[test]
+fn a_popup_over_a_dock_takes_the_pointer_and_the_press() {
+    let (_prefix, mut session) = bundled_session();
+    let (width, height) = screen_of(&session);
+    let mut dock = Mapper::connect(&session.wayland());
+    let heard_dock = dock.pointer();
+    dock.map_dock("test-dock", DOCK);
+    let mut client = Mapper::connect(&session.wayland()).requesting_client_side();
+    client.listen_pointer();
+    client.map_window_sized("menu", "menu", 400, 300);
+    let window = placed(&mut session, "menu");
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+    // The popup hangs from the window down into the dock's area: its lower half is over the dock.
+    let dock_top = height - f64::from(DOCK);
+    let offset = (0, (dock_top - f64::from(POPUP.1 / 2) - window.y) as i32);
+    let popup = client.map_popup(0, POPUP, offset, ConstraintAdjustment::None, false);
+    assert_eq!(
+        client.popup_configures(popup),
+        [(offset.0, offset.1, POPUP.0, POPUP.1)],
+        "the popup is placed over the dock"
+    );
+    let log = client.pointer();
+    let surface = client.popup_surface(popup);
+    pointer.move_to((window.x + 30.0) as u32, (dock_top + 10.0) as u32);
+    session.wait_for("the pointer enters the popup over the dock", |_| {
+        client.roundtrip();
+        dock.roundtrip();
+        log.surface() == surface
+    });
+    assert!(!heard_dock.over(), "the dock does not have the pointer");
+
+    let before = log.presses();
+    pointer.click(BTN_LEFT);
+    session.wait_for("the popup's client hears the press", |_| {
+        client.roundtrip();
+        log.presses() == before + 1
+    });
+    dock.roundtrip();
+    assert_eq!(heard_dock.presses(), 0, "the dock hears no press");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The `overlay` layer is drawn over a window's popups, so a layer surface there takes the pointer from a popup under it.
+#[test]
+fn an_overlay_covers_a_popup_and_takes_the_pointer() {
+    let (_prefix, mut session, mut client, mut pointer) = one_window("covered");
+    let window = drag_window(&mut session, &mut client, &mut pointer, "covered", (100.0, 100.0));
+    // The popup hangs right of the window, past its edge.
+    let offset = (window.width as i32 + 10, 10);
+    let popup = client.map_popup(0, POPUP, offset, ConstraintAdjustment::None, false);
+    let log = client.pointer();
+    let surface = client.popup_surface(popup);
+    let point = ((window.x + window.width + 30.0) as u32, (window.y + 30.0) as u32);
+    pointer.move_to(point.0, point.1);
+    session.wait_for("the control: the pointer enters the popup", |_| {
+        client.roundtrip();
+        log.surface() == surface
+    });
+
+    let mut overlay = Mapper::connect(&session.wayland());
+    let heard_overlay = overlay.pointer();
+    overlay.map_overlay("dimmer");
+    pointer.move_to(point.0 + 1, point.1);
+    session.wait_for("the overlay takes the pointer from the popup", |_| {
+        client.roundtrip();
+        overlay.roundtrip();
+        heard_overlay.over() && log.surface() != surface
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

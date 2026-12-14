@@ -3,17 +3,19 @@
 //! An `xdg_popup` is placed by its positioner relative to the window geometry of its parent, and a popup may be
 //! the parent of another. The pointer reaches a popup wherever it is, including outside the window it belongs to:
 //! a menu opened at the edge of a window hangs past it, and a pointer over the part that hangs is over the menu.
-//! A popup is above its own window and above every popup beneath it in the tree, and a window above that window
-//! covers both.
+//! A window's popups are above every window and the `top` layer, and under the `overlay` layer (the composer's
+//! `STACKING`): a menu that hangs over a bar or a dock is drawn over it and takes the pointer there. A popup is above
+//! every popup beneath it in the tree, and the popups of a window above another are above that window's.
 //!
 //! A popup that asked for a grab takes the keyboard, and the pointer follows the client: a press that lands on
 //! another client dismisses the grab, children first. Smithay's `PopupGrab` is the mechanism, and what this module
 //! adds is the rule that is the compositor's own: a window that takes keyboard focus from the popup's window ends
 //! the grab, because the popup would otherwise stay open over a window nobody can see it belongs to.
 //!
-//! A popup is drawn as a node under its window's node (`surface_tree.rs`), at the position the compositor last
-//! configured it at: the same position the pointer finds it from. The compositor answers its frame callbacks too,
-//! because a client that paces a menu by them would never draw it otherwise.
+//! A popup is a node under its window's node (`surface_tree.rs`), so it follows the window's transform and a View of the
+//! window shows it, drawn at the position the compositor last configured it at: the same position the pointer finds it
+//! from. The compositor answers its frame callbacks too, because a client that paces a menu by them would never draw it
+//! otherwise.
 
 use smithay::backend::input::InputTime;
 use smithay::desktop::utils::under_from_surface_tree;
@@ -28,7 +30,7 @@ use smithay::wayland::compositor::{get_parent, get_role, with_states};
 use smithay::wayland::shell::xdg::{PopupSurface, SurfaceCachedState, XDG_POPUP_ROLE, XdgPopupSurfaceData};
 
 use gnoblin_backend::render::compose::TreeOwner;
-use gnoblin_types::{NodeId, Rect, WindowId};
+use gnoblin_types::{Rect, WindowId};
 
 use crate::State;
 use crate::log;
@@ -109,46 +111,19 @@ pub(crate) fn popup_origin(root: &WlSurface, popup: &PopupKind, xdg: &PopupSurfa
 }
 
 impl State {
-    /// The popup surface under a global position, topmost first, with its origin in global coordinates, in the
-    /// shape [`State::surface_under`] answers.
-    ///
-    /// Windows are walked from the top of the stack down to `ceiling`, the window the scene picked under the
-    /// point (every window when none is). A window above the picked one that does not hold the point still
-    /// answers for its popups, which hang past its edge; one beneath it never does.
+    /// The popup surface of a window under a global position, the topmost window's first, with the window and the surface's
+    /// origin in global coordinates. Only a window that may take the pointer answers, so the popups of a window on a
+    /// workspace that is not shown answer nothing, as they are not drawn.
     pub(crate) fn popup_under(
         &self,
         position: Point<f64, Logical>,
-        ceiling: Option<WindowId>,
-    ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        for window in self.composer.window_stack() {
-            if self.window_is_pickable(window)
-                && let Some(hit) = self.window_popup_under(window, position)
-            {
-                return Some(hit);
-            }
-            if Some(window) == ceiling {
-                break;
-            }
-        }
-        None
-    }
-
-    /// The popup surface under a global position that is drawn above the plugin's node `node` there, in the shape
-    /// [`State::surface_under`] answers. A popup hangs past its window, so the window does not hide the plugin's nodes beneath
-    /// it there; the popup, drawn above its window, covers those its window is above.
-    pub(crate) fn popup_over_node(
-        &self,
-        position: Point<f64, Logical>,
-        node: NodeId,
-    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+    ) -> Option<(WindowId, WlSurface, Point<f64, Logical>)> {
         self.composer.window_stack().into_iter().find_map(|window| {
             if !self.window_is_pickable(window) {
                 return None;
             }
             let (surface, origin) = self.window_popup_under(window, position)?;
-            self.composer
-                .surface_above_node(TreeOwner::Window(window), crate::surface_tree::key_of(&surface), node)
-                .then_some((surface, origin))
+            Some((window, surface, origin))
         })
     }
 

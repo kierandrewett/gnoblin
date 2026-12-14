@@ -168,8 +168,9 @@ default = false
 # `normal` (the default), `top` or `overlay`. `normal` is with the windows: over the surfaces of the `bottom` layer and
 # under those of the `top` layer. Each other band is drawn just over the surfaces of the layer it names and under those
 # of the next layer up, so a node at `overlay` covers every bar and panel, and one at `background` is over a wallpaper
-# and under everything else. The popups of layer surfaces stay over every band, and while the session is locked the lock
-# cover is all an output shows, whatever the band.
+# and under everything else. The popups of windows are over the `top` band and under the `overlay` layer, the popups of
+# layer surfaces stay over every band, and while the session is locked the lock cover is all an output shows, whatever
+# the band.
 #
 # Nodes in one band are drawn among themselves in the tree's paint order, and the pointer finds them in the same order
 # the frame draws them: a node at `top` takes a press a bar under it would have had. The band reaches the node's whole

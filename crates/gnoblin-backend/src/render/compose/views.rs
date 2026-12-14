@@ -40,20 +40,26 @@ pub enum Landing {
 /// subtree (or `None` when it has no source or the source cannot be drawn), and the view
 /// clock's reading when it was drawn, which `fps` paces the next draw from.
 ///
-/// The image is what the display shows. A capture never reads it when the source holds a `secure` node: it reads
-/// `redacted`, the same subtree drawn with each secure node replaced the way an output capture replaces a secure
-/// layer ([`SecureTreatment`]). `secure` names those nodes as they were when the picture was drawn, so a node that
-/// becomes secure, or stops being, draws the View again at once.
+/// The image is what the display shows, drawn at `scale`: the largest scale of the outputs the View is on, so it is as
+/// sharp as the window it shows ([`Composer::canvas_scale`]), and 1 for a View on no output. A capture reads the View at
+/// its own size, at scale 1, whatever the display's scale: it reads `capture` when that differs from the image. At a
+/// scale other than 1 that picture is drawn only while a consumer reads the View ([`Composer::set_captured_views`]), as
+/// a GPU renderer draws a capture's texture only when a capture reads it. A capture never shows a `secure` node either: then `capture` is the same subtree drawn with each secure node replaced
+/// the way an output capture replaces a secure layer ([`SecureTreatment`]). `secure` names those nodes as they were
+/// when the picture was drawn, so a node that becomes secure, or stops being, draws the View again at once.
 #[derive(Debug)]
 pub(super) struct ViewPicture {
+    /// The View's size in logical pixels.
     pub(super) size: Size,
+    /// The scale the display picture is drawn at.
+    pub(super) scale: Scale,
     /// The picture on the CPU, when the composer drew it there.
     pub(super) image: Option<Arc<Image>>,
-    /// The picture a capture reads when the source holds a secure node, or `None` when it holds none and `image` is
-    /// the capture's picture too.
-    pub(super) redacted: Option<Arc<Image>>,
+    /// The picture a capture reads when it is not `image`: the View at scale 1 when the display's is another, with each
+    /// secure node replaced when the source holds one. `None` when `image` is the capture's picture too.
+    pub(super) capture: Option<Arc<Image>>,
     /// The scene the GPU draws the picture from, when the active renderer draws a View's subtree itself. Then
-    /// `image` and `redacted` are `None`: the picture is a texture, and the pixels reach the CPU only when a capture
+    /// `image` and `capture` are `None`: the picture is a texture, and the pixels reach the CPU only when a capture
     /// reads them (`Backend::read_view`).
     pub(super) scene: Option<Arc<ViewScene>>,
     /// The nodes of the source subtree a capture may not show: each node marked secure, and everything below it.
@@ -68,7 +74,7 @@ pub(super) struct ViewPicture {
 #[derive(Default)]
 pub(super) struct DrawnView {
     pub(super) image: Option<Arc<Image>>,
-    pub(super) redacted: Option<Arc<Image>>,
+    pub(super) capture: Option<Arc<Image>>,
     pub(super) scene: Option<Arc<ViewScene>>,
 }
 
@@ -96,26 +102,29 @@ pub(super) struct ViewEmit<'a> {
     pub(super) mask: &'a Arc<Image>,
 }
 
-/// How a window looks around its pixels, which a View draws as the output does: the window's own effects but its borders
-/// (shadows, a background), its corner radius, and its frame in its node's plane (the window's rectangle with the
-/// titlebar and the other frame parts under it), which the corners round and a frame shadow follows.
-pub(super) struct WindowLook {
+/// How a node looks around its pixels, which a View draws as the output does, on every renderer and whether or not the
+/// node's window is hidden in its own place.
+///
+/// - A window's layer carries its corner radius and its effects but its borders (shadows, a background), rounded to its
+///   frame: the window's rectangle with the titlebar and the other frame parts under it, which a frame shadow follows
+///   too. Its borders are a ring of their own round the whole frame, over its children.
+/// - A decoration child of a rounded window (its titlebar) takes the window's radius and is rounded to the window's
+///   frame, so the bar and the content have one set of corners, as `Composer::push_canvas` draws it on the output.
+/// - Any other node carries its own corner radius and effects.
+pub(super) struct NodeLook {
     pub(super) effects: Effects,
     pub(super) radius: f32,
-    pub(super) frame: RectF,
+    /// The rectangle of the node's own plane, from its corner, that its corners round and a frame shadow follows, when it
+    /// is not the node's own rectangle: the frame of the window, or of the window the decoration belongs to.
+    pub(super) silhouette: Option<RectF>,
+    /// A window's borders and its frame in its node's plane, from its corner.
+    pub(super) ring: Option<(Effects, RectF)>,
 }
 
 impl ViewEmit<'_> {
     /// The layer that draws `node`'s pixels over `bounds`, placed by `model` at `opacity`, or `None` for a node with
-    /// no pixels, no extent, or one the capture omits. A window's layer carries its `look`.
-    fn layer(
-        &self,
-        node: NodeId,
-        bounds: Rect,
-        opacity: f64,
-        model: Model,
-        look: Option<&WindowLook>,
-    ) -> Option<Layer> {
+    /// no pixels, no extent, or one the capture omits. The layer carries the node's `look`.
+    fn layer(&self, node: NodeId, bounds: Rect, opacity: f64, model: Model, look: Option<&NodeLook>) -> Option<Layer> {
         if bounds.width == 0 || bounds.height == 0 {
             return None;
         }
@@ -158,12 +167,12 @@ impl ViewEmit<'_> {
         // The frame is stated on the layer's own plane, from the layer's corner, as the output's layers state it.
         let (effects, corner_radius, silhouette) = match look {
             Some(look) => {
-                let silhouette = (look.radius > 0.0 || look.effects.has_frame_shadow()).then(|| {
+                let silhouette = look.silhouette.map(|frame| {
                     Rect::new(
-                        (look.frame.x - f64::from(origin.0)).round() as i32,
-                        (look.frame.y - f64::from(origin.1)).round() as i32,
-                        look.frame.width.round() as u32,
-                        look.frame.height.round() as u32,
+                        (frame.x - f64::from(origin.0)).round() as i32,
+                        (frame.y - f64::from(origin.1)).round() as i32,
+                        frame.width.round() as u32,
+                        frame.height.round() as u32,
                     )
                 });
                 (look.effects.clone(), look.radius, silhouette)
@@ -338,7 +347,7 @@ pub(super) fn straight_alpha(pixel: [u8; 4]) -> [u8; 4] {
 
 impl Composer {
     /// Re-renders the View nodes whose picture is stale and damages the pixels each one
-    /// redraws. A view is stale when it has no picture yet, changed size, or when it, or a
+    /// redraws. A view is stale when it has no picture yet, changed size or scale, or when it, or a
     /// node in its source or camera subtree, is in `dirty`, or when a node in its source became secure or stopped
     /// being.
     ///
@@ -356,6 +365,12 @@ impl Composer {
                 continue;
             };
             let size = Size::new(bounds.width, bounds.height);
+            // A View nothing draws (one only a capture or a headset reads) keeps scale 1, whatever lies under it.
+            let scale = if self.scene.drawn(view) {
+                self.canvas_scale(view)
+            } else {
+                Scale::IDENTITY
+            };
             let inputs: Vec<NodeId> = self
                 .scene
                 .source(view)
@@ -364,10 +379,20 @@ impl Composer {
                 .flat_map(|root| self.subtree(root))
                 .collect();
             let secure = self.secure_nodes(self.scene.source(view).into_iter().flat_map(|root| self.subtree(root)));
-            let picture = self.views.get(&view).filter(|picture| picture.size == size);
+            let picture = self
+                .views
+                .get(&view)
+                .filter(|picture| picture.size == size && picture.scale == scale);
             let secure_changed = picture.is_some_and(|picture| picture.secure != secure);
+            let captured = self.captured_views.contains(&view);
+            // A consumer that starts to read a View drawn at another scale waits for the capture's picture: it is
+            // drawn now, whatever `fps` says, as a change in what is secure is.
+            let capture_wanted = captured
+                && !self.gpu_views
+                && picture.is_some_and(|picture| !picture.scale.is_identity() && picture.capture.is_none());
+            let urgent = secure_changed || capture_wanted;
             let stale = picture.is_none()
-                || secure_changed
+                || urgent
                 || dirty.contains(&view)
                 || inputs.iter().any(|node| dirty.contains(node))
                 || self.paced_views.contains(&view);
@@ -375,7 +400,7 @@ impl Composer {
                 continue;
             }
             let fps = self.scene.unsigned(view, "fps").unwrap_or(0);
-            if let (Some(picture), 1.., false) = (picture, fps, secure_changed) {
+            if let (Some(picture), 1.., false) = (picture, fps, urgent) {
                 let slot_ms = 1000u64.div_ceil(fps);
                 if self.view_clock_ms.saturating_sub(picture.drawn_at_ms) < slot_ms {
                     self.paced_views.insert(view);
@@ -383,17 +408,18 @@ impl Composer {
                 }
             }
             self.paced_views.remove(&view);
-            if !size_fits(size) && picture.is_none() {
+            let pixels = pixel_size(size, scale);
+            if !size_fits(pixels) && picture.is_none() {
                 log::warn!(
                     area = "render",
                     %view,
-                    width = size.width,
-                    height = size.height,
+                    width = pixels.width,
+                    height = pixels.height,
                     "a View of this size has no picture: its sides must be at least one pixel and its size within the cap (`view_scene::size_fits`)"
                 );
             }
             self.view_revision = self.view_revision.saturating_add(1);
-            let drawn = self.draw_view(view, size, &secure, self.view_revision, reader);
+            let drawn = self.draw_view(view, (size, scale), captured, &secure, self.view_revision, reader);
             let mut track = self
                 .views
                 .get(&view)
@@ -403,8 +429,9 @@ impl Composer {
                 view,
                 ViewPicture {
                     size,
+                    scale,
                     image: drawn.image,
-                    redacted: drawn.redacted,
+                    capture: drawn.capture,
                     scene: drawn.scene,
                     secure,
                     drawn_at_ms: self.view_clock_ms,
@@ -437,26 +464,28 @@ impl Composer {
 
     /// How a View's source subtree is drawn: the picture itself on the CPU, or the scene the renderer draws it from.
     ///
-    /// The first picture is the image of the View's source subtree through its camera. It, the scene and the second
-    /// picture are all `None` when the view has no source, the source is missing, the source contains the view
-    /// itself, or the View's size is not one a picture can have ([`size_fits`]).
+    /// The first picture is the image of the View's source subtree through its camera, `size` logical pixels drawn at
+    /// `scale`. It, the scene and the second picture are all `None` when the view has no source, the source is missing,
+    /// the source contains the view itself, or the picture's size is not one a picture can have ([`size_fits`]).
     ///
-    /// The second picture is the one a capture reads when `secure` is not empty: the same subtree with every secure
-    /// node's pixels replaced as an output capture replaces a secure layer. `Mask` draws a neutral grey in the node's
-    /// place, `Omit` draws nothing there, so whatever lies beneath it in the source shows. It is `None` when no node
-    /// is secure.
+    /// The second picture is the one a capture reads when it is not the first: the View at `size` and scale 1 when
+    /// `scale` is another and a consumer reads the View (`captured`), and, when `secure` is not empty, whether or not
+    /// one does, the same subtree with every secure node's pixels replaced as
+    /// an output capture replaces a secure layer. `Mask` draws a neutral grey in the node's place, `Omit` draws
+    /// nothing there, so whatever lies beneath it in the source shows. It is `None` when the first is the capture's too.
     ///
     /// When the active renderer draws a View on the GPU ([`Composer::set_gpu_views`]) the pictures stay `None` and
-    /// the scene, which carries the same two variants, is what the renderer draws.
+    /// the scene, which carries the same two variants and the scale, is what the renderer draws.
     pub(super) fn draw_view(
         &self,
         view: NodeId,
-        size: Size,
+        (size, scale): (Size, Scale),
+        captured: bool,
         secure: &BTreeSet<NodeId>,
         revision: u64,
         reader: &mut ReadDmabuf<'_>,
     ) -> DrawnView {
-        if !size_fits(size) {
+        if !size_fits(pixel_size(size, scale)) {
             return DrawnView::default();
         }
         let Some(source) = self.scene.source(view) else {
@@ -475,7 +504,8 @@ impl Composer {
         if self.gpu_views {
             let scene = self
                 .view_scene(view, source, size, &rig, &nodes, secure, revision)
-                .transparent(transparent);
+                .transparent(transparent)
+                .at_scale(scale);
             return DrawnView {
                 scene: Some(Arc::new(scene)),
                 ..DrawnView::default()
@@ -483,21 +513,34 @@ impl Composer {
         }
         // The CPU rig draws straight alpha; a picture the compositor shows is premultiplied, which only a transparent
         // picture's edges tell apart.
-        let picture = |pictures: &BTreeMap<NodeId, Image>| {
-            let image =
-                render_rig(&self.scene, source, &rig, size, |node| pictures.get(&node), transparent).into_image();
+        let mut pictures = self.window_pictures(&nodes, reader);
+        let picture = |pictures: &BTreeMap<NodeId, Image>, scale: Scale| {
+            let dressings = self.view_dressings(pictures.keys().copied(), scale);
+            let image = render_rig_dressed(
+                &self.scene,
+                source,
+                &rig,
+                size,
+                scale,
+                |node| pictures.get(&node),
+                |node| dressings.get(&node),
+                transparent,
+            )
+            .into_image();
             if transparent {
                 Arc::new(premultiplied(&image))
             } else {
                 image
             }
         };
-        let mut pictures = self.window_pictures(&nodes, reader);
-        let image = picture(&pictures);
+        let image = picture(&pictures, scale);
         if secure.is_empty() {
             return DrawnView {
                 image: Some(image),
-                ..DrawnView::default()
+                // A capture is the View's own size: a picture of its own when the display's is drawn at another scale,
+                // drawn only while a consumer reads the View.
+                capture: (captured && !scale.is_identity()).then(|| picture(&pictures, Scale::IDENTITY)),
+                scene: None,
             };
         }
         // A nested View is drawn as a plain node and has no pixels of its own here, so it can never carry a secure
@@ -514,10 +557,9 @@ impl Composer {
                 }
             }
         }
-        let redacted = picture(&pictures);
         DrawnView {
             image: Some(image),
-            redacted: Some(redacted),
+            capture: Some(picture(&pictures, Scale::IDENTITY)),
             scene: None,
         }
     }
@@ -603,8 +645,8 @@ impl Composer {
         for child in children.iter().filter(|child| self.scene.behind(**child) == Some(true)) {
             self.emit_view_node(emit, *child, opacity, ops);
         }
-        let look = self.window_look(id, bounds);
-        if let Some(layer) = emit.layer(id, bounds, opacity, model, look.as_ref().map(|(look, _)| look)) {
+        let look = self.node_look(id, bounds);
+        if let Some(layer) = emit.layer(id, bounds, opacity, model, look.as_ref()) {
             ops.push(ViewOp::Draw(layer));
         }
         if clipping {
@@ -617,10 +659,9 @@ impl Composer {
             ops.push(ViewOp::PopClip(plane));
         }
         // A window's borders run round its whole frame, over its titlebar, as the output draws them (`push_ring`).
-        if let Some((look, borders)) = look
-            && !borders.is_empty()
+        if let Some(look) = look
+            && let Some((borders, frame)) = look.ring
         {
-            let frame = look.frame;
             let mut ring = Solid::new(
                 Rect::new(0, 0, frame.width.round() as u32, frame.height.round() as u32),
                 Color::TRANSPARENT,
@@ -636,22 +677,95 @@ impl Composer {
         }
     }
 
-    /// How the window whose node is `node` looks around its pixels, with its borders apart, or `None` for a node that is
-    /// not a window. `bounds` is the node's rectangle; the frame is stated in the node's own plane, from its corner.
-    fn window_look(&self, node: NodeId, bounds: Rect) -> Option<(WindowLook, Effects)> {
-        if self.scene.class(node) != Some("window") {
-            return None;
+    /// How `node` looks around its pixels ([`NodeLook`]), or `None` for a node with no corner radius and no effects.
+    /// `bounds` is the node's rectangle; a frame is stated in the node's own plane, from its corner.
+    pub(super) fn node_look(&self, node: NodeId, bounds: Rect) -> Option<NodeLook> {
+        let transform = self.scene.transform(node)?;
+        let effects = self.scene.effects(node).cloned().unwrap_or_default();
+        let corner = |frame: RectF, x: f64, y: f64| {
+            RectF::new(
+                frame.x - x - f64::from(bounds.x),
+                frame.y - y - f64::from(bounds.y),
+                frame.width,
+                frame.height,
+            )
+        };
+        if self.scene.class(node) == Some("window") {
+            let (effects, borders) = effects.split_borders();
+            let radius = transform.corner_radius;
+            let frame = corner(self.window_frame_local(node)?, 0.0, 0.0);
+            let silhouette = (radius > 0.0 || effects.has_frame_shadow()).then_some(frame);
+            let ring = (!borders.is_empty()).then_some((borders, frame));
+            return Some(NodeLook {
+                effects,
+                radius,
+                silhouette,
+                ring,
+            });
         }
-        let (effects, borders) = self.scene.effects(node).map(Effects::split_borders).unwrap_or_default();
-        let radius = self.scene.transform(node)?.corner_radius;
-        let frame = self.window_frame_local(node)?;
-        let frame = RectF::new(
-            frame.x - f64::from(bounds.x),
-            frame.y - f64::from(bounds.y),
-            frame.width,
-            frame.height,
-        );
-        Some((WindowLook { effects, radius, frame }, borders))
+        // A decoration of a rounded window is rounded to the window's frame; a layer over or under it (`placement`) is not.
+        let window = (transform.corner_radius <= 0.0 && self.scene.framed(node) != Some(false))
+            .then(|| self.scene.parent(node))
+            .flatten()
+            .filter(|parent| self.scene.class(*parent) == Some("window"))
+            .and_then(|parent| Some((parent, self.scene.transform(parent)?.corner_radius)))
+            .filter(|(_, radius)| *radius > 0.0);
+        let (radius, silhouette) = match window {
+            Some((parent, radius)) => {
+                let offset = transform.base.offset;
+                (
+                    radius,
+                    Some(corner(self.window_frame_local(parent)?, offset.x, offset.y)),
+                )
+            }
+            None => (transform.corner_radius, None),
+        };
+        (radius > 0.0 || !effects.passes().is_empty()).then_some(NodeLook {
+            effects,
+            radius,
+            silhouette,
+            ring: None,
+        })
+    }
+
+    /// How each node of `nodes` with pixels looks around them on the CPU rig: the pieces [`NodeLook`] adds, drawn in
+    /// the node's own plane at `scale` ([`gnoblin_render_software::dress`]).
+    pub(super) fn view_dressings(
+        &self,
+        nodes: impl IntoIterator<Item = NodeId>,
+        scale: Scale,
+    ) -> BTreeMap<NodeId, Dressing> {
+        let mut dressings = BTreeMap::new();
+        for node in nodes {
+            let Some(bounds) = self.scene.bounds(node) else {
+                continue;
+            };
+            let Some(look) = self.node_look(node, bounds) else {
+                continue;
+            };
+            // The rig draws a node's plane from the node's own origin, so the frames go back to it from the corner.
+            let local = |frame: RectF| {
+                Rect::new(
+                    (frame.x + f64::from(bounds.x)).round() as i32,
+                    (frame.y + f64::from(bounds.y)).round() as i32,
+                    frame.width.round() as u32,
+                    frame.height.round() as u32,
+                )
+            };
+            let ring = look.ring.as_ref().map(|(borders, frame)| (borders, local(*frame)));
+            let dressing = dress(
+                bounds,
+                &ViewLook {
+                    effects: &look.effects,
+                    radius: look.radius,
+                    silhouette: look.silhouette.map(local),
+                    ring,
+                },
+                scale,
+            );
+            dressings.insert(node, dressing);
+        }
+        dressings
     }
 
     /// The pixels every surface a View can draw is made of: each window's own surface and the surfaces of its tree, and each
@@ -908,13 +1022,15 @@ impl Composer {
         if let Some(scene) = &picture.scene {
             frame.push_view_scene(Arc::clone(scene));
         }
+        // The picture holds the View's logical size at its scale, all of which the layer stretches over `dst`.
+        let pixels = pixel_size(picture.size, picture.scale);
         frame.push_layer(Layer::Surface(Surface {
             source,
             src: RectF {
                 x: 0.0,
                 y: 0.0,
-                width: f64::from(picture.size.width),
-                height: f64::from(picture.size.height),
+                width: f64::from(pixels.width),
+                height: f64::from(pixels.height),
             },
             dst,
             transform: Transform::Normal,
@@ -972,7 +1088,8 @@ impl Composer {
     }
 
     /// The picture each View's capture reads, keyed by its node. A View with no source has no picture and is left
-    /// out. Capture copies a View from here.
+    /// out, and so is a View drawn at a scale other than 1 whose capture picture is not drawn yet
+    /// ([`Composer::view_capture_pending`]). Capture copies a View from here.
     ///
     /// It is the picture the View drew the last time it was rendered, unless a node in its source is `secure`: then it
     /// is the same subtree with those nodes replaced as an output capture replaces a secure layer, so no capture of a
@@ -982,10 +1099,29 @@ impl Composer {
         self.views
             .iter()
             .filter_map(|(view, picture)| {
-                let capture = picture.redacted.as_ref().or(picture.image.as_ref())?;
+                let capture = picture
+                    .capture
+                    .as_ref()
+                    .or_else(|| picture.image.as_ref().filter(|_| picture.scale.is_identity()))?;
                 Some((*view, Arc::clone(capture)))
             })
             .collect()
+    }
+
+    /// Tells the composer which Views a consumer reads now. A View on the CPU path drawn at a scale other than 1 draws
+    /// the picture a capture reads (the View at its own size, at scale 1) only while it is one of these, and is drawn
+    /// again at the next frame when it becomes one and has no such picture yet.
+    pub fn set_captured_views(&mut self, views: BTreeSet<NodeId>) {
+        self.captured_views = views;
+    }
+
+    /// Whether `view` is drawn on the CPU at a scale other than 1 and has no picture for a capture yet: a consumer that
+    /// asks for it waits for the next frame, which draws one ([`Composer::set_captured_views`]).
+    #[must_use]
+    pub fn view_capture_pending(&self, view: NodeId) -> bool {
+        self.views
+            .get(&view)
+            .is_some_and(|picture| picture.scene.is_none() && !picture.scale.is_identity() && picture.capture.is_none())
     }
 
     /// Whether `view` is a View the renderer draws on the GPU and the composer has a scene for: its picture is a

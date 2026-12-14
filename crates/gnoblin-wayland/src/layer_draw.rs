@@ -7,14 +7,15 @@
 //!
 //! # Where the pointer finds a layer surface
 //!
-//! The pointer finds what is drawn, so a lookup follows the frame's order, topmost first:
+//! The pointer finds what is drawn, so a lookup walks the frame's stacking (`STACKING`) from the top:
 //!
 //! 1. the popups of every layer surface, which are above everything,
 //! 2. the plugin's nodes at the `overlay` band, then the surfaces of the `overlay` layer,
-//! 3. the plugin's nodes at the `top` band, then the surfaces of the `top` layer,
-//! 4. the plugin's nodes at the `normal` band and the windows (`State::surface_under`),
-//! 5. the plugin's nodes at the `bottom` band, then the surfaces of the `bottom` layer,
-//! 6. the plugin's nodes at the `background` band, then the surfaces of the `background` layer.
+//! 3. the popups of every window, the topmost window's first,
+//! 4. the plugin's nodes at the `top` band, then the surfaces of the `top` layer,
+//! 5. the plugin's nodes at the `normal` band and the windows (`State::surface_under`),
+//! 6. the plugin's nodes at the `bottom` band, then the surfaces of the `bottom` layer,
+//! 7. the plugin's nodes at the `background` band, then the surfaces of the `background` layer.
 //!
 //! A surface answers only where its input region says so, so a bar's transparent corner lets the pointer through to the
 //! window beneath it. While a layer surface or a node of the plugin's is under the pointer nothing under it hears the
@@ -34,7 +35,10 @@
 //!    `the_pointer_reaches_a_layer_surface_where_it_is_drawn_and_not_the_window_beneath`.
 //! 2. **A click on a window leaves the keyboard on a bar.** A press anywhere but on the surface that holds the keyboard on
 //!    demand gives the keyboard back to the window: `a_click_gives_the_keyboard_to_a_surface_that_asked_for_it_on_demand`.
-//! 3. **A hidden surface answers a frame.** A surface the plugin hid is not shown, so its client is left waiting for the
+//! 3. **A window's menu over a bar or a dock is not reached.** A popup that hangs past its window over a `top` layer surface is
+//!    drawn over it and takes the pointer there, and the `overlay` layer covers it:
+//!    `a_popup_over_a_dock_takes_the_pointer_and_the_press` and `an_overlay_covers_a_popup_and_takes_the_pointer` (modular).
+//! 4. **A hidden surface answers a frame.** A surface the plugin hid is not shown, so its client is left waiting for the
 //!    callback: `a_layer_surface_is_answered_its_frame_callbacks`.
 
 use smithay::desktop::utils::under_from_surface_tree;
@@ -42,10 +46,10 @@ use smithay::desktop::{PopupKind, PopupManager, WindowSurfaceType};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
-use gnoblin_backend::render::compose::{Landing, TreeOwner};
+use gnoblin_backend::render::compose::{Landing, STACKING, Stratum, TreeOwner};
 use gnoblin_lock::State as LockState;
 use gnoblin_render::Band;
-use gnoblin_types::PointF;
+use gnoblin_types::{PointF, WindowId};
 use gnoblin_wayland_types::layer::LayerBand;
 
 use crate::State;
@@ -65,6 +69,8 @@ pub(crate) enum LayerPick {
 pub(crate) enum Over {
     /// A surface of a layer surface's tree, with its origin in global logical coordinates.
     Surface(WlSurface, Point<f64, Logical>),
+    /// A surface of a window's popups, with its origin in global logical coordinates.
+    Popup(WindowId, WlSurface, Point<f64, Logical>),
     /// Where the ray lands among the plugin's nodes of a band: one of them, a window a View of the band shows, or
     /// nothing (a View's picture shows nothing that takes input there).
     Node(Landing),
@@ -144,34 +150,43 @@ impl State {
         Some((surface, origin))
     }
 
-    /// What a pointer at `position` finds above the windows, topmost first in the order the frame draws: the popups of
-    /// every layer surface, then the plugin's nodes at `overlay` over the `overlay` layer and those at `top` over the
-    /// `top` layer. `None` when none of them is there, so the windows and the plugin's nodes of the `normal` band are
-    /// what the pointer is over, if anything.
+    /// What a pointer at `position` finds above the windows and the plugin's nodes of the `normal` band, topmost first in the
+    /// order the frame draws (`STACKING`). `None` when none of it is there, so the windows and the plugin's nodes of the
+    /// `normal` band are what the pointer is over, if anything.
     pub(crate) fn above_windows_at(&self, position: Point<f64, Logical>) -> Option<Over> {
-        let surface = |pick| {
-            self.layer_surface_under(position, pick)
-                .map(|(surface, origin)| Over::Surface(surface, origin))
-        };
-        surface(LayerPick::Popups)
-            .or_else(|| self.band_at(position, Band::Overlay))
-            .or_else(|| surface(LayerPick::Layer(LayerBand::Overlay)))
-            .or_else(|| self.band_at(position, Band::Top))
-            .or_else(|| surface(LayerPick::Layer(LayerBand::Top)))
+        STACKING
+            .iter()
+            .rev()
+            .take_while(|stratum| **stratum != Stratum::Windows)
+            .find_map(|stratum| self.stratum_at(position, *stratum))
     }
 
-    /// What a pointer at `position` finds below the windows and the plugin's nodes of the `normal` band, topmost first:
-    /// the plugin's nodes at `bottom` over the `bottom` layer, then those at `background` over the `background` layer.
-    /// The caller asks only where nothing of the `normal` band is.
+    /// What a pointer at `position` finds below the windows and the plugin's nodes of the `normal` band, topmost first in the
+    /// order the frame draws (`STACKING`). The caller asks only where nothing of the `normal` band is.
     pub(crate) fn below_windows_at(&self, position: Point<f64, Logical>) -> Option<Over> {
+        STACKING
+            .iter()
+            .rev()
+            .skip_while(|stratum| **stratum != Stratum::Windows)
+            .skip(1)
+            .find_map(|stratum| self.stratum_at(position, *stratum))
+    }
+
+    /// What a pointer at `position` finds in one part of the stacking other than the windows'.
+    fn stratum_at(&self, position: Point<f64, Logical>, stratum: Stratum) -> Option<Over> {
         let surface = |pick| {
             self.layer_surface_under(position, pick)
                 .map(|(surface, origin)| Over::Surface(surface, origin))
         };
-        self.band_at(position, Band::Bottom)
-            .or_else(|| surface(LayerPick::Layer(LayerBand::Bottom)))
-            .or_else(|| self.band_at(position, Band::Background))
-            .or_else(|| surface(LayerPick::Layer(LayerBand::Background)))
+        match stratum {
+            Stratum::Layer(layer) => surface(LayerPick::Layer(layer)),
+            Stratum::Band(band) => self.band_at(position, band),
+            Stratum::WindowPopups => self
+                .popup_under(position)
+                .map(|(window, surface, origin)| Over::Popup(window, surface, origin)),
+            Stratum::LayerPopups => surface(LayerPick::Popups),
+            Stratum::Windows => None,
+        }
     }
 
     /// Where the ray lands among the plugin's nodes of one band other than `normal`, while the session is unlocked and the
