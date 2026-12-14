@@ -513,6 +513,24 @@ impl Overlay {
         })
     }
 
+    /// An overlay of `image`, whose pixels are premultiplied already, drawn at `dst`.
+    ///
+    /// A client's cursor surface is premultiplied, as every Wayland buffer is, and its picture is made once per commit
+    /// and drawn every frame, so it is shared rather than copied. Returns [`None`] when `dst` is empty or the rows of
+    /// `image` are not packed.
+    #[must_use]
+    pub fn premultiplied(dst: Rect, image: Arc<Image>) -> Option<Self> {
+        let packed = (image.size().width as usize).checked_mul(4)?;
+        if dst.is_empty() || image.stride() != packed {
+            return None;
+        }
+        Some(Self {
+            dst,
+            image,
+            secure: false,
+        })
+    }
+
     /// Where the image lands, in the output's logical space.
     #[must_use]
     pub fn dst(&self) -> Rect {
@@ -1100,6 +1118,27 @@ mod tests {
             Color::new(0.0, 0.0, 0.0, f32::NAN),
         )));
         assert!(frame.layers().is_empty(), "nothing to draw, nothing described");
+    }
+
+    #[test]
+    fn a_premultiplied_overlay_keeps_its_pixels_and_refuses_padded_rows() {
+        let half_red = [128, 0, 0, 128];
+        let image = Arc::new(Image::new(gnoblin_types::Size::new(1, 1), 4, half_red.to_vec()).expect("an image"));
+        let overlay = Overlay::premultiplied(Rect::new(0, 0, 1, 1), Arc::clone(&image)).expect("an overlay");
+        assert_eq!(
+            overlay.image().data(),
+            half_red,
+            "premultiplied pixels are not premultiplied again"
+        );
+        assert!(
+            Overlay::premultiplied(Rect::new(0, 0, 0, 1), image).is_none(),
+            "an empty place"
+        );
+        let padded = Arc::new(Image::new(gnoblin_types::Size::new(1, 1), 8, vec![0; 8]).expect("a padded image"));
+        assert!(
+            Overlay::premultiplied(Rect::new(0, 0, 1, 1), padded).is_none(),
+            "padded rows"
+        );
     }
 
     /// A layer whose program blurs what is behind it, reading 32 logical pixels around it.
