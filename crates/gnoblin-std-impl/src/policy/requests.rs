@@ -428,9 +428,10 @@ pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64))
             }
         };
         let (across, down) = (share(press.0 - at.x, at.width), share(press.1 - at.y, at.height));
+        // At whole pixels: the share of a size puts the window between two.
         let placed = Rect::new(
-            press.0 - across * back.width,
-            press.1 - down * back.height,
+            (press.0 - across * back.width).round(),
+            (press.1 - down * back.height).round(),
             back.width,
             back.height,
         );
@@ -698,7 +699,7 @@ pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bo
             } else {
                 0.5
             };
-            Rect::new(x - share * back.width, at.y, back.width, back.height)
+            Rect::new((x - share * back.width).round(), at.y, back.width, back.height)
         }
         None if nodes::flag(&rt.g, client, "tiled") => return false,
         None => at,
