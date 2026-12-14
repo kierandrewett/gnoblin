@@ -21,6 +21,13 @@
 //! 3. **A property the schema promises is missing or mistyped.** Refused with the
 //!    object and property named, rather than a monitor with a zero scale:
 //!    [`crate::state::DisplayState::read`].
+//! 4. **A change that spans properties arrives one property at a time.** The graph
+//!    publishes each property of a changed output as its own observation, so a resize
+//!    of an output that lists only its current mode reads, between the `mode` and the
+//!    `modes` observation, as a current mode the output does not list. Such an in-between
+//!    state is not reported and does not end the link: the last state that read whole
+//!    stands until the observations that complete the change arrive
+//!    (`tests/failure_modes.rs`, `a_resize_to_a_size_no_output_listed_is_reported_once_it_is_whole`).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -95,8 +102,9 @@ impl<C: Transport> DisplayLink<C> {
     ///
     /// # Errors
     ///
-    /// [`DisplayError::Link`] for a transport failure, and the state's refusals when the
-    /// observation left the graph in a state this adapter cannot report.
+    /// [`DisplayError::Link`] for a transport failure. An observation that leaves the
+    /// graph in a state this adapter cannot report is not an error: it is the first half
+    /// of a change, and the last whole state stands (failure mode 4).
     pub fn advance(&mut self) -> Result<bool, DisplayError> {
         let event = match self.client.next_event() {
             Ok(event) => event,
@@ -104,7 +112,7 @@ impl<C: Transport> DisplayLink<C> {
             Err(error) => return Err(DisplayError::from(error)),
         };
         match event {
-            gnoblin_client::Event::Model(observation) => self.fold(observation)?,
+            gnoblin_client::Event::Model(observation) => self.fold(observation),
             gnoblin_client::Event::Lock(state) => self.lock = LockState::from_node(state.as_str()),
             // Requests are the provider's business and no compat adapter offers one, so
             // an offer or a completion is not a state change.
@@ -179,7 +187,10 @@ impl<C: Transport> DisplayLink<C> {
         })
     }
 
-    fn fold(&mut self, observation: Observation) -> Result<(), DisplayError> {
+    /// Takes one observation into the mirror, and the mirror into the state when it
+    /// reads whole. A mirror that does not is the middle of a change: the state keeps the
+    /// last whole reading, and the refusal is logged at debug level.
+    fn fold(&mut self, observation: Observation) {
         match observation {
             Observation::Opened { view, .. } => {
                 self.views.insert(view.id(), view);
@@ -202,10 +213,16 @@ impl<C: Transport> DisplayLink<C> {
             }
             // A signal carries nothing this adapter reports, and a completion is the
             // write path's own reply.
-            Observation::Signalled { .. } | Observation::Finished { .. } => return Ok(()),
+            Observation::Signalled { .. } | Observation::Finished { .. } => return,
         }
-        self.state = DisplayState::read(self.views.values())?;
-        Ok(())
+        match DisplayState::read(self.views.values()) {
+            Ok(state) => self.state = state,
+            Err(error) => crate::log::debug!(
+                area = "services",
+                %error,
+                "the outputs are part way through a change; the last whole state stands"
+            ),
+        }
     }
 }
 
