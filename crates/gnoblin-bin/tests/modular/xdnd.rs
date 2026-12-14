@@ -414,7 +414,7 @@ impl XWindow {
 }
 
 /// Connects to `display`, retrying while its server starts.
-fn connect(display: &str) -> (RustConnection, usize) {
+pub(super) fn connect(display: &str) -> (RustConnection, usize) {
     let deadline = Instant::now() + TIMEOUT;
     loop {
         match RustConnection::connect(Some(display)) {
