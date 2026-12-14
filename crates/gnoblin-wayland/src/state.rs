@@ -3432,6 +3432,13 @@ impl State {
             // hears a motion before the seat's pointer has moved there.
             self.record_compositor_changes();
             self.drain_tree();
+            // A size or a state the plugin wrote in this drain is configured now, as the frame's own drain's is. Left for
+            // the next frame, the client's commit of the size before it, which the wait or the loop takes first, is the
+            // answer to the newest configure the client has: the window takes that commit's geometry over the size the
+            // plugin wrote, and the configure that follows asks for the old size again. A motion that writes a size every
+            // frame then ends on a size it passed through.
+            let window_writes = self.tree.take_window_writes();
+            self.answer_window_writes(window_writes);
             // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
             // before its drain, which would otherwise overwrite the write before anything read it.
             self.follow_plugin_seat_focus();

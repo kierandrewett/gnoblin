@@ -4,8 +4,7 @@
 //! What moves is the window's rectangle: the library writes it once a frame ([`FRAME_MS`]) as a resize drag does, so the client is
 //! configured with each size and draws it when it can (a terminal in whole cells), and a frame a plugin draws round the window
 //! follows its node. The `maximised` flag changes when the motion starts, so the client and every plugin know at once where the
-//! window is going. The last write is the target exactly, made again [`SETTLE_MS`] later in case a late answer of the client to a
-//! step took its place.
+//! window is going. The last write is the target exactly.
 //!
 //! A turn while a motion plays reverses it from where it is: the motion is a progress from 0 (floating) to 1 (maximised), and the
 //! new leg starts at the progress reached and takes the share of [`FULL_MS`] left to cover, so a window that had grown a quarter
@@ -32,12 +31,6 @@ pub(crate) const FULL_MS: f64 = 250.0;
 
 /// The least time between two steps, in milliseconds: one frame at 60 Hz, the rate of a resize drag.
 const FRAME_MS: f64 = 16.0;
-
-/// How long after a leg's end its target is written once more, in milliseconds. The client may still answer the size of the step
-/// before the last when the target is written, and the compositor gives the window the size the client drew when that answer is the
-/// newest it knows of; the second write, once that answer is in, leaves the window on the target. A floating target is a size the
-/// client drew before and a maximised one is filled exactly, so the second write is never one the client rounds again.
-const SETTLE_MS: f64 = 50.0;
 
 /// The ease-out curve: fast away, slow into place.
 fn ease_out(t: f64) -> f64 {
@@ -91,8 +84,6 @@ pub(crate) struct Glide {
     owner: usize,
     /// When the last step was written.
     stepped: f64,
-    /// When the leg ended and its target was written, while the motion waits [`SETTLE_MS`] to write it once more.
-    landed: Option<f64>,
 }
 
 impl Glide {
@@ -190,7 +181,6 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
             leg,
             owner: token(rt),
             stepped: f64::NEG_INFINITY,
-            landed: None,
         }),
     );
     let mut playing = rt.policy.borrow_mut();
@@ -260,22 +250,8 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
         }
         if glide.leg.over(now) {
             // Every side of the target, whatever the tree holds now: a step still on its way must not be the last word.
-            match glide.landed {
-                None => {
-                    nodes::write_rect_all(&rt.g, client, &glide.target());
-                    glide.landed = Some(now);
-                }
-                Some(landed) if now - landed >= SETTLE_MS => {
-                    put(rt, client, None);
-                    if nodes::rect_of(&rt.g, client) != glide.target() {
-                        nodes::write_rect_all(&rt.g, client, &glide.target());
-                    }
-                    continue;
-                }
-                Some(_) => {}
-            }
-            put(rt, client, Some(glide));
-            kept.push(client);
+            put(rt, client, None);
+            nodes::write_rect_all(&rt.g, client, &glide.target());
             continue;
         }
         if now - glide.stepped >= FRAME_MS {
@@ -314,7 +290,6 @@ mod tests {
             leg,
             owner: 0,
             stepped: 0.0,
-            landed: None,
         }
     }
 
