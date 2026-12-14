@@ -1,6 +1,6 @@
 //! The tree's frame boundary: queued transactions are applied at the start of a frame,
 //! whole or not at all, in arrival order, and each frame that changes the tree publishes
-//! one batch.
+//! one batch (two when a read waits, see below).
 //!
 //! The frame path owns the order. [`TreeFrame::drain`] runs first, against the scene the
 //! composer draws from. It takes the queue as it stands at the start of the drain: reads
@@ -8,6 +8,12 @@
 //! spent. Anything that arrives after that snapshot waits for the next frame, so it is
 //! never half-drawn. A transaction the budget defers is kept, whole, and is
 //! applied first in the next frame.
+//!
+//! A read sees the scene exactly as the published batches left it. The compositor's own
+//! changes are in the scene before the frame announces them, so a frame in which a read
+//! waits publishes them first, in a batch of their own, and the read sees that batch's
+//! serial. A snapshot an attach takes therefore holds nothing that a later batch
+//! announces again.
 //!
 //! The sending side is [`TreeQueue`]: it is `Send` and cloneable, so the socket that
 //! carries the plugin's transactions can hold it on its own thread. The frame never waits
@@ -941,7 +947,8 @@ impl TreeFrame {
     }
 
     /// Records a change the compositor made to the scene itself. It is published in the next
-    /// batch that a frame builds, ahead of the plugin's changes in that frame.
+    /// batch that a frame builds, ahead of the plugin's changes in that frame. The scene holds
+    /// the change already, so it is recorded before the next drain: a read in that drain sees it.
     pub fn record(&mut self, change: TreeChange) {
         self.compositor.push(change);
     }
@@ -1136,7 +1143,9 @@ impl TreeFrame {
 
     /// Runs the frame's tree work against `scene`: reads, then transactions in arrival
     /// order until the budget is spent, then one batch if anything changed, then the
-    /// replies. `now` is read once at the start, and once before each transaction after
+    /// replies. When a read waits and the compositor's own changes are announced, they go
+    /// out first in a batch of their own, so the read sees what the published batches hold.
+    /// `now` is read once at the start, and once before each transaction after
     /// the first, so a test can drive the budget with a clock of its own.
     pub fn drain(&mut self, scene: &mut Scene, now: impl Fn() -> Instant) {
         self.drain_held(scene, now).send();
@@ -1149,12 +1158,13 @@ impl TreeFrame {
         self.frames += 1;
         let frame = self.frames;
         // The compositor's own changes (seat and screen nodes) are already in the scene. With a
-        // holder attached they are announced in this frame's batch, ahead of the plugin's changes,
-        // so the holder hears of them once. With none, nobody has heard of them: the attach
-        // snapshot read carries them, so they are dropped here and bump no serial.
-        let announced = std::mem::take(&mut self.compositor);
-        let announced = if (self.attached)() { announced } else { Vec::new() };
-        let frame_serial = self.serial;
+        // holder or an observer attached they are announced in this frame, ahead of the plugin's
+        // changes, so each connection hears of them once. With none, nobody has heard of them:
+        // the attach snapshot read carries them, so they are dropped here and bump no serial.
+        let mut announced = std::mem::take(&mut self.compositor);
+        if !(self.attached)() {
+            announced.clear();
+        }
         let (reads, reaps, arrived) = {
             let mut queue = self.queue.lock();
             (
@@ -1164,6 +1174,17 @@ impl TreeFrame {
             )
         };
         self.drained_submissions = !arrived.is_empty();
+        // A read sees the scene as the last published batch left it, and the announced changes are in the scene
+        // already. So when a read waits they are published first, in a batch of their own, and the read is at that
+        // batch's serial. Announced in the frame's own batch instead, they would reach a holder that attaches in
+        // this read (while an observer keeps the tree attached) after a snapshot that holds them already: the
+        // holder's mirror would hear of a node the compositor made twice.
+        let (mut gone, ahead_moved) = if !reads.is_empty() && !announced.is_empty() {
+            self.publish_ahead(scene, std::mem::take(&mut announced))
+        } else {
+            (Vec::new(), false)
+        };
+        let frame_serial = self.serial;
         for read in reads {
             read(&mut *scene, frame_serial);
         }
@@ -1332,12 +1353,7 @@ impl TreeFrame {
         // The compositor announced its own destroys and the plugin's applied ones alike; both
         // leave the seat claims they held with nothing to fire. An event for a node this frame
         // destroyed is dropped at send (F30): the plugin hears of the destroy, not of the input.
-        let mut gone: Vec<NodeId> = Vec::new();
-        for change in &batch.changes {
-            if let TreeChange::Destroyed { removed, .. } = change {
-                gone.extend(removed.iter().cloned());
-            }
-        }
+        gone.extend(destroyed_by(&batch.changes));
         if !gone.is_empty() {
             batch.events.retain(|event| !gone.contains(&event.node));
         }
@@ -1353,7 +1369,7 @@ impl TreeFrame {
         batch.answers = std::mem::take(&mut self.answers);
         batch.tracks = std::mem::take(&mut self.tracks);
         let published = changed || !batch.events.is_empty() || !batch.answers.is_empty() || !batch.tracks.is_empty();
-        self.published_motion = published && carries_pointer_motion(scene, &batch);
+        self.published_motion = ahead_moved || (published && carries_pointer_motion(scene, &batch));
         if published {
             batch.serial = self.serial;
             (self.publish)(batch);
@@ -1363,6 +1379,35 @@ impl TreeFrame {
             replies,
         }
     }
+
+    /// Publishes `changes`, the compositor's own, in a batch of their own at the next serial, ahead of the frame's reads.
+    /// Returns the nodes they destroyed and whether they moved the seat's pointer, which the frame counts with its own batch.
+    fn publish_ahead(&mut self, scene: &Scene, changes: Vec<TreeChange>) -> (Vec<NodeId>, bool) {
+        self.serial += 1;
+        self.revisions
+            .record(self.serial, &changes, &schema_readonly(scene, self.classes.as_ref()));
+        let batch = TreeBatch {
+            serial: self.serial,
+            changes,
+            ..TreeBatch::default()
+        };
+        let gone = destroyed_by(&batch.changes);
+        let moved = carries_pointer_motion(scene, &batch);
+        (self.publish)(batch);
+        (gone, moved)
+    }
+}
+
+/// The nodes `changes` destroyed, each with the subtree it took.
+fn destroyed_by(changes: &[TreeChange]) -> Vec<NodeId> {
+    changes
+        .iter()
+        .filter_map(|change| match change {
+            TreeChange::Destroyed { removed, .. } => Some(removed.iter().copied()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
 }
 
 /// Whether `batch` tells the holder the pointer moved: the seat's pointer was written, a claimed pointer chord's drag
