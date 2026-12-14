@@ -1,0 +1,689 @@
+//! Maximise and unmaximise, driven the way a person drives them: real GTK 4 and foot windows, a test window that draws whole
+//! character cells in one colour ([`CellClient`]), a top bar and a dock that reserve exclusive zones, `safe-areas` holding
+//! windows inside the area they leave, and the virtual pointer and keyboard.
+//!
+//! # Failure modes
+//!
+//! 1. **A window an output shrink made smaller keeps that size when the output grows** (gnoblin-5kxe). Covered by
+//!    `a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_grows`.
+//! 2. **Maximise jumps, or its motion cannot turn round** (gnoblin-wt6q). With `maximize-motion true` the window grows and
+//!    shrinks through sizes in between, a maximise while it shrinks turns it round from where it is, and the last frame is the
+//!    target exactly; with the default it jumps. Covered by `maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round`
+//!    (every frame copied, and every rectangle the compositor publishes) and `foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_configured_once_a_frame_at_most`.
+//! 3. **A way of maximising or restoring does nothing.** The titlebar's double click and buttons, the window menu's Restore, the
+//!    keys and a titlebar drag, with and without the motion. Covered by
+//!    `foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_without_the_motion`.
+
+use std::os::unix::process::CommandExt as _;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::support::frames::{CellClient, FrameRecorder, Shot};
+use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, save_over};
+use crate::support::{Mapper, Watcher, flag_of};
+
+use super::bundled_plugins::{FOUR, start};
+use super::desktop_windows::{NO_PINGS, SCREEN, button_of, choose, rect_of, titlebar_of};
+
+/// The evdev codes of the keys the tests press.
+const KEY_SPACE: u32 = 57;
+const KEY_UP: u32 = 103;
+const KEY_DOWN: u32 = 108;
+/// The left pointer button.
+const BUTTON_LEFT: u32 = 0x110;
+/// The right pointer button.
+const BUTTON_RIGHT: u32 = 0x111;
+/// The heights of the top bar and of the dock.
+const BAR: f64 = 30.0;
+const DOCK: f64 = 56.0;
+/// The character cell and the colour of the test window.
+const CELL: (i32, i32) = (6, 13);
+const GREEN: u32 = 0x0020_a060;
+/// The app id of gtk4-demo.
+const GTK: &str = "org.gtk.Demo4";
+
+type Rect4 = (f64, f64, f64, f64);
+
+/// The keys that maximise (or restore) and restore the window that has the keyboard.
+const KEYS: &str = "shortcuts {\n    maximise binding=\"Super+Up\" call=\"window-state::maximise\"\n    restore binding=\"Super+Down\" call=\"window-state::restore\"\n}\n";
+
+/// The `config.kdl` of the sessions here: windows kept inside the area, the keys, the output at `scale`, and `extra`.
+fn config(scale: f64, extra: &str) -> String {
+    format!(
+        "{NO_PINGS}{FOUR}safe-areas {{\n    keep-inside true\n}}\n{KEYS}output \"HEADLESS-1\" {{\n    scale {scale}\n}}\n{extra}"
+    )
+}
+
+/// The `window-state` blocks that turn the motion on and leave it off.
+const MOTION: &str = "window-state {\n    maximize-motion true\n}\n";
+const STILL: &str = "window-state {\n    maximize-motion false\n}\n";
+
+/// The work area of the output at `scale`: the output less the bar and the dock.
+fn area(scale: f64) -> Rect4 {
+    let (width, height) = (
+        (f64::from(SCREEN.0) / scale).round(),
+        (f64::from(SCREEN.1) / scale).round(),
+    );
+    (0.0, BAR, width, height - BAR - DOCK)
+}
+
+/// A session of the bundled plugins with the output at `scale`, a top bar and a dock, and `extra` in `config.kdl`.
+fn barred(scale: f64, extra: &str) -> (Prefix, Gnoblin, Mapper) {
+    let (prefix, mut session) = start(&config(scale, extra));
+    let mut bars = Mapper::connect(&session.wayland());
+    bars.map_bar("bar", BAR as u32);
+    bars.map_dock("dock", DOCK as u32);
+    wait_area(&mut session, scale);
+    (prefix, session, bars)
+}
+
+/// Waits until the output's area is the one at `scale`: a saved scale reaches the screen a turn or more later.
+fn wait_area(session: &mut Gnoblin, scale: f64) {
+    let want = area(scale);
+    let wanted = [want.0, want.1, want.2, want.3];
+    session.wait_for(&format!("the work area is {want:?}"), |session| {
+        crate::support::snapshot(&session.ipc())
+            .into_iter()
+            .filter(|node| node.class == "screen")
+            .flat_map(|node| node.props)
+            .any(|prop| prop.key == "area" && prop.value_list == wanted)
+    });
+}
+
+/// Saves `config.kdl` with the output at `scale` and `extra`, and waits for the area.
+fn rescale(session: &mut Gnoblin, scale: f64, extra: &str) {
+    save_over(&session.home().config().join("config.kdl"), &config(scale, extra));
+    wait_area(session, scale);
+}
+
+/// Whether `program` is on `PATH`.
+fn installed(program: &str) -> bool {
+    let path = std::env::var("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+}
+
+/// A client process the test started, with everything it started, killed when the test ends.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", self.0.id())])
+            .status();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts `program` with `args` as a Wayland client of `session`, on a session bus of its own, with `env` added. Its error output
+/// goes to `PROGRAM.log` in the session's home ([`client_log`]).
+fn run(session: &Gnoblin, program: &str, args: &[&str], env: &[(&str, &str)]) -> Started {
+    // A toolkit app finds its settings schemas and icons under the system's data directories, and registers on a session bus.
+    let mut command = Command::new("dbus-run-session");
+    command.arg("--").arg(program).args(args);
+    for (key, value) in session.home().environment() {
+        command.env(key, value);
+    }
+    let log = std::fs::File::create(session.home().root().join(format!("{program}.log"))).expect("a log file");
+    command
+        .env("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+        .env("WAYLAND_DISPLAY", session.wayland())
+        .env("GDK_BACKEND", "wayland")
+        .env_remove("DISPLAY")
+        .envs(env.iter().copied())
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log));
+    Started(
+        command
+            .spawn()
+            .unwrap_or_else(|error| panic!("{program} starts: {error}")),
+    )
+}
+
+/// What `program` wrote to its error output so far.
+fn client_log(session: &Gnoblin, program: &str) -> String {
+    std::fs::read_to_string(session.home().root().join(format!("{program}.log"))).unwrap_or_default()
+}
+
+/// The rectangle of `app` once it has held for 400 ms, and whether it is maximised; fails naming `what`.
+fn settled(session: &mut Gnoblin, app: &str, what: &str) -> (Rect4, bool) {
+    let mut held: Option<((Rect4, bool), Instant)> = None;
+    session.wait_for(what, |session| {
+        let Some(rect) = rect_of(session, app).filter(|rect| rect.2 > 0.0) else {
+            held = None;
+            return false;
+        };
+        let now = (rect, flag_of(&session.ipc(), app, "maximised"));
+        let since = match held {
+            Some((before, since)) if before == now => since,
+            _ => Instant::now(),
+        };
+        held = Some((now, since));
+        // A snapshot is work for the compositor: read it a few times a second.
+        std::thread::sleep(Duration::from_millis(50));
+        since.elapsed() >= Duration::from_millis(400)
+    });
+    held.expect("a rectangle").0
+}
+
+/// Waits until `app` is maximised (`maximised`) or not, and its rectangle holds; returns the rectangle.
+fn wait_state(session: &mut Gnoblin, app: &str, maximised: bool, what: &str) -> Rect4 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (rect, now) = settled(session, app, what);
+        if now == maximised {
+            return rect;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: {app} is still {} at {rect:?}\n{}",
+            if now { "maximised" } else { "floating" },
+            session.log_text()
+        );
+    }
+}
+
+/// The height of the titlebar `window-frames` draws over the window of `app` (its buffer above the window's node), or 0 for a window
+/// that draws its own.
+fn titlebar_height(session: &Gnoblin, app: &str) -> f64 {
+    let Some(window) = super::desktop_windows::window_of(session, app) else {
+        return 0.0;
+    };
+    let y = |node: &gnoblin_proto::tree::snapshot_node::Properties| {
+        node.props
+            .iter()
+            .find(|prop| prop.key == "y")
+            .map_or(0.0, |prop| prop.value_double)
+    };
+    crate::support::snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "buffer" && node.parent == window.id)
+        .map(|node| -y(&node))
+        .fold(0.0, f64::max)
+}
+
+/// The content rectangle of a maximised window of `app` on the output at `scale`: the work area under its titlebar.
+fn filled(session: &Gnoblin, app: &str, scale: f64) -> Rect4 {
+    let room = area(scale);
+    let top = titlebar_height(session, app);
+    (room.0, room.1 + top, room.2, room.3 - top)
+}
+
+/// Clicks twice at `at`, as a double click.
+fn double_click(pointer: &mut Pointer, at: (u32, u32)) {
+    pointer.move_to(at.0, at.1);
+    pointer.click(BUTTON_LEFT);
+    std::thread::sleep(Duration::from_millis(60));
+    pointer.click(BUTTON_LEFT);
+}
+
+/// Super and a drag with `button` from `from` by `by`: a left drag moves, a right drag resizes.
+fn super_drag(keys: &mut Typist, pointer: &mut Pointer, button: u32, from: (u32, u32), by: (i32, i32)) {
+    pointer.move_to(from.0, from.1);
+    keys.hold_super();
+    pointer.button(button, true);
+    for step in 1..=10 {
+        let along = |origin: u32, total: i32| (i64::from(origin) + i64::from(total) * step / 10) as u32;
+        pointer.move_to(along(from.0, by.0), along(from.1, by.1));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    pointer.button(button, false);
+    keys.release_super();
+}
+
+/// The middle of a rectangle, as pointer coordinates.
+fn middle(rect: Rect4) -> (u32, u32) {
+    ((rect.0 + rect.2 / 2.0) as u32, (rect.1 + rect.3 / 2.0) as u32)
+}
+
+/// Starts gtk4-demo and waits until its window holds a rectangle.
+fn gtk_window(session: &mut Gnoblin, env: &[(&str, &str)]) -> (Started, Rect4) {
+    let started = run(session, "gtk4-demo", &[], env);
+    let mut opened = None;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while opened.is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "gtk4-demo never opened a window: {}",
+            client_log(session, "gtk4-demo")
+        );
+        opened = rect_of(session, GTK);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let (rect, _) = settled(session, GTK, "gtk4-demo's window holds its place");
+    (started, rect)
+}
+
+#[test]
+fn a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_grows() {
+    // gnoblin-5kxe: an output that shrinks fits the windows on it to its smaller area; when it grows again, a window nobody moved
+    // or resized meanwhile gets back the rectangle it had. One that was moved keeps what it has.
+    if !installed("gtk4-demo") || !installed("dbus-run-session") {
+        eprintln!("skipping: gtk4-demo or dbus-run-session is not on PATH");
+        return;
+    }
+    let (_prefix, mut session, _bars) = barred(1.0, "");
+    let (_gtk, own) = gtk_window(&mut session, &[]);
+    assert_eq!((own.2, own.3), (800.0, 600.0), "gtk4-demo opens at its own size");
+
+    rescale(&mut session, 2.0, "");
+    let small = area(2.0);
+    let (fitted, _) = settled(&mut session, GTK, "the window is fitted to the small area");
+    assert_eq!(fitted, small, "fitted to the small area");
+    rescale(&mut session, 1.0, "");
+    let (back, _) = settled(&mut session, GTK, "the window settles when the output grows");
+    assert_eq!(back, own, "the output grew: the window has its own rectangle again");
+
+    // Shrunk again, then resized by hand: the window is the user's now, and keeps its size when the output grows.
+    rescale(&mut session, 2.0, "");
+    let (fitted, _) = settled(&mut session, GTK, "the window is fitted to the small area again");
+    let mut keys = Typist::connect(&session.wayland());
+    // The pointer's extent is the output's logical size.
+    let mut pointer = Pointer::connect(&session.wayland(), (512, 384));
+    let corner = ((fitted.0 + fitted.2 - 30.0) as u32, (fitted.1 + fitted.3 - 30.0) as u32);
+    super_drag(&mut keys, &mut pointer, BUTTON_RIGHT, corner, (-100, -80));
+    let (resized, _) = settled(&mut session, GTK, "the window rests after the resize");
+    assert!(
+        resized.2 < fitted.2,
+        "the Super+right drag made it smaller: {resized:?}"
+    );
+    rescale(&mut session, 1.0, "");
+    let (kept, _) = settled(&mut session, GTK, "the window settles when the output grows again");
+    assert_eq!(
+        (kept.2, kept.3),
+        (resized.2, resized.3),
+        "a window resized by hand keeps its size"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The rectangle of [`GREEN`] round `probe` in a frame: its left, top, right and bottom, or `None` when `probe` is another colour.
+fn green_round(shot: &Shot<'_>, probe: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    if shot.pixel(probe.0, probe.1)? != GREEN {
+        return None;
+    }
+    let left = (0..=probe.0)
+        .rev()
+        .find(|x| shot.pixel(*x, probe.1) != Some(GREEN))
+        .map_or(0, |x| x + 1);
+    let top = (0..=probe.1)
+        .rev()
+        .find(|y| shot.pixel(probe.0, *y) != Some(GREEN))
+        .map_or(0, |y| y + 1);
+    let right = shot.edge_right(probe).unwrap_or(SCREEN.0 as i32);
+    let bottom = shot.edge_down(probe).unwrap_or(SCREEN.1 as i32);
+    Some((left, top, right, bottom))
+}
+
+/// What a motion is followed by: every frame copied, at the green rectangle round `Frames(probe)`, or every rectangle the compositor
+/// publishes for the window. Copying every frame slows the test build's compositor down to a few frames in a motion, so a motion is
+/// followed one way or the other.
+#[derive(Clone, Copy)]
+enum Follow {
+    Frames((i32, i32)),
+    Published,
+}
+
+/// Presses each of `chords` (Super and a key, then a wait of so many milliseconds), waits until `app` is maximised (`maximised`) or
+/// not and holds still, and returns the widths `follow` saw, in order and once where one repeats. The compositor publishes both the
+/// sizes the window is given and the sizes its client draws, which lag a step behind while it plays.
+fn recorded(
+    session: &mut Gnoblin,
+    keys: &mut Typist,
+    chords: &[(u32, u64)],
+    app: &str,
+    maximised: bool,
+    follow: Follow,
+) -> Vec<i32> {
+    let watcher = Watcher::attach(&session.ipc());
+    let recorder = match follow {
+        Follow::Frames(probe) => Some(FrameRecorder::start(&session.wayland(), move |shot| {
+            green_round(shot, probe)
+        })),
+        Follow::Published => None,
+    };
+    for (key, after_ms) in chords {
+        keys.super_plus(*key);
+        std::thread::sleep(Duration::from_millis(*after_ms));
+    }
+    // The tree is not read while the motion plays: a snapshot of it is work for the compositor too.
+    std::thread::sleep(Duration::from_millis(800));
+    let frames: Option<Vec<(i32, i32, i32, i32)>> =
+        recorder.map(|recorder| recorder.finish().into_iter().flatten().collect());
+    wait_state(session, app, maximised, "the motion ends");
+    match frames {
+        Some(frames) => widths(&frames),
+        None => once(
+            &watcher
+                .shapes(app)
+                .iter()
+                .map(|shape| shape.2 as i32)
+                .collect::<Vec<_>>(),
+        ),
+    }
+}
+
+/// The widths of `frames` in order, each once where it repeats.
+fn widths(frames: &[(i32, i32, i32, i32)]) -> Vec<i32> {
+    once(&frames.iter().map(|frame| frame.2 - frame.0).collect::<Vec<_>>())
+}
+
+/// `values` in order, each once where it repeats.
+fn once(values: &[i32]) -> Vec<i32> {
+    let mut seen: Vec<i32> = Vec::new();
+    for value in values {
+        if seen.last() != Some(value) {
+            seen.push(*value);
+        }
+    }
+    seen
+}
+
+/// How many of `widths` lie strictly between `from` and `to`.
+fn between(widths: &[i32], from: f64, to: f64) -> usize {
+    let (low, high) = (from.min(to) as i32, from.max(to) as i32);
+    widths.iter().filter(|width| **width > low && **width < high).count()
+}
+
+#[test]
+fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
+    // gnoblin-wt6q, every frame copied and every rectangle the compositor publishes followed. The test window paints its content
+    // one colour, so each frame shows the content's rectangle. By default a maximise is one jump. With `maximize-motion true` the
+    // window grows through sizes in between, each wider than the one before; an unmaximise that a maximise turns round 100 ms in
+    // shrinks part of the way and grows back, never down to its floating size; and each motion ends on its target exactly.
+    let (_prefix, mut session, _bars) = barred(1.0, STILL);
+    let _cells = CellClient::map(&session.wayland(), "glide", CELL, (420, 260), 0xff00_0000 | GREEN);
+    let (floating, _) = settled(&mut session, "glide", "the test window is placed");
+    let probe = ((floating.0 + 60.0) as i32, (floating.1 + 60.0) as i32);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to(probe.0 as u32, probe.1 as u32);
+    pointer.click(BUTTON_LEFT);
+    let full = filled(&session, "glide", 1.0);
+
+    let frames = Follow::Frames(probe);
+    let published = Follow::Published;
+
+    // By default: one jump each way, in the frames and in what the compositor publishes.
+    let shown = recorded(&mut session, &mut keys, &[(KEY_UP, 0)], "glide", true, frames);
+    assert_eq!(
+        between(&shown, floating.2, full.2),
+        0,
+        "without the motion no frame shows a size in between: {shown:?}"
+    );
+    let sizes = recorded(&mut session, &mut keys, &[(KEY_DOWN, 0)], "glide", false, published);
+    assert_eq!(
+        between(&sizes, floating.2, full.2),
+        0,
+        "nor does the window ever have one: {sizes:?}"
+    );
+
+    // With the motion: it grows through the sizes in between and ends filling the area exactly; the frames show it, each at least
+    // as wide as the one before.
+    save_over(&session.home().config().join("config.kdl"), &config(1.0, MOTION));
+    std::thread::sleep(Duration::from_millis(700));
+    let sizes = recorded(&mut session, &mut keys, &[(KEY_UP, 0)], "glide", true, published);
+    eprintln!("glide grows through {sizes:?}");
+    assert!(
+        between(&sizes, floating.2, full.2) >= 3,
+        "the window grows through sizes in between: {sizes:?}"
+    );
+    assert_eq!(
+        rect_of(&session, "glide"),
+        Some(full),
+        "the motion ends on the work area exactly"
+    );
+    // The test build copying every frame draws a few frames in a motion on a busy machine, some motions none in between: up to
+    // four motions are copied until one shows a size in between. Every frame copied is at least as wide as the one before.
+    let mut shown = Vec::new();
+    for _ in 0..4 {
+        recorded(&mut session, &mut keys, &[(KEY_DOWN, 0)], "glide", false, published);
+        shown = recorded(&mut session, &mut keys, &[(KEY_UP, 0)], "glide", true, frames);
+        eprintln!("glide grows in frames {shown:?}");
+        assert!(
+            shown.windows(2).all(|pair| pair[1] >= pair[0]),
+            "each frame is at least as wide as the one before: {shown:?}"
+        );
+        if between(&shown, floating.2, full.2) >= 1 {
+            break;
+        }
+    }
+    assert!(
+        between(&shown, floating.2, full.2) >= 1,
+        "a frame shows a size in between: {shown:?}"
+    );
+
+    // Restored, and maximised again 100 ms in: it turns round where it is, part of the way down, and never gets back to its
+    // floating size.
+    let sizes = recorded(
+        &mut session,
+        &mut keys,
+        &[(KEY_DOWN, 100), (KEY_UP, 0)],
+        "glide",
+        true,
+        published,
+    );
+    eprintln!("glide turns round through {sizes:?}");
+    let narrowest = f64::from(*sizes.iter().min().expect("widths"));
+    let third = (full.2 - floating.2) / 3.0;
+    assert!(
+        narrowest < full.2 - third && narrowest > floating.2,
+        "it shrank part of the way and turned round: {sizes:?}"
+    );
+    assert_eq!(
+        rect_of(&session, "glide"),
+        Some(full),
+        "and it ends on the work area exactly"
+    );
+    let shown = recorded(
+        &mut session,
+        &mut keys,
+        &[(KEY_DOWN, 100), (KEY_UP, 0)],
+        "glide",
+        true,
+        frames,
+    );
+    eprintln!("glide turns round in frames {shown:?}");
+    assert!(
+        shown.iter().all(|width| f64::from(*width) > floating.2),
+        "no frame shows it back at its floating size: {shown:?}"
+    );
+
+    // Restored to the end: it shrinks through the sizes in between to the floating rectangle exactly.
+    let sizes = recorded(&mut session, &mut keys, &[(KEY_DOWN, 0)], "glide", false, published);
+    eprintln!("glide shrinks through {sizes:?}");
+    assert!(
+        between(&sizes, floating.2, full.2) >= 3,
+        "the window shrinks through sizes in between: {sizes:?}"
+    );
+    assert_eq!(rect_of(&session, "glide"), Some(floating), "it ends where it floated");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// How many `xdg_toplevel.configure` events a client's `WAYLAND_DEBUG` log holds after `from` bytes, and the last one's size.
+fn configures(log: &str, from: usize) -> (usize, Option<(f64, f64)>) {
+    let mut count = 0;
+    let mut last = None;
+    for line in log.get(from..).unwrap_or_default().lines() {
+        // A received event has no arrow; a request the client sends has `->`.
+        let Some(at) = line.find("xdg_toplevel#").or_else(|| line.find("xdg_toplevel@")) else {
+            continue;
+        };
+        if line.contains("->") {
+            continue;
+        }
+        let Some(args) = line[at..].split_once(".configure(") else {
+            continue;
+        };
+        let numbers: Vec<f64> = args
+            .1
+            .split(',')
+            .take(2)
+            .filter_map(|part| part.trim().parse().ok())
+            .collect();
+        if let [width, height] = numbers[..] {
+            count += 1;
+            last = Some((width, height));
+        }
+    }
+    (count, last)
+}
+
+/// Maximises and restores the window of `app` (its client started as `program`, logging its Wayland messages) with the motion on,
+/// and checks that each motion ends on its target, rectangle and last configure alike. Returns the configures each motion sent.
+fn measure(session: &mut Gnoblin, program: &str, app: &str) -> [usize; 2] {
+    let (floating, _) = settled(session, app, &format!("{app} is placed"));
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to(middle(floating).0, middle(floating).1);
+    pointer.click(BUTTON_LEFT);
+    std::thread::sleep(Duration::from_millis(300));
+    let mut counts = [0; 2];
+    for (at, (key, maximised)) in [(KEY_UP, true), (KEY_DOWN, false)].into_iter().enumerate() {
+        let from = client_log(session, program).len();
+        keys.super_plus(key);
+        let rect = wait_state(session, app, maximised, &format!("{app} ends its motion"));
+        std::thread::sleep(Duration::from_millis(300));
+        let (count, last) = configures(&client_log(session, program), from);
+        eprintln!(
+            "MEASURE {program} {}: {count} configures in one motion, the last {last:?}, the window at {rect:?}",
+            if maximised { "maximise" } else { "restore" }
+        );
+        if maximised {
+            assert_eq!(rect, filled(session, app, 1.0), "{program} fills the area");
+        } else {
+            assert_eq!(rect, floating, "{program} floats where it did");
+        }
+        assert_eq!(last, Some((rect.2, rect.3)), "{program}'s last configure is the target");
+        assert!(
+            (2..=20).contains(&count),
+            "{program} is configured through the motion, once a frame at most: {count}"
+        );
+        counts[at] = count;
+    }
+    counts
+}
+
+#[test]
+fn foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_configured_once_a_frame_at_most() {
+    // gnoblin-wt6q, with real clients: foot under the frame `window-frames` draws, and gtk4-demo with its own header bar. Each
+    // motion configures the client with the sizes on the way, at most once a frame (16 in 250 ms), and its last configure and the
+    // window's rectangle are the target exactly. The counts are what each client got.
+    if !installed("foot") || !installed("gtk4-demo") || !installed("dbus-run-session") {
+        eprintln!("skipping: foot, gtk4-demo or dbus-run-session is not on PATH");
+        return;
+    }
+    let (_prefix, mut session, _bars) = barred(1.0, MOTION);
+    let debug = [("WAYLAND_DEBUG", "client")];
+    let foot = run(
+        &session,
+        "foot",
+        &["-c", "/dev/null", "-a", "footglide", "-W", "70x20", "sleep", "600"],
+        &debug,
+    );
+    let foot_counts = measure(&mut session, "foot", "footglide");
+    drop(foot);
+    let (_gtk, _) = gtk_window(&mut session, &debug);
+    let gtk_counts = measure(&mut session, "gtk4-demo", GTK);
+    eprintln!("MEASURE configures per motion (maximise, restore): foot {foot_counts:?}, gtk4-demo {gtk_counts:?}");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_without_the_motion() {
+    // foot under the titlebar of `window-frames`: its double click, its maximise and restore buttons, the window menu's Restore,
+    // the keys, and a drag of the maximised window's titlebar, which takes it out at its size under the pointer at once. The same
+    // again with the motion on.
+    if !installed("foot") {
+        eprintln!("skipping: foot is not on PATH");
+        return;
+    }
+    let (_prefix, mut session, _bars) = barred(1.0, STILL);
+    let _foot = run(
+        &session,
+        "foot",
+        &["-c", "/dev/null", "-a", "footways", "-W", "70x20", "sleep", "600"],
+        &[],
+    );
+    let app = "footways";
+    let (mut floating, _) = settled(&mut session, app, "foot is placed");
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let full = filled(&session, app, 1.0);
+    for motion in [false, true] {
+        if motion {
+            save_over(&session.home().config().join("config.kdl"), &config(1.0, MOTION));
+            std::thread::sleep(Duration::from_millis(700));
+        }
+        let what = |way: &str| format!("{way} ({})", if motion { "with the motion" } else { "at once" });
+        let bar_of = |session: &Gnoblin| {
+            let (x, y) = titlebar_of(session, app).expect("the titlebar");
+            (x as u32 + 80, y as u32)
+        };
+
+        double_click(&mut pointer, bar_of(&session));
+        assert_eq!(
+            wait_state(&mut session, app, true, &what("the double click maximises")),
+            full
+        );
+        double_click(&mut pointer, bar_of(&session));
+        assert_eq!(
+            wait_state(&mut session, app, false, &what("the double click restores")),
+            floating
+        );
+
+        let (_, button) = button_of(&session, app, "window-maximize-symbolic").expect("the maximise button");
+        pointer.move_to(middle(button).0, middle(button).1);
+        pointer.click(BUTTON_LEFT);
+        assert_eq!(
+            wait_state(&mut session, app, true, &what("the maximise button maximises")),
+            full
+        );
+        let mut restore = None;
+        session.wait_for("the maximise button is the restore button now", |session| {
+            restore = button_of(session, app, "window-restore-symbolic");
+            restore.is_some()
+        });
+        let (_, button) = restore.expect("the restore button");
+        pointer.move_to(middle(button).0, middle(button).1);
+        pointer.click(BUTTON_LEFT);
+        assert_eq!(
+            wait_state(&mut session, app, false, &what("the restore button restores")),
+            floating
+        );
+
+        keys.super_plus(KEY_UP);
+        assert_eq!(wait_state(&mut session, app, true, &what("Super+Up maximises")), full);
+        keys.alt_plus(KEY_SPACE);
+        choose(&mut session, &mut pointer, "Restore");
+        assert_eq!(
+            wait_state(&mut session, app, false, &what("the menu's Restore restores")),
+            floating
+        );
+
+        // A drag of the maximised window's titlebar: its size back at once, under the pointer, then moved by the drag.
+        keys.super_plus(KEY_UP);
+        wait_state(&mut session, app, true, &what("Super+Up maximises again"));
+        let press = bar_of(&session);
+        pointer.move_to(press.0, press.1);
+        pointer.button(BUTTON_LEFT, true);
+        for step in 1..=10 {
+            pointer.move_to(press.0 + step * 6, press.1 + step * 12);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        pointer.button(BUTTON_LEFT, false);
+        let dragged = wait_state(&mut session, app, false, &what("the titlebar drag restores"));
+        assert_eq!((dragged.2, dragged.3), (floating.2, floating.3), "{dragged:?}");
+        // It floats where the drag left it from now on.
+        keys.super_plus(KEY_UP);
+        wait_state(&mut session, app, true, &what("Super+Up maximises a third time"));
+        keys.super_plus(KEY_DOWN);
+        assert_eq!(
+            wait_state(&mut session, app, false, &what("Super+Down restores")),
+            dragged
+        );
+        floating = dragged;
+    }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

@@ -787,6 +787,21 @@ impl Mapper {
         );
     }
 
+    /// Maps a dock as a bottom bar does: a layer surface on the `top` layer anchored to the bottom, left and right edges of the first
+    /// output, `height` pixels tall, that reserves an exclusive zone of `height`. Like [`Mapper::map_bar`], it needs the session socket
+    /// and lives as long as the client.
+    pub fn map_dock(&mut self, namespace: &str, height: u32) {
+        self.map_layer(
+            namespace,
+            zwlr_layer_shell_v1::Layer::Top,
+            height,
+            zwlr_layer_surface_v1::Anchor::Bottom
+                | zwlr_layer_surface_v1::Anchor::Left
+                | zwlr_layer_surface_v1::Anchor::Right,
+            i32::try_from(height).expect("a dock height"),
+        );
+    }
+
     /// Maps a layer surface on the `overlay` layer that covers the whole first output, anchored to its four edges, and is
     /// left alone by other surfaces' zones (exclusive zone -1), as a screen dimmer or an on-screen display does. Its pixels
     /// are transparent, and it takes the pointer over the whole output unless a plugin lets the pointer through. Like
