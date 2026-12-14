@@ -75,8 +75,7 @@ pub(crate) fn spec() -> InProcPluginSpec {
         rows: rows.clone(),
         config_read: Arc::clone(&config_read),
     });
-    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, context))
-        .with_control(control)
+    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, context)).with_control(control)
 }
 
 /// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change, each with
