@@ -10,7 +10,9 @@
 //!
 //! - draws its output's newest frame from the devkit link ([`gnoblin_devkit::display`]) as a texture at the output's
 //!   logical size (one session logical pixel per host logical pixel), from the top-left corner of the area inside the
-//!   frame, and answers the frame once it is uploaded, so the session draws its next one;
+//!   frame, and answers the frame once it is uploaded, so the session draws its next one; frames are taken and
+//!   answered also while the desktop holds the window's paints back (`App::logic`), so a hidden window or a late frame
+//!   callback never stops the session;
 //! - sends what the pointer does over that area to the session over the link, as motion, buttons and scroll in the
 //!   output's logical coordinates, or as one touch point while *Emulate touch* is on; the session draws its own cursor
 //!   into its frames, so the desktop's is hidden over the picture; a click there gives the picture the focus, and while
@@ -1628,8 +1630,8 @@ impl Devkit {
     /// Brings each output's newest frame from the devkit link into the output's texture and answers it, so the session
     /// sends the next: a frame in memory is uploaded, one in a GPU buffer is copied on the GPU
     /// ([`OutputTexture::import`]), or refused when the window cannot import it, which moves that output's frames to
-    /// memory. It runs in the root window's `ui`, where eframe has made the GL context current, before any window
-    /// paints.
+    /// memory. It runs in [`eframe::App::logic`], before any window paints and also while the desktop holds the windows'
+    /// paints back; the GL context eframe made current stays current between passes.
     fn upload_frames(&mut self, frame: &mut eframe::Frame) {
         let Some(display) = self.display.clone() else {
             return;
@@ -1985,10 +1987,19 @@ impl Devkit {
 }
 
 impl eframe::App for Devkit {
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.drain(&ctx);
+    /// What keeps the session going whether or not the window paints: the session thread's news, and each output's
+    /// newest frame taken and answered. eframe runs it before every `ui`, and on its own, about four times a second,
+    /// while the desktop sends the window no frame callbacks (a window it does not show, or one whose callback it holds
+    /// after an interactive resize), when `ui` does not run. The session shows one frame at a time and draws the next
+    /// only once the devkit answered it, so answering frames only in `ui` would stop the whole session, its clients and
+    /// its picture, until the desktop paints the window again.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.drain(ctx);
         self.upload_frames(frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
         if self.switches.any_pending() {
             ui.ctx().request_repaint_after(SWITCH_POLL);
         }

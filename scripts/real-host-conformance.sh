@@ -4,7 +4,8 @@
 #   scripts/real-host-conformance.sh sway
 #   scripts/real-host-conformance.sh weston
 #
-# The scenarios are `crates/gnoblin-wayland/tests/real_host.rs` (ignored unless a host is named). The host runs on a
+# The scenarios are `crates/gnoblin-wayland/tests/real_host.rs` (ignored unless a host is named), and with Sway also the
+# devkit's window resized and hidden by the host, `crates/gnoblin-devkit/tests/host_window.rs`. The host runs on a
 # virtual output with the software renderer, so the machine needs no GPU and no display. What that host can and cannot
 # show is in crates/gnoblin-backend/DESIGN.md.
 #
@@ -78,3 +79,11 @@ fi
 
 echo "host: $host on $socket"
 GNOBLIN_HOST_SOCKET="$socket" cargo test -p gnoblin-wayland --test real_host -- --ignored --nocapture --test-threads=1
+
+# The devkit is a workspace of its own; its tests start the staged session from the root target directory.
+if [ "$host" = sway ]; then
+    cargo build -p gnoblin-bin
+    cargo xtask stage
+    GNOBLIN_HOST_SOCKET="$socket" cargo test --manifest-path crates/gnoblin-devkit/Cargo.toml --locked \
+        --target-dir "${CARGO_TARGET_DIR:-target}" --test host_window -- --ignored --nocapture --test-threads=1
+fi
