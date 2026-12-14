@@ -116,7 +116,7 @@ use gnoblin_render_frame::shm;
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture, size_fits};
 use gnoblin_render_software::{
     Dressing, Frustum, StereoRig, ViewCamera, ViewLook, ViewProjection, ViewRig, dress, eye_pixel_matrix, eye_sizes,
-    pick_view, render_rig_dressed,
+    pick_view, pixel_size, render_rig_dressed,
 };
 
 use crate::log;

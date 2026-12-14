@@ -380,6 +380,37 @@ fn window(composer: &mut Composer, at: Rect) -> NodeId {
     composer.window_node(window).expect("the window's node")
 }
 
+/// Gives window 1 a buffer of `size` pixels over its whole geometry, its picture the run of four colours [`window`]
+/// gives it: a client's buffer for an output of another scale.
+fn set_window_buffer(composer: &mut Composer, size: Size) {
+    let window = WindowId::new(1);
+    let geometry = composer
+        .window_node(window)
+        .and_then(|node| composer.with_scene(|scene| scene.bounds(node)));
+    let geometry = geometry.expect("the window's node");
+    composer.set_window_content(
+        window,
+        Some(Content {
+            src: RectF::new(0.0, 0.0, f64::from(size.width), f64::from(size.height)),
+            size: geometry.size(),
+            transform: Transform::Normal,
+        }),
+    );
+    let pixels = [RED, GREEN, BLUE, GREY]
+        .iter()
+        .cycle()
+        .take(size.width as usize * size.height as usize)
+        .flatten()
+        .copied()
+        .collect();
+    composer.set_window_source(
+        window,
+        Some(SurfaceSource::Snapshot(Arc::new(
+            Image::new(size, size.width as usize * 4, pixels).expect("an image of the buffer's size"),
+        ))),
+    );
+}
+
 /// Adds the View, `size` big at (10, 20), of `source`.
 fn view_of(composer: &mut Composer, source: NodeId, size: Size) {
     composer.with_scene(|scene| {
@@ -1215,20 +1246,20 @@ impl OutputRenderer {
         !matches!(self, Self::Software(_))
     }
 
-    /// Draws `frame` and reads the output back.
-    fn picture(&mut self, frame: &OutputFrame) -> Image {
+    /// Draws `frame` at `scale` and reads the output back.
+    fn picture(&mut self, frame: &OutputFrame, scale: Scale) -> Image {
         match self {
             Self::Software(renderer) => {
-                renderer.draw(frame, Scale::IDENTITY).expect("the frame is drawn");
+                renderer.draw(frame, scale).expect("the frame is drawn");
                 renderer.capture(false).expect("the output is read")
             }
             Self::Gles(renderer) => {
-                renderer.draw(frame, Scale::IDENTITY).expect("the frame is drawn");
+                renderer.draw(frame, scale).expect("the frame is drawn");
                 renderer.capture(false).expect("the output is read")
             }
             #[cfg(feature = "vulkan")]
             Self::Vulkan(renderer) => {
-                renderer.draw(frame, Scale::IDENTITY).expect("the frame is drawn");
+                renderer.draw(frame, scale).expect("the frame is drawn");
                 renderer.capture(false).expect("the output is read")
             }
         }
@@ -1256,21 +1287,52 @@ fn differences(a: &Image, b: &Image, area: Rect) -> (Vec<(i32, i32)>, u8) {
 }
 
 /// The overview's picture of a window, at the window's own size and in its place, is the window as the output draws it,
-/// pixel for pixel on every renderer: its titlebar, its corners rounded round the whole frame, the shadow cast by the
-/// whole frame and the border round it. The window is hidden in its place while the picture shows it, as the overview
-/// hides it, and the picture is a transparent View of the window's extent through an orthographic camera centred on it.
+/// pixel for pixel on every renderer and at every output scale: its titlebar, its corners rounded round the whole frame,
+/// the shadow cast by the whole frame and the border round it. The window is hidden in its place while the picture shows
+/// it, as the overview hides it, and the picture is a transparent View of the window's extent through an orthographic
+/// camera centred on it.
 ///
 /// A View of a hidden window once lost the titlebar from the window's frame, so its shadow and border ran round the
 /// content alone and the bar had square corners; and a View drawn on the CPU (the software renderer) drew no shadow, no
 /// border and no rounded corner at all.
 #[test]
 fn the_picture_of_a_hidden_framed_window_at_its_own_size_is_the_window_as_the_output_draws_it() {
+    let mut failures = Vec::new();
+    for scale in [Scale::IDENTITY, Scale::new(5, 4), Scale::new(3, 2), Scale::integral(2)] {
+        for (name, wrong, largest) in view_against_window(scale) {
+            println!(
+                "scale {}: {name}: {} pixels differ by more than {TOLERANCE}, the largest by {largest}",
+                scale.as_f64(),
+                wrong.len()
+            );
+            if !wrong.is_empty() {
+                failures.push(format!(
+                    "scale {}: {name}: {} pixels of the window's place differ by more than {TOLERANCE} (the largest by \
+                     {largest}) between the window and its picture, the first at {:?}",
+                    scale.as_f64(),
+                    wrong.len(),
+                    &wrong[..wrong.len().min(8)]
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A renderer's name, the pixels that differ by more than [`TOLERANCE`] and the largest difference of a channel.
+type Comparison = (&'static str, Vec<(i32, i32)>, u8);
+
+/// For each renderer this machine has, the physical pixels round a window's place that differ by more than [`TOLERANCE`]
+/// between the window with its look drawn on an output of `scale` and a hidden window's picture in its place, and the
+/// largest difference of a channel.
+fn view_against_window(scale: Scale) -> Vec<Comparison> {
     const WALL: u64 = 120;
     const BAR: u64 = 121;
-    let size = Size::new(800, 600);
-    let mut failures = Vec::new();
-    for (name, mut renderer) in OutputRenderer::all(size) {
+    let physical = |logical: u32| (f64::from(logical) * scale.as_f64()).round() as u32;
+    let mut results = Vec::new();
+    for (name, mut renderer) in OutputRenderer::all(Size::new(physical(800), physical(600))) {
         let (mut composer, output) = composer();
+        composer.set_output_scale(output, scale);
         composer.set_gpu_views(renderer.gpu_views());
         composer.with_scene(|scene| {
             scene
@@ -1284,12 +1346,27 @@ fn the_picture_of_a_hidden_framed_window_at_its_own_size_is_the_window_as_the_ou
                 .set_pixels(NodeId::new(WALL), picture((800.0, 600.0), wall, wall))
                 .expect("its picture");
         });
+        // The window's buffer and its titlebar's picture are in the output's pixels, as a client and a plugin draw them
+        // for an output of this scale.
         let node = window(&mut composer, Rect::new(250, 200, 300, 200));
-        canvas(&mut composer, BAR, node.get(), Rect::new(0, 0, 300, 28), GREY, BLUE);
+        let buffer = Size::new(physical(300), physical(200));
+        set_window_buffer(&mut composer, buffer);
+        composer.with_scene(|scene| {
+            let mut spec = NodeSpec::new(Rect::new(0, 0, 300, 28));
+            spec.parent = Some(node);
+            scene.insert(NodeId::new(BAR), spec).expect("the titlebar");
+            scene
+                .set_class(NodeId::new(BAR), Some(member::class::BUFFER.to_owned()))
+                .expect("its class");
+            let size = (physical(300) as f32, physical(28) as f32);
+            scene
+                .set_pixels(NodeId::new(BAR), picture(size, GREY, BLUE))
+                .expect("its picture");
+        });
         transform(&mut composer, BAR, |bar| bar.base.offset = Vec3::new(0.0, -28.0, 0.0));
         framed_look(&mut composer, node);
         draw(&mut composer, output);
-        let shown = renderer.picture(&draw(&mut composer, output));
+        let shown = renderer.picture(&draw(&mut composer, output), scale);
 
         let extent = composer
             .with_scene(|scene| scene.subtree_extent(node))
@@ -1325,31 +1402,106 @@ fn the_picture_of_a_hidden_framed_window_at_its_own_size_is_the_window_as_the_ou
         );
         camera(&mut composer, "orthographic", centre, &[]);
         draw(&mut composer, output);
-        let pictured = renderer.picture(&draw(&mut composer, output));
+        let pictured = renderer.picture(&draw(&mut composer, output), scale);
 
-        let around = Rect::new(place.x - 4, place.y - 4, place.width + 8, place.height + 8);
+        let around = gnoblin_render_frame::geometry::physical_rect(
+            Rect::new(place.x - 4, place.y - 4, place.width + 8, place.height + 8),
+            scale,
+        );
+        let around = Rect::new(around.loc.x, around.loc.y, around.size.w as u32, around.size.h as u32);
         let (wrong, largest) = differences(&shown, &pictured, around);
-        println!("{name}: the largest difference of a channel is {largest}");
-        if !wrong.is_empty() {
-            failures.push(format!(
-                "{name}: {} pixels of the window's place differ by more than {TOLERANCE} (the largest by {largest}) \
-                 between the window and its picture, the first at {:?}",
-                wrong.len(),
-                &wrong[..wrong.len().min(8)]
-            ));
-        }
         // What the comparison covers: the shadow above the titlebar and below the window, and the border.
-        let wall = shown
-            .colour_at(place.x + extent.width as i32 / 2, place.y + 2)
-            .expect("a pixel");
-        let above = shown.colour_at(400, 200 - 28 - 4).expect("a pixel");
-        let below = shown.colour_at(400, 200 + 200 + 12).expect("a pixel");
+        let at = |x: i32, y: i32| {
+            let ratio = scale.as_f64();
+            let pixel = |axis: i32| (f64::from(axis) * ratio).round() as i32;
+            shown.colour_at(pixel(x), pixel(y)).expect("a pixel")
+        };
+        let (wall, above, below) = (at(400, place.y + 2), at(400, 200 - 28 - 4), at(400, 200 + 200 + 12));
         assert!(
             above[0] < wall[0] && below[0] < above[0],
             "{name}: a shadow above the titlebar ({above:?}) and a deeper one below ({below:?}), on {wall:?}"
         );
+        results.push((name, wrong, largest));
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    results
+}
+
+/// A View on an output of scale 2 is drawn at that scale for the display, so it is as sharp as the window it shows, and
+/// a capture of it is still the View's own size, as plugins and headsets size their buffers from it. A View on no output
+/// is drawn at scale 1.
+#[test]
+fn a_view_on_a_scaled_output_is_drawn_at_its_scale_and_captured_at_its_own_size() {
+    let doubled = Size::new(FLAT.width * 2, FLAT.height * 2);
+    let build = |composer: &mut Composer| {
+        view_of_source(composer, FLAT);
+        canvas(composer, 1, 101, Rect::new(2, 2, 40, 30), RED, BLUE);
+    };
+    let at_scale = |gpu: bool, scale: Scale, away: bool| {
+        let (mut composer, output) = composer();
+        composer.set_output_scale(output, scale);
+        composer.set_gpu_views(gpu);
+        build(&mut composer);
+        if away {
+            transform(&mut composer, VIEW.get(), |pose| {
+                pose.base.offset = Vec3::new(5000.0, 5000.0, 0.0)
+            });
+        }
+        let frame = draw(&mut composer, output);
+        (composer, frame)
+    };
+
+    // The CPU path: the layer samples a picture of twice the View's size, and a capture reads the View at scale 1.
+    let (cpu, frame) = at_scale(false, Scale::integral(2), false);
+    let sampled = frame
+        .layers()
+        .iter()
+        .find_map(|layer| match layer {
+            Layer::Surface(surface) if surface.dst.size() == FLAT => Some(surface.src),
+            _ => None,
+        })
+        .expect("the View's layer");
+    assert_eq!(
+        (sampled.width, sampled.height),
+        (f64::from(doubled.width), f64::from(doubled.height)),
+        "the display picture is drawn at the output's scale"
+    );
+    let captured = cpu_picture(&cpu);
+    let (plain, _) = at_scale(false, Scale::IDENTITY, false);
+    assert_eq!(captured.size(), FLAT, "a capture is the View's own size");
+    assert_eq!(
+        captured.data(),
+        cpu_picture(&plain).data(),
+        "and the picture a View at scale 1 draws"
+    );
+    assert_eq!(cpu.view_size(VIEW), Some(FLAT), "the size a capture source is told");
+
+    // The GPU path: the scene's display picture is twice the size, its capture the View's own.
+    let (gpu, _) = at_scale(true, Scale::integral(2), false);
+    let scene = scene_of(&gpu);
+    assert_eq!(scene.pixels(false), doubled);
+    assert_eq!(scene.pixels(true), FLAT);
+    assert!(scene.captured_apart(), "a capture draws a picture of its own");
+    let (away, _) = at_scale(true, Scale::integral(2), true);
+    assert_eq!(
+        scene_of(&away).pixels(false),
+        FLAT,
+        "a View on no output is drawn at scale 1"
+    );
+    let Some(mut readers) = readers() else {
+        return;
+    };
+    for (driver, picture) in readers.pictures(&scene, false).expect("the display pictures") {
+        assert_eq!(picture.size(), doubled, "{driver}: the display picture");
+    }
+    let expected = cpu_picture(&plain);
+    for (driver, picture) in readers.pictures(&scene, true).expect("the capture pictures") {
+        assert_eq!(picture.size(), FLAT, "{driver}: a capture is the View's own size");
+        assert_eq!(
+            differing(&expected, &picture),
+            0,
+            "{driver}: and the picture a View at scale 1 draws"
+        );
+    }
 }
 
 /// What one redraw of a View costs on each path.

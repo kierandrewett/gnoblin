@@ -286,6 +286,8 @@ window is hidden in its own place.
   it an orthographic camera centred on that area. The `cube` plugin does this for each window on a face.
 - Without `transparent`, a window's shadow and rounded corners sit on a black box.
 - A capture of a transparent view reads alpha 0 where the source draws nothing.
+- On a monitor with a scale above 1, a view is drawn at that scale, as sharp as the window it shows. A capture of the
+  view is still its `width` by `height` in pixels.
 
 ## Write your own shader
 

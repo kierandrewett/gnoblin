@@ -52,7 +52,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gnoblin_render::{Scene, YieldingPick};
-use gnoblin_types::{NodeId, PointF, Rect, Size, Vec3};
+use gnoblin_types::{NodeId, PointF, Rect, RectF, Scale, Size, Vec3};
 
 use gnoblin_render_frame::image::Image;
 
@@ -195,7 +195,29 @@ pub fn render_view<'a, F>(scene: &Scene, root: NodeId, camera: &ViewCamera, size
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
-    render_with_scan(scene, root, camera, size, &buffers, &|_| None, true, false)
+    let eye = Eye {
+        logical: size,
+        scale: 1.0,
+        pixels: size,
+    };
+    render_with_scan(scene, root, camera, eye, &buffers, &|_| None, true, false)
+}
+
+/// The image one camera draws: the camera's view of a picture of `logical` size, drawn with `scale` pixels to the
+/// logical pixel into an image of `pixels`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Eye {
+    pub(crate) logical: Size,
+    pub(crate) scale: f64,
+    pub(crate) pixels: Size,
+}
+
+/// The size in pixels of a picture of `size` logical pixels drawn at `scale`, as an output places a rectangle of that
+/// size at its origin: each side rounded.
+#[must_use]
+pub fn pixel_size(size: Size, scale: Scale) -> Size {
+    let side = |logical: u32| (f64::from(logical) * scale.as_f64()).round() as u32;
+    Size::new(side(size.width), side(size.height))
 }
 
 /// [`render_view`] on a transparent image when `transparent`: what no node covers keeps alpha 0, and a node's pixels
@@ -205,12 +227,12 @@ pub(crate) fn render_eye<'a>(
     scene: &Scene,
     root: NodeId,
     camera: &ViewCamera,
-    size: Size,
+    eye: Eye,
     buffers: &dyn Fn(NodeId) -> Option<&'a Image>,
     dressings: &dyn Fn(NodeId) -> Option<&'a Dressing>,
     transparent: bool,
 ) -> ViewImage {
-    render_with_scan(scene, root, camera, size, buffers, dressings, true, transparent)
+    render_with_scan(scene, root, camera, eye, buffers, dressings, true, transparent)
 }
 
 /// [`render_eye`], with `restrict_scan` saying whether a node's pixels are looked for only where its bounds project.
@@ -220,13 +242,22 @@ fn render_with_scan<'a>(
     scene: &Scene,
     root: NodeId,
     camera: &ViewCamera,
-    size: Size,
+    eye: Eye,
     buffers: &dyn Fn(NodeId) -> Option<&'a Image>,
     dressings: &dyn Fn(NodeId) -> Option<&'a Dressing>,
     restrict_scan: bool,
     transparent: bool,
 ) -> ViewImage {
-    let rows = projection_rows(camera.projection, size);
+    let size = eye.pixels;
+    // The camera projects onto the logical picture; each logical pixel is `scale` pixels of the image.
+    let rows = projection_rows(camera.projection, eye.logical).map(|mut rows| {
+        for row in &mut rows[..2] {
+            for cell in row.iter_mut() {
+                *cell *= eye.scale;
+            }
+        }
+        rows
+    });
     let depths_valid =
         camera.near.is_finite() && camera.far.is_finite() && camera.near > 0.0 && camera.far > camera.near;
     let (Some(rows), true) = (rows, depths_valid) else {
@@ -335,10 +366,10 @@ impl PlaneMap {
     /// pixel so rounding at its edge never drops a pixel the exact test would draw. When a corner is on the camera's
     /// plane, behind it, or does not project to a finite pixel, the rectangle reaches the horizon and the whole image
     /// is scanned, which is what the exact per-pixel test then decides.
-    fn pixel_span(&self, bounds: Rect, size: Size) -> (Range<u32>, Range<u32>) {
+    fn pixel_span(&self, bounds: RectF, size: Size) -> (Range<u32>, Range<u32>) {
         let whole = (0..size.width, 0..size.height);
-        let (left, top) = (f64::from(bounds.x), f64::from(bounds.y));
-        let (right, bottom) = (left + f64::from(bounds.width), top + f64::from(bounds.height));
+        let (left, top) = (bounds.x, bounds.y);
+        let (right, bottom) = (left + bounds.width, top + bounds.height);
         let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         let mut side = 0.0_f64;
         for (u, v) in [(left, top), (right, top), (left, bottom), (right, bottom)] {
@@ -382,9 +413,9 @@ struct Clipper {
 
 impl Clipper {
     fn admits(&self, x: f64, y: f64) -> bool {
-        self.plane
-            .locate(x, y)
-            .is_some_and(|(u, v)| inside(self.bounds, u, v) && self.plane.depth(u, v).is_some_and(|depth| depth > 0.0))
+        self.plane.locate(x, y).is_some_and(|(u, v)| {
+            inside(self.bounds.to_f64(), u, v) && self.plane.depth(u, v).is_some_and(|depth| depth > 0.0)
+        })
     }
 }
 
@@ -459,7 +490,7 @@ fn draw_node(
         paint(
             ctx,
             &plane,
-            bounds,
+            bounds.to_f64(),
             Texels::Straight(source),
             opacity,
             (clips, corners),
@@ -528,7 +559,7 @@ enum Texels<'i> {
 fn paint(
     ctx: &ViewContext<'_>,
     plane: &PlaneMap,
-    bounds: Rect,
+    bounds: RectF,
     texels: Texels<'_>,
     opacity: f64,
     cut: (&[Clipper], Option<&Corners>),
@@ -540,7 +571,7 @@ fn paint(
         Texels::Premultiplied(image) => (image, true),
     };
     let source_size = source.size();
-    if source_size.width == 0 || source_size.height == 0 || bounds.width == 0 || bounds.height == 0 {
+    if source_size.width == 0 || source_size.height == 0 || bounds.width <= 0.0 || bounds.height <= 0.0 {
         return;
     }
     let row = ctx.size.width as usize * 4;
@@ -611,14 +642,13 @@ fn paint(
 }
 
 /// Whether a plane point lies in the half-open bounds of a rectangle.
-fn inside(bounds: Rect, u: f64, v: f64) -> bool {
-    let (left, top) = (f64::from(bounds.x), f64::from(bounds.y));
-    u >= left && u < left + f64::from(bounds.width) && v >= top && v < top + f64::from(bounds.height)
+fn inside(bounds: RectF, u: f64, v: f64) -> bool {
+    u >= bounds.x && u < bounds.x + bounds.width && v >= bounds.y && v < bounds.y + bounds.height
 }
 
 /// The texel index of a plane coordinate across a rectangle, clamped to the buffer.
-fn texel(coordinate: f64, origin: i32, extent: u32, texels: u32) -> i32 {
-    let scaled = ((coordinate - f64::from(origin)) / f64::from(extent) * f64::from(texels)).floor();
+fn texel(coordinate: f64, origin: f64, extent: f64, texels: u32) -> i32 {
+    let scaled = ((coordinate - origin) / extent * f64::from(texels)).floor();
     scaled.clamp(0.0, f64::from(texels - 1)) as i32
 }
 
@@ -1322,7 +1352,7 @@ mod tests {
         let child = node(&mut scene, 2, Some(1), bounds);
         let rows = projection_rows(camera.projection, size).expect("a projection that draws");
         let plane = PlaneMap::new(&scene, root, child, &eye_matrix(camera), &rows).expect("a plane that projects");
-        plane.pixel_span(bounds, size)
+        plane.pixel_span(bounds.to_f64(), size)
     }
 
     #[test]
@@ -1366,7 +1396,7 @@ mod tests {
         let rows = projection_rows(camera.projection, size).expect("a projection that draws");
         let plane = PlaneMap::new(&scene, root, child, &eye_matrix(&camera), &rows).expect("a plane that projects");
         assert_eq!(
-            plane.pixel_span(Rect::new(-100, 0, 200, 60), size),
+            plane.pixel_span(RectF::new(-100.0, 0.0, 200.0, 60.0), size),
             (0..80, 0..60),
             "a rectangle across the camera's plane has no bounded image"
         );
@@ -1455,7 +1485,11 @@ mod tests {
                 &scene,
                 root,
                 &camera,
-                size,
+                Eye {
+                    logical: size,
+                    scale: 1.0,
+                    pixels: size,
+                },
                 &|node| buffers.get(&node),
                 &|_| None,
                 true,
@@ -1465,7 +1499,11 @@ mod tests {
                 &scene,
                 root,
                 &camera,
-                size,
+                Eye {
+                    logical: size,
+                    scale: 1.0,
+                    pixels: size,
+                },
                 &|node| buffers.get(&node),
                 &|_| None,
                 false,

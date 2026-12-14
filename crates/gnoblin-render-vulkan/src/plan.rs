@@ -1088,7 +1088,8 @@ impl Draws {
     }
 
     /// A layer of a View's scene a matrix places, as [`Draws::placed_layer`] draws a layer of the output: a surface's
-    /// pixels are sampled from `texture` (its slot and size), and the scene's pixels are the output's (scale one).
+    /// pixels are sampled from `texture` (its slot and size), and its parts are drawn in the picture's pixels, `scale` to the
+    /// scene's logical pixel.
     pub(super) fn placed_scene_layer(
         &mut self,
         built: &mut FramePlan,
@@ -1096,8 +1097,9 @@ impl Draws {
         layer: &Layer,
         texture: Option<(TextureSlot, (u32, u32))>,
         placed: Placed,
+        scale: Scale,
     ) {
-        if let Layered::Flat(paint) = LayerPaint::textured(layer, Scale::IDENTITY, texture) {
+        if let Layered::Flat(paint) = LayerPaint::textured(layer, scale, texture) {
             self.placed_paint(built, scissor, paint, placed);
         }
     }
