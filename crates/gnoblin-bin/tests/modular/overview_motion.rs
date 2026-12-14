@@ -519,3 +519,160 @@ fn turning_the_overview_back_part_way_brings_the_window_to_its_exact_place_witho
     }
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// The look the window rules of a desktop give every window (rounded corners, a soft shadow 8 pixels down with 28 of blur, a
+/// hairline border) over a light wallpaper, where the shadow shows.
+const LOOKED: &str = "wallpaper {
+    colour \"#d0d0d0\"
+}
+window-rules {
+    rule \"all\" {
+        centre true
+        corner-radius 12
+        shadow x=0 y=8 blur=28 spread=0 colour=\"#00000066\"
+        border width=1 colour=\"#ffffff1a\"
+    }
+}
+";
+
+/// The shadow round the painted window in one frame: the window's scale, and how dark the shadow makes three points round
+/// its frame, each as a share of the brightness of a point past the shadow's reach on the same line. A share is `None`
+/// where what lies past the shadow is not one colour (the edge of a card), which says nothing of the shadow.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Shade {
+    scale: f64,
+    /// 12 and 24 of the window's pixels below its bottom edge, scaled with it.
+    below: Option<f64>,
+    further: Option<f64>,
+    /// 4 of the window's pixels above its titlebar.
+    above: Option<f64>,
+}
+
+/// The brightness of a pixel: the mean of its channels.
+fn brightness(shot: &Shot<'_>, x: i32, y: i32) -> Option<f64> {
+    rgb(shot, x, y).map(|[red, green, blue]| (f64::from(red) + f64::from(green) + f64::from(blue)) / 3.0)
+}
+
+/// What `shot` shows of the shadow round the painted window, or `None` when the window is not in it.
+fn shade(shot: &Shot<'_>) -> Option<Shade> {
+    let [left, top, right, bottom] = see(shot).bounds?;
+    let green = |x: i32, y: i32| rgb(shot, x, y).is_some_and(tinted);
+    let (across, down) = ((left + right) / 2, (top + bottom) / 2);
+    // The window's exact edges, from its middle outwards.
+    let edge = |step: (i32, i32)| {
+        let (mut x, mut y) = (across, down);
+        while green(x + step.0, y + step.1) {
+            (x, y) = (x + step.0, y + step.1);
+        }
+        (x, y)
+    };
+    let (first, last, lowest, highest) = (edge((-1, 0)).0, edge((1, 0)).0, edge((0, 1)).1, edge((0, -1)).1);
+    let scale = f64::from(last - first + 1) / f64::from(SIZE.0);
+    let at = |pixels: f64| (pixels * scale).round() as i32;
+    // The share of the point `near` window pixels past `edge` in `direction`, against one past the shadow's reach (36
+    // below the frame, 20 above it), when that one is the colour of a point further still.
+    let share = |edge: i32, direction: i32, near: f64| {
+        let point = |pixels: f64| brightness(shot, across, edge + direction * (1 + at(pixels)));
+        let (near, beyond, further) = (point(near)?, point(48.0)?, point(56.0)?);
+        ((beyond - further).abs() <= 4.0 && beyond > 0.0).then(|| near / beyond)
+    };
+    let bar_top = highest - at(BAR_HEIGHT);
+    Some(Shade {
+        scale,
+        below: share(lowest, 1, 12.0),
+        further: share(lowest, 1, 24.0),
+        above: share(bar_top, -1, 4.0),
+    })
+}
+
+/// The pixels of a rectangle of the frame, row by row.
+fn region(shot: &Shot<'_>, (x, y, width, height): (i32, i32, i32, i32)) -> Vec<u32> {
+    (y..y + height)
+        .flat_map(|row| (x..x + width).map(move |column| (column, row)))
+        .map(|(column, row)| shot.pixel(column, row).unwrap_or(0))
+        .collect()
+}
+
+#[test]
+fn the_shadow_of_a_window_in_the_overview_is_its_own_scaled_with_it_opening_and_closing() {
+    let (_prefix, mut session) = begin(LOOKED);
+    let _client = framed(&mut session, "shaded", PAINT);
+    let window = window_of(&session, "shaded").expect("the window");
+    // The window's frame and the shadow round it: 28 of blur past the titlebar and the sides, 36 below.
+    let around = (
+        window.x as i32 - 32,
+        window.y as i32 - BAR_HEIGHT as i32 - 32,
+        SIZE.0 + 64,
+        SIZE.1 + BAR_HEIGHT as i32 + 72,
+    );
+    let rest = FrameRecorder::start(&session.wayland(), move |shot| (shade(shot), region(shot, around)))
+        .finish()
+        .into_iter()
+        .next()
+        .expect("a frame of the window at rest");
+    let at_rest = rest.0.expect("the window on its workspace");
+    let (Some(below), Some(further), Some(above)) = (at_rest.below, at_rest.further, at_rest.above) else {
+        panic!("the wallpaper round the window is one colour: {at_rest:?}");
+    };
+    assert!(
+        below < 0.8 && below < further && further < 0.95 && above < 0.9 && (at_rest.scale - 1.0).abs() < 0.01,
+        "the window has its shadow below it and above its titlebar: {at_rest:?}"
+    );
+    // A frame shows the window's own shadow when each point it reads is as dark as on the window at rest.
+    let off = |shade: &Shade| {
+        [(shade.below, below), (shade.further, further), (shade.above, above)]
+            .iter()
+            .any(|(seen, wanted)| seen.is_some_and(|seen| (seen - wanted).abs() > 0.12))
+    };
+
+    let start = Instant::now();
+    let recorder = FrameRecorder::start(&session.wayland(), move |shot| {
+        (start.elapsed().as_millis(), shade(shot))
+    });
+    let mut keys = Typist::connect(&session.wayland());
+    keys.tap(KEY_LEFTMETA);
+    session.wait_for("the overview shows shaded", |session| has_view(session, "shaded"));
+    std::thread::sleep(SETTLE);
+    let on_card = still_shade(&session);
+    keys.tap(KEY_LEFTMETA);
+    wait_overview_gone(&mut session, "a second tap closes the overview");
+    std::thread::sleep(SETTLE);
+    let frames = recorder.finish();
+
+    let carded = on_card.expect("the window's picture on its card");
+    assert!(carded.scale < 0.6, "the picture is at its card's scale: {carded:?}");
+    assert!(
+        carded.below.is_some() && carded.further.is_some() && carded.above.is_some() && !off(&carded),
+        "on its card the picture has the window's shadow, scaled with it: {carded:?}, at rest {at_rest:?}"
+    );
+    let wrong: Vec<(u128, Shade)> = frames
+        .iter()
+        .filter_map(|(at, shade)| shade.filter(|shade| off(shade)).map(|shade| (*at, shade)))
+        .collect();
+    let read = frames
+        .iter()
+        .filter(|(_, shade)| shade.is_some_and(|shade| shade.below.is_some() || shade.above.is_some()))
+        .count();
+    eprintln!("the shadow read in {read} of {} frames: {frames:?}", frames.len());
+    assert!(
+        wrong.is_empty(),
+        "every frame of the motion shows the window's shadow, scaled with it, as at rest {at_rest:?}: not at {wrong:?}"
+    );
+    let back = FrameRecorder::start(&session.wayland(), move |shot| region(shot, around))
+        .finish()
+        .into_iter()
+        .next()
+        .expect("a frame after the overview");
+    let changed = back.iter().zip(&rest.1).filter(|(now, before)| now != before).count();
+    assert_eq!(changed, 0, "the window and its shadow are back exactly as they were");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// What the frame on screen now shows of the shadow round the painted window.
+fn still_shade(session: &Gnoblin) -> Option<Shade> {
+    FrameRecorder::start(&session.wayland(), shade)
+        .finish()
+        .into_iter()
+        .next()
+        .flatten()
+}
