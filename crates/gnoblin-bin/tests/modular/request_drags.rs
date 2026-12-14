@@ -17,8 +17,7 @@
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
@@ -216,9 +215,14 @@ fn themed_session() -> (Prefix, Gnoblin) {
     (prefix, session)
 }
 
-/// The theme's cursor a frame shows, by its index in [`CURSORS`], or `None` when it shows none of them.
-fn drawn_cursor(shot: &Shot<'_>, (width, height): (i32, i32)) -> Option<usize> {
+/// What a frame draws of the pointer: the theme's cursor, by its index in [`CURSORS`], and the top-left corner of its square,
+/// which is where the pointer is (the hotspot is that corner); `None` when it draws none of the theme's cursors.
+type Drawn = Option<(usize, (i32, i32))>;
+
+/// What `shot` draws of the pointer.
+fn drawn_cursor(shot: &Shot<'_>, (width, height): (i32, i32)) -> Drawn {
     let mut counts = [0_u32; CURSORS.len()];
+    let mut corners = [(i32::MAX, i32::MAX); CURSORS.len()];
     for y in (0..height).step_by(2) {
         for x in (0..width).step_by(2) {
             if let Some(index) = shot
@@ -226,88 +230,103 @@ fn drawn_cursor(shot: &Shot<'_>, (width, height): (i32, i32)) -> Option<usize> {
                 .and_then(|pixel| CURSORS.iter().position(|(_, colour)| *colour == pixel))
             {
                 counts[index] += 1;
+                corners[index] = (corners[index].0.min(x), corners[index].1.min(y));
             }
         }
     }
     // A whole square is 144 samples, and one the screen's edge cuts is fewer; a few stray pixels are never this many.
     let (index, count) = counts.iter().enumerate().max_by_key(|(_, count)| **count)?;
-    (*count >= 40).then_some(index)
+    if *count < 40 {
+        return None;
+    }
+    // The samples are every other pixel, so the square starts at the first sample or the pixel before it.
+    let colour = Some(CURSORS[index].1);
+    let (x, y) = corners[index];
+    let x = if shot.pixel(x - 1, y + 2) == colour { x - 1 } else { x };
+    let y = if shot.pixel(x + 2, y - 1) == colour { y - 1 } else { y };
+    Some((index, (x, y)))
 }
 
-/// The part of a drag a frame was copied in: before the window first followed the pointer.
-const BEFORE: u8 = 0;
-/// The window has followed the pointer, and the button is still down.
-const DRAGGING: u8 = 1;
-/// The button is about to be released, or has been.
-const AFTER: u8 = 2;
+/// The name of the theme's cursor a frame draws, or `none`.
+fn name(drawn: Drawn) -> &'static str {
+    drawn.map_or("none", |(index, _)| CURSORS[index].0)
+}
 
-/// Records which cursor every frame draws, and in which part of the drag the frame was copied.
+/// Whether `drawn` has the pointer at `point`, to the pixel the rounding of a fractional position may move it.
+fn at(drawn: Drawn, point: (i32, i32)) -> bool {
+    drawn.is_some_and(|(_, (x, y))| (x - point.0).abs() <= 1 && (y - point.1).abs() <= 1)
+}
+
+/// Records what every frame copied draws of the pointer.
+///
+/// A copy is the frame drawn last when the compositor reads the request (`copy` into a shared-memory buffer does not wait
+/// for damage), and the recorder asks for the next as soon as it has measured one; on a loaded machine one copy can take
+/// longer than a whole drag. So a frame is placed in the drag by where it draws the pointer, not by when it was copied,
+/// and a drag waits at each step until a frame with the pointer there has been copied ([`Cursors::wait_at`]).
 struct Cursors {
-    recorder: FrameRecorder<(u8, Option<usize>)>,
-    part: Arc<AtomicU8>,
-    /// The index in [`CURSORS`] of the cursor the last frame drew, or `u32::MAX` for none.
-    last: Arc<AtomicU32>,
+    recorder: FrameRecorder<Drawn>,
+    /// What the frame copied last draws.
+    last: Arc<Mutex<Drawn>>,
 }
 
 impl Cursors {
     fn start(session: &Gnoblin) -> Self {
         let (width, height) = screen_of(session);
         let size = (width as i32, height as i32);
-        let part = Arc::new(AtomicU8::new(BEFORE));
-        let last = Arc::new(AtomicU32::new(u32::MAX));
-        let (reading, showing) = (Arc::clone(&part), Arc::clone(&last));
-        // The recorder asks for the next copy as soon as it has measured one, and that copy is the next frame drawn after
-        // the asking. A frame is labelled with the part of the drag when it was asked for, so a frame drawn before the drag
-        // reached a step is never taken for one drawn after it.
-        let mut asked = BEFORE;
+        let last = Arc::new(Mutex::new(None));
+        let showing = Arc::clone(&last);
         let recorder = FrameRecorder::start_with_cursor(&session.wayland(), move |shot| {
-            let cursor = drawn_cursor(shot, size);
-            showing.store(cursor.map_or(u32::MAX, |index| index as u32), Ordering::SeqCst);
-            let part = asked;
-            asked = reading.load(Ordering::SeqCst);
-            (part, cursor)
+            let drawn = drawn_cursor(shot, size);
+            *showing.lock().unwrap_or_else(PoisonError::into_inner) = drawn;
+            drawn
         });
-        Self { recorder, part, last }
+        Self { recorder, last }
     }
 
-    /// Marks the frames asked for from now on as copied in `part`.
-    fn now(&self, part: u8) {
-        self.part.store(part, Ordering::SeqCst);
+    fn last(&self) -> Drawn {
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether the last frame copied draws the theme's cursor `name`.
-    fn shows(&self, name: &str) -> bool {
-        let last = self.last.load(Ordering::SeqCst);
-        CURSORS.get(last as usize).is_some_and(|(cursor, _)| *cursor == name)
+    fn shows(&self, wanted: &str) -> bool {
+        self.last().is_some() && name(self.last()) == wanted
     }
 
-    /// Stops recording and checks the frames: every one draws a cursor and, when `dragging` names one, every frame copied
-    /// while the drag ran draws it, and there is at least one such frame.
-    fn assert_drawn(self, dragging: Option<&str>) {
+    /// Waits until a frame with the pointer at `point` has been copied: one drawn after the pointer got there.
+    fn wait_at(&self, session: &mut Gnoblin, point: (i32, i32), what: &str) {
+        session.wait_for(what, |_| at(self.last(), point));
+    }
+
+    /// Stops recording and checks the frames: every one draws a cursor and, when `drag` names a cursor and the points
+    /// the pointer went through while the drag certainly held it, every frame with the pointer at one of them draws that
+    /// cursor, and each of them has a frame.
+    fn assert_drawn(self, drag: Option<(&str, &[(i32, i32)])>) {
         let frames = self.recorder.finish();
-        let name = |cursor: Option<usize>| cursor.map_or("none", |index| CURSORS[index].0);
         let seen: Vec<String> = frames
             .iter()
-            .map(|(part, cursor)| format!("{part}:{}", name(*cursor)))
+            .map(|drawn| match drawn {
+                Some((_, (x, y))) => format!("{}@{x},{y}", name(*drawn)),
+                None => "none".to_owned(),
+            })
             .collect();
         assert!(
-            frames.iter().all(|(_, cursor)| cursor.is_some()),
-            "a frame draws no pointer (part:cursor of each frame): {seen:?}"
+            frames.iter().all(Option::is_some),
+            "a frame draws no pointer (cursor@pointer of each frame): {seen:?}"
         );
-        let Some(dragging) = dragging else {
+        let Some((cursor, points)) = drag else {
             return;
         };
-        assert!(
-            frames.iter().any(|(part, _)| *part == DRAGGING),
-            "no frame was copied while the drag ran: {seen:?}"
-        );
-        assert!(
-            frames
-                .iter()
-                .filter(|(part, _)| *part == DRAGGING)
-                .all(|(_, cursor)| name(*cursor) == dragging),
-            "the drag does not draw {dragging} in every frame (part:cursor of each frame): {seen:?}"
-        );
+        for point in points {
+            let during: Vec<&Drawn> = frames.iter().filter(|drawn| at(**drawn, *point)).collect();
+            assert!(
+                !during.is_empty(),
+                "no frame has the pointer at {point:?} of the drag (cursor@pointer of each frame): {seen:?}"
+            );
+            assert!(
+                during.iter().all(|drawn| name(**drawn) == cursor),
+                "the drag does not draw {cursor} at {point:?} (cursor@pointer of each frame): {seen:?}"
+            );
+        }
     }
 }
 
@@ -320,7 +339,8 @@ fn wait_drawn(session: &mut Gnoblin, cursors: &Cursors, client: &mut Mapper, nam
 }
 
 /// Drags `pointer` from `from` by `by` in [`STEPS`] steps, the button down, waiting after each until `followed` sees the
-/// window follow that share of the way, and marks the frames from the first step the window followed as the drag's.
+/// window follow that share of the way and a frame with the pointer there is copied. Answers the points of the steps
+/// before the last: the drag holds the pointer at each, and the last is where the release leaves it.
 fn drag_followed(
     session: &mut Gnoblin,
     cursors: &Cursors,
@@ -328,15 +348,21 @@ fn drag_followed(
     from: (f64, f64),
     by: (f64, f64),
     mut followed: impl FnMut(&Gnoblin, f64) -> bool,
-) {
+) -> Vec<(i32, i32)> {
+    let mut points = Vec::new();
     for step in 1..=STEPS {
         let share = f64::from(step) / f64::from(STEPS);
-        pointer.move_to((from.0 + by.0 * share) as u32, (from.1 + by.1 * share) as u32);
+        let point = ((from.0 + by.0 * share) as u32, (from.1 + by.1 * share) as u32);
+        pointer.move_to(point.0, point.1);
         session.wait_for(&format!("the window follows step {step} of the drag"), |session| {
             followed(session, share)
         });
-        cursors.now(DRAGGING);
+        let point = (point.0 as i32, point.1 as i32);
+        cursors.wait_at(session, point, &format!("a frame of step {step} of the drag is copied"));
+        points.push(point);
     }
+    points.pop();
+    points
 }
 
 /// A move request draws the theme's `grabbing` cursor in every frame of the drag, whatever cursor the client names
@@ -357,7 +383,7 @@ fn a_move_request_draws_the_grabbing_cursor_for_the_whole_drag() {
     // The seat still takes a cursor from the client whose press started the drag; none it names is drawn until the release.
     pressed.client.name_shape(Shape::Text);
     let (before, by) = (pressed.before.clone(), (120.0, 80.0));
-    drag_followed(
+    let held = drag_followed(
         &mut session,
         &cursors,
         &mut pressed.pointer,
@@ -369,7 +395,6 @@ fn a_move_request_draws_the_grabbing_cursor_for_the_whole_drag() {
             })
         },
     );
-    cursors.now(AFTER);
     release_and_assert_entered(&mut session, &mut pressed);
     wait_drawn(
         &mut session,
@@ -378,7 +403,7 @@ fn a_move_request_draws_the_grabbing_cursor_for_the_whole_drag() {
         "text",
         "the client's cursor is drawn after the release",
     );
-    cursors.assert_drawn(Some("grabbing"));
+    cursors.assert_drawn(Some(("grabbing", &held)));
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
@@ -401,7 +426,7 @@ fn a_resize_request_draws_the_resize_cursor_of_its_edge_for_the_whole_drag() {
     pressed.client.request_resize(0, ResizeEdge::BottomRight);
     let (before, by) = (pressed.before.clone(), (-60.0, -40.0));
     let client = &mut pressed.client;
-    drag_followed(
+    let held = drag_followed(
         &mut session,
         &cursors,
         &mut pressed.pointer,
@@ -415,7 +440,6 @@ fn a_resize_request_draws_the_resize_cursor_of_its_edge_for_the_whole_drag() {
             })
         },
     );
-    cursors.now(AFTER);
     release_and_assert_entered(&mut session, &mut pressed);
     wait_drawn(
         &mut session,
@@ -424,7 +448,7 @@ fn a_resize_request_draws_the_resize_cursor_of_its_edge_for_the_whole_drag() {
         "text",
         "the client's cursor is drawn after the release",
     );
-    cursors.assert_drawn(Some("se-resize"));
+    cursors.assert_drawn(Some(("se-resize", &held)));
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
@@ -448,12 +472,11 @@ fn a_framed_titlebar_drag_and_a_super_drag_keep_the_pointer_drawn() {
     let cursors = Cursors::start(&session);
     pointer.button(BTN_LEFT, true);
     let by = (100.0, 60.0);
-    drag_followed(&mut session, &cursors, &mut pointer, at, by, |session, share| {
+    let _ = drag_followed(&mut session, &cursors, &mut pointer, at, by, |session, share| {
         window_of(session, APP).is_some_and(|window| {
             (window.x - (before.x + by.0 * share)).abs() < 1.0 && (window.y - (before.y + by.1 * share)).abs() < 1.0
         })
     });
-    cursors.now(AFTER);
     pointer.button(BTN_LEFT, false);
     let log = client.pointer();
     let inside = window_of(&session, APP).expect("the window");
@@ -480,12 +503,11 @@ fn a_framed_titlebar_drag_and_a_super_drag_keep_the_pointer_drawn() {
     keys.hold_super();
     pointer.button(BTN_LEFT, true);
     let by = (-80.0, 40.0);
-    drag_followed(&mut session, &cursors, &mut pointer, at, by, |session, share| {
+    let _ = drag_followed(&mut session, &cursors, &mut pointer, at, by, |session, share| {
         window_of(session, APP).is_some_and(|window| {
             (window.x - (before.x + by.0 * share)).abs() < 1.0 && (window.y - (before.y + by.1 * share)).abs() < 1.0
         })
     });
-    cursors.now(AFTER);
     pointer.button(BTN_LEFT, false);
     keys.release_super();
     wait_drawn(
@@ -559,9 +581,13 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
     let cursors = Cursors::start(&session);
     pointer.button(BTN_LEFT, true);
     let by = (120.0, 80.0);
+    // The points the move certainly held the pointer at: after the step that started it, and before the last.
+    let mut held = Vec::new();
+    let mut moving = false;
     for step in 1..=STEPS * 4 {
         let share = f64::from(step) / f64::from(STEPS * 4);
-        pointer.move_to((at.0 + by.0 * share) as u32, (at.1 + by.1 * share) as u32);
+        let point = ((at.0 + by.0 * share) as u32, (at.1 + by.1 * share) as u32);
+        pointer.move_to(point.0, point.1);
         session.wait_for(&format!("step {step} of the header bar drag is seen"), |session| {
             window_of(session, Gtk4Demo::APP).is_some_and(|window| {
                 let moved = (window.x - before.x, window.y - before.y);
@@ -569,18 +595,24 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
                 moved == (0.0, 0.0) || ((moved.0 - by.0 * share).abs() <= 1.0 && (moved.1 - by.1 * share).abs() <= 1.0)
             })
         });
-        if window_of(&session, Gtk4Demo::APP).is_some_and(|window| window.x != before.x) {
-            cursors.now(DRAGGING);
+        let point = (point.0 as i32, point.1 as i32);
+        cursors.wait_at(
+            &mut session,
+            point,
+            &format!("a frame of step {step} of the header bar drag is copied"),
+        );
+        if moving && step < STEPS * 4 {
+            held.push(point);
         }
+        moving = window_of(&session, Gtk4Demo::APP).is_some_and(|window| window.x != before.x);
     }
-    cursors.now(AFTER);
     pointer.button(BTN_LEFT, false);
     let moved = window_of(&session, Gtk4Demo::APP).expect("the window");
     assert!(
         (moved.x - (before.x + by.0)).abs() <= 1.0 && (moved.y - (before.y + by.1)).abs() <= 1.0,
         "the header bar drag moved the window by {by:?}: {before:?} to {moved:?}"
     );
-    cursors.assert_drawn(Some("grabbing"));
+    cursors.assert_drawn(Some(("grabbing", &held)));
 
     // The right border, in the margin outside the window that GTK keeps for its resize borders, reached from inside.
     let at = (moved.x + moved.width + 3.0, moved.y + moved.height / 2.0);
@@ -592,9 +624,11 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
     });
     pointer.button(BTN_LEFT, true);
     let by = -90.0;
+    let mut held = Vec::new();
     for step in 1..=STEPS {
         let share = f64::from(step) / f64::from(STEPS);
-        pointer.move_to((at.0 + by * share) as u32, at.1 as u32);
+        let point = ((at.0 + by * share) as u32, at.1 as u32);
+        pointer.move_to(point.0, point.1);
         session.wait_for(
             &format!("step {step} of the border drag narrows the window"),
             |session| {
@@ -602,10 +636,18 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
                     .is_some_and(|window| (window.width - (moved.width + by * share)).abs() <= 1.0)
             },
         );
-        cursors.now(DRAGGING);
+        let point = (point.0 as i32, point.1 as i32);
+        cursors.wait_at(
+            &mut session,
+            point,
+            &format!("a frame of step {step} of the border drag is copied"),
+        );
+        // GTK asked for the resize as the press went down; the first step is the drag's, as every one before the last.
+        if step < STEPS {
+            held.push(point);
+        }
     }
-    cursors.now(AFTER);
     pointer.button(BTN_LEFT, false);
-    cursors.assert_drawn(Some("e-resize"));
+    cursors.assert_drawn(Some(("e-resize", &held)));
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
