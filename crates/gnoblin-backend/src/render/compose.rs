@@ -717,6 +717,9 @@ pub struct Composer {
     /// as a [`ViewScene`] the renderer draws; when it does not, the composer draws the picture on the CPU. The
     /// compositor sets it once from the backend before any frame.
     gpu_views: bool,
+    /// The Views a consumer reads now (a capture session, a frame or a still waiting): on the CPU path a View drawn at a
+    /// scale other than 1 draws the capture's picture, the View at its own size, only for these.
+    captured_views: BTreeSet<NodeId>,
     /// The count of View draws, which numbers each [`ViewScene`] so a renderer that holds the texture of a revision
     /// draws nothing for it.
     view_revision: u64,
@@ -840,6 +843,7 @@ impl Composer {
             placing: false,
             views: BTreeMap::new(),
             gpu_views: false,
+            captured_views: BTreeSet::new(),
             view_revision: 0,
             view_clock_ms: 0,
             lingering: BTreeMap::new(),

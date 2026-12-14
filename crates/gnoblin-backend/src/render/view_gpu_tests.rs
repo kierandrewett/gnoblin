@@ -1450,8 +1450,10 @@ fn a_view_on_a_scaled_output_is_drawn_at_its_scale_and_captured_at_its_own_size(
         (composer, frame)
     };
 
-    // The CPU path: the layer samples a picture of twice the View's size, and a capture reads the View at scale 1.
-    let (cpu, frame) = at_scale(false, Scale::integral(2), false);
+    // The CPU path: the layer samples a picture of twice the View's size. With no consumer reading the View, that is the
+    // one picture a redraw draws, and a capture has none yet; once one reads it, the next frame draws the View at scale 1
+    // for it, though nothing in the View changed.
+    let (mut cpu, frame) = at_scale(false, Scale::integral(2), false);
     let sampled = frame
         .layers()
         .iter()
@@ -1465,6 +1467,22 @@ fn a_view_on_a_scaled_output_is_drawn_at_its_scale_and_captured_at_its_own_size(
         (f64::from(doubled.width), f64::from(doubled.height)),
         "the display picture is drawn at the output's scale"
     );
+    assert!(
+        cpu.views.get(&VIEW).is_some_and(|picture| picture.capture.is_none()),
+        "no capture is pending: one picture is drawn"
+    );
+    assert!(
+        cpu.view_capture_pending(VIEW),
+        "a consumer that asks now waits for the next frame"
+    );
+    assert!(
+        cpu.view_pictures().iter().all(|(view, _)| *view != VIEW),
+        "no picture of the wrong size is handed to a capture"
+    );
+    cpu.set_captured_views(BTreeSet::from([VIEW]));
+    cpu.begin_frame();
+    cpu.end_frame();
+    assert!(!cpu.view_capture_pending(VIEW), "the frame drew the capture's picture");
     let captured = cpu_picture(&cpu);
     let (plain, _) = at_scale(false, Scale::IDENTITY, false);
     assert_eq!(captured.size(), FLAT, "a capture is the View's own size");
@@ -1474,6 +1492,14 @@ fn a_view_on_a_scaled_output_is_drawn_at_its_scale_and_captured_at_its_own_size(
         "and the picture a View at scale 1 draws"
     );
     assert_eq!(cpu.view_size(VIEW), Some(FLAT), "the size a capture source is told");
+    cpu.set_captured_views(BTreeSet::new());
+    transform(&mut cpu, 1, |canvas| canvas.opacity = 0.5);
+    cpu.begin_frame();
+    cpu.end_frame();
+    assert!(
+        cpu.views.get(&VIEW).is_some_and(|picture| picture.capture.is_none()),
+        "once nobody reads the View, a redraw draws one picture again"
+    );
 
     // The GPU path: the scene's display picture is twice the size, its capture the View's own.
     let (gpu, _) = at_scale(true, Scale::integral(2), false);

@@ -42,8 +42,9 @@ pub enum Landing {
 ///
 /// The image is what the display shows, drawn at `scale`: the largest scale of the outputs the View is on, so it is as
 /// sharp as the window it shows ([`Composer::canvas_scale`]), and 1 for a View on no output. A capture reads the View at
-/// its own size, at scale 1, whatever the display's scale: it reads `capture` when that differs from the image. A
-/// capture never shows a `secure` node either: then `capture` is the same subtree drawn with each secure node replaced
+/// its own size, at scale 1, whatever the display's scale: it reads `capture` when that differs from the image. At a
+/// scale other than 1 that picture is drawn only while a consumer reads the View ([`Composer::set_captured_views`]), as
+/// a GPU renderer draws a capture's texture only when a capture reads it. A capture never shows a `secure` node either: then `capture` is the same subtree drawn with each secure node replaced
 /// the way an output capture replaces a secure layer ([`SecureTreatment`]). `secure` names those nodes as they were
 /// when the picture was drawn, so a node that becomes secure, or stops being, draws the View again at once.
 #[derive(Debug)]
@@ -383,8 +384,15 @@ impl Composer {
                 .get(&view)
                 .filter(|picture| picture.size == size && picture.scale == scale);
             let secure_changed = picture.is_some_and(|picture| picture.secure != secure);
+            let captured = self.captured_views.contains(&view);
+            // A consumer that starts to read a View drawn at another scale waits for the capture's picture: it is
+            // drawn now, whatever `fps` says, as a change in what is secure is.
+            let capture_wanted = captured
+                && !self.gpu_views
+                && picture.is_some_and(|picture| !picture.scale.is_identity() && picture.capture.is_none());
+            let urgent = secure_changed || capture_wanted;
             let stale = picture.is_none()
-                || secure_changed
+                || urgent
                 || dirty.contains(&view)
                 || inputs.iter().any(|node| dirty.contains(node))
                 || self.paced_views.contains(&view);
@@ -392,7 +400,7 @@ impl Composer {
                 continue;
             }
             let fps = self.scene.unsigned(view, "fps").unwrap_or(0);
-            if let (Some(picture), 1.., false) = (picture, fps, secure_changed) {
+            if let (Some(picture), 1.., false) = (picture, fps, urgent) {
                 let slot_ms = 1000u64.div_ceil(fps);
                 if self.view_clock_ms.saturating_sub(picture.drawn_at_ms) < slot_ms {
                     self.paced_views.insert(view);
@@ -411,7 +419,7 @@ impl Composer {
                 );
             }
             self.view_revision = self.view_revision.saturating_add(1);
-            let drawn = self.draw_view(view, (size, scale), &secure, self.view_revision, reader);
+            let drawn = self.draw_view(view, (size, scale), captured, &secure, self.view_revision, reader);
             let mut track = self
                 .views
                 .get(&view)
@@ -461,7 +469,8 @@ impl Composer {
     /// the source contains the view itself, or the picture's size is not one a picture can have ([`size_fits`]).
     ///
     /// The second picture is the one a capture reads when it is not the first: the View at `size` and scale 1 when
-    /// `scale` is another, and, when `secure` is not empty, the same subtree with every secure node's pixels replaced as
+    /// `scale` is another and a consumer reads the View (`captured`), and, when `secure` is not empty, whether or not
+    /// one does, the same subtree with every secure node's pixels replaced as
     /// an output capture replaces a secure layer. `Mask` draws a neutral grey in the node's place, `Omit` draws
     /// nothing there, so whatever lies beneath it in the source shows. It is `None` when the first is the capture's too.
     ///
@@ -471,6 +480,7 @@ impl Composer {
         &self,
         view: NodeId,
         (size, scale): (Size, Scale),
+        captured: bool,
         secure: &BTreeSet<NodeId>,
         revision: u64,
         reader: &mut ReadDmabuf<'_>,
@@ -527,8 +537,9 @@ impl Composer {
         if secure.is_empty() {
             return DrawnView {
                 image: Some(image),
-                // A capture is the View's own size: a picture of its own when the display's is drawn at another scale.
-                capture: (!scale.is_identity()).then(|| picture(&pictures, Scale::IDENTITY)),
+                // A capture is the View's own size: a picture of its own when the display's is drawn at another scale,
+                // drawn only while a consumer reads the View.
+                capture: (captured && !scale.is_identity()).then(|| picture(&pictures, Scale::IDENTITY)),
                 scene: None,
             };
         }
@@ -1077,7 +1088,8 @@ impl Composer {
     }
 
     /// The picture each View's capture reads, keyed by its node. A View with no source has no picture and is left
-    /// out. Capture copies a View from here.
+    /// out, and so is a View drawn at a scale other than 1 whose capture picture is not drawn yet
+    /// ([`Composer::view_capture_pending`]). Capture copies a View from here.
     ///
     /// It is the picture the View drew the last time it was rendered, unless a node in its source is `secure`: then it
     /// is the same subtree with those nodes replaced as an output capture replaces a secure layer, so no capture of a
@@ -1087,10 +1099,29 @@ impl Composer {
         self.views
             .iter()
             .filter_map(|(view, picture)| {
-                let capture = picture.capture.as_ref().or(picture.image.as_ref())?;
+                let capture = picture
+                    .capture
+                    .as_ref()
+                    .or_else(|| picture.image.as_ref().filter(|_| picture.scale.is_identity()))?;
                 Some((*view, Arc::clone(capture)))
             })
             .collect()
+    }
+
+    /// Tells the composer which Views a consumer reads now. A View on the CPU path drawn at a scale other than 1 draws
+    /// the picture a capture reads (the View at its own size, at scale 1) only while it is one of these, and is drawn
+    /// again at the next frame when it becomes one and has no such picture yet.
+    pub fn set_captured_views(&mut self, views: BTreeSet<NodeId>) {
+        self.captured_views = views;
+    }
+
+    /// Whether `view` is drawn on the CPU at a scale other than 1 and has no picture for a capture yet: a consumer that
+    /// asks for it waits for the next frame, which draws one ([`Composer::set_captured_views`]).
+    #[must_use]
+    pub fn view_capture_pending(&self, view: NodeId) -> bool {
+        self.views
+            .get(&view)
+            .is_some_and(|picture| picture.scene.is_none() && !picture.scale.is_identity() && picture.capture.is_none())
     }
 
     /// Whether `view` is a View the renderer draws on the GPU and the composer has a scene for: its picture is a

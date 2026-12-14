@@ -154,15 +154,16 @@ impl State {
     /// Answers the plugin's `capture` calls on View nodes, in op order: each writes a PNG and answers its path, or
     /// answers the reason it did not.
     ///
-    /// A View drawn on the GPU has no picture on the CPU yet: its calls wait for the loop to read the picture back at
-    /// the end of the turn ([`State::read_gpu_views`]) and are answered there, from the same draw they would have
-    /// been answered from here.
+    /// A View drawn on the GPU has no picture on the CPU yet, and one drawn on the CPU at a scale other than 1 has its
+    /// capture picture drawn only while a consumer reads it: their calls wait for the loop's frame, which reads or draws
+    /// the picture, and are answered at the end of the turn ([`State::read_gpu_views`]), from the same draw they would
+    /// have been answered from here.
     pub(crate) fn run_view_captures(&mut self, calls: Vec<TreeCall>) {
-        let (gpu, cpu): (Vec<TreeCall>, Vec<TreeCall>) = calls
+        let (waiting, now): (Vec<TreeCall>, Vec<TreeCall>) = calls
             .into_iter()
-            .partition(|call| self.composer.has_view_scene(call.node));
-        self.capture.view_stills.extend(gpu);
-        self.run_view_captures_now(cpu);
+            .partition(|call| self.composer.has_view_scene(call.node) || self.composer.view_capture_pending(call.node));
+        self.capture.view_stills.extend(waiting);
+        self.run_view_captures_now(now);
     }
 
     /// Answers `calls` from the pictures held now, in op order.
