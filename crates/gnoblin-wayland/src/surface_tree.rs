@@ -4,7 +4,10 @@
 //! from its parent and above or below it as `place_above` and `place_below` set; an `xdg_popup` is a window of its
 //! own that is placed by the compositor against its parent and drawn above it, above the subsurfaces of its parent
 //! and over the edge of the window when it hangs past it. A client's menus, tooltips, combo boxes and its video
-//! or GL widgets are all of these, and a compositor that draws only the toplevel surface shows none of them.
+//! or GL widgets are all of these, and a compositor that draws only the toplevel surface shows none of them. An X11
+//! app's menus and tooltips are windows of the X server that ask not to be managed (override-redirect); each is a
+//! popup of the X11 window it belongs to, after that window's own popups, at the place its client put it on the X root
+//! (`State::x11_unmanaged_of` in `xwayland.rs`).
 //!
 //! The protocol engine knows the tree and the composer knows the scene, and `gnoblin-wayland` names neither the
 //! scene nor its nodes (`gnoblin-backend`, `render/compose.rs`, is where they meet). This module is the one place
@@ -105,8 +108,8 @@ impl State {
     }
 
     /// The owner a surface belongs to: the owner of its root through its subsurface parents, or, for a popup or a
-    /// subsurface of one, the owner its popup chain hangs from. `None` for a surface that is neither a window's nor a
-    /// layer surface's, such as a lock surface.
+    /// subsurface of one, the owner its popup chain hangs from, or, for an X11 app's menu or tooltip, the X11 window it is
+    /// drawn with. `None` for a surface that is none of these, such as a lock surface.
     pub(crate) fn tree_owner_of(&self, surface: &WlSurface) -> Option<TreeOwner> {
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
@@ -115,8 +118,10 @@ impl State {
         if let Some(owner) = self.root_owner(&root) {
             return Some(owner);
         }
-        let popup = self.popups.find_popup(&root)?;
-        self.root_owner(&find_popup_root_surface(&popup).ok()?)
+        if let Some(popup) = self.popups.find_popup(&root) {
+            return self.root_owner(&find_popup_root_surface(&popup).ok()?);
+        }
+        self.x11_unmanaged_owner(&root).map(TreeOwner::Window)
     }
 
     /// The owner whose root surface is `root`: a window, or a layer surface.
@@ -156,9 +161,15 @@ impl State {
             let Some(root) = self.tree_root_surface(owner) else {
                 continue;
             };
-            let surfaces = surfaces_of(&root, &trees.committed);
+            let mut surfaces = surfaces_of(&root, &trees.committed);
             match owner {
-                TreeOwner::Window(window) => self.composer.set_window_surfaces(window, surfaces),
+                TreeOwner::Window(window) => {
+                    // An X11 window's menus and tooltips are drawn as its popups, while it is drawn.
+                    if committed_content(&root).is_some() {
+                        push_x11_popups(&self.x11_unmanaged_of(window), &trees.committed, &mut surfaces);
+                    }
+                    self.composer.set_window_surfaces(window, surfaces);
+                }
                 TreeOwner::Layer(node) => self.composer.set_layer_surfaces(node, surfaces),
             }
         }
@@ -216,6 +227,31 @@ fn surfaces_of(root: &WlSurface, committed: &BTreeSet<u64>) -> Vec<TreeSurface> 
         push_subsurfaces(surface, Some(key), committed, &mut surfaces);
     }
     surfaces
+}
+
+/// Adds the X11 override-redirect windows drawn as popups of an X11 window (`State::x11_unmanaged_of`), bottom first, each
+/// with its place relative to the window's surface and the subsurfaces under it. One that has drawn nothing yet is left
+/// out until it has.
+fn push_x11_popups(popups: &[(WlSurface, Point<i32, Logical>)], committed: &BTreeSet<u64>, out: &mut Vec<TreeSurface>) {
+    for (surface, at) in popups {
+        let Some((buffer, content)) = committed_content(surface) else {
+            continue;
+        };
+        let key = key_of(surface);
+        out.push(TreeSurface {
+            key,
+            parent: None,
+            role: TreeSurfaceRole::Popup,
+            behind: false,
+            offset: gnoblin_types::Point::new(at.x, at.y),
+            alpha: committed_factor(surface),
+            content,
+            source: source_of(surface, buffer),
+            damaged: committed.contains(&key),
+            buffer_damage: Some(committed_damage(surface)),
+        });
+        push_subsurfaces(surface, Some(key), committed, out);
+    }
 }
 
 /// Adds the mapped subsurfaces under `surface`, which the list names `parent`, each followed by the ones under it.

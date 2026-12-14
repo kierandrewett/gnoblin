@@ -5,7 +5,9 @@
 //! a menu opened at the edge of a window hangs past it, and a pointer over the part that hangs is over the menu.
 //! A window's popups are above every window and the `top` layer, and under the `overlay` layer (the composer's
 //! `STACKING`): a menu that hangs over a bar or a dock is drawn over it and takes the pointer there. A popup is above
-//! every popup beneath it in the tree, and the popups of a window above another are above that window's.
+//! every popup beneath it in the tree, and the popups of a window above another are above that window's. An X11 app's
+//! menus and tooltips (override-redirect windows) are popups of the X11 window they belong to, found the same way at
+//! the place their client put them; they hold no grab of the seat's (`xwayland.rs`, failure mode 9).
 //!
 //! A popup that asked for a grab takes the keyboard, and the pointer follows the client: a press that lands on
 //! another client dismisses the grab, children first. Smithay's `PopupGrab` is the mechanism, and what this module
@@ -152,6 +154,14 @@ impl State {
             if let Some((surface, offset)) =
                 under_from_surface_tree(popup.wl_surface(), inside, at, WindowSurfaceType::ALL)
             {
+                let global =
+                    Point::<f64, Logical>::from((f64::from(origin.x + offset.x), f64::from(origin.y + offset.y)));
+                return Some((surface, global));
+            }
+        }
+        // An X11 window's menus and tooltips (override-redirect windows) are its popups, the topmost drawn last.
+        for (surface, at) in self.x11_unmanaged_of(window).into_iter().rev() {
+            if let Some((surface, offset)) = under_from_surface_tree(&surface, inside, at, WindowSurfaceType::ALL) {
                 let global =
                     Point::<f64, Logical>::from((f64::from(origin.x + offset.x), f64::from(origin.y + offset.y)));
                 return Some((surface, global));

@@ -67,6 +67,18 @@
 //!    returns without touching the session
 //!    (`an_x11_event_that_arrives_after_its_session_was_replaced_is_ignored` and
 //!    `an_x11_event_that_arrives_after_its_session_was_stopped_is_ignored`).
+//! 9. **An X11 menu or tooltip is never drawn.** An override-redirect window is no window: the
+//!    policy never manages it, so it takes no focus, gets no frame, is on no workspace and the
+//!    plugins are given no window for it. It is drawn as a popup of the X11 window it belongs to
+//!    ([`State::x11_unmanaged_of`]: the window it names in `WM_TRANSIENT_FOR`, else one of its
+//!    client's), at the place its client gave it on the X root, so it is drawn above every window
+//!    and the `top` layer and under the `overlay` layer, shown and hidden with that window, and the
+//!    pointer finds it where it is drawn. Among themselves the menus keep the X server's stacking,
+//!    and they are kept over every managed window in the X server, which is the order Xwayland
+//!    hands the pointer in. `an_x11_menu_is_drawn_past_its_window_and_takes_the_pointer_there`,
+//!    `an_x11_tooltip_away_from_its_window_is_drawn_and_takes_the_pointer` and
+//!    `x11_menus_follow_their_moves_and_keep_their_stacking` (gnoblin-bin
+//!    `tests/modular/x11_popups.rs`).
 //!
 //! # What this slice does not do
 //!
@@ -90,7 +102,7 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, Regist
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Rectangle, SERIAL_COUNTER};
+use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 
 use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::selection::data_device::{
@@ -107,6 +119,7 @@ use smithay::xwayland::xwm::settings::Value as SettingValue;
 use smithay::xwayland::xwm::{Reorder, ResizeEdge, WmWindowProperty, X11Surface, X11Wm, XwmId};
 use smithay::xwayland::{XWayland, XWaylandClientData, XwmHandler};
 
+use gnoblin_backend::render::compose::TreeOwner;
 use gnoblin_backend::x11::output::{OutputLevel, OutputLevels};
 use gnoblin_backend::x11::scale::{OutputScale, client_scale, with_scale};
 use gnoblin_backend::x11::{
@@ -230,6 +243,10 @@ pub(crate) struct Running {
     x11_stack: Vec<u32>,
     /// The X11 surfaces the manager holds, by policy identity.
     pub(crate) surfaces: std::collections::BTreeMap<gnoblin_types::WindowId, X11Surface>,
+    /// The override-redirect windows that are mapped (an X11 app's menus, tooltips and combo lists), bottom first in the
+    /// X server's stacking order. None is a window: each is drawn as a popup of the X11 window it belongs to
+    /// ([`State::x11_unmanaged_of`]).
+    unmanaged: Vec<Unmanaged>,
     /// When the next attempt may start.
     next_start: Option<Instant>,
     /// When the running attempt has to have become ready.
@@ -285,6 +302,7 @@ impl Running {
             x11_focus: None,
             x11_stack: Vec::new(),
             surfaces: std::collections::BTreeMap::new(),
+            unmanaged: Vec::new(),
             next_start: None,
             deadline: None,
             ready_watch: None,
@@ -827,6 +845,8 @@ impl State {
         for (window, ask) in asks {
             self.window_request(window, request_of_ask(ask));
         }
+        // A window that opened or closed can be the one a menu or tooltip belongs to.
+        self.resolve_x11_unmanaged();
         self.publish();
     }
 
@@ -1202,6 +1222,244 @@ fn rect_of(rectangle: Rectangle<i32, Logical>) -> Rect {
     )
 }
 
+/// An override-redirect window that is mapped: a menu, a tooltip or a combo list of an X11 app.
+///
+/// It is never a window: the window table never manages it, so it takes no focus, gets no frame, is on no workspace and
+/// is no window to the plugins. It is drawn as a popup of the X11 window it belongs to, at the place its client gave it,
+/// and takes the pointer where it is drawn ([`State::x11_unmanaged_of`]).
+#[derive(Clone, Debug)]
+struct Unmanaged {
+    /// The window.
+    surface: X11Surface,
+    /// The X11 window it is drawn with ([`State::x11_unmanaged_parent`]), while one is open.
+    parent: Option<WindowId>,
+}
+
+impl State {
+    /// An override-redirect window was mapped. It goes over the others: a toolkit raises a menu as it maps it.
+    fn x11_unmanaged_mapped(&mut self, window: &X11Surface) {
+        let Some(running) = self.x11.as_mut() else {
+            return;
+        };
+        let x11 = window.window_id();
+        let before = running
+            .unmanaged
+            .iter()
+            .position(|entry| entry.surface.window_id() == x11)
+            .map(|index| running.unmanaged.remove(index));
+        running.unmanaged.push(Unmanaged {
+            surface: window.clone(),
+            parent: None,
+        });
+        if let Some(parent) = before.and_then(|entry| entry.parent) {
+            self.mark_surface_tree_dirty(TreeOwner::Window(parent));
+        }
+        self.resolve_x11_unmanaged();
+    }
+
+    /// An X11 window was unmapped or destroyed: an override-redirect one leaves the popups of the window it was drawn with.
+    fn x11_unmanaged_gone(&mut self, x11: u32) {
+        let Some(running) = self.x11.as_mut() else {
+            return;
+        };
+        let Some(index) = running
+            .unmanaged
+            .iter()
+            .position(|entry| entry.surface.window_id() == x11)
+        else {
+            return;
+        };
+        if let Some(parent) = running.unmanaged.remove(index).parent {
+            self.mark_surface_tree_dirty(TreeOwner::Window(parent));
+        }
+    }
+
+    /// An X11 window moved, changed size or was restacked (`above` is the window now directly under it, `None` at the
+    /// bottom). An override-redirect window keeps its place among the others as the X server has it, and is drawn again
+    /// where it is; a managed window that moved moves the place of what is drawn with it, so each is drawn again.
+    fn x11_unmanaged_configured(&mut self, x11: u32, above: Option<u32>) {
+        let Some(running) = self.x11.as_mut() else {
+            return;
+        };
+        if let Some(index) = running
+            .unmanaged
+            .iter()
+            .position(|entry| entry.surface.window_id() == x11)
+        {
+            let entry = running.unmanaged.remove(index);
+            // A window under it that is not one of these (a managed window) says nothing of its place among them.
+            let at = match above {
+                None => 0,
+                Some(sibling) => running
+                    .unmanaged
+                    .iter()
+                    .position(|other| other.surface.window_id() == sibling)
+                    .map_or(index, |below| below + 1),
+            };
+            running.unmanaged.insert(at, entry);
+        }
+        let parents: Vec<WindowId> = running.unmanaged.iter().filter_map(|entry| entry.parent).collect();
+        for parent in parents {
+            self.mark_surface_tree_dirty(TreeOwner::Window(parent));
+        }
+    }
+
+    /// Gives each mapped override-redirect window that has no open X11 window to be drawn with one, and draws again the
+    /// windows that gained or lost one. A window keeps the one it was given while it is open, so a menu does not move to
+    /// another window as the focus or the stacking changes.
+    fn resolve_x11_unmanaged(&mut self) {
+        let count = self.x11.as_ref().map_or(0, |running| running.unmanaged.len());
+        for index in 0..count {
+            let Some(before) = self
+                .x11
+                .as_ref()
+                .and_then(|running| running.unmanaged.get(index))
+                .map(|entry| entry.parent)
+            else {
+                continue;
+            };
+            if before.is_some_and(|parent| self.windows.contains_key(&parent)) {
+                continue;
+            }
+            let after = self.x11_unmanaged_parent(index);
+            if after == before {
+                continue;
+            }
+            if let Some(entry) = self.x11.as_mut().and_then(|running| running.unmanaged.get_mut(index)) {
+                entry.parent = after;
+            }
+            for parent in before.into_iter().chain(after) {
+                self.mark_surface_tree_dirty(TreeOwner::Window(parent));
+            }
+        }
+    }
+
+    /// The open X11 window the override-redirect window at `index` belongs to:
+    ///
+    /// 1. the window it names in `WM_TRANSIENT_FOR`, or the one the menu it names belongs to (a submenu);
+    /// 2. else a window of the same X client: the one with the X input focus, else the topmost shown, else the topmost;
+    /// 3. else, for a client with no window of its own, any X11 window by the same order.
+    ///
+    /// `None` while no X11 window is open: the window is then not drawn, as a popup with no parent is not.
+    fn x11_unmanaged_parent(&self, index: usize) -> Option<WindowId> {
+        let running = self.x11.as_ref()?;
+        let surface = &running.unmanaged.get(index)?.surface;
+        let open = |window: &WindowId| self.windows.contains_key(window);
+        if let Some(owner) = surface.is_transient_for() {
+            let named = running.windows.managed_window(owner).filter(open).or_else(|| {
+                running
+                    .unmanaged
+                    .iter()
+                    .find(|entry| entry.surface.window_id() == owner)
+                    .and_then(|entry| entry.parent)
+                    .filter(open)
+            });
+            if named.is_some() {
+                return named;
+            }
+        }
+        // The X11 windows, topmost first.
+        let windows: Vec<WindowId> = self
+            .composer
+            .window_stack()
+            .into_iter()
+            .filter(|window| running.surfaces.contains_key(window) && open(window))
+            .collect();
+        let focused = running.x11_focus.as_ref().and_then(|focus| {
+            running
+                .surfaces
+                .iter()
+                .find(|(_, window)| window.wl_surface().as_ref() == Some(focus))
+                .map(|(window, _)| *window)
+        });
+        let pick = |candidates: &[WindowId]| {
+            focused
+                .filter(|window| candidates.contains(window))
+                .or_else(|| {
+                    candidates
+                        .iter()
+                        .copied()
+                        .find(|window| self.window_is_pickable(*window))
+                })
+                .or_else(|| candidates.first().copied())
+        };
+        let own: Vec<WindowId> = running.root.as_ref().map_or_else(Vec::new, |root| {
+            let client = root.client_of(surface.window_id());
+            windows
+                .iter()
+                .copied()
+                .filter(|window| {
+                    running
+                        .surfaces
+                        .get(window)
+                        .is_some_and(|other| root.client_of(other.window_id()) == client)
+                })
+                .collect()
+        });
+        pick(&own).or_else(|| pick(&windows))
+    }
+
+    /// The override-redirect windows drawn as popups of the X11 window `window`, bottom first, each with its surface and its
+    /// place relative to the window's surface: where the client put it on the X root, less where the window is there. Empty
+    /// for any other window.
+    pub(crate) fn x11_unmanaged_of(&self, window: WindowId) -> Vec<(WlSurface, Point<i32, Logical>)> {
+        let Some(running) = self.x11.as_ref() else {
+            return Vec::new();
+        };
+        let Some(parent) = running.surfaces.get(&window) else {
+            return Vec::new();
+        };
+        let origin = parent.last_configure().loc;
+        running
+            .unmanaged
+            .iter()
+            .filter(|entry| entry.parent == Some(window))
+            .filter_map(|entry| Some((entry.surface.wl_surface()?, entry.surface.last_configure().loc - origin)))
+            .collect()
+    }
+
+    /// The X11 window an override-redirect window's surface is drawn with, when `surface` is one.
+    pub(crate) fn x11_unmanaged_owner(&self, surface: &WlSurface) -> Option<WindowId> {
+        let running = self.x11.as_ref()?;
+        let client = smithay::reexports::wayland_server::Resource::client(surface)?;
+        if Some(client.id()) != running.client_id {
+            return None;
+        }
+        running
+            .unmanaged
+            .iter()
+            .find(|entry| entry.surface.wl_surface().as_ref() == Some(surface))?
+            .parent
+    }
+
+    /// Answers the frame callbacks of every mapped override-redirect window. Xwayland draws a window again only once its
+    /// last frame was answered, so a menu that was never answered would never show its highlight move.
+    pub(crate) fn answer_x11_unmanaged_frame_callbacks(&self, time: u32) {
+        let Some(running) = self.x11.as_ref() else {
+            return;
+        };
+        for entry in &running.unmanaged {
+            if let Some(surface) = entry.surface.wl_surface() {
+                Self::done_frame_callbacks(&surface, time);
+            }
+        }
+    }
+
+    /// Raises the mapped override-redirect windows over every managed one in the X server, keeping their order. They are
+    /// drawn above every window, and Xwayland hands the pointer to the X window it finds on top at the pointer's place: a
+    /// window that maps goes on top of the X stack, and over a menu it would take the presses meant for the menu.
+    fn raise_x11_unmanaged(&self) {
+        let Some(running) = self.x11.as_ref() else {
+            return;
+        };
+        if let Some(root) = running.root.as_ref()
+            && !running.unmanaged.is_empty()
+        {
+            root.raise(running.unmanaged.iter().map(|entry| entry.surface.window_id()));
+        }
+    }
+}
+
 impl State {
     /// The X11 window manager, when an Xwayland session has one running.
     pub(crate) fn x11_wm(&mut self) -> Option<&mut X11Wm> {
@@ -1403,22 +1661,27 @@ impl XwmHandler for State {
     fn map_window_notify(&mut self, xwm: XwmId, window: X11Surface) {
         ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::Mapped(window.window_id()), Some(&window));
+        // The window went on top of the X stack, over any menu that is open.
+        self.raise_x11_unmanaged();
     }
 
     fn mapped_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
         ignore_stale_xwm!(self, xwm);
         let meta = Meta::of(&window);
         self.x11_event(WindowEvent::MapRequested(meta.borrowed()), Some(&window));
+        self.x11_unmanaged_mapped(&window);
     }
 
     fn unmapped_window(&mut self, xwm: XwmId, window: X11Surface) {
         ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::Unmapped(window.window_id()), Some(&window));
+        self.x11_unmanaged_gone(window.window_id());
     }
 
     fn destroyed_window(&mut self, xwm: XwmId, window: X11Surface) {
         ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::Destroyed(window.window_id()), Some(&window));
+        self.x11_unmanaged_gone(window.window_id());
     }
 
     fn configure_request(
@@ -1457,7 +1720,7 @@ impl XwmHandler for State {
         xwm: XwmId,
         window: X11Surface,
         geometry: Rectangle<i32, Logical>,
-        _above: Option<u32>,
+        above: Option<u32>,
     ) {
         ignore_stale_xwm!(self, xwm);
         self.x11_event(
@@ -1467,6 +1730,7 @@ impl XwmHandler for State {
             },
             Some(&window),
         );
+        self.x11_unmanaged_configured(window.window_id(), above);
     }
 
     fn property_notify(&mut self, xwm: XwmId, window: X11Surface, property: WmWindowProperty) {
@@ -1591,6 +1855,9 @@ impl XWaylandShellHandler for State {
         ignore_stale_xwm!(self, xwm);
         if let Some(window) = self.window_of(&wl_surface) {
             self.x11_committed(window, &wl_surface);
+        } else if let Some(parent) = self.x11_unmanaged_owner(&wl_surface) {
+            // A menu's first buffer: the window it is drawn with draws it.
+            self.mark_surface_tree_dirty(TreeOwner::Window(parent));
         }
     }
 }

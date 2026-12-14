@@ -3608,6 +3608,7 @@ impl State {
                 }
             }
             self.answer_layer_frame_callbacks(time);
+            self.answer_x11_unmanaged_frame_callbacks(time);
             self.answer_drag_icon_frame_callbacks(time);
             self.answer_cursor_surface_frame_callbacks(time);
         }
