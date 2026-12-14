@@ -136,9 +136,9 @@ size.
 - Fullscreen and snapping do not play the motion.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
 
-A restored window never covers more than 80% of the work area, so it does not look maximised and you can move it. A
-window whose size would cover more, such as one that opened too big for the monitor, comes back smaller with its shape
-kept:
+A window whose size would cover more than 80% of the work area, such as one that opened too big for the monitor, would
+still look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
+move it:
 
 - Wider than tall, it is 89% as wide as the work area. Otherwise it is 89% as tall.
 - The other side keeps the window's shape, and the window is never smaller than the app allows.

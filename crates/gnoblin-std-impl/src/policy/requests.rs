@@ -409,7 +409,7 @@ fn leave_maximised(rt: &Rc<Runtime>, client: u64, moves: bool) -> bool {
     true
 }
 
-/// The most of the work area a window that leaves maximised covers, as a share of the area's area.
+/// The share of the work area's area above which a window that leaves maximised is made smaller ([`fit_restored`]).
 const MAX_RESTORED_AREA: f64 = 0.8;
 
 /// The rectangle a window that leaves maximised goes back to: `floating`, the one it floated at, unless its frame would cover more than

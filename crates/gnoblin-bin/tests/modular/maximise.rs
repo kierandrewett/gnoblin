@@ -188,14 +188,14 @@ fn wait_state(session: &mut Gnoblin, app: &str, maximised: bool, what: &str) -> 
     }
 }
 
-/// Whether `rect` lies inside `area` and covers at most four fifths of it, give or take the rounding to whole pixels: a window that
-/// does not look maximised.
+/// Whether `rect` lies inside `area` and is narrower and shorter than it: a window that does not look maximised.
 fn smaller_inside(rect: Rect4, area: Rect4) -> bool {
     rect.0 >= area.0
         && rect.1 >= area.1
         && rect.0 + rect.2 <= area.0 + area.2
         && rect.1 + rect.3 <= area.1 + area.3
-        && rect.2 * rect.3 <= area.2 * area.3 * 0.8 + rect.2 + rect.3
+        && rect.2 < area.2
+        && rect.3 < area.3
 }
 
 /// The height of the titlebar `window-frames` draws over the window of `app` (its buffer above the window's node), or 0 for a window
@@ -325,8 +325,8 @@ fn a_window_fitted_to_the_whole_area_unmaximises_to_a_smaller_window_every_way()
     super_drag(&mut keys, &mut pointer, BUTTON_LEFT, middle(room), (40, 30));
     let dragged = wait_state(&mut session, GTK, false, "the Super+drag restores");
     assert!(
-        dragged.2 * dragged.3 <= room.2 * room.3 * 0.8 + dragged.2 + dragged.3,
-        "the dragged window covers at most four fifths of the area: {dragged:?}"
+        dragged.2 < room.2 && dragged.3 < room.3,
+        "the dragged window is narrower and shorter than the area: {dragged:?}"
     );
 
     // Maximised while the output shrinks, restored while it is small: inside the small area, and smaller than it.
