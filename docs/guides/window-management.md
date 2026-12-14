@@ -1,8 +1,8 @@
 # Window management
 
 The block of the bundled `window-state` plugin in [config.kdl](/guides/configuration-files) sets how windows take the
-keyboard focus, when they come to the front, what a click on a titlebar does and how a drag behaves. Saving the file applies
-it at once.
+keyboard focus, when they come to the front, what a click on a titlebar does, how a drag behaves and how a window
+maximises. Saving the file applies it at once.
 
 How long Gnoblin waits for an app that does not answer is the `window-management` section's; see
 [Unresponsive windows](#unresponsive-windows).
@@ -29,6 +29,9 @@ window-state {
 
     // Dragging
     edge-tiling true
+
+    // Maximise
+    maximize-motion false
 }
 
 window-management {
@@ -112,6 +115,26 @@ which hands its clicks to Gnoblin. Any other window that draws its own titlebar 
 
 A dragged window goes wherever the pointer takes it, under a bar or partly off the screen. To hold windows inside the
 monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
+
+## Maximise
+
+| Setting           | Accepted values | Default |
+| ----------------- | --------------- | ------- |
+| `maximize-motion` | `true`, `false` | `false` |
+
+With `maximize-motion true`, a window you maximise grows from where it is until it fills the work area, in a quarter
+of a second. A window you restore shrinks back to the size and place it had. With `false`, the window jumps to its new
+size.
+
+- The motion plays however you maximise or restore the window: the titlebar button or a double click, the window menu,
+  a key, or the app itself.
+- The window is resized on the way, as in a resize drag. The app draws each size when it can, a terminal a cell at a
+  time, and the frame of the `window-frames` plugin follows the window.
+- Maximise or restore again before the motion ends, and the window turns round from where it is.
+- A maximised window that you drag away by its titlebar, or with `Super`, gets its size back at once, under the
+  pointer.
+- Fullscreen and snapping do not play the motion.
+- With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
 
 ## Move and resize windows
 

@@ -7,7 +7,8 @@
 //! menu (`window_menus`) when no listener handled it.
 //!
 //! - `maximize` fills the work area (the area the bars leave) and keeps the floating rectangle. A snapped window is unsnapped first. Refused
-//!   when the window is maximised or fullscreen already.
+//!   when the window is maximised or fullscreen already. `unmaximize` gives the floating rectangle back. With `maximise_motion` on, both
+//!   play a short motion of the window's rectangle (`glide.rs`); taking a maximised window away with the pointer does not.
 //! - `fullscreen` covers the whole output, keeps the windowed rectangle and puts the window last among its siblings. Refused when it is
 //!   fullscreen already.
 //! - `minimize` hides the window and, if it held the keyboard, gives it to the topmost sibling that shows, or to nobody. `unminimize` shows it and
@@ -30,6 +31,7 @@ use gnoblin_object::server::{Builder, PluginImpl};
 use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res, Val};
 
 use super::drags::work_area;
+use super::glide;
 use super::stack::{self, alive, rect_in, rect_val};
 use crate::bindings::steps::{DragRule, GripChoice};
 use crate::bindings::{DragCtx, DragHandler, RuleDrag};
@@ -342,29 +344,37 @@ fn forget(rt: &Runtime, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rec
 }
 
 /// Fills the work area and keeps the floating rectangle in the library's shared record. Refused (false) when the window is maximised or
-/// fullscreen already.
+/// fullscreen already. With `window_state.maximise_motion` on, the window grows to the work area over a short motion (`glide.rs`); a
+/// window that was going back to its floating rectangle turns round from where it is, and keeps that rectangle to go back to.
 pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
     if nodes::flag(&rt.g, client, "maximised") || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
+    let floating_end = glide::floating_end(rt, client);
     let done = edit(rt.ctx, |st| {
         if st.snap_of(client).is_some() {
             st.unsnap_client(client, false);
         }
-        let before = nodes::rect_of(&st.g, client);
+        let before = floating_end.unwrap_or_else(|| nodes::rect_of(&st.g, client));
         let inset = st.inset_of(client);
         if let Some(rec) = st.rec.get_mut(&client) {
             rec.state.left_at(before);
             rec.state.rests_mut().floating = Some(before);
         }
         nodes::write_flag(&st.g, client, "maximised", true);
-        if let Some(area) = st.work_area_of_client(client) {
-            nodes::write_rect(&st.g, client, &shrink(&area, &inset));
-        }
-        Ok(())
+        Ok((before, st.work_area_of_client(client).map(|area| shrink(&area, &inset))))
     });
     match done {
-        Ok(()) => true,
+        Ok((before, filled)) => {
+            match filled {
+                Some(filled) if !glide::begin(rt, client, true, before, filled) => {
+                    nodes::write_rect(&rt.g, client, &filled);
+                }
+                Some(_) => {}
+                None => glide::stop(rt, client),
+            }
+            true
+        }
         Err(fail) => {
             rt.warn(&format!("the window could not be maximised: {fail}"));
             false
@@ -372,14 +382,28 @@ pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
     }
 }
 
-/// Leaves maximised and returns the floating rectangle. Refused (false) when the window is not maximised.
+/// Leaves maximised and returns the floating rectangle. Refused (false) when the window is not maximised. With
+/// `window_state.maximise_motion` on, the window shrinks back over a short motion (`glide.rs`), turning round from where it is when it
+/// was still growing.
 pub(crate) fn unmaximise(rt: &Rc<Runtime>, client: u64) -> bool {
+    leave_maximised(rt, client, true)
+}
+
+/// [`unmaximise`], over the motion when `moves` and the setting is on, else at once: a window the pointer takes away (the move binding,
+/// a titlebar drag) goes back to its size at once, under the pointer.
+fn leave_maximised(rt: &Rc<Runtime>, client: u64, moves: bool) -> bool {
     if !nodes::flag(&rt.g, client, "maximised") {
         return false;
     }
+    let filled = glide::maximised_end(rt, client).unwrap_or_else(|| nodes::rect_of(&rt.g, client));
     nodes::write_flag(&rt.g, client, "maximised", false);
-    if let Some(before) = forget(rt, client, |kept| kept.floating.take()) {
-        nodes::write_rect(&rt.g, client, &before);
+    match forget(rt, client, |kept| kept.floating.take()) {
+        Some(before) if moves && glide::begin(rt, client, false, before, filled) => {}
+        Some(before) => {
+            glide::stop(rt, client);
+            nodes::write_rect(&rt.g, client, &before);
+        }
+        None => glide::stop(rt, client),
     }
     true
 }
@@ -394,7 +418,7 @@ pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64))
     }
     let at = nodes::rect_of(&rt.g, client);
     let kept = rests_of(rt, client).floating;
-    unmaximise(rt, client);
+    leave_maximised(rt, client, false);
     if let Some(back) = kept {
         let share = |offset: f64, size: f64| {
             if size > 0.0 {
@@ -421,8 +445,10 @@ fn enter_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
         return false;
     }
     let output = look(rt.ctx, |st| Ok(st.output_rect_of(client))).ok().flatten();
+    // A maximise or unmaximise that plays ends where it was going: that is the rectangle the window goes back to.
+    let landed = glide::take(rt, client);
     if output.is_some() {
-        let before = nodes::rect_of(&rt.g, client);
+        let before = landed.unwrap_or_else(|| nodes::rect_of(&rt.g, client));
         remember(rt, client, |kept| kept.windowed = Some(before));
     }
     nodes::write_flag(&rt.g, client, "fullscreen", true);
@@ -583,6 +609,8 @@ fn start_drag(
     let Ok(std) = lookup_quiet(rt.ctx) else {
         return false;
     };
+    // The drag takes the window from where it is drawn.
+    glide::stop(rt, client);
     if rt.policy.borrow().requests.drag.is_some() {
         end(rt);
     }
@@ -654,7 +682,7 @@ pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bo
     let at = nodes::rect_of(&rt.g, client);
     let floated = if nodes::flag(&rt.g, client, "maximised") {
         let kept = rests_of(rt, client).floating;
-        unmaximise(rt, client);
+        leave_maximised(rt, client, false);
         kept
     } else {
         let snap = look(rt.ctx, |st| Ok(st.snap_of(client))).ok().flatten();
@@ -857,6 +885,16 @@ pub(super) fn register(builder: &mut Builder) {
             let on = value.bool()?;
             edit(cx.ctx(), |st| {
                 st.wm.edge_tiling = on;
+                Ok(())
+            })
+        })
+        .get("maximise_motion", |_, cx| {
+            Ok(Val::Bool(super::wm_settings(cx.ctx()).maximise_motion))
+        })
+        .set("maximise_motion", |_, cx, value| {
+            let on = value.bool()?;
+            edit(cx.ctx(), |st| {
+                st.wm.maximise_motion = on;
                 Ok(())
             })
         })

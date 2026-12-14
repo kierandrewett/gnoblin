@@ -159,6 +159,7 @@ member | window_state.kept | method (client:object:gnoblin.model.client) -> obje
 member | window_state.leave_fullscreen | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.lower | method (client:object:gnoblin.model.client) | 0.2.0
 member | window_state.maximise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
+member | window_state.maximise_motion | property bool rw | 0.2.0
 member | window_state.minimise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.move_limit | property callback:move_limit rw | 0.2.0
 member | window_state.now | property callback:time_source rw | 0.2.0

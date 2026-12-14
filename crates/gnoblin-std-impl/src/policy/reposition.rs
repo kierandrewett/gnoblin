@@ -138,6 +138,8 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
     if !floating || !stack::on_active_workspace(rt, client) {
         return Ok(false);
     }
+    // The keys take the window from where it is drawn, part way through an unmaximise motion too.
+    super::glide::stop(rt, client);
     let from = nodes::rect_of(&rt.g, client);
     // A pointer resize that ended holds no edge of a window the keys now resize from its top-left corner.
     edit(rt.ctx, |st| {

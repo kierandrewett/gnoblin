@@ -79,6 +79,10 @@ impl Stock {
                     return Ok(false);
                 };
                 let std = lookup_quiet(ctx).map_err(Fail::from)?;
+                // The drag takes the window from where it is drawn, part way through a maximise or unmaximise motion too.
+                if let Some(client) = event.client.as_ref().and_then(node_of) {
+                    super::glide::stop(&rt, client);
+                }
                 // A maximised window taken to be moved leaves maximised first, held at the press, and the drag moves it from there.
                 if moves && let Some(client) = event.client.as_ref().and_then(node_of) {
                     let press = (
