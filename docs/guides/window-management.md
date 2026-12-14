@@ -141,7 +141,8 @@ still look maximised when you restore it. It comes back smaller with its shape k
 move it:
 
 - Wider than tall, it is 89% as wide as the work area. Otherwise it is 89% as tall.
-- The other side keeps the window's shape, and the window is never smaller than the app allows.
+- The other side keeps the window's shape, but neither side is longer than the work area's.
+- The window is never smaller than the app allows.
 - Its top-left corner stays where it was, moved into the work area if it would be outside.
 
 ## Move and resize windows

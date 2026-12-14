@@ -434,8 +434,9 @@ fn restored(rt: &Runtime, client: u64, floating: Rect) -> Rect {
 
 /// `frame` when it covers at most [`MAX_RESTORED_AREA`] of `area`. Else made smaller with its shape kept: a frame wider than tall becomes
 /// as wide as the area's width times the square root of the share, any other as tall as the area's height times it, the other side in
-/// proportion, neither below `least`, at whole pixels. Its top-left corner stays where it was, moved the least way that puts it inside
-/// `area` (to the area's start along a side it is as long as the area or longer).
+/// proportion. Then neither side is longer than the area's (the other side of a window shaped unlike the area can be), nor below `least`,
+/// which wins over the area; at whole pixels. Its top-left corner stays where it was, moved the least way that puts it inside `area` (to
+/// the area's start along a side it is as long as the area or longer).
 fn fit_restored(frame: &Rect, area: &Rect, least: (f64, f64)) -> Rect {
     if frame.width <= 0.0
         || frame.height <= 0.0
@@ -451,7 +452,10 @@ fn fit_restored(frame: &Rect, area: &Rect, least: (f64, f64)) -> Rect {
         let height = area.height * side;
         (height * frame.width / frame.height, height)
     };
-    let (width, height) = (width.max(least.0).round(), height.max(least.1).round());
+    let (width, height) = (
+        width.min(area.width).max(least.0).round(),
+        height.min(area.height).max(least.1).round(),
+    );
     let inside = |at: f64, size: f64, start: f64, room: f64| {
         if size >= room {
             start
@@ -1234,12 +1238,29 @@ mod tests {
         let off = Rect::new(100.0, 100.0, 800.0, 600.0);
         assert_eq!(
             fit_restored(&off, &area, (0.0, 0.0)),
-            Rect::new(68.0, 30.0, 572.0, 429.0),
-            "moved in by the least way; taller than the area, it starts at its top"
+            Rect::new(68.0, 30.0, 572.0, 394.0),
+            "moved in by the least way; its shape would make it taller than the area, so it is as tall as the area"
         );
         assert_eq!(
             fit_restored(&area, &area, (600.0, 0.0)),
             Rect::new(0.0, 30.0, 600.0, 352.0)
+        );
+    }
+
+    #[test]
+    fn a_side_the_shape_would_make_longer_than_the_area_is_the_areas() {
+        // A browser restored from 1024 by 782 into a work area 682 high: as wide as the area times the square root of four fifths,
+        // and as tall as the area, not the 700 its shape asks for.
+        let area = Rect::new(0.0, 30.0, 1024.0, 682.0);
+        let browser = Rect::new(0.0, 30.0, 1024.0, 782.0);
+        assert_eq!(
+            fit_restored(&browser, &area, (0.0, 0.0)),
+            Rect::new(0.0, 30.0, 916.0, 682.0)
+        );
+        // The least size the client states wins over the area.
+        assert_eq!(
+            fit_restored(&browser, &area, (0.0, 700.0)),
+            Rect::new(0.0, 30.0, 916.0, 700.0)
         );
     }
 }

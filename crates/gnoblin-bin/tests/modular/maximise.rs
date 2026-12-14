@@ -935,8 +935,7 @@ fn a_maximised_firefox_window_clicked_on_its_titlebar_stays_maximised_and_dragge
     );
 
     let from = client_log(&session, "firefox-esr").len();
-    // To the left: Firefox comes back too tall to move down inside the area (its longer side, the width, is what the restore bounds),
-    // so it follows the pointer across.
+    // To the left: Firefox comes back as tall as the work area, so the area holds it from moving down, and it follows the pointer across.
     let by = (-40, 0);
     let share = (f64::from(press.0) - filled.0) / filled.2;
     let followed = drag_header(&mut session, &mut pointer, press, by, |session| {
@@ -961,10 +960,15 @@ fn a_maximised_firefox_window_clicked_on_its_titlebar_stays_maximised_and_dragge
         "Firefox asks to move after the pointer moved, not on the press: {asked:?}"
     );
     let dropped = wait_state(&mut session, app, false, "the drag floats Firefox");
-    // Its size is the one it floated at, or smaller when that covers most of the work area.
+    // Its size is the one it floated at, or smaller when that covers most of the work area, and never longer than the area.
+    let room = area(1.0);
     assert!(
-        dropped.2 <= floating.2 && dropped.3 <= floating.3 && dropped.2 < filled.2,
-        "Firefox floats at its size or smaller: {dropped:?}, floated at {floating:?}"
+        dropped.2 <= floating.2
+            && dropped.3 <= floating.3
+            && dropped.2 < filled.2
+            && dropped.2 <= room.2
+            && dropped.3 <= room.3,
+        "Firefox floats at its size or smaller, inside the area's size: {dropped:?}, floated at {floating:?}, area {room:?}"
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
