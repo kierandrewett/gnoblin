@@ -64,9 +64,9 @@
 //!
 //! - **`wp_fractional_scale_v1`** — a surface is told its output's preferred scale, and is
 //!   told again when it moves to an output of another scale.
-//! - **`wp_cursor_shape_v1`** — a client asks for a pointer shape by name and the session
-//!   records it; the shape is not yet drawn, because there is no cursor plane in a headless
-//!   output.
+//! - **`wp_cursor_shape_v1`**: a client asks for a pointer shape by name, and the session draws
+//!   it from the cursor theme at the pointer. A client that sets a surface with
+//!   `wl_pointer.set_cursor` instead has that surface drawn (`cursor_surface.rs`).
 //! - **`zwp_relative_pointer_v1`** — relative motion is delivered to a client that asked
 //!   for it, alongside the ordinary absolute motion.
 //! - **`zwp_pointer_gestures_v1`** — hold, pinch and swipe exist as the interfaces a client
@@ -214,6 +214,7 @@
 
 mod clock;
 mod cursor;
+mod cursor_surface;
 mod decoration;
 mod devices;
 mod dispatch;

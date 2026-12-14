@@ -626,6 +626,8 @@ pub struct State {
     pub(crate) held_text_inputs: HashMap<ObjectId, gnoblin_wayland_protocols::zwp_text_input_v3::HeldTextInput>,
     /// The last cursor image a client set.
     pub(crate) cursor_image: CursorImageStatus,
+    /// The surface `cursor_image` names, if it names one, with its picture (`cursor_surface.rs`).
+    pub(crate) surface_cursor: Option<crate::cursor_surface::SurfaceCursor>,
     /// The client drag and drop under way, if any (`glue/wl_data_device_manager.rs`).
     pub(crate) client_drag: crate::glue::ClientDrag,
     /// The icon the client drag under way draws at the drag point, if it gave one (`drag_icon.rs`).
@@ -1046,6 +1048,7 @@ impl State {
             announced_text_inputs: HashSet::new(),
             held_text_inputs: HashMap::new(),
             cursor_image: CursorImageStatus::default_named(),
+            surface_cursor: None,
             client_drag: crate::glue::ClientDrag::Idle,
             drag_icon: None,
             cursor_shape_changed: false,
@@ -3604,6 +3607,7 @@ impl State {
             }
             self.answer_layer_frame_callbacks(time);
             self.answer_drag_icon_frame_callbacks(time);
+            self.answer_cursor_surface_frame_callbacks(time);
         }
         for surface in self.owner_mapped_lock_surfaces() {
             Self::done_frame_callbacks(&surface, time);
@@ -4985,6 +4989,8 @@ impl Host for State {
         // frame's tree work so the batch that frame publishes carries it.
         self.flush_pointer_captures();
         self.refresh_seat_grab();
+        // A client's cursor surface that committed is read again, through the reader for a GPU buffer.
+        self.refresh_cursor_surface(reader);
         // The pointer may have moved since the last frame; its old and new places are
         // damaged before the damage is taken.
         let redraw = std::mem::take(&mut self.cursor_shape_changed);
