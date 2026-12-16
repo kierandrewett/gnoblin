@@ -454,6 +454,11 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     // So the test asks for at least one size in between, not a number of them.
     let (_prefix, mut session, _bars) = barred(1.0, STILL);
     let cells = CellClient::map(&session.wayland(), "glide", CELL, (420, 260), 0xff00_0000 | GREEN);
+    // Read where the window floats only once it has been fitted inside the work area, below the bar.
+    let inside = filled(&session, "glide", 1.0);
+    session.wait_for("the test window is inside the work area", |session| {
+        rect_of(session, "glide").is_some_and(|rect| rect.2 > 0.0 && rect.0 >= inside.0 && rect.1 >= inside.1)
+    });
     let (floating, _) = settled(&mut session, "glide", "the test window is placed");
     let mut keys = Typist::connect(&session.wayland());
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
