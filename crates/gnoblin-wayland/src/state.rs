@@ -3130,15 +3130,20 @@ impl State {
     /// down: a client asks for a move only once the pointer has left its drag threshold (GTK's is 8 px), and a drag
     /// started from where the pointer is then would leave the window that far behind it for the whole drag. The press is the
     /// drag's from then on, so the client is told the pointer left, and the pointer shows `cursor` until the release
-    /// (`crate::request_drag`).
+    /// (`crate::request_drag`). A resize carries the side or corner the client named.
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest, cursor: CursorIcon) {
-        let Some(node) = self
-            .window_of(surface)
-            .and_then(|window| self.plugin_decides_for(window))
-        else {
+        if let Some(window) = self.window_of(surface) {
+            self.window_request_to_plugin(window, request, cursor);
+        }
+    }
+
+    /// [`State::request_to_plugin`] for a window named by its policy identity: an X11 window's requests
+    /// (`_NET_WM_MOVERESIZE`, `crate::xwayland`) take the same path as an `xdg_toplevel`'s.
+    pub(crate) fn window_request_to_plugin(&mut self, window: WindowId, request: TreeRequest, cursor: CursorIcon) {
+        let Some(node) = self.plugin_decides_for(window) else {
             return;
         };
-        let press = matches!(request, TreeRequest::Move | TreeRequest::Resize)
+        let press = matches!(request, TreeRequest::Move | TreeRequest::Resize(_))
             .then(|| {
                 self.pointer
                     .with_grab(|serial, grab| (serial, grab.start_data().clone()))

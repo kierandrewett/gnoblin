@@ -425,7 +425,7 @@ member | tree.attach | method (version:uint, mode:string) | 0.2.0
 member | tree.attached | signal (epoch:uint, root:uint, serial:uint) | 0.2.0
 member | tree.call | method (node:uint, method:string, args:bytes, token:uint) | 0.2.0
 member | tree.changes | signal (serial:uint, changes:list<object:change>) | 0.2.0
-member | tree.event | signal (frame:uint, seq:uint, node:uint, kind:string, x:double, y:double, button:uint, key:string, text:string, dx:double, dy:double, request:string, pressed:bool) | 0.2.0
+member | tree.event | signal (frame:uint, seq:uint, node:uint, kind:string, x:double, y:double, button:uint, key:string, text:string, dx:double, dy:double, request:string, pressed:bool, edge:string) | 0.2.0
 member | tree.reply | signal (serial:uint, applied:bool, failed_op:int, code:string, removed:list<uint>) | 0.2.0
 member | tree.snapshot | signal (serial:uint, chunk:uint, last:bool, nodes:list<object:snapshot_node>) | 0.2.0
 member | tree.track_ended | signal (node:uint, property:string, reason:string, tween:uint) | 0.2.0

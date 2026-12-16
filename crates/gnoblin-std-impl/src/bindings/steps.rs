@@ -234,22 +234,23 @@ pub(crate) fn resized_rect(
     r
 }
 
-/// Which side or corner a resize takes hold of (`RESIZE_GRIP`).
+/// Which side or corner a resize takes hold of (`RESIZE_GRIP`): the corner of the quadrant the press is in, the side the press is
+/// nearest, or sides chosen before the press (a corner the grip names, or the side or corner a window's resize request names).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GripChoice {
     Quadrant,
     Nearest,
-    Corner(Sides),
+    Fixed(Sides),
 }
 
 impl GripChoice {
     pub(crate) fn from_member(member: u32) -> GripChoice {
         match member {
             1 => GripChoice::Nearest,
-            2 => GripChoice::Corner(Sides::corner(true, true)),
-            3 => GripChoice::Corner(Sides::corner(false, true)),
-            4 => GripChoice::Corner(Sides::corner(true, false)),
-            5 => GripChoice::Corner(Sides::corner(false, false)),
+            2 => GripChoice::Fixed(Sides::corner(true, true)),
+            3 => GripChoice::Fixed(Sides::corner(false, true)),
+            4 => GripChoice::Fixed(Sides::corner(true, false)),
+            5 => GripChoice::Fixed(Sides::corner(false, false)),
             _ => GripChoice::Quadrant,
         }
     }
@@ -259,7 +260,7 @@ impl GripChoice {
     fn sides_at(self, at: Pt, width: f64, height: f64) -> Sides {
         match self {
             GripChoice::Quadrant => Sides::corner(at.x < width / 2.0, at.y < height / 2.0),
-            GripChoice::Corner(sides) => sides,
+            GripChoice::Fixed(sides) => sides,
             GripChoice::Nearest => {
                 let edge = |flag: u32| Sides::from_flags(flag);
                 let gaps = [

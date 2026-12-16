@@ -21,11 +21,13 @@ enum | focus_mode | values click sloppy follow-mouse | 0.2.0
 enum | new_window_policy | values allow prevent | 0.2.0
 enum | pinch_way | values in out | 0.2.0
 enum | reposition_mode | values move resize | 0.2.0
+enum | resize_edge | values top bottom left right top_left top_right bottom_left bottom_right | 0.2.0
 enum | resize_grip | values quadrant nearest top_left top_right bottom_left bottom_right | 0.2.0
 enum | swipe_way | values left right up down | 0.2.0
 enum | titlebar_action | values toggle-maximize toggle-maximize-horizontally toggle-maximize-vertically minimize lower menu none | 0.2.0
 
 member | client_request.client | property string ro | 0.2.0
+member | client_request.edge | property enum:resize_edge ro,optional | 0.2.0
 member | client_request.handle | method () | 0.2.0
 member | client_request.handled | property bool ro | 0.2.0
 member | client_request.kind | property enum:client_request_kind ro | 0.2.0

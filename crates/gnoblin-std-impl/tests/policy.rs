@@ -797,7 +797,7 @@ fn a_move_request_a_press_holds_the_pointer_for_drags_the_window_the_pointers_wh
     // Pressed at (150, 150); the pointer is 10 px on when the client asks.
     rig.comp.set_pointer(SEAT, 160.0, 150.0);
     rig.settle();
-    rig.comp.drag_request(3, "move", 150.0, 150.0, LEFT);
+    rig.comp.drag_request(3, "move", "", 150.0, 150.0, LEFT);
     rig.settle();
     veq!(state.get("dragging"), b(true));
     rig.comp.set_pointer(SEAT, 250.0, 200.0);
@@ -823,12 +823,12 @@ fn a_second_move_request_for_the_same_press_keeps_the_drag_it_started() {
     set(&mut rig, 3, "y", MirrorValue::Double(100.0));
     rig.comp.set_pointer(SEAT, 160.0, 150.0);
     rig.settle();
-    rig.comp.drag_request(3, "move", 150.0, 150.0, LEFT);
+    rig.comp.drag_request(3, "move", "", 150.0, 150.0, LEFT);
     rig.settle();
     rig.comp.set_pointer(SEAT, 190.0, 150.0);
     rig.dispatch();
     veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (140.0, 100.0));
-    rig.comp.drag_request(3, "move", 150.0, 150.0, LEFT);
+    rig.comp.drag_request(3, "move", "", 150.0, 150.0, LEFT);
     rig.settle();
     veq!(state.get("dragging"), b(true));
     rig.comp.set_pointer(SEAT, 150.0, 150.0);
@@ -858,6 +858,91 @@ fn a_resize_request_takes_the_corner_the_pointer_is_near() {
     rig.advance(20);
     let (x, y, w, h) = rect_of(&rig, 3);
     veq!((x, y, w, h), (10.0, 20.0, 350.0, 220.0));
+}
+
+/// The place of `right` in `resize_edge`.
+const RIGHT_EDGE: u32 = 4;
+
+#[test]
+fn a_resize_request_that_names_an_edge_resizes_from_that_edge_wherever_the_press_is() {
+    // The window is at (10, 20) and 300 by 200. The press is 10 px inside its left side, which the press alone would pick, and the
+    // window named its right side: the right side follows the pointer and the left side stays.
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    rig.comp.set_pointer(SEAT, 30.0, 120.0);
+    rig.settle();
+    rig.comp.drag_request(3, "resize", "right", 20.0, 120.0, LEFT);
+    rig.settle();
+    rig.comp.set_pointer(SEAT, 70.0, 140.0);
+    rig.advance(20);
+    veq!(rect_of(&rig, 3), (10.0, 20.0, 350.0, 200.0));
+}
+
+#[test]
+fn a_resize_request_that_names_no_edge_resizes_from_the_side_the_press_is_nearest() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    rig.comp.set_pointer(SEAT, 30.0, 120.0);
+    rig.settle();
+    rig.comp.drag_request(3, "resize", "", 20.0, 120.0, LEFT);
+    rig.settle();
+    rig.comp.set_pointer(SEAT, 70.0, 140.0);
+    rig.advance(20);
+    veq!(rect_of(&rig, 3), (60.0, 20.0, 250.0, 200.0));
+}
+
+#[test]
+fn a_request_listener_reads_the_edge_a_resize_request_names_and_its_answer_resizes_from_it() {
+    // A listener hears the edge, and one that hands the request back to the stock answer (`window_state.answer`) gets the drag from
+    // that edge too. A request that names no edge, and every other kind, reads none.
+    let mut rig = Rig::scratch_policy(1);
+    let state = started_state(&rig);
+    let heard: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let api = rig.api;
+    let answering = state;
+    let client = rig.client(3);
+    let listener = {
+        let heard = Rc::clone(&heard);
+        rig.implement("request_listener", &["on_request"], move |_, args| {
+            let Val::Object { class, obj } = &args[0] else {
+                panic!("a request");
+            };
+            let request = W {
+                api,
+                class: *class,
+                obj: *obj,
+            };
+            heard.borrow_mut().push(format!("{:?}", request.get("edge")));
+            request.call("handle", &[]);
+            answering.call("answer", &[client.clone(), request.get("kind")]);
+            Ok(Val::None)
+        })
+    };
+    state.call("add_listener", &[listener, none()]);
+    rig.comp.set_pointer(SEAT, 30.0, 120.0);
+    rig.settle();
+    rig.comp.drag_request(3, "resize", "right", 20.0, 120.0, LEFT);
+    rig.settle();
+    rig.comp.set_pointer(SEAT, 70.0, 140.0);
+    rig.advance(20);
+    veq!(
+        rect_of(&rig, 3),
+        (10.0, 20.0, 350.0, 200.0),
+        "the stock answer resizes from the edge"
+    );
+    edge(&mut rig, 3, "release");
+    rig.comp.drag_request(3, "resize", "", 20.0, 120.0, LEFT);
+    rig.settle();
+    edge(&mut rig, 3, "release");
+    request(&mut rig, 3, "raise");
+    veq!(
+        *heard.borrow(),
+        [
+            format!("{:?}", en(RIGHT_EDGE)),
+            format!("{:?}", Val::None),
+            format!("{:?}", Val::None)
+        ]
+    );
 }
 
 #[test]

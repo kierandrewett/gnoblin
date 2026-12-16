@@ -21,10 +21,13 @@ pub(crate) struct TreeSignal {
     pub(crate) text: String,
     pub(crate) request: String,
     pub(crate) pressed: bool,
+    /// The side or corner a `resize` request names, empty for none.
+    pub(crate) edge: String,
 }
 
 impl TreeSignal {
-    /// Reads the fields of the signal in the schema's order: frame, seq, node, kind, x, y, button, key, text, dx, dy, request, pressed.
+    /// Reads the fields of the signal in the schema's order: frame, seq, node, kind, x, y, button, key, text, dx, dy, request, pressed,
+    /// edge.
     pub(crate) fn read(event: &SignalEvent<'_>) -> Option<TreeSignal> {
         if event.len() < 13 {
             return None;
@@ -50,6 +53,7 @@ impl TreeSignal {
             text: text(8),
             request: text(11),
             pressed: matches!(event.value(12), Some(PluginValue::Bool(true))),
+            edge: text(13),
         })
     }
 }

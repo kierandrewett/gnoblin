@@ -54,6 +54,13 @@ With `allow-grabs true`, `grab-access-rules` says which apps may:
 - `scaling-factor` is the scale X11 apps are drawn at. `0` follows the monitors; a fixed value such as `2` suits a monitor
   whose scale X11 apps do not follow.
 
+## Title bars that X11 apps draw
+
+An X11 app that draws its own title bar and borders asks to be moved or resized when you drag them. The window follows
+the pointer until you let go of the button, and a resize takes the border the app names, as for any app: see
+[Move and resize windows](/guides/window-management#move-and-resize-windows). With no plugin that answers these
+requests, the window stays where it is.
+
 ## Menus and tooltips
 
 An X11 app draws its menus, tooltips and drop-down lists where it chooses. Gnoblin shows each one there, over the app's
