@@ -2687,7 +2687,7 @@ impl State {
     /// An X11 window's `wl_surface` also reaches this commit hook, because the compositor
     /// hook runs for every surface; it has no `xdg_toplevel` attributes, so its commit takes
     /// [`State::x11_committed`] instead.
-    pub(crate) fn toplevel_committed(&mut self, surface: &WlSurface) {
+    pub(crate) fn toplevel_committed(&mut self, surface: &WlSurface, drew: bool) {
         let Some(window) = self.window_of(surface) else {
             return;
         };
@@ -2796,8 +2796,6 @@ impl State {
             });
             self.apply_decided(effects);
         }
-        // What the client drew before this commit: a commit that draws the same tells nothing new about the size it chose.
-        let drawn_before = self.composer.window_drawn_size(window);
         // Before the content, so a window's node is created already where its geometry puts it.
         self.follow_window_geometry(window, surface);
         self.sync_content(window, surface);
@@ -2813,15 +2811,11 @@ impl State {
             let hints = [min.w, min.h, max.w, max.h, 0, 0, 0, 0].map(|hint| f64::from(hint.max(0)));
             self.composer.set_window_size_hints(window, hints);
             // A client that answered the newest configure drew its own size, which a terminal rounds down to whole character
-            // cells: the node takes it, whatever size the plugin wrote. A client may acknowledge a configure that binds the size
-            // (maximised, fullscreen, tiled) with a commit of the picture it had and draw the new size later: a commit that draws
-            // what was drawn before is then no answer, and the node keeps the size the plugin wrote. Taken, the old size would be
-            // sent back to the client as its maximised size by the next configure, which it would then draw.
-            let redrawn = self.composer.window_drawn_size(window) != drawn_before;
-            if self.composer.holder_attached()
-                && answered_newest_configure(&toplevel)
-                && (redrawn || !acknowledged_binds_size(&toplevel))
-            {
+            // cells: the node takes it, whatever size the plugin wrote. Only a commit that attaches a buffer to the window's own
+            // surface draws a size: a client may acknowledge a configure and commit a subsurface (or its surface with no buffer)
+            // while it still shows the old picture, and the node keeps the size the plugin wrote until it draws the new one. Taken,
+            // the old size would be sent back to the client as its maximised size by the next configure, which it would then draw.
+            if self.composer.holder_attached() && drew && answered_newest_configure(&toplevel) {
                 self.composer.follow_client_size(window);
                 // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
                 // answered a configure that named a size redraws for one, which is what holding the edge before it answers is for.
@@ -4816,16 +4810,6 @@ fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
                     .iter()
                     .all(|sent| size_binding(&sent.state) == asked)
             })
-    })
-}
-
-/// Whether the configure the toplevel last acknowledged binds its size: it is maximised, fullscreen or tiled ([`size_binding`]).
-fn acknowledged_binds_size(toplevel: &ToplevelSurface) -> bool {
-    toplevel.with_cached_state(|state| {
-        state
-            .last_acked
-            .as_ref()
-            .is_some_and(|acked| size_binding(&acked.state).1.contains(&true))
     })
 }
 

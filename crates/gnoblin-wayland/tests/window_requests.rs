@@ -580,11 +580,11 @@ fn a_commit_before_the_maximised_configure_is_acknowledged_keeps_the_size_the_pl
     });
 }
 
-/// A client may acknowledge the maximised configure with a commit of the picture it had and draw the maximised size only later. That
-/// commit draws nothing new, so it is no answer: the window keeps the size the plugin wrote, and the client's old size is never
-/// published over it (nor sent back to the client as its maximised size by the next configure).
+/// A client may acknowledge the maximised configure with a commit that attaches no buffer (a browser commits a subsurface and keeps
+/// its old picture) and draw the maximised size only later. That commit draws nothing, so it is no answer: the window keeps the size
+/// the plugin wrote, and the client's old size is never published over it (nor sent back to it as its maximised size).
 #[test]
-fn a_maximised_configure_acknowledged_with_the_old_picture_keeps_the_size_the_plugin_wrote() {
+fn a_maximised_configure_acknowledged_with_no_new_buffer_keeps_the_size_the_plugin_wrote() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
@@ -617,7 +617,8 @@ fn a_maximised_configure_acknowledged_with_the_old_picture_keeps_the_size_the_pl
         client.state.hold_acks = false;
         let serial = client.state.last_serial;
         window.xdg_surface.ack_configure(serial);
-        draw_at(&mut client, &window, floating);
+        window.surface.commit();
+        client.roundtrip();
         let drew = |drawn: (i32, i32)| TreeValue::ListDouble(vec![f64::from(drawn.0), f64::from(drawn.1)]);
         wait_committed(&plugin, node, from_drawn, &drew(floating));
 
@@ -629,9 +630,38 @@ fn a_maximised_configure_acknowledged_with_the_old_picture_keeps_the_size_the_pl
                 published
                     .iter()
                     .all(|value| *value == TreeValue::Double(f64::from(wrote))),
-                "the commit of the old picture gave the window no {key} but the plugin's {wrote}: {published:?}"
+                "the commit with no new buffer gave the window no {key} but the plugin's {wrote}: {published:?}"
             );
         }
+    });
+}
+
+/// A maximised client that draws whole cells draws a little less than the work area: its window is the size it drew, so the frame
+/// and everything drawn round the window meet the picture with no gap.
+#[test]
+fn a_maximised_client_that_draws_less_than_it_was_asked_is_the_size_it_drew() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.socket());
+        let window = client.map_window("org.example.Cells", "Cells");
+        let node = plugin.wait_window_node();
+        let (asked, drawn) = ((500, 300), (493, 288));
+        plugin.write(
+            node,
+            &[
+                ("maximised", TreeValue::Bool(true)),
+                ("width", TreeValue::Double(f64::from(asked.0))),
+                ("height", TreeValue::Double(f64::from(asked.1))),
+            ],
+        );
+        client.wait_until("the maximised configure", |state| {
+            state.states.contains(&MAXIMIZED) && (state.width, state.height) == asked
+        });
+        draw_at(&mut client, &window, drawn);
+        plugin.wait_published(node, "width", &TreeValue::Double(f64::from(drawn.0)));
+        plugin.wait_published(node, "height", &TreeValue::Double(f64::from(drawn.1)));
     });
 }
 
