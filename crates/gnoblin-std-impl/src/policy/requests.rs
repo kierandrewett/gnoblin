@@ -15,11 +15,13 @@
 //!   gives it the keyboard only when nothing else has it.
 //! - `activate` presents a window of the shown workspace: it comes back if minimised, and is focused and raised. A window of another workspace is
 //!   left alone.
-//! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled or fullscreen window is not dragged, and a
-//!   maximised one is not resized. The pointer chooses the side or the corner a resize takes.
+//! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled or fullscreen window is not dragged, a
+//!   maximised one is not resized, and it is moved only by a `move` that a held press backs. The pointer chooses the side or the corner a
+//!   resize takes.
 //! - A drag on a frame's titlebar is the same move drag, so a drop at a screen edge tiles the window when the seat's `edge_tiling` is on.
-//! - A maximised or snapped window that a `move` or a titlebar takes goes back to the size it floated at first, under the pointer: a
-//!   client that draws its own title bar asks for the `move` when it is dragged by it. A window a tiling layout places is not dragged.
+//! - A maximised or snapped window that a titlebar or a press-backed `move` takes goes back to the size it floated at first, under the
+//!   pointer: a client that draws its own title bar asks for the `move`, naming the press, when it is dragged by it. A window a tiling
+//!   layout places is not dragged.
 //!
 //! The floating and windowed rectangles a window goes back to are kept in the library's record of the window (`plugin_state.rs` `Rests`),
 //! which every plugin shares: a window one plugin maximised is restored to its size by another (the move binding, a titlebar, a menu).
@@ -708,13 +710,15 @@ fn move_rule(_: &Rect, _: Pt) -> DragRule {
 }
 
 /// Starts the stock move drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
-/// is when that is `None`. A maximised or snapped window first floats under the pointer, as one taken by its titlebar does
-/// ([`float_for_move`]): a client that draws its own title bar asks for this move when it is dragged. False when none starts.
+/// is when that is `None`. A move that a held press backs (`pressed`: a client that draws its own title bar asks for it when it is dragged
+/// by it) first floats a maximised or snapped window under the pointer, as a drag of its titlebar does ([`float_for_move`]). A move with
+/// no press behind it (a client's request with no button held, a plugin's `begin_move`) leaves a maximised window alone, as it leaves a
+/// tiled or fullscreen one. False when none starts.
 pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
-    let Some(at) = pressed.or_else(|| rt.pointer_place().map(|(x, y)| Pt { x, y })) else {
-        return false;
-    };
-    float_for_move(rt, client, at) && start_drag(rt, client, move_rule, false, pressed)
+    match pressed {
+        Some(at) => float_for_move(rt, client, at) && start_drag(rt, client, move_rule, false, pressed),
+        None => begin(rt, client, None, move_rule),
+    }
 }
 
 /// Starts the stock resize drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the

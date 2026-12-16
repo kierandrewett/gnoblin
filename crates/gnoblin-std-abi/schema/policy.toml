@@ -740,8 +740,8 @@ raises = ["not_found"]
 name = "client"
 type = "object:gnoblin.model.client"
 
-# Starts the stock move drag of `client`, following the seat's pointer. A maximised or snapped window first goes back to the size it floated
-# at, under the pointer. False when none starts: the window is tiled, fullscreen or gone, or the tree has no seat.
+# Starts the stock move drag of `client`, following the seat's pointer. False when none starts: the window is tiled, fullscreen, maximised or
+# gone, or the tree has no seat.
 [[object.method]]
 name = "begin_move"
 since = "0.2.0"
