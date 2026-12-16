@@ -27,6 +27,7 @@ use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum
 use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1, ext_background_effect_surface_v1,
 };
+use wayland_protocols::wp::cursor_shape::v1::client::{wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1};
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
     zwp_keyboard_shortcuts_inhibit_manager_v1, zwp_keyboard_shortcuts_inhibitor_v1,
 };
@@ -712,6 +713,14 @@ pub struct App {
     frames: u32,
     /// The seat's pointer, once the client asked for it.
     pointer: Option<wl_pointer::WlPointer>,
+    /// The cursor shape the client names each time the pointer enters one of its surfaces, and the device it names it
+    /// through ([`Mapper::show_shape`]).
+    shape: Option<(
+        wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
+        wp_cursor_shape_device_v1::Shape,
+    )>,
+    /// The serial of the last `wl_pointer.enter` the client was sent, which names its cursor requests.
+    enter_serial: u32,
     /// The token an activation token object delivered.
     token: Option<String>,
     /// The size and the states of each toplevel's last configure, by the toplevel's protocol id.
@@ -1477,6 +1486,27 @@ impl Mapper {
         self.app.keys.clone()
     }
 
+    /// Names `shape` as the pointer's cursor (`wp_cursor_shape_v1`) each time the pointer enters one of the client's
+    /// surfaces, as GTK 4 does. The client listens to the pointer from the first call.
+    pub fn show_shape(&mut self, shape: wp_cursor_shape_device_v1::Shape) {
+        self.listen_pointer();
+        let manager: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1 = self
+            .globals
+            .bind(&self.qh, 1..=1, ())
+            .expect("the session advertises wp_cursor_shape_manager_v1");
+        let pointer = self.app.pointer.clone().expect("the seat has a pointer");
+        self.app.shape = Some((manager.get_pointer(&pointer, &self.qh, ()), shape));
+        self.roundtrip();
+    }
+
+    /// Names `shape` as the pointer's cursor now, with the serial of the last enter, as a toolkit does when the widget
+    /// under the pointer changes. [`Mapper::show_shape`] ran first.
+    pub fn name_shape(&mut self, shape: wp_cursor_shape_device_v1::Shape) {
+        let (device, _) = self.app.shape.as_ref().expect("show_shape ran first");
+        device.set_shape(self.app.enter_serial, shape);
+        self.roundtrip();
+    }
+
     /// The serial of the last button press the compositor sent this client, if it has sent one.
     pub fn press_serial(&self) -> Option<u32> {
         (self.app.serial != 0).then_some(self.app.serial)
@@ -1624,6 +1654,8 @@ ignore_events!(
     zwlr_layer_shell_v1::ZwlrLayerShellV1,
     xdg_positioner::XdgPositioner,
     zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+    wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+    wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
 );
 
 impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1, ()> for App {
@@ -1870,7 +1902,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         let seen = match event {
-            wl_pointer::Event::Enter { surface, .. } => {
+            wl_pointer::Event::Enter { surface, serial, .. } => {
+                app.enter_serial = serial;
+                if let Some((device, shape)) = &app.shape {
+                    device.set_shape(serial, *shape);
+                }
                 app.log.over.store(true, Ordering::SeqCst);
                 app.log.surface.store(surface.id().protocol_id(), Ordering::SeqCst);
                 PointerEvent::Enter

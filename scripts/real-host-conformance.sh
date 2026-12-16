@@ -10,7 +10,8 @@
 # show is in crates/gnoblin-backend/DESIGN.md.
 #
 # Needs: sway (1.7 or later) or weston (10 or later), wl-clipboard for the clipboard scenarios, and the Rust toolchain.
-#   Debian: apt-get install sway weston wl-clipboard
+# The devkit's drag scenario also needs grim and gtk4-demo, and skips without gtk4-demo.
+#   Debian: apt-get install sway weston wl-clipboard grim gtk-4-examples
 set -euo pipefail
 
 host="${1:?usage: real-host-conformance.sh sway|weston}"
