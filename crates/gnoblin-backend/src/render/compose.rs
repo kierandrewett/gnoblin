@@ -1887,6 +1887,14 @@ impl Composer {
         Some((bounds.width, bounds.height))
     }
 
+    /// The size the window's client drew as of its last commit: its window geometry's, or its whole buffer's when it set none.
+    /// `None` while it has drawn nothing.
+    #[must_use]
+    pub fn window_drawn_size(&self, window: WindowId) -> Option<Size> {
+        let entry = self.windows.get(&window)?;
+        Some(Self::frame_size(entry, entry.content?))
+    }
+
     /// Stores a window's title and app id for its node's read-only texts. Each one that changes
     /// while the window has a node is published to the tree as a `set`.
     pub fn set_window_text(&mut self, window: WindowId, title: &str, app_id: &str) {
