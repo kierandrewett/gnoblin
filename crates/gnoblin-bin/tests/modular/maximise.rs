@@ -672,6 +672,11 @@ fn foot_with_the_frames_titlebar_maximises_and_restores_every_way_with_and_witho
         &[],
     );
     let app = "footways";
+    // Read where foot floats only once it has been fitted inside the work area, below the bar.
+    let inside = filled(&session, app, 1.0);
+    session.wait_for("foot is inside the work area", |session| {
+        rect_of(session, app).is_some_and(|rect| rect.2 > 0.0 && rect.0 >= inside.0 && rect.1 >= inside.1)
+    });
     let (mut floating, _) = settled(&mut session, app, "foot is placed");
     let mut keys = Typist::connect(&session.wayland());
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
