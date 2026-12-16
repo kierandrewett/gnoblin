@@ -593,6 +593,11 @@ fn configures(log: &str, from: usize) -> (usize, Option<(f64, f64)>) {
 /// Maximises and restores the window of `app` (its client started as `program`, logging its Wayland messages) with the motion on,
 /// and checks that each motion ends on its target, rectangle and last configure alike. Returns the configures each motion sent.
 fn measure(session: &mut Gnoblin, program: &str, app: &str) -> [usize; 2] {
+    // A new window is placed, then fitted inside the work area: read where it floats only once it is inside, below the bar.
+    let inside = filled(session, app, 1.0);
+    session.wait_for(&format!("{app} is inside the work area"), |session| {
+        rect_of(session, app).is_some_and(|rect| rect.2 > 0.0 && rect.0 >= inside.0 && rect.1 >= inside.1)
+    });
     let (floating, _) = settled(session, app, &format!("{app} is placed"));
     let mut keys = Typist::connect(&session.wayland());
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
