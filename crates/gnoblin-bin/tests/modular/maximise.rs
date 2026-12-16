@@ -369,12 +369,22 @@ fn a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_gro
 
     // Shrunk again, then resized by hand: the window is the user's now, and keeps its size when the output grows.
     rescale(&mut session, 2.0, "");
+    session.wait_for("the window is drawn fitted to the small area again", |session| {
+        rect_of(session, GTK) == Some(small)
+    });
     let (fitted, _) = settled(&mut session, GTK, "the window is fitted to the small area again");
+    assert_eq!(fitted, small, "fitted to the small area again");
     let mut keys = Typist::connect(&session.wayland());
     // The pointer's extent is the output's logical size.
     let mut pointer = Pointer::connect(&session.wayland(), (512, 384));
     let corner = ((fitted.0 + fitted.2 - 30.0) as u32, (fitted.1 + fitted.3 - 30.0) as u32);
     super_drag(&mut keys, &mut pointer, BUTTON_RIGHT, corner, (-100, -80));
+    // The drag ends 100 by 80 smaller than it started. A loaded client may hold a size from the middle of the drag for a while
+    // before it draws the last one, so wait for the end size, then for the window to hold it.
+    let end = (fitted.2 - 100.0, fitted.3 - 80.0);
+    session.wait_for(&format!("the window is {end:?} after the resize"), |session| {
+        rect_of(session, GTK).is_some_and(|rect| (rect.2, rect.3) == end)
+    });
     let (resized, _) = settled(&mut session, GTK, "the window rests after the resize");
     assert!(
         resized.2 < fitted.2,
