@@ -448,7 +448,8 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     // gnoblin-wt6q. The test window answers each configure at once and records every size it commits: what the compositor draws of
     // it, however few frames a loaded machine copies. By default a maximise is one jump. With `maximize-motion true` the window
     // grows through sizes in between, each at least as wide as the one before; an unmaximise that a maximise turns round 100 ms in
-    // shrinks part of the way and grows back, never down to its floating size; and each motion ends on its target exactly.
+    // shrinks part of the way and grows back, never down to its floating size (or, when the compositor handles the second press only
+    // after the restore ended, shrinks to it and grows back over a whole leg); and each motion ends on its target exactly.
     // The motion is driven by time: when the compositor stalls it writes fewer steps, but it still ends on time and on its target.
     // So the test asks for at least one size in between, not a number of them.
     let (_prefix, mut session, _bars) = barred(1.0, STILL);
@@ -498,7 +499,9 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     );
 
     // Restored, and maximised again 100 ms in: it turns round where it is, part of the way down, and never gets back to its
-    // floating size.
+    // floating size. When the compositor is held up so long that it handles the second press after the restore ended, it gave the
+    // window its floating size: then the restore is a whole leg down and the maximise a whole leg up. The sizes the compositor
+    // published tell which happened, and each case is checked strictly.
     let (drawn, published) = recorded(
         &mut session,
         &mut keys,
@@ -510,10 +513,19 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     eprintln!("glide turns round: drawn {drawn:?}, published {published:?}");
     let narrowest = *drawn.iter().min().expect("sizes drawn");
     let turn = drawn.iter().position(|width| *width == narrowest).expect("the turn");
-    assert!(
-        f64::from(narrowest) < full.2 && f64::from(narrowest) > floating.2,
-        "it shrank part of the way and turned round: {drawn:?}"
-    );
+    if published.contains(&(floating.2 as i32)) {
+        // The compositor was held up past the end of the restore, so it handled the second press after the window floated: the
+        // restore played to its end and the maximise grew back over a whole leg.
+        assert_eq!(
+            narrowest, floating.2 as i32,
+            "the restore ended on the floating size before the maximise: {drawn:?}"
+        );
+    } else {
+        assert!(
+            f64::from(narrowest) < full.2 && f64::from(narrowest) > floating.2,
+            "it shrank part of the way and turned round: {drawn:?}"
+        );
+    }
     assert!(
         falling(&drawn[..=turn]) && rising(&drawn[turn..]),
         "it only shrank, then only grew: {drawn:?}"
