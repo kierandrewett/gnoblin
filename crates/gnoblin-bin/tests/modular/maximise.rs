@@ -609,7 +609,11 @@ fn measure(session: &mut Gnoblin, program: &str, app: &str) -> [usize; 2] {
         let from = client_log(session, program).len();
         keys.super_plus(key);
         let rect = wait_state(session, app, maximised, &format!("{app} ends its motion"));
-        std::thread::sleep(Duration::from_millis(300));
+        // The compositor sends every step at once, but a loaded client reads its events late: its log shows the configures it
+        // has read so far. Wait until it has read the one of the target, then count.
+        session.wait_for(&format!("{program} has read the configure of {rect:?}"), |session| {
+            configures(&client_log(session, program), from).1 == Some((rect.2, rect.3))
+        });
         let (count, last) = configures(&client_log(session, program), from);
         eprintln!(
             "MEASURE {program} {}: {count} configures in one motion, the last {last:?}, the window at {rect:?}",
