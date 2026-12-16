@@ -583,6 +583,8 @@ pub struct App {
     pub states: Vec<u32>,
     /// Every toplevel configure that reached the client, in the order it arrived, each with the serial that closed it.
     pub configure_log: Vec<Configure>,
+    /// While set, a toplevel configure is logged but not acknowledged: the test acknowledges it itself, so it can commit first.
+    pub hold_acks: bool,
     /// The size a layer surface was last configured with.
     pub layer_size: Option<(u32, u32)>,
     /// The last layer surface configure serial.
@@ -1204,7 +1206,9 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for App {
                 height: state.height,
                 states: state.states.clone(),
             });
-            xdg_surface.ack_configure(serial);
+            if !state.hold_acks {
+                xdg_surface.ack_configure(serial);
+            }
         }
     }
 }

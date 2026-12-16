@@ -51,7 +51,9 @@ use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::dialog::ToplevelDialogHint;
-use smithay::wayland::shell::xdg::{ToplevelStateSet, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
+use smithay::wayland::shell::xdg::{
+    ToplevelState, ToplevelStateSet, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData,
+};
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
 use smithay::wayland::text_input::TextInputManagerState;
@@ -4785,9 +4787,13 @@ impl PendingConfigure {
 }
 
 /// Whether the toplevel's current commit answers the newest size it was sent: it acknowledged a configure, and every one sent after it
-/// asks the same size. A commit that answers an older size is the client lagging a size the plugin wrote since.
+/// asks the same size in the same states that bind the size ([`size_binding`]). A commit that answers an older configure is the client
+/// lagging a size or a state the plugin wrote since. A floating client may draw a size of its own for the size it acknowledged (a
+/// browser draws the size it remembers); a maximised configure of that same size binds the client to it, so a commit made before the
+/// client acknowledges that configure still holds its own size and is not the answer.
 fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
-    let Some(asked) = toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| acked.state.size))
+    let Some(asked) =
+        toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| size_binding(&acked.state)))
     else {
         return false;
     };
@@ -4796,8 +4802,29 @@ fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
             .data_map
             .get::<XdgToplevelSurfaceData>()
             .and_then(|data| data.lock().ok())
-            .is_some_and(|role| role.pending_configures().iter().all(|sent| sent.state.size == asked))
+            .is_some_and(|role| {
+                role.pending_configures()
+                    .iter()
+                    .all(|sent| size_binding(&sent.state) == asked)
+            })
     })
+}
+
+/// What of a configure binds the size its client draws: the size, and the maximised, fullscreen and tiled states, which hold the
+/// client to that size or change how it draws its edges. A change of focus or visibility alone asks nothing new of the size.
+fn size_binding(state: &ToplevelState) -> (Option<SmithaySize<i32, Logical>>, [bool; 6]) {
+    let has = |wanted| state.states.contains(wanted);
+    (
+        state.size,
+        [
+            has(xdg_toplevel::State::Maximized),
+            has(xdg_toplevel::State::Fullscreen),
+            has(xdg_toplevel::State::TiledLeft),
+            has(xdg_toplevel::State::TiledRight),
+            has(xdg_toplevel::State::TiledTop),
+            has(xdg_toplevel::State::TiledBottom),
+        ],
+    )
 }
 
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.
