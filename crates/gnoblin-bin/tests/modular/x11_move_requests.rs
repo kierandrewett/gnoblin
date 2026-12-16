@@ -26,7 +26,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::client_dnd::{placed, x11_session};
-use crate::desktop_windows::rect_of;
+use crate::desktop_windows::{rect_of, titlebar_of, window_of};
 use crate::screen_of;
 use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Pointer};
 
@@ -236,8 +236,16 @@ fn within_a_pixel(rect: Rect4, want: Rect4) -> bool {
         .all(|(one, other)| (one - other).abs() <= 1.0)
 }
 
-/// The window's rectangle once the plugin has placed it.
+/// The window's rectangle once the plugin has placed it. An X11 window maps at the origin, and the plugin places it with its
+/// titlebar above it in a later turn: a window still at the origin can hold there long enough on a busy machine to look placed,
+/// so the window is read only once its titlebar is drawn above it.
 fn settled(session: &mut Gnoblin, app: &str) -> Rect4 {
+    session.wait_for(&format!("{app} has its titlebar above it"), |session| {
+        let (Some(window), Some((_, bar))) = (window_of(session, app), titlebar_of(session, app)) else {
+            return false;
+        };
+        bar < window.y
+    });
     let window = placed(session, app);
     (window.x, window.y, window.width, window.height)
 }
