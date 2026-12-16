@@ -15,7 +15,7 @@
 //! its own titlebar and asks for these drags itself, is dragged the same way when `gtk4-demo` is installed. A titlebar
 //! the window frames draw and a Super drag keep a visible pointer too.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -524,6 +524,8 @@ fn a_framed_titlebar_drag_and_a_super_drag_keep_the_pointer_drawn() {
 /// The GTK 4 demo, started on the session with no other display.
 pub(super) struct Gtk4Demo {
     child: Child,
+    /// The client's own protocol log (`WAYLAND_DEBUG`), kept when it runs on the bus.
+    protocol_log: Option<PathBuf>,
 }
 
 impl Gtk4Demo {
@@ -561,9 +563,22 @@ impl Gtk4Demo {
         for (key, value) in session.home().environment() {
             command.env(key, value);
         }
-        match bus {
-            Some(address) => command.env("DBUS_SESSION_BUS_ADDRESS", address),
-            None => command.env_remove("DBUS_SESSION_BUS_ADDRESS"),
+        let mut protocol_log = None;
+        let stderr = match bus {
+            Some(address) => {
+                // On the bus the client logs its protocol traffic, so a test can check that it took the `gtk_shell1` path.
+                let path = session.home().root().join("gtk4-demo-wayland.log");
+                let file = std::fs::File::create(&path).ok()?;
+                command
+                    .env("DBUS_SESSION_BUS_ADDRESS", address)
+                    .env("WAYLAND_DEBUG", "client");
+                protocol_log = Some(path);
+                Stdio::from(file)
+            }
+            None => {
+                command.env_remove("DBUS_SESSION_BUS_ADDRESS");
+                Stdio::null()
+            }
         };
         // The system's data directories: GTK reads its schemas and icons there.
         let child = command
@@ -575,10 +590,48 @@ impl Gtk4Demo {
             .env("GTK_A11Y", "none")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .ok()?;
-        Some(Self { child })
+        Some(Self { child, protocol_log })
+    }
+
+    /// Checks, from the client's own protocol log, that it took the `gtk_shell1` path a test on the bus is about: it bound
+    /// `gtk_shell1` at version 2 or later, made a `gtk_surface1` for its window, and was told its resizable edges
+    /// (`configure_edges`) before the first configure that came after. A session that served no `gtk_shell1` fails here, not
+    /// with a pass that never touched it.
+    pub(super) fn assert_uses_gtk_shell(&self) {
+        let path = self.protocol_log.as_ref().expect("gtk4-demo runs on the bus");
+        let log = std::fs::read_to_string(path).expect("the client's protocol log");
+        let lines: Vec<&str> = log.lines().collect();
+        // `-> wl_registry#2.bind(60, "gtk_shell1", 6, new id [unknown]#26)`: the third argument is the version bound.
+        let version = lines.iter().find_map(|line| {
+            let (_, args) = line.split_once(".bind(")?;
+            let mut args = args.split(", ");
+            (args.nth(1)? == "\"gtk_shell1\"")
+                .then(|| args.next()?.parse::<u32>().ok())
+                .flatten()
+        });
+        assert!(
+            version.is_some_and(|version| version >= 2),
+            "gtk4-demo binds gtk_shell1 at version 2 or later: {version:?}"
+        );
+        // `-> gtk_shell1#26.get_gtk_surface(new id gtk_surface1#48, wl_surface#43)`
+        let (made, surface) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(at, line)| {
+                let (_, rest) = line.split_once(".get_gtk_surface(new id ")?;
+                Some((at, rest.split(',').next()?.to_owned()))
+            })
+            .expect("gtk4-demo makes a gtk_surface1 for its window");
+        let after = |what: &dyn Fn(&str) -> bool| lines.iter().skip(made).position(|line| what(line));
+        let edges = after(&|line| line.contains(&format!("{surface}.configure_edges(")));
+        let configure = after(&|line| line.contains("xdg_toplevel#") && line.contains(".configure("));
+        assert!(
+            matches!((edges, configure), (Some(edges), Some(configure)) if edges < configure),
+            "{surface} is told its edges before the first configure after it was made: edges at {edges:?}, configure at {configure:?}"
+        );
     }
 }
 
@@ -601,6 +654,8 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
     }
     let (_prefix, mut session) = themed_session();
     let demo = Gtk4Demo::start_on_the_bus(&session).expect("gtk4-demo starts");
+    placed(&mut session, Gtk4Demo::APP_ON_THE_BUS);
+    demo.assert_uses_gtk_shell();
     drag_by_the_header_bar_and_the_border(&mut session, demo, Gtk4Demo::APP_ON_THE_BUS);
 }
 
