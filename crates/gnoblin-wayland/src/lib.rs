@@ -341,7 +341,8 @@ pub use tree_frame::{
 
 /// Protocol extension trait and host traits, with the activation and surface types they use.
 pub use extension::{
-    Activation, Extension, ExtensionError, Shell1Host, Surface, Titlebar, TitlebarGesture, X11InteropHost,
+    Activation, EdgesListener, Extension, ExtensionError, ResizableEdges, Shell1Host, Surface, Titlebar,
+    TitlebarGesture, X11InteropHost,
 };
 /// The identity and the window process a client's surface belongs to.
 pub use process::{KillRefusal, KillTarget, ProcessIdentity, WindowProcess};

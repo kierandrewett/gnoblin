@@ -38,7 +38,8 @@ use gnoblin_compat_wayland_gtk_shell1::names::{gtk_shell1, gtk_surface1};
 use gnoblin_compat_wayland_gtk_shell1::{Admission, PLUGIN_VERSION, Redirect};
 use gnoblin_types::WindowId;
 use gnoblin_wayland::{
-    Activation, Dispatch2, GlobalDispatch2, Shell1Host, Surface, Titlebar, TitlebarGesture, delegate_dispatch2,
+    Activation, Dispatch2, EdgesListener, GlobalDispatch2, Shell1Host, Surface, Titlebar, TitlebarGesture,
+    delegate_dispatch2,
 };
 use wayland_server::protocol::wl_compositor;
 use wayland_server::protocol::wl_surface::{self, WlSurface};
@@ -105,6 +106,8 @@ impl Shell1Host for Host {
     fn titlebar(&mut self, _window: WindowId, _gesture: TitlebarGesture) -> Titlebar {
         Titlebar::Performed
     }
+
+    fn listen_to_edges(&mut self, _surface: &WlSurface, _listener: EdgesListener) {}
 
     fn present(&mut self, window: WindowId, _time: u32) -> Activation {
         self.record().presents.push(window);
