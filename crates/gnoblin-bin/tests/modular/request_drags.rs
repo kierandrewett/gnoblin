@@ -522,20 +522,49 @@ fn a_framed_titlebar_drag_and_a_super_drag_keep_the_pointer_drawn() {
 }
 
 /// The GTK 4 demo, started on the session with no other display.
-struct Gtk4Demo {
+pub(super) struct Gtk4Demo {
     child: Child,
 }
 
 impl Gtk4Demo {
     /// The demo's app id.
-    const APP: &str = "gtk4-demo";
+    pub(super) const APP: &str = "gtk4-demo";
+    /// Its app id on the session's message bus: its application id, which GTK names through `gtk_shell1` there.
+    pub(super) const APP_ON_THE_BUS: &str = "org.gtk.Demo4";
 
-    /// Starts `gtk4-demo` on the session, or `None` when it is not installed.
-    fn start(session: &Gnoblin) -> Option<Self> {
+    /// Whether `gtk4-demo` is installed; a test that needs it says it skips when it is not.
+    pub(super) fn installed() -> bool {
+        let found = Command::new("gtk4-demo").arg("--help").output().is_ok();
+        if !found {
+            eprintln!("skipping: gtk4-demo is not on PATH (install gtk-4-examples)");
+        }
+        found
+    }
+
+    /// Starts `gtk4-demo` on the session, or `None` when it is not installed. It has no message bus.
+    pub(super) fn start(session: &Gnoblin) -> Option<Self> {
+        Self::spawn(session, None)
+    }
+
+    /// [`Gtk4Demo::start`] on the session's message bus, as an app a person starts runs: there GTK also uses `gtk_shell1`,
+    /// and hands its titlebar's clicks to the compositor (`gtk_surface1.titlebar_gesture`) instead of asking for the window
+    /// menu itself. Its window has [`Gtk4Demo::APP_ON_THE_BUS`] as its app id.
+    pub(super) fn start_on_the_bus(session: &Gnoblin) -> Option<Self> {
+        Self::spawn(
+            session,
+            Some(session.bus_address().expect("a guardian session has a bus")),
+        )
+    }
+
+    fn spawn(session: &Gnoblin, bus: Option<&str>) -> Option<Self> {
         let mut command = Command::new("gtk4-demo");
         for (key, value) in session.home().environment() {
             command.env(key, value);
         }
+        match bus {
+            Some(address) => command.env("DBUS_SESSION_BUS_ADDRESS", address),
+            None => command.env_remove("DBUS_SESSION_BUS_ADDRESS"),
+        };
         // The system's data directories: GTK reads its schemas and icons there.
         let child = command
             .env("WAYLAND_DISPLAY", session.wayland())
@@ -564,8 +593,7 @@ impl Drop for Gtk4Demo {
 /// names: a drag of its header bar draws `grabbing` in every frame, and a drag of its right border draws `e-resize`.
 #[test]
 fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_drawn() {
-    if Command::new("gtk4-demo").arg("--help").output().is_err() {
-        eprintln!("skipping: gtk4-demo is not on PATH (install gtk-4-examples)");
+    if !Gtk4Demo::installed() {
         return;
     }
     let (_prefix, mut session) = themed_session();
