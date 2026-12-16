@@ -580,11 +580,11 @@ fn a_commit_before_the_maximised_configure_is_acknowledged_keeps_the_size_the_pl
     });
 }
 
-/// A client may acknowledge the maximised configure with a commit that attaches no buffer (a browser commits a subsurface and keeps
-/// its old picture) and draw the maximised size only later. That commit draws nothing, so it is no answer: the window keeps the size
-/// the plugin wrote, and the client's old size is never published over it (nor sent back to it as its maximised size).
+/// A client may acknowledge the maximised configure and commit only its content subsurface, as a browser does, while its window's
+/// own surface still shows the old picture. That commit says nothing of the window's size: the window keeps the size the plugin
+/// wrote, and the client's old size is never published over it (nor sent back to it as its maximised size).
 #[test]
-fn a_maximised_configure_acknowledged_with_no_new_buffer_keeps_the_size_the_plugin_wrote() {
+fn a_maximised_configure_acknowledged_by_a_subsurface_commit_keeps_the_size_the_plugin_wrote() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
@@ -592,6 +592,15 @@ fn a_maximised_configure_acknowledged_with_no_new_buffer_keeps_the_size_the_plug
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.Later", "Later");
         let node = plugin.wait_window_node();
+        // The content, in a subsurface that commits on its own.
+        let subcompositor: wayland_client::protocol::wl_subcompositor::WlSubcompositor =
+            client.globals.bind(&client.qh, 1..=1, ()).expect("wl_subcompositor");
+        let content = client.compositor.create_surface(&client.qh, ());
+        let subsurface = subcompositor.get_subsurface(&content, &window.surface, &client.qh, ());
+        subsurface.set_desync();
+        let picture = client.buffer(40, 40);
+        content.attach(Some(&picture), 0, 0);
+        content.commit();
         let size = |width: i32, height: i32| {
             [
                 ("width", TreeValue::Double(f64::from(width))),
@@ -617,7 +626,8 @@ fn a_maximised_configure_acknowledged_with_no_new_buffer_keeps_the_size_the_plug
         client.state.hold_acks = false;
         let serial = client.state.last_serial;
         window.xdg_surface.ack_configure(serial);
-        window.surface.commit();
+        content.damage(0, 0, 40, 40);
+        content.commit();
         client.roundtrip();
         let drew = |drawn: (i32, i32)| TreeValue::ListDouble(vec![f64::from(drawn.0), f64::from(drawn.1)]);
         wait_committed(&plugin, node, from_drawn, &drew(floating));
@@ -630,7 +640,7 @@ fn a_maximised_configure_acknowledged_with_no_new_buffer_keeps_the_size_the_plug
                 published
                     .iter()
                     .all(|value| *value == TreeValue::Double(f64::from(wrote))),
-                "the commit with no new buffer gave the window no {key} but the plugin's {wrote}: {published:?}"
+                "the subsurface's commit gave the window no {key} but the plugin's {wrote}: {published:?}"
             );
         }
     });

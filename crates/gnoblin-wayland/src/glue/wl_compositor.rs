@@ -4,8 +4,7 @@ use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::wayland::compositor::{
-    CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes, get_parent, is_sync_subsurface,
-    with_states,
+    CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface,
 };
 use smithay::xwayland::XWaylandClientData;
 
@@ -60,15 +59,6 @@ impl CompositorHandler for State {
         } else {
             gnoblin_wayland_protocols::wp_linux_drm_syncobj_v1::TakenPoints::default()
         };
-        // Whether this commit attached a buffer (or took one away), read before Smithay's handler takes the attachment.
-        let attached = with_states(surface, |states| {
-            states
-                .cached_state
-                .get::<SurfaceAttributes>()
-                .current()
-                .buffer
-                .is_some()
-        });
         on_commit_buffer_handler::<Self>(surface);
         self.syncobj.hold(applied, self.loop_handle.as_ref());
         // A buffer whose pool the client shrank is the client's error; so is a viewport source that reaches
@@ -99,8 +89,8 @@ impl CompositorHandler for State {
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        // A subsurface's commit draws the window again, but only a buffer on the window's own surface is what it drew for a configure.
-        let drew = attached && root == *surface;
+        // A subsurface's commit draws the window again, but only a commit of the window's own surface says what size it drew.
+        let drew = root == *surface;
         self.toplevel_committed(&root, drew);
     }
 }

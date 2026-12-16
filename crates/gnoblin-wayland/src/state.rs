@@ -2811,10 +2811,11 @@ impl State {
             let hints = [min.w, min.h, max.w, max.h, 0, 0, 0, 0].map(|hint| f64::from(hint.max(0)));
             self.composer.set_window_size_hints(window, hints);
             // A client that answered the newest configure drew its own size, which a terminal rounds down to whole character
-            // cells: the node takes it, whatever size the plugin wrote. Only a commit that attaches a buffer to the window's own
-            // surface draws a size: a client may acknowledge a configure and commit a subsurface (or its surface with no buffer)
-            // while it still shows the old picture, and the node keeps the size the plugin wrote until it draws the new one. Taken,
-            // the old size would be sent back to the client as its maximised size by the next configure, which it would then draw.
+            // cells, or keeps with a commit that attaches no buffer: the node takes it, whatever size the plugin wrote. Only a
+            // commit of the window's own surface says what size it drew: a client may acknowledge a configure and commit a
+            // subsurface while its own surface still shows the old picture, and the node keeps the size the plugin wrote until the
+            // window's surface commits. Taken, the old size would be sent back to the client as its maximised size by the next
+            // configure, which it would then draw.
             if self.composer.holder_attached() && drew && answered_newest_configure(&toplevel) {
                 self.composer.follow_client_size(window);
                 // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
