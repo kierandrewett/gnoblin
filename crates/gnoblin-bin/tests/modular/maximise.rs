@@ -449,6 +449,8 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     // it, however few frames a loaded machine copies. By default a maximise is one jump. With `maximize-motion true` the window
     // grows through sizes in between, each at least as wide as the one before; an unmaximise that a maximise turns round 100 ms in
     // shrinks part of the way and grows back, never down to its floating size; and each motion ends on its target exactly.
+    // The motion is driven by time: when the compositor stalls it writes fewer steps, but it still ends on time and on its target.
+    // So the test asks for at least one size in between, not a number of them.
     let (_prefix, mut session, _bars) = barred(1.0, STILL);
     let cells = CellClient::map(&session.wayland(), "glide", CELL, (420, 260), 0xff00_0000 | GREEN);
     let (floating, _) = settled(&mut session, "glide", "the test window is placed");
@@ -477,8 +479,8 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(KEY_UP, 0)], "glide", true);
     eprintln!("glide grows: drawn {drawn:?}, published {published:?}");
     assert!(
-        between(&drawn, floating.2, full.2) >= 3,
-        "the client draws sizes in between: {drawn:?}"
+        between(&drawn, floating.2, full.2) >= 1,
+        "the client draws a size in between: {drawn:?}"
     );
     assert!(
         rising(&drawn),
@@ -531,8 +533,8 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(KEY_DOWN, 0)], "glide", false);
     eprintln!("glide shrinks: drawn {drawn:?}, published {published:?}");
     assert!(
-        between(&drawn, floating.2, full.2) >= 3,
-        "the client draws sizes in between: {drawn:?}"
+        between(&drawn, floating.2, full.2) >= 1,
+        "the client draws a size in between: {drawn:?}"
     );
     assert!(
         falling(&drawn),
