@@ -264,7 +264,7 @@ impl State {
             }
             let surface = match candidate.key {
                 None => root.clone(),
-                Some(key) => match tree_surface(&root, key) {
+                Some(key) => match tree_surface(&root, key).or_else(|| self.x11_popup_of(owner, key)) {
                     Some(surface) => surface,
                     None => continue,
                 },
@@ -280,6 +280,17 @@ impl State {
             }
         }
         None
+    }
+
+    /// The surface with this key of an X11 menu or tooltip drawn as a popup of the owner, when it is an X11 window.
+    fn x11_popup_of(&self, owner: TreeOwner, key: u64) -> Option<WlSurface> {
+        let TreeOwner::Window(window) = owner else {
+            return None;
+        };
+        self.x11_unmanaged_of(window)
+            .into_iter()
+            .map(|(surface, _)| surface)
+            .find(|surface| key_of(surface) == key)
     }
 }
 
