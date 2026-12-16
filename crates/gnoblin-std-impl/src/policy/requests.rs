@@ -370,7 +370,7 @@ pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
         Ok((before, filled)) => {
             match filled {
                 Some(filled) if !glide::begin(rt, client, true, before, filled) => {
-                    nodes::write_rect(&rt.g, client, &filled);
+                    nodes::write_rect_all(&rt.g, client, &filled);
                 }
                 Some(_) => {}
                 None => glide::stop(rt, client),
@@ -404,7 +404,7 @@ fn leave_maximised(rt: &Rc<Runtime>, client: u64, moves: bool) -> bool {
         Some(before) if moves && glide::begin(rt, client, false, before, filled) => {}
         Some(before) => {
             glide::stop(rt, client);
-            nodes::write_rect(&rt.g, client, &before);
+            nodes::write_rect_all(&rt.g, client, &before);
         }
         None => glide::stop(rt, client),
     }
@@ -500,7 +500,7 @@ pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64))
             back.width,
             back.height,
         );
-        nodes::write_rect(&rt.g, client, &placed);
+        nodes::write_rect_all(&rt.g, client, &placed);
     }
     true
 }
@@ -519,7 +519,7 @@ fn enter_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
     }
     nodes::write_flag(&rt.g, client, "fullscreen", true);
     if let Some(output) = output {
-        nodes::write_rect(&rt.g, client, &output);
+        nodes::write_rect_all(&rt.g, client, &output);
         stack::raise(rt, client);
     }
     true
@@ -533,7 +533,7 @@ fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
     }
     nodes::write_flag(&rt.g, client, "fullscreen", false);
     if let Some(before) = forget(rt, client, |kept| kept.windowed.take()) {
-        nodes::write_rect(&rt.g, client, &before);
+        nodes::write_rect_all(&rt.g, client, &before);
     }
     stack::raise(rt, client);
     true

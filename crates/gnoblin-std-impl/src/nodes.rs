@@ -162,7 +162,9 @@ pub(crate) fn write_num(g: &Host, id: Id, key: &str, value: f64) {
 }
 
 /// Writes the four rectangle properties whether or not they differ from what the window holds: a window the compositor has not given
-/// a place reads as its committed size, and a placement that only repeats it would leave the place unset.
+/// a place reads as its committed size, and a placement that only repeats it would leave the place unset. The compositor may also hold
+/// a size its client drew that the plugin has not heard of yet: a write of only the sides that differ from what the plugin heard would
+/// leave the others at that size.
 pub(crate) fn write_rect_all(g: &Host, id: Id, rect: &Rect) {
     for (key, value) in [
         ("x", rect.x),

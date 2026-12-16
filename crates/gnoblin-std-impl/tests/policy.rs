@@ -618,6 +618,36 @@ fn a_fullscreen_request_covers_the_output_and_goes_on_top() {
 }
 
 #[test]
+fn maximise_restore_and_fullscreen_write_every_side_of_their_rectangle_even_one_the_window_held() {
+    // A client may draw a size of its own while the plugin answers a request: the compositor holds that size before the plugin has
+    // heard of it. A maximise, a restore, a fullscreen and its end each write every side of the rectangle they give, so the window gets
+    // all of it, not only the sides that differ from what the plugin last heard.
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    let floating = (0.0, 0.0, 1000.0, 500.0);
+    for (key, value) in [
+        ("x", floating.0),
+        ("y", floating.1),
+        ("width", floating.2),
+        ("height", floating.3),
+    ] {
+        set(&mut rig, 3, key, MirrorValue::Double(value));
+    }
+    for (ask, flag, on, want) in [
+        ("maximize", "maximised", true, (0.0, 0.0, 1000.0, 800.0)),
+        ("unmaximize", "maximised", false, floating),
+        ("fullscreen", "fullscreen", true, (0.0, 0.0, 1000.0, 800.0)),
+        ("unfullscreen", "fullscreen", false, floating),
+    ] {
+        // The client drew 973 wide, which the plugin has not heard: it still reads the width it asks for.
+        rig.comp.preset(3, "width", MirrorValue::Double(973.0));
+        request(&mut rig, 3, ask);
+        veq!(rig.comp.flag(3, flag), Some(on));
+        veq!(rect_of(&rig, 3), want, "{ask}");
+    }
+}
+
+#[test]
 fn a_fullscreen_window_keeps_the_top_when_another_is_raised() {
     let mut rig = Rig::scratch_policy(2);
     let _state = started_state(&rig);
