@@ -842,6 +842,23 @@ fn move_after_press(log: &str, from: usize) -> Option<(usize, f64)> {
     Some((moved.len(), distance))
 }
 
+/// Waits until gtk4-demo's `WAYLAND_DEBUG` log after `from` bytes shows it has read a button release.
+fn wait_read_release(session: &Gnoblin, from: usize) {
+    let released = |log: &str| {
+        log.get(from..).unwrap_or_default().lines().any(|line| {
+            !line.contains("->")
+                && line.contains("wl_pointer")
+                && line.contains(".button(")
+                && line.trim_end().ends_with(", 0)")
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !released(&client_log(session, "gtk4-demo")) {
+        assert!(Instant::now() < deadline, "gtk4-demo never read the click's release");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Whether `rect` is `want` within a pixel on every side.
 fn within_a_pixel(rect: Rect4, want: Rect4) -> bool {
     [(rect.0, want.0), (rect.1, want.1), (rect.2, want.2), (rect.3, want.3)]
@@ -870,10 +887,14 @@ fn a_maximised_gtk_window_dragged_by_its_header_bar_floats_under_the_pointer_and
     // On the header bar, right of its middle, clear of its buttons.
     let press = ((filled.0 + filled.2 * 0.65) as u32, (filled.1 + 16.0) as u32);
 
-    // A click with no motion is no move: GTK asks for none, and the window stays maximised.
+    // A click with no motion is no move: GTK asks for none, and the window stays maximised. The click is 40 px left of where the
+    // drag presses, past GTK's double-click distance: GTK times a double click by when it reads the presses, not by their event
+    // times, so a client busy drawing that reads the click and the drag's press together takes them for a double click on its
+    // header bar (the titlebar's double-click action, not a move). The click is judged once GTK has read it.
     let from = client_log(&session, "gtk4-demo").len();
-    pointer.move_to(press.0, press.1);
+    pointer.move_to(press.0 - 40, press.1);
     pointer.click(BUTTON_LEFT);
+    wait_read_release(&session, from);
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(
         move_after_press(&client_log(&session, "gtk4-demo"), from),
