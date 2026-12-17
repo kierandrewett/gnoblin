@@ -288,8 +288,11 @@ marks it `degraded`; its keys and frames go to the next plugin, and the others k
 A degraded plugin starts again by itself after a few seconds, or at once when you save `config.kdl`. One that keeps being
 slow is `failed` and stays stopped until you edit its block or replace its file.
 
-A plugin that never answers holds every plugin, and nothing in the session can unlock a locked screen until it does. End
-the session from another virtual terminal or over SSH; see
+A plugin that takes 30 seconds to answer holds every plugin that long. Gnoblin then stops them all and removes what they
+drew, and starts them all again when the plugin answers.
+
+A plugin that never answers leaves the session without plugins, and nothing in the session can unlock a locked screen.
+End the session from another virtual terminal or over SSH; see
 [Without a lock screen](/guides/lock-screen#without-a-lock-screen). [Slow callbacks](/write-a-plugin#slow-callbacks) has
 the exact limits for plugin authors.
 

@@ -547,7 +547,8 @@ remapper, a hot corner, a frame-time logger and a protocol with its client.
 
 ## Slow callbacks
 
-Every plugin's callbacks run on one thread, so a slow callback delays every plugin. Gnoblin times each callback:
+Every plugin's callbacks run on one thread, so a slow callback delays every plugin. The other plugins wait for it and run
+on when it returns. Gnoblin times each callback:
 
 1. A callback that runs longer than 2 seconds is a strike against its plugin, and the log names the plugin.
 2. Three strikes within 30 seconds make the plugin `degraded`. Gnoblin stops it, and the other plugins keep running.
@@ -558,9 +559,15 @@ Every plugin's callbacks run on one thread, so a slow callback delays every plug
 
 A `main` that runs longer than 5 seconds does not take over a reload, and the running generation keeps serving.
 
-A callback that never returns cannot be stopped, because native code cannot be interrupted. No plugin receives events
-until it returns, and a locked session cannot be unlocked. Keep callbacks short, and move long work to a thread of your
-own.
+Native code cannot be interrupted, so no plugin receives events while a callback runs. If the plugins keep the session
+waiting for 30 seconds, Gnoblin lets go of them all:
+
+- Their nodes go, so what they drew disappears, such as window frames and the lock screen. A locked session stays
+  locked.
+- When the callback returns, every plugin starts again in a new generation.
+- A callback that never returns leaves the session without plugins, and a locked session cannot be unlocked.
+
+Keep callbacks short, and move long work to a thread of your own.
 
 ## When a call fails
 
