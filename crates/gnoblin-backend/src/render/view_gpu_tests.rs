@@ -1180,6 +1180,88 @@ fn a_turned_cube_draws_alike_on_the_software_renderer_and_the_gpu_renderers() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A window turned about the depth axis and a View of it turned the other way, drawn by every renderer this machine has:
+/// the software renderer draws both through their matrices, as GLES and Vulkan do, so its picture is theirs but for the
+/// edges.
+///
+/// The software renderer once left both out: a node turned about the depth axis was refused rather than drawn as its
+/// bounding box, from before it could draw a layer through its matrix.
+#[test]
+fn a_window_and_a_view_turned_about_the_depth_axis_draw_alike_on_every_renderer() {
+    let size = Size::new(800, 600);
+    let window_size = Size::new(160, 120);
+    // Grey with a red top left quarter, so a picture drawn unturned, mirrored or not at all differs.
+    let pixels = (0..window_size.height)
+        .flat_map(|y| {
+            (0..window_size.width).flat_map(move |x| {
+                if x < window_size.width / 2 && y < window_size.height / 2 {
+                    RED
+                } else {
+                    GREY
+                }
+            })
+        })
+        .collect();
+    let source = SurfaceSource::Snapshot(Arc::new(
+        Image::new(window_size, window_size.width as usize * 4, pixels).expect("an image of the window's size"),
+    ));
+    let mut pictures = Vec::new();
+    for (name, mut renderer) in OutputRenderer::all(size) {
+        let (mut composer, output) = composer();
+        composer.set_gpu_views(renderer.gpu_views());
+        if !renderer.gpu_views() {
+            // The session tells the composer what the software renderer draws in 3D.
+            composer.set_spatial_effects(gnoblin_render_software::Software::DRAWS.spatial_effects);
+        }
+        let node = window(
+            &mut composer,
+            Rect::new(400, 300, window_size.width, window_size.height),
+        );
+        composer.set_window_source(WindowId::new(1), Some(source.clone()));
+        composer.set_window_rotation(WindowId::new(1), 0.5);
+        view_of(&mut composer, node, window_size);
+        transform(&mut composer, VIEW.get(), |pose| pose.base.rotation.z = -0.4);
+        draw(&mut composer, output);
+        pictures.push((name, renderer.picture(&draw(&mut composer, output), Scale::IDENTITY)));
+    }
+    let (software, rest) = pictures
+        .split_first()
+        .expect("the software renderer draws the turned nodes");
+    assert_eq!(software.0, "software");
+    let whole = Rect::new(0, 0, size.width, size.height);
+    let red = |area: Rect| {
+        (area.y..area.y + area.height as i32)
+            .flat_map(|y| (area.x..area.x + area.width as i32).map(move |x| (x, y)))
+            .filter(|&(x, y)| software.1.colour_at(x, y) == Some(RED))
+            .count()
+    };
+    // A quarter of each picture is red, 4800 pixels, wherever the turn puts it: the window's right of x 300, the View's
+    // left of it, where the turn takes a corner of the View past the output's top edge.
+    let (view, window) = (red(Rect::new(0, 0, 300, 600)), red(Rect::new(300, 0, 500, 600)));
+    assert!(
+        view > 3500 && window > 3500,
+        "the software renderer draws the turned View ({view} red pixels) and window ({window})"
+    );
+    let total = size.width as usize * size.height as usize;
+    let mut failures = Vec::new();
+    for (name, picture) in rest {
+        let (wrong, largest) = differences(&software.1, picture, whole);
+        println!(
+            "software against {name}: {} of {total} pixels differ by more than {TOLERANCE}, the largest by {largest}",
+            wrong.len()
+        );
+        // The windows' and Views' edges: a pixel the two rasterisers put on either side of an edge.
+        if wrong.len() as f64 > 0.0025 * total as f64 {
+            failures.push(format!(
+                "{name}: {} of {total} pixels differ from the software renderer's, the first at {:?}",
+                wrong.len(),
+                &wrong[..wrong.len().min(8)]
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A window's corner radius and effects (here a drop shadow and a border).
 fn look(composer: &mut Composer, node: NodeId, radius: f32) {
     let mut effects = Effects::new();

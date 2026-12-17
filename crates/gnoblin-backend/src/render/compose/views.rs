@@ -1002,10 +1002,6 @@ impl Composer {
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
-        if transform.base.rotation.z != 0.0 {
-            log::debug!(area = "render", %view, "a rotated View is not drawn by the software renderer");
-            return;
-        }
         let dst = match model {
             // A picture a matrix places is a rectangle of the View's own plane, the size of the picture.
             Some(_) => match self.scene.absolute_bounds(view) {
