@@ -45,10 +45,11 @@ An entry that does not apply is dim and the keyboard skips it.
 
 ### Keys and pointer
 
-- Up, Down, Tab and Shift+Tab move the selection, and Home and End go to the ends. A letter jumps to the next entry that
-  starts with it.
-- Return or Space runs the selected entry. Right opens a submenu, and Left closes it. Escape closes the submenu, or the menu
-  when none is open.
+- Up and Down move the selection, and wrap round at the ends.
+- A menu opened with `Alt+space` has its first entry selected, so Return runs it. A menu opened with the pointer or by a
+  client has none selected until a key or the pointer selects one.
+- Return, keypad Enter or Space runs the selected entry. Right opens a submenu, and Left closes it. Escape closes the
+  submenu, or the menu when none is open.
 - The pointer selects the entry it is over, and a left click runs it. An entry with a submenu opens it when the pointer
   comes onto it. A submenu closed with Escape or Left stays closed until the pointer goes to another entry. A press anywhere
   else closes the menu and is not passed on.

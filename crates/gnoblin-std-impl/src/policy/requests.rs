@@ -3,8 +3,8 @@
 //! The compositor waits for the plugin to answer each request of a window (`maximize`, `unmaximize`, `fullscreen`, `unfullscreen`, `minimize`,
 //! `unminimize`, `close`, `raise`, `lower`, `activate`, `move`, `resize` and `menu`). A listener (`request_listener`) hears each one first, a
 //! window's own listeners before the listeners of every window, in the order they were added; the first that calls `handle` answers it. If none
-//! does, the stock policy runs, so two answers never meet. A listener that throws is reported and skipped. `menu` is answered by the window
-//! menu (`window_menus`) when no listener handled it.
+//! does, the stock policy runs, so two answers never meet. A listener that throws is reported and skipped. `menu` has no stock answer: the
+//! plugin that draws the window menu answers it.
 //!
 //! - `maximize` fills the work area (the area the bars leave) and keeps the floating rectangle. A snapped window is unsnapped first. Refused
 //!   when the window is maximised or fullscreen already.
@@ -272,7 +272,8 @@ fn answer(rt: &Rc<Runtime>, client: u64, kind: u32, pressed: Option<Pt>) {
 }
 
 /// A click on a window's own titlebar: the request its action names (`window_state.titlebar_double_click` and the others), which the
-/// listeners hear as any request, so the window menu answers `menu`, anchored where the pointer is. The two half maximises have no
+/// listeners hear as any request. `menu` asks the compositor for the window's menu at the pointer (`show_menu`, as a titlebar a plugin
+/// draws does), so it comes to every plugin as the `menu` request a client's `show_window_menu` makes. The two half maximises have no
 /// request yet and do nothing, as `none`.
 fn titlebar_click(rt: &Rc<Runtime>, client: u64, kind: u32) {
     let settings = super::wm_settings(rt.ctx);
@@ -286,7 +287,10 @@ fn titlebar_click(rt: &Rc<Runtime>, client: u64, kind: u32) {
         super::TITLEBAR_TOGGLE_MAXIMIZE => "maximize",
         super::TITLEBAR_MINIMIZE => "minimize",
         super::TITLEBAR_LOWER => "lower",
-        super::TITLEBAR_MENU => "menu",
+        super::TITLEBAR_MENU => {
+            drop(rt.node(client).call("show_menu", &[]));
+            return;
+        }
         _ => return,
     };
     let (x, y) = nodes::pointer(&rt.g).unwrap_or((0.0, 0.0));
