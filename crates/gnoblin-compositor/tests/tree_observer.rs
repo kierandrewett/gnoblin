@@ -36,14 +36,33 @@ fn attach_as(wire: &mut Wire, request_id: u64, mode: &str) {
     ));
 }
 
-fn reply<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> M {
-    let envelope = wire.receive().expect("a frame");
-    assert!(
-        matches!(envelope.kind, Some(Kind::Reply(_))),
-        "a Reply frame for `{member}`, got {envelope:?}"
-    );
-    assert_eq!(envelope.member, member);
-    envelope.payload_as::<M>().expect("the payload decodes")
+/// The event frames that arrived before a reply. The host orders frames only within one delivery, so a connection
+/// that already holds the tree can hear a `changes` batch or a node `event` from another delivery before the reply
+/// it waits for; the test keeps them rather than assuming the reply comes first.
+#[derive(Default)]
+struct Before {
+    changes: Vec<change::Properties>,
+    other_events: Vec<String>,
+}
+
+/// Reads frames until the Reply for `member`, keeping the event frames before it.
+fn reply<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> (M, Before) {
+    let mut before = Before::default();
+    loop {
+        let envelope = wire.receive().expect("a frame");
+        match envelope.kind {
+            Some(Kind::Event(_)) if envelope.member == "changes" => {
+                let batch: ChangesPayload = envelope.payload_as().expect("the payload decodes");
+                before.changes.extend(batch.changes);
+            }
+            Some(Kind::Event(_)) => before.other_events.push(envelope.member.clone()),
+            Some(Kind::Reply(_)) => {
+                assert_eq!(envelope.member, member);
+                return (envelope.payload_as::<M>().expect("the payload decodes"), before);
+            }
+            _ => panic!("an unexpected frame while waiting for the reply to `{member}`: {envelope:?}"),
+        }
+    }
 }
 
 fn event<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> M {
@@ -75,7 +94,9 @@ fn snapshot_holding_window(wire: &mut Wire, title: &str) -> (AttachedPayload, Ve
     let mut request_id = 1;
     loop {
         attach(wire, request_id);
-        let attached: AttachedPayload = reply(wire, "attach");
+        // What came before the reply was applied at or before the attach serial, so the snapshot supersedes it. The
+        // snapshot chunks follow the reply in the same delivery, with nothing between them.
+        let (attached, _superseded): (AttachedPayload, Before) = reply(wire, "attach");
         let nodes = snapshot_nodes(wire, attached.serial);
         if nodes.iter().any(|node| node.class == "window" && node.title == title) {
             return (attached, nodes);
@@ -124,27 +145,11 @@ fn transact(wire: &mut Wire, request_id: u64, base_serial: u64, serial: u64, ops
             ops,
         },
     ));
-    let mut changes = Vec::new();
-    let mut other_events = Vec::new();
-    loop {
-        let envelope = wire.receive().expect("a frame");
-        match envelope.kind {
-            Some(Kind::Event(_)) if envelope.member == "changes" => {
-                let batch: ChangesPayload = envelope.payload_as().expect("the payload decodes");
-                changes.extend(batch.changes);
-            }
-            Some(Kind::Event(_)) => other_events.push(envelope.member.clone()),
-            Some(Kind::Reply(_)) => {
-                assert_eq!(envelope.member, "transact");
-                let reply: ReplyPayload = envelope.payload_as().expect("the payload decodes");
-                return Transacted {
-                    reply,
-                    changes,
-                    other_events,
-                };
-            }
-            _ => panic!("an unexpected frame in the transact reply loop"),
-        }
+    let (reply, before) = reply(wire, "transact");
+    Transacted {
+        reply,
+        changes: before.changes,
+        other_events: before.other_events,
     }
 }
 
