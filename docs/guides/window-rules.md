@@ -101,6 +101,9 @@ it moves to another workspace.
 
 ## Settings
 
+No setting has a default. A setting that no matching rule gives leaves that part of the window alone: the window opens
+where the window policy puts it, and looks the way its app and the other plugins draw it.
+
 Settings applied when the window opens:
 
 | Setting      | Accepted values                                          | Effect                                                    |
@@ -132,6 +135,27 @@ How these settings combine:
 - A window whose app asks for it to open maximised or fullscreen opens that way. `size`, `position`, `centre` and
   `cascade` leave it alone.
 - A workspace or output that doesn't exist is reported in the log, and the window opens where it otherwise would.
+
+This rule opens every window in the middle of the work area, stepped off the windows already there:
+
+```kdl
+window-rules {
+    rule "all-windows" {
+        centre true
+        cascade true
+    }
+}
+```
+
+![GTK Demo near the top-left corner of the work area, over a foot terminal in the middle, with a top bar and a dock](../images/gnoblin-window-rules-cascade.png)
+
+_foot opened first, in the middle. GTK Demo opened next in the same place. A step down and right would have taken it past
+an edge of the work area, so it started again 32 pixels from the area's top-left corner, below the bar._
+
+![Firefox maximised, filling the work area between the top bar and the dock](../images/gnoblin-window-rules-maximised.png)
+
+_With the same rule, Firefox asked to open maximised on a 1280 by 800 screen. It opened maximised, filling the work area
+between the bar and the dock, and the rule did not centre it._
 
 Settings applied while the window matches:
 
