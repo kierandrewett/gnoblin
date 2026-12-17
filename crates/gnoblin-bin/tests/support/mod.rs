@@ -1112,17 +1112,32 @@ impl Mapper {
 
     /// Creates a toplevel and maps it with a buffer of `width` by `height`.
     pub fn map_window_sized(&mut self, app_id: &str, title: &str, width: i32, height: i32) {
-        self.map_toplevel(app_id, title, width, height, None);
+        self.map_toplevel(app_id, title, width, height, None, Duration::ZERO);
+    }
+
+    /// [`Mapper::map_window_sized`], with the first buffer drawn `still` after the initial configure, as an application that takes
+    /// a while to draw its first frame does. Nothing reaches the session meanwhile.
+    pub fn map_window_drawn_late(&mut self, app_id: &str, title: &str, width: i32, height: i32, still: Duration) {
+        self.map_toplevel(app_id, title, width, height, None, still);
     }
 
     /// Creates a toplevel that is a dialog of window number `parent` (`xdg_toplevel.set_parent` before its first commit) and maps it
     /// with a buffer of `width` by `height`.
     pub fn map_dialog(&mut self, app_id: &str, title: &str, width: i32, height: i32, parent: usize) {
-        self.map_toplevel(app_id, title, width, height, Some(parent));
+        self.map_toplevel(app_id, title, width, height, Some(parent), Duration::ZERO);
     }
 
-    /// [`Mapper::map_window_sized`], with the toplevel a dialog of window number `parent` when there is one.
-    fn map_toplevel(&mut self, app_id: &str, title: &str, width: i32, height: i32, parent: Option<usize>) {
+    /// [`Mapper::map_window_sized`], with the toplevel a dialog of window number `parent` when there is one, and its first buffer
+    /// drawn `still` after the initial configure.
+    fn map_toplevel(
+        &mut self,
+        app_id: &str,
+        title: &str,
+        width: i32,
+        height: i32,
+        parent: Option<usize>,
+        still: Duration,
+    ) {
         let surface = self.compositor.create_surface(&self.qh, ());
         let xdg = self.wm_base.get_xdg_surface(&surface, &self.qh, ());
         let toplevel = xdg.get_toplevel(&self.qh, ());
@@ -1145,6 +1160,7 @@ impl Mapper {
         let id = toplevel.id().protocol_id();
         let before = self.app.configure_log.get(&id).map_or(0, Vec::len);
         self.app.configures_before_buffer.insert(id, before);
+        std::thread::sleep(still);
         let buffer = self.buffer(width, height);
         surface.attach(Some(&buffer), 0, 0);
         surface.damage(0, 0, width, height);

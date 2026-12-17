@@ -502,3 +502,61 @@ fn a_new_window_is_configured_once_when_its_hold_ends() {
         assert!(*width > 0 && *height > 0, "{configures:?}");
     });
 }
+
+/// How long a client takes to draw its first buffer after its initial configure in
+/// [`a_window_drawn_after_a_still_stretch_waits_for_the_plugin_host`], with nothing else happening: the loop sleeps through ten
+/// times the wait for the plugin host.
+const STILL: Duration = Duration::from_secs(3);
+
+/// Whether the plugin host heard that the `nth` window is ready before the window's hold ended. A hold the clock ended at once, before
+/// the plugin host was told of the window, gave it no chance to place it.
+fn held_until_heard(log: &[Line], nth: usize) -> bool {
+    let field = |text: &str, key: &str| -> Option<String> {
+        Some(text.split(key).nth(1)?.split([')', ' ']).next()?.to_owned())
+    };
+    let Some(window) = log
+        .iter()
+        .filter(|line| line.text.contains("the first buffer was committed"))
+        .nth(nth)
+        .and_then(|line| field(&line.text, "window=WindowId("))
+    else {
+        return false;
+    };
+    let tag = format!("window=WindowId({window})");
+    let Some(node) = log
+        .iter()
+        .find(|line| line.text.contains("the window's node was made") && line.text.contains(&tag))
+        .and_then(|line| field(&line.text, "node=NodeId("))
+    else {
+        return false;
+    };
+    let heard = log.iter().position(|line| {
+        line.text.contains("heard that the window is ready") && line.text.contains(&format!("node={node}"))
+    });
+    let ended = log
+        .iter()
+        .position(|line| line.text.contains("hold ended") && line.text.contains(&tag));
+    matches!((heard, ended), (Some(heard), Some(ended)) if heard < ended)
+}
+
+#[test]
+fn a_window_drawn_after_a_still_stretch_waits_for_the_plugin_host() {
+    until_placed(|| {
+        let (_prefix, mut session) = start("", |launch| launch);
+        let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
+        client.map_window_drawn_late("late", "late", 400, 300, STILL);
+        session.wait_for("late is placed", |session| {
+            window_of(session, "late").is_some_and(|window| window.x > 0.0)
+        });
+        wait_focused(&mut session, "late");
+        session.wait_log("late's hold ended", |line| line.contains("hold ended"));
+        let log = session.log();
+        assert!(
+            held_until_heard(&log, 0),
+            "the hold ended before the plugin host heard of the window: the still stretch was counted against it\n{}",
+            timeline(&log, 0).replace(WAIT_RAN_OUT, "[the wait was over]")
+        );
+        let configures = configures_after_hold(&session, &mut client, 0);
+        assert!(configures[0].2.contains(&STATE_ACTIVATED), "{configures:?}");
+    });
+}

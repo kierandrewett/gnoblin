@@ -24,6 +24,10 @@
 //!    callback never returns costs each new window [`PLACEMENT_HOLD_MS`]; the window then appears where the tree put it.
 //! 2. **The plugin goes.** Nobody is left to place the window, so every held window is let go with the tree.
 //! 3. **The window unmaps or closes while held.** The node goes with its hold.
+//! 4. **The session was still.** The loop sleeps until a client wakes it, and reads the commit that makes the node before the turn
+//!    moves the clock on by the whole time it slept. A wait counted from the clock as it stood would end in that turn, before the
+//!    plugin host heard of the window; the wait starts at the request instead (`Composer::start_new_placing`), as an animation
+//!    started in that turn does.
 
 use super::*;
 
@@ -45,6 +49,8 @@ const FIRST_FRAMES: u32 = 6;
 /// A window whose node is held until the plugin places it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Placing {
+    /// The composer's clock when the node was made.
+    made_ms: u64,
     /// The composer's clock when the wait is over.
     until_ms: u64,
     /// How long the map fade takes once the hold ends, or `None` when the window does not fade in.
@@ -67,6 +73,7 @@ impl Composer {
         }
         if let Some(entry) = self.windows.get_mut(&window) {
             entry.placing = Some(Placing {
+                made_ms: self.view_clock_ms,
                 until_ms: self.view_clock_ms.saturating_add(PLACEMENT_HOLD_MS),
                 fade_ms,
             });
@@ -100,6 +107,18 @@ impl Composer {
                 .map(|(window, _)| *window);
             if let Some(window) = held {
                 self.release_placing(window, "the plugin host said it was placed");
+            }
+        }
+    }
+
+    /// The composer's clock moved on from `before_ms`, and `skipped_ms` of that step passed before this turn's requests were
+    /// handled. A window made since the clock last moved was made by one of those requests (a client's commit is read before the
+    /// turn advances the clock), so its wait starts at its request: the time the loop slept before it, which after an idle
+    /// stretch is seconds, is not counted against it, as an animation started in the same turn does not count it either.
+    pub(super) fn start_new_placing(&mut self, before_ms: u64, skipped_ms: u64) {
+        for entry in self.windows.values_mut() {
+            if let Some(placing) = entry.placing.as_mut().filter(|placing| placing.made_ms == before_ms) {
+                placing.until_ms = placing.until_ms.saturating_add(skipped_ms);
             }
         }
     }

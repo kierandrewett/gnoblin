@@ -6197,6 +6197,27 @@ fn a_held_window_appears_when_the_wait_for_the_plugin_runs_out() {
 }
 
 #[test]
+fn a_window_made_after_an_idle_stretch_waits_the_whole_wait_from_its_request() {
+    let (mut composer, _output, window, _) = window_made_while(true, false);
+    // The loop slept for seconds and the client's commit that made the node was read before the turn advanced the clock, so
+    // the turn's step spans the stretch. Only its first frame counts against the wait, as for an animation started in it.
+    composer.advance_motion_from_turn(5000);
+    assert!(
+        composer.window_placing(window),
+        "the stretch before the request does not end the wait"
+    );
+    let first = u64::from(motion::FIRST_STEP_MS);
+    assert_eq!(composer.next_placing_end_ms(), Some(PLACEMENT_HOLD_MS - first));
+    composer.advance_motion_from_turn(u32::try_from(PLACEMENT_HOLD_MS - first - 1).expect("a short wait"));
+    assert!(
+        composer.window_placing(window),
+        "one millisecond before the end it is still held"
+    );
+    composer.advance_motion_from_turn(1);
+    assert!(!composer.window_placing(window), "and the wait runs out at its end");
+}
+
+#[test]
 fn a_held_window_appears_when_the_plugin_host_lets_go_of_the_tree() {
     let (mut composer, output, window, _) = window_made_while(true, false);
     composer.with_scene(|scene| scene.set_holder_attached(false));
