@@ -37,7 +37,7 @@ use crate::State;
 use crate::observation::{MenuAnchor, MenuSource};
 use crate::request_drag::resize_cursor;
 use crate::state::xdg_geometry;
-use crate::tree_frame::TreeRequest;
+use crate::tree_frame::{RequestEdge, TreeRequest};
 use gnoblin_wayland_types::window::WindowRequest;
 
 use crate::log;
@@ -154,8 +154,10 @@ impl XdgShellHandler for State {
         if self.client_drag_holds_pointer("resize") {
             return;
         }
-        // The resize is the plugin's. With no plugin nothing answers the request, so the window keeps its size.
-        self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize, resize_cursor(edges));
+        // The resize is the plugin's, from the edge the client named. With no plugin nothing answers the request, so the
+        // window keeps its size.
+        let edge = named_edge(edges);
+        self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize(edge), resize_cursor(edge));
     }
 
     fn ack_configure(&mut self, surface: WlSurface, configure: Configure) {
@@ -182,6 +184,21 @@ impl XdgShellHandler for State {
     fn popup_destroyed(&mut self, surface: PopupSurface) {
         log::trace!(area = "xdg", surface = ?surface.wl_surface().id(), "popup destroyed");
         self.popup_gone(&surface);
+    }
+}
+
+/// The side or corner `xdg_toplevel.resize`'s `edges` name: none for `none` and for a value the protocol does not define.
+const fn named_edge(edges: xdg_toplevel::ResizeEdge) -> Option<RequestEdge> {
+    match edges {
+        xdg_toplevel::ResizeEdge::Top => Some(RequestEdge::Top),
+        xdg_toplevel::ResizeEdge::Bottom => Some(RequestEdge::Bottom),
+        xdg_toplevel::ResizeEdge::Left => Some(RequestEdge::Left),
+        xdg_toplevel::ResizeEdge::Right => Some(RequestEdge::Right),
+        xdg_toplevel::ResizeEdge::TopLeft => Some(RequestEdge::TopLeft),
+        xdg_toplevel::ResizeEdge::TopRight => Some(RequestEdge::TopRight),
+        xdg_toplevel::ResizeEdge::BottomLeft => Some(RequestEdge::BottomLeft),
+        xdg_toplevel::ResizeEdge::BottomRight => Some(RequestEdge::BottomRight),
+        _ => None,
     }
 }
 

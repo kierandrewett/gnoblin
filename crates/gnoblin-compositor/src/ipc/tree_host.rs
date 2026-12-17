@@ -26,8 +26,8 @@ use gnoblin_render::tree_classes::TreeClasses;
 use gnoblin_render::tree_wire::{WireRefusal, changes_payload, set_record, transaction_from_wire, wire_index};
 use gnoblin_types::{ClientId, NodeId};
 use gnoblin_wayland::{
-    ChordEvent, ChordState, FrameTreeEvent, ObservedInput, PointerButtonEvent, PointerChordEvent, TreeAnswer,
-    TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue, keysym_name, keysym_text,
+    ChordEvent, ChordState, FrameTreeEvent, ObservedInput, PointerButtonEvent, PointerChordEvent, RequestEdge,
+    TreeAnswer, TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue, TreeRequest, keysym_name, keysym_text,
 };
 
 use super::server::IpcEvent;
@@ -453,9 +453,14 @@ pub fn track_ended_payload(end: &PluginTrackEnd) -> TrackEndedPayload {
     }
 }
 
+/// The `edge` field of a request's event: the side or corner a resize names, empty for none.
+fn edge_name(request: TreeRequest) -> String {
+    request.edge().map_or("", RequestEdge::name).to_owned()
+}
+
 /// One tree event as its wire payload: the node it is for, its `kind`, and the fields that kind
 /// carries. A `request` names the request (a `move` or `resize` a press holds the pointer for adds the
-/// press's global `x`, `y` and its `button`); a pointer kind carries node-local `x` and `y`, plus
+/// press's global `x`, `y` and its `button`, and a `resize` the `edge` its client named); a pointer kind carries node-local `x` and `y`, plus
 /// `button` for press and release and `dx`, `dy` for scroll.
 #[must_use]
 pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
@@ -469,6 +474,7 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
         TreeFrameInput::Request(request) => EventPayload {
             kind: "request".to_owned(),
             request: request.name().to_owned(),
+            edge: edge_name(request),
             ..base
         },
         // A move or resize a press holds the pointer for carries where the press went down (global logical) and its button.
@@ -478,6 +484,7 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
             x,
             y,
             button: button.into(),
+            edge: edge_name(request),
             ..base
         },
         TreeFrameInput::Menu { x, y } => EventPayload {
@@ -849,6 +856,34 @@ mod tests {
     const PASSWORD: &str = "correct-horse-battery-staple";
     const ROOT: NodeId = NodeId::new(1);
     const SEAT: NodeId = NodeId::new(0x200);
+
+    #[test]
+    fn a_resize_request_carries_the_edge_its_client_named_and_other_requests_carry_none() {
+        let event = |event: TreeFrameInput| FrameTreeEvent {
+            frame: 1,
+            seq: 2,
+            node: NodeId::new(7),
+            event,
+        };
+        let held = event_payload(&event(TreeFrameInput::Drag {
+            request: TreeRequest::Resize(Some(RequestEdge::BottomLeft)),
+            x: 10.0,
+            y: 20.0,
+            button: 0x110,
+        }));
+        assert_eq!(
+            (held.request.as_str(), held.edge.as_str(), held.x, held.y, held.button),
+            ("resize", "bottom_left", 10.0, 20.0, 0x110)
+        );
+        let plain = event_payload(&event(TreeFrameInput::Request(TreeRequest::Resize(Some(
+            RequestEdge::Top,
+        )))));
+        assert_eq!((plain.request.as_str(), plain.edge.as_str()), ("resize", "top"));
+        for request in [TreeRequest::Resize(None), TreeRequest::Move, TreeRequest::Maximize] {
+            let payload = event_payload(&event(TreeFrameInput::Request(request)));
+            assert_eq!(payload.edge, "", "{request:?}");
+        }
+    }
 
     /// Fails if `needle` is in `bytes` or in the Debug text of the payload.
     fn assert_no_password(label: &str, wire: &[u8], debug: &str) {

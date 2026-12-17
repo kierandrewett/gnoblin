@@ -1070,7 +1070,7 @@ fn plugin_event(message: TreeIncoming) -> Option<PluginEvent> {
                 class,
                 signal,
                 node: event.node,
-                // The schema's field order: frame, seq, node, kind, x, y, button, key, text, dx, dy, request, pressed.
+                // The schema's field order: frame, seq, node, kind, x, y, button, key, text, dx, dy, request, pressed, edge.
                 values: vec![
                     OwnedValue::Uint(event.frame),
                     OwnedValue::Uint(event.seq),
@@ -1085,6 +1085,7 @@ fn plugin_event(message: TreeIncoming) -> Option<PluginEvent> {
                     OwnedValue::Double(event.fields.dy),
                     OwnedValue::Text(event.fields.request),
                     OwnedValue::Bool(event.fields.pressed),
+                    OwnedValue::Text(event.fields.edge),
                 ],
             })
         }

@@ -252,7 +252,8 @@ pub struct TxReply {
 
 /// The fields an input or request event carries, as the compositor's `event` signal names them. Which ones mean
 /// something depends on the kind: `x` and `y` (node-local) for the pointer kinds, `button` for a press and a
-/// release, `dx` and `dy` for a scroll, `key`, `text` and `pressed` for a key, `request` for a client request.
+/// release, `dx` and `dy` for a scroll, `key`, `text` and `pressed` for a key, `request` for a client request, and
+/// `edge` for a resize request that names the side or corner it resizes from.
 #[derive(Clone, Default, PartialEq)]
 pub struct EventFields {
     pub x: f64,
@@ -267,6 +268,7 @@ pub struct EventFields {
     pub text: String,
     pub pressed: bool,
     pub request: String,
+    pub edge: String,
 }
 
 impl std::fmt::Debug for EventFields {
@@ -281,6 +283,7 @@ impl std::fmt::Debug for EventFields {
             .field("text", &format_args!("<{} bytes>", self.text.len()))
             .field("pressed", &self.pressed)
             .field("request", &self.request)
+            .field("edge", &self.edge)
             .finish()
     }
 }

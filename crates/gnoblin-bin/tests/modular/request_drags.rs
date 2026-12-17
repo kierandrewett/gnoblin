@@ -152,6 +152,33 @@ fn a_resize_request_takes_the_pointer_until_the_release() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// A resize request takes the side its client names wherever the press is. The press is 40 pixels inside the window's left
+/// side and halfway down, where the press alone would take the left side, and the client names its right side: the client is
+/// configured wider by the drag at its height, and its left side stays where it was.
+#[test]
+fn a_resize_request_resizes_from_the_edge_its_client_names_wherever_the_press_is() {
+    let (_prefix, mut session) = bundled_session();
+    let mut pressed = press(&mut session, |window| (window.x + 40.0, window.y + window.height / 2.0));
+    pressed.client.request_resize(0, ResizeEdge::Right);
+    let by = (60.0, 40.0);
+    drag(&mut pressed.pointer, pressed.at, by);
+    let client = &mut pressed.client;
+    session.wait_for("the client is configured wider by the drag, at its height", |_| {
+        client.roundtrip();
+        client
+            .configured(0)
+            .is_some_and(|(width, height)| (459..=461).contains(&width) && (299..=301).contains(&height))
+    });
+    let after = window_of(&session, APP).expect("the window");
+    assert!(
+        (after.x - pressed.before.x).abs() < 1.0,
+        "the left side stays: {after:?}, before {:?}",
+        pressed.before
+    );
+    pressed.pointer.button(BTN_LEFT, false);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 // ---- The pointer the drag shows ------------------------------------------------------------------------------------
 
 /// The session's cursor theme: every cursor a test tells apart is a solid square of its own colour.

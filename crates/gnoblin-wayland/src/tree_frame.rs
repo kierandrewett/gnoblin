@@ -102,7 +102,8 @@ pub struct TreeAnswer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeRequest {
     Move,
-    Resize,
+    /// A resize from the side or corner the client named, `None` when it named none.
+    Resize(Option<RequestEdge>),
     Maximize,
     Unmaximize,
     Fullscreen,
@@ -131,7 +132,7 @@ impl TreeRequest {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Move => "move",
-            Self::Resize => "resize",
+            Self::Resize(_) => "resize",
             Self::Maximize => "maximize",
             Self::Unmaximize => "unmaximize",
             Self::Fullscreen => "fullscreen",
@@ -145,6 +146,46 @@ impl TreeRequest {
             Self::TitlebarDoubleClick => "titlebar_double_click",
             Self::TitlebarMiddleClick => "titlebar_middle_click",
             Self::TitlebarRightClick => "titlebar_right_click",
+        }
+    }
+
+    /// The side or corner a resize names, for the event's `edge` field.
+    #[must_use]
+    pub const fn edge(self) -> Option<RequestEdge> {
+        match self {
+            Self::Resize(edge) => edge,
+            _ => None,
+        }
+    }
+}
+
+/// The side or corner of its window a client asks to resize from: `xdg_toplevel.resize`'s `edges`, or the size action of an
+/// X11 client's `_NET_WM_MOVERESIZE`. Its wire name is the `edge` field of a `resize` request's `event`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl RequestEdge {
+    /// The name the plugin reads in the `edge` field.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::TopLeft => "top_left",
+            Self::TopRight => "top_right",
+            Self::BottomLeft => "bottom_left",
+            Self::BottomRight => "bottom_right",
         }
     }
 }
@@ -437,7 +478,7 @@ impl ObservedInput {
 
 #[cfg(test)]
 mod tests {
-    use super::{FrameTreeEvent, TreeFrameInput, TreeInput, TreeRequest, keysym_name, keysym_text};
+    use super::{FrameTreeEvent, RequestEdge, TreeFrameInput, TreeInput, TreeRequest, keysym_name, keysym_text};
     use gnoblin_types::{Keysym, NodeId};
 
     #[test]
@@ -522,9 +563,22 @@ mod tests {
             (TreeRequest::Close, "close"),
             (TreeRequest::Raise, "raise"),
             (TreeRequest::Lower, "lower"),
+            (TreeRequest::Resize(Some(RequestEdge::TopLeft)), "resize"),
         ] {
             assert_eq!(request.name(), name);
         }
+    }
+
+    #[test]
+    fn a_resize_names_the_edge_its_client_named_and_no_other_request_names_one() {
+        assert_eq!(
+            TreeRequest::Resize(Some(RequestEdge::BottomRight))
+                .edge()
+                .map(RequestEdge::name),
+            Some("bottom_right")
+        );
+        assert_eq!(TreeRequest::Resize(None).edge(), None);
+        assert_eq!(TreeRequest::Move.edge(), None);
     }
 }
 

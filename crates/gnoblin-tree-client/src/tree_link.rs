@@ -361,6 +361,7 @@ pub fn incoming_event(payload: EventPayload) -> TreeIncoming {
             text: payload.text,
             pressed: payload.pressed,
             request: payload.request,
+            edge: payload.edge,
         },
     })
 }
