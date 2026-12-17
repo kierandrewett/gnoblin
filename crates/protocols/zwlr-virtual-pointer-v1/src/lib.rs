@@ -15,7 +15,10 @@
 //!   logical pixels, so each pointer keeps the fraction it has not yet moved by and adds it to the next delta.
 //! - `motion_absolute` is a position as a fraction of a client-chosen extent. It maps onto the layout's
 //!   bounding box, or onto the output a `create_virtual_pointer_with_output` pointer named, and lands on the
-//!   output that holds the point (the nearest output when the point falls in a gap of the layout).
+//!   output that holds the point (the nearest output when the point falls in a gap of the layout). `x` of an
+//!   extent `x_extent` is the point `x / x_extent` of the way across, so an extent equal to the output's size puts
+//!   `x` on pixel `x`. The seat's absolute motion is whole logical pixels, so the point lands on the pixel that
+//!   holds it: an extent of twice the output's size puts `x` on pixel `x / 2`, rounded down.
 //! - `button` is a button edge. A pointer destroyed with a button down releases it, which Smithay does before
 //!   it removes the device.
 //! - `axis`, `axis_source`, `axis_discrete`, `axis_stop` and `frame` make one scroll frame
@@ -240,15 +243,16 @@ fn whole_pixels(remainder: (f64, f64), delta: (f64, f64)) -> (i32, i32, (f64, f6
 /// The output and output-local position a fraction of the layout (or of one output) is.
 ///
 /// `x` and `y` are in `0.0..=1.0`. With `only` set the fraction is of that output's rectangle; otherwise it is of
-/// the bounding box of every output. A point of the box that no output holds (the corner of an L-shaped layout)
+/// the bounding box of every output. The fraction is of the region's whole width and height, as the protocol states it,
+/// and the point lands on the pixel that holds it; a fraction of `1.0`, the region's far edge, lands on its last pixel. A point of the box that no output holds (the corner of an L-shaped layout)
 /// is taken to the nearest output, so a client that addresses the whole screen never loses the pointer in a gap.
 fn place(layout: &[(OutputId, Rect)], only: Option<OutputId>, x: f64, y: f64) -> Option<(OutputId, Point)> {
     let region = match only.and_then(|id| layout.iter().find(|(output, _)| *output == id)) {
         Some((_, rect)) => *rect,
         None => bounds(layout)?,
     };
-    let target_x = f64::from(region.x) + x.clamp(0.0, 1.0) * f64::from(region.width.saturating_sub(1));
-    let target_y = f64::from(region.y) + y.clamp(0.0, 1.0) * f64::from(region.height.saturating_sub(1));
+    let target_x = f64::from(region.x) + x.clamp(0.0, 1.0) * f64::from(region.width);
+    let target_y = f64::from(region.y) + y.clamp(0.0, 1.0) * f64::from(region.height);
     let candidates: Vec<&(OutputId, Rect)> = match only {
         Some(id) if layout.iter().any(|(output, _)| *output == id) => {
             layout.iter().filter(|(output, _)| *output == id).collect()
@@ -273,8 +277,8 @@ fn place(layout: &[(OutputId, Rect)], only: Option<OutputId>, x: f64, y: f64) ->
     let (_, output, rect, at_x, at_y) = best?;
     #[allow(clippy::cast_possible_truncation)]
     let position = Point {
-        x: at_x.round() as i32 - rect.x,
-        y: at_y.round() as i32 - rect.y,
+        x: at_x.floor() as i32 - rect.x,
+        y: at_y.floor() as i32 - rect.y,
     };
     Some((output, position))
 }
@@ -409,7 +413,7 @@ mod tests {
         assert_eq!(output, LEFT);
         let (output, at) = place(&two_outputs(), None, 0.75, 0.0).expect("a layout");
         assert_eq!(output, RIGHT);
-        assert_eq!(at.x, 499, "0.75 of 1999 is 1499.25, 499 on the second output");
+        assert_eq!(at.x, 500, "0.75 of 2000 is 1500, 500 on the second output");
     }
 
     #[test]
@@ -445,6 +449,69 @@ mod tests {
         let (output, at) = place(&layout, None, 1.0, 0.4).expect("a layout");
         assert_eq!(output, RIGHT);
         assert_eq!(at, Point { x: 99, y: 0 });
+    }
+
+    /// The pixel `x` of an extent `extent` lands on across a region of one output `width` wide.
+    fn pixel_of(width: u32, x: u32, extent: u32) -> i32 {
+        let layout = [(
+            LEFT,
+            Rect {
+                x: 0,
+                y: 0,
+                width,
+                height: 768,
+            },
+        )];
+        place(&layout, None, f64::from(x) / f64::from(extent), 0.0)
+            .expect("a layout")
+            .1
+            .x
+    }
+
+    #[test]
+    fn an_extent_of_the_output_size_puts_each_x_on_its_own_pixel() {
+        for x in [0, 1, 511, 512, 514, 1023] {
+            assert_eq!(pixel_of(1024, x, 1024), x as i32, "x {x} of 1024 across 1024 pixels");
+        }
+        for x in 0..1024 {
+            assert_eq!(pixel_of(1024, x, 1024), x as i32, "x {x} of 1024 across 1024 pixels");
+        }
+        assert_eq!(pixel_of(1024, 1024, 1024), 1023, "the far edge is the last pixel");
+    }
+
+    #[test]
+    fn an_extent_of_twice_the_output_size_puts_x_on_the_pixel_that_holds_it() {
+        for (x, pixel) in [
+            (0, 0),
+            (1, 0),
+            (2, 1),
+            (1027, 513),
+            (1028, 514),
+            (1029, 514),
+            (2047, 1023),
+        ] {
+            assert_eq!(pixel_of(1024, x, 2048), pixel, "x {x} of 2048 across 1024 pixels");
+        }
+    }
+
+    #[test]
+    fn an_extent_of_the_layout_size_puts_each_x_on_its_own_pixel_of_either_output() {
+        let layout = two_outputs();
+        for (x, output, at) in [
+            (0, LEFT, 0),
+            (514, LEFT, 514),
+            (999, LEFT, 999),
+            (1000, RIGHT, 0),
+            (1514, RIGHT, 514),
+            (1999, RIGHT, 999),
+        ] {
+            let (landed, point) = place(&layout, None, f64::from(x) / 2000.0, 250.0 / 500.0).expect("a layout");
+            assert_eq!(
+                (landed, point),
+                (output, Point { x: at, y: 250 }),
+                "x {x} of 2000 across two outputs"
+            );
+        }
     }
 
     #[test]

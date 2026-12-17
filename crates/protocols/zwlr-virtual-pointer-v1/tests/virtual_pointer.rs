@@ -21,9 +21,9 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 /// Where a click inside the test window lands, as the window's surface sees it.
 const INSIDE: (f64, f64) = (100.0, 75.0);
 
-/// How far a position the client reports may be from the one the test asked for: the layout fraction is rounded to
-/// a logical pixel.
-const PIXEL: f64 = 1.5;
+/// How far a position the client reports may be from the one the test asked for: none. An extent of the output's size
+/// puts `x` on pixel `x`.
+const PIXEL: f64 = f64::EPSILON;
 
 /// A virtual pointer made by a client on the session socket.
 struct Injector {
@@ -46,8 +46,8 @@ impl Injector {
         Self {
             client,
             pointer,
-            // The last pixel of an output is `width - 1`, so the fraction `x / (width - 1)` lands on `x` exactly.
-            extent: (width as u32 - 1, height as u32 - 1),
+            // The fraction `x / width` lands on pixel `x`.
+            extent: (width as u32, height as u32),
         }
     }
 

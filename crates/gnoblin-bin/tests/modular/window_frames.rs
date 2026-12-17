@@ -14,6 +14,7 @@
 //! - The handles give way to windows: where the top window's left handle reaches over the window placed beside it, the
 //!   neighbour's content keeps the cursor and the press and its close button keeps the pointer; in the gap and over the
 //!   desktop the handles still resize.
+//! - A Super-drag moves a window by exactly as far as the pointer went, on the right half of the screen too.
 //! - The handles do not give way to a shadow: where a window's shadow outside its input region lies over the right handle of a
 //!   window below, the handle has the cursor and a drag from there resizes that window.
 
@@ -417,6 +418,28 @@ fn a_resize_handle_over_the_window_beside_it_gives_way_and_over_the_desktop_stil
     session.wait_for(
         "a drag from 15 pixels right of the top window widens it by 50",
         |session| rect_of(session, "top").is_some_and(|now| now.2 == top.2 + 50.0 && now.0 == top.0),
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_super_drag_of_60_pixels_moves_a_window_exactly_60() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let _first = open(&mut session, "first", (300, 200));
+    let _dragged = open(&mut session, "dragged", (300, 200));
+    let placed = rect_of(&session, "dragged").expect("the window");
+    let from = ((placed.0 + placed.2 / 2.0) as u32, (placed.1 + placed.3 / 2.0) as u32);
+    assert_eq!(from.0, 454, "the window's middle is at x 454: {placed:?}");
+    // From 454 to 514: past the screen's middle, where an absolute move once landed a pixel short.
+    super_drag(&session, "dragged", |(x, y)| (x + 60, y));
+    session.wait_for("the window moves 60 pixels right", |session| {
+        rect_of(session, "dragged").is_some_and(|now| now.0 == placed.0 + 60.0)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        rect_of(&session, "dragged"),
+        Some((placed.0 + 60.0, placed.1, placed.2, placed.3)),
+        "the window moved exactly 60 pixels and stayed"
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
