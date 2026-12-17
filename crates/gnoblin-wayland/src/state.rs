@@ -257,6 +257,10 @@ pub(crate) struct WindowEntry {
     pub(crate) xdg_decoration: bool,
     /// The rectangle the window was drawn at when [`State::follow_popup_parents`] last looked, `None` before it first did.
     pub(crate) popup_parent: Option<Rect>,
+    /// The states the client asked for (maximised, fullscreen, minimised) before the window had a node, while a plugin holds the
+    /// tree: they are the plugin's to decide, so they wait for the node and reach the plugin as its requests once the node is
+    /// announced ([`State::deliver_asks_before_node`]).
+    pub(crate) asked_before_node: Vec<WindowRequest>,
 }
 
 impl WindowEntry {
@@ -276,6 +280,7 @@ impl WindowEntry {
             decoration_asked: None,
             xdg_decoration: false,
             popup_parent: None,
+            asked_before_node: Vec::new(),
         }
     }
 }
@@ -2623,6 +2628,7 @@ impl State {
                 xdg_decoration: false,
                 tag: None,
                 popup_parent: None,
+                asked_before_node: Vec::new(),
             },
         );
         // The window is placed now and takes focus when it first maps; the activation is decided from
@@ -5060,6 +5066,7 @@ impl Host for State {
         for node in self.composer.take_tree_ready() {
             log::debug!(area = "window", %node, "the window is announced to the plugin as ready");
             self.tree.ready(node);
+            self.deliver_asks_before_node(node);
         }
         for node in self.composer.take_lock_requested() {
             self.tree.requested(node);

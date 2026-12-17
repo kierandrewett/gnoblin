@@ -133,6 +133,8 @@ size.
 - Fullscreen and snapping do not play the motion.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
 
+An app can ask for its window to open maximised. The window then opens filling the work area.
+
 A window that would cover more than 80% of the work area, such as one that opened too big for the monitor, would still
 look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
 move it:
