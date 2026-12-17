@@ -51,6 +51,7 @@ mod popups;
 mod program_languages;
 mod program_plugins;
 mod request_drags;
+mod resize_borders;
 mod safe_areas;
 mod safe_areas_outputs;
 mod services_audio;

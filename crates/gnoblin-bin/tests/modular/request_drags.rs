@@ -698,6 +698,55 @@ fn a_gtk4_window_with_no_bus_dragged_by_its_header_bar_and_its_border_keeps_the_
     drag_by_the_header_bar_and_the_border(&mut session, demo, Gtk4Demo::APP);
 }
 
+/// gnoblin #787: the right border GTK 4 keeps outside its window geometry takes a pointer that comes from outside the window, not
+/// only one that moves out from inside it: GTK names the `e-resize` cursor there, and a drag from it narrows the window.
+#[test]
+fn a_gtk4_window_border_reached_from_outside_the_window_resizes_it() {
+    if !Gtk4Demo::installed() {
+        return;
+    }
+    let (_prefix, mut session) = themed_session();
+    let demo = Gtk4Demo::start_on_the_bus(&session).expect("gtk4-demo starts");
+    let app = Gtk4Demo::APP_ON_THE_BUS;
+    let before = placed(&mut session, app);
+    demo.assert_uses_gtk_shell();
+    let (width, height) = screen_of(&session);
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+    // The border, 3 pixels outside the window's right edge, reached from 40 pixels further out, where nothing of the window is.
+    let at = (before.x + before.width + 3.0, before.y + before.height / 2.0);
+    let cursors = Cursors::start(&session);
+    pointer.move_to(at.0 as u32 + 40, at.1 as u32);
+    cursors.wait_at(
+        &mut session,
+        (at.0 as i32 + 40, at.1 as i32),
+        "a frame with the pointer outside the window is copied",
+    );
+    pointer.move_to(at.0 as u32, at.1 as u32);
+    session.wait_for("GTK names the right border's resize cursor", |_| {
+        cursors.shows("e-resize")
+    });
+    pointer.button(BTN_LEFT, true);
+    let by = -90.0;
+    for step in 1..=STEPS {
+        let share = f64::from(step) / f64::from(STEPS);
+        pointer.move_to((at.0 + by * share) as u32, at.1 as u32);
+        session.wait_for(
+            &format!("step {step} of the border drag narrows the window"),
+            |session| {
+                window_of(session, app).is_some_and(|window| (window.width - (before.width + by * share)).abs() <= 1.0)
+            },
+        );
+    }
+    pointer.button(BTN_LEFT, false);
+    let after = window_of(&session, app).expect("the window");
+    assert!(
+        (after.x - before.x).abs() <= 1.0,
+        "the left edge stays where it was: {before:?} to {after:?}"
+    );
+    drop(demo);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 /// Drags the window of `app`, which `_demo` shows, by its header bar and then by its right border, and checks every frame of
 /// each drag draws the drag's cursor.
 fn drag_by_the_header_bar_and_the_border(session: &mut Gnoblin, _demo: Gtk4Demo, app: &str) {
