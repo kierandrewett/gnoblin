@@ -52,7 +52,7 @@ impl LinkedAgent for Introspection {
         let service = match IntrospectService::with_gate(Gate::new(self.mode, Default::default(), Default::default())) {
             Ok(service) => service,
             Err(error) => {
-                log::warn!(area = "services", %error, "the introspection adapter refused its support matrix");
+                log::error!(area = "services", adapter = "gnoblin-compat-dbus-gnome-shell-introspect", %error, "the introspection adapter refused its support matrix");
                 return false;
             }
         };

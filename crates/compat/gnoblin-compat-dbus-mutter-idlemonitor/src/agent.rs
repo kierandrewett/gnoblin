@@ -66,7 +66,7 @@ impl LinkedAgent for MutterIdleMonitor {
         let service = match IdleMonitorService::with_gate(gate) {
             Ok(service) => service,
             Err(error) => {
-                log::warn!(area = "services", %error, "the idle monitor adapter refused its support matrix");
+                log::error!(area = "services", adapter = "gnoblin-compat-dbus-mutter-idlemonitor", %error, "the idle monitor adapter refused its support matrix");
                 return false;
             }
         };
