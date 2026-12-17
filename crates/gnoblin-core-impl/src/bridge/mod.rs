@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gnoblin_bridge_client::wire::{
@@ -62,17 +62,19 @@ const CLOSED_GRACE: Duration = Duration::from_secs(1);
 
 /// The generation the bridge posts its jobs to: its own context, which never retires.
 static OWNER: AtomicU64 = AtomicU64::new(0);
-/// Whether a job is posted and has not run yet.
-static SCHEDULED: AtomicBool = AtomicBool::new(false);
+/// The generation the bridge's job is posted to and has not run in yet, 0 when none: a wake posts again only for another
+/// generation. A bridge belongs to the thread that made it, and its job runs on that thread: a job posted to the bridge of a thread
+/// that has ended never runs, and must not stop the wakes of the bridge made after it from posting its job.
+static SCHEDULED: AtomicU64 = AtomicU64::new(0);
 
 /// Wakes the plugin host thread to serve the programs: posts the bridge's job, once until it runs. Any thread.
 fn wake() {
     let owner = OWNER.load(Ordering::Acquire);
     if owner != 0
-        && !SCHEDULED.swap(true, Ordering::AcqRel)
+        && SCHEDULED.swap(owner, Ordering::AcqRel) != owner
         && !registry::post_job(owner, "program plugins", Box::new(serve_all))
     {
-        SCHEDULED.store(false, Ordering::Release);
+        let _ = SCHEDULED.compare_exchange(owner, 0, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 
@@ -235,7 +237,7 @@ fn with<R>(f: impl FnOnce(&mut Bridge) -> R) -> R {
 
 /// The bridge's job: serve what every program sent, and hear which programs ended. Plugin host thread.
 fn serve_all() {
-    SCHEDULED.store(false, Ordering::Release);
+    SCHEDULED.store(0, Ordering::Release);
     let gens: Vec<Rc<Gen>> = BRIDGE.with(|bridge| {
         bridge
             .borrow()
@@ -1020,6 +1022,41 @@ mod tests {
         let error = outcome.expect_err("an error");
         assert!(error.contains("did not answer within"), "{error}");
         assert_eq!(next_deadline(), None);
+    }
+
+    /// A job posted to the bridge of a thread that has ended never runs. The bridge made after it must still post its own job, so
+    /// the end of its program is heard on its own thread.
+    #[test]
+    fn a_job_left_for_the_bridge_of_an_ended_thread_does_not_hold_back_the_next_bridge() {
+        let _serial = serial();
+        crate::host::reset_session();
+        std::thread::spawn(|| {
+            with(|_| ());
+            wake();
+        })
+        .join()
+        .expect("the earlier bridge's thread");
+        let owner = with(|bridge| {
+            bridge
+                .processes
+                .spawn(&["true".to_owned()], &SpawnOptions::default())
+                .expect("the program starts");
+            OWNER.load(Ordering::Acquire)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while with(|bridge| bridge.processes.running()) > 0 {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            registry::HOST
+                .dispatch(owner, u32::try_from(left.as_millis()).unwrap_or(u32::MAX))
+                .expect("the bridge's generation is this thread's");
+        }
+        assert_eq!(
+            with(|bridge| bridge.processes.running()),
+            0,
+            "the end of the program was not heard within 5 s: its wake posted no job to this thread's bridge"
+        );
     }
 }
 
