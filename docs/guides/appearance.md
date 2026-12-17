@@ -348,7 +348,7 @@ The plugin reads the local time in the session's time zone, as the lock screen's
 - The warmer colours apply on the lock screen too, after any [colour filter](#magnifier-and-colour-filter).
 - Turning the plugin off, or removing its block, gives every monitor its own colours back.
 - Plugins can set the same transform through the monitor's
-  [`colour_matrix`](/guides/monitors-in-plugins#tint-a-monitor).
+  [`colour_matrix`](/guides/monitors#switch-a-monitor-off-from-a-plugin).
 
 ## Next: autostart
 

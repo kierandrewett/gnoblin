@@ -285,6 +285,27 @@ A section wins over the host:
 
 Delete a setting and the output follows the host again.
 
+## For plugin authors
+
+[Monitors in plugins](/guides/monitors-in-plugins) shows how a plugin places, switches off, tints and watches monitors.
+
+### Switch a monitor off from a plugin
+
+A plugin can put a monitor's panel to sleep, show only black on it, or tint its colours.
+[Switch a monitor off](/guides/monitors-in-plugins#switch-a-monitor-off) and
+[Tint a monitor](/guides/monitors-in-plugins#tint-a-monitor) have the code and every value.
+
+### Read what draws a monitor
+
+Each output reports what draws it, OpenGL ES, Vulkan or the CPU, with the device and driver in the driver's own words.
+The [Output](/reference/core/output) reference lists these values.
+
+### Mirror or span monitors
+
+A plugin can copy one monitor to others, or spread one workspace over several.
+[Mirror or span monitors](/guides/monitors-in-plugins#mirror-or-span-monitors) explains the modes, and the
+[Display](/reference/std/display) reference has a whole example.
+
 ## Next: input devices
 
 [Input devices](/guides/input-devices) sets up your keyboard, mouse and touchpad.

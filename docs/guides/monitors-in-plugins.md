@@ -10,7 +10,7 @@ An output profile keeps settings for one monitor and applies them at once when i
 is plugged in. This gives `DP-1` a scale of 1.25 and puts its top-left corner at the origin:
 
 ```rust
-use gnoblin::std::{DisplayManager, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings};
+use gnoblin::std::{DisplayManager, GnoblinStdExt, ObjectsStdExt, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings};
 
 let std = g.objects()?.std()?;
 let mut origin = OutputPosition::new(PositionKind::Absolute);
@@ -167,12 +167,6 @@ A display shows a workspace on one or several monitors. Its mode is one of:
 | `PresentMode::Single` | one workspace on one monitor; the default                |
 | `PresentMode::Mirror` | the first monitor's picture on the others                |
 | `PresentMode::Span`   | one workspace over all the monitors, each showing a part |
-
-To make a display:
-
-1. Make a kept `OutputProfile` for each monitor and wrap each in a `DisplaySelector`.
-2. Call `Display::new_with` with the selectors and the mode in `DisplayOptions`.
-3. Add it with `DisplayManager::add_display`.
 
 A monitor that none of your displays shows gets a `Single` display of its own. The [Display](/reference/std/display)
 reference has a whole example that spans a workspace over two monitors.
