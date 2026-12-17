@@ -532,6 +532,9 @@ struct WindowNode {
     /// The content size the node's bounds were last set from. The bounds follow the content only
     /// when it changes, so a width the plugin wrote survives the client's commits.
     applied_size: Option<Size>,
+    /// Whether the client's latest commit answers an older configure than the newest it was sent
+    /// ([`Composer::set_window_behind_configure`]): the bounds keep the size the plugin wrote, whatever size it drew.
+    behind_configure: bool,
     /// The position and size last published to the node, as `[x, y, width, height]`.
     published_geometry: Option<[f64; 4]>,
     /// The window state last published to the node: focused, fullscreen, maximised, minimised.
@@ -1388,6 +1391,7 @@ impl Composer {
                 published_size_hints: Vec::new(),
                 published_committed: Vec::new(),
                 applied_size: None,
+                behind_configure: false,
                 published_geometry: None,
                 hit_extent: None,
                 applied_extents: (None, None),
@@ -2151,6 +2155,16 @@ impl Composer {
         entry.surface_offset = offset;
         entry.geometry_size = size;
         self.sync(window, false);
+    }
+
+    /// Notes whether the commit of `window` being taken answers an older configure than the newest its client was sent, before
+    /// its geometry and content are set. Such a commit leaves the node's size as it is: the client is behind the sizes the
+    /// plugin wrote since (a maximise motion's steps), and a size it passed, put back on the node, would go out again in the
+    /// next configure the node sends (the `maximised` of a turn) and be drawn again.
+    pub fn set_window_behind_configure(&mut self, window: WindowId, behind: bool) {
+        if let Some(entry) = self.windows.get_mut(&window) {
+            entry.behind_configure = behind;
+        }
     }
 
     /// The window's client drew the size it was last asked for, or the one it chose (a terminal draws whole character cells): the
@@ -4143,8 +4157,12 @@ impl Composer {
             Some(node) => {
                 // The window keeps its node: a size change moves the node's bounds, so its id and
                 // the tree's view of it stay the same. The size is the window geometry the client set, so a plugin's
-                // write of it survives a commit that leaves the geometry as it was.
-                let resized = self.windows.get(&window).and_then(|entry| entry.applied_size) != Some(size);
+                // write of it survives a commit that leaves the geometry as it was, and a commit that answers an older
+                // configure than the newest the client was sent.
+                let resized = self
+                    .windows
+                    .get(&window)
+                    .is_some_and(|entry| !entry.behind_configure && entry.applied_size != Some(size));
                 if resized {
                     if self.scene.bounds(node) != Some(bounds) {
                         let _ = self.scene.set_bounds(node, bounds);

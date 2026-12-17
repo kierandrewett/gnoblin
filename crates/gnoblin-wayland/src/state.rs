@@ -2801,6 +2801,12 @@ impl State {
             });
             self.apply_decided(effects);
         }
+        // A commit that answers an older configure leaves the node at the size the plugin wrote since, whatever size it drew.
+        let behind = self.composer.holder_attached()
+            && self
+                .toplevel_of(window)
+                .is_some_and(|toplevel| !answered_newest_configure(&toplevel));
+        self.composer.set_window_behind_configure(window, behind);
         // Before the content, so a window's node is created already where its geometry puts it.
         self.follow_window_geometry(window, surface);
         self.sync_content(window, surface);
