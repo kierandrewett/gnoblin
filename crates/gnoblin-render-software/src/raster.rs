@@ -54,12 +54,30 @@ impl Patch {
     }
 
     /// `colour` composited over the pixel at (`x`, `y`): the blend every pass draws with, `ONE, ONE_MINUS_SRC_ALPHA`.
-    pub(crate) fn over(&mut self, x: i32, y: i32, colour: [f32; 4]) {
+    fn over(&mut self, x: i32, y: i32, colour: [f32; 4]) {
         if colour[3] <= 0.0 {
             return;
         }
         let at = self.at(x, y);
         Self::blend(&mut self.bytes[at..at + 4], Blend::new(colour));
+    }
+
+    /// The premultiplied bytes `colour` composited over the pixel at `index` (row by row from the patch's corner), with the
+    /// same blend as [`Patch::over`]. An opaque colour is copied.
+    pub(crate) fn over_bytes(&mut self, index: usize, colour: [u8; 4]) {
+        let at = index * 4;
+        let pixel = &mut self.bytes[at..at + 4];
+        match colour[3] {
+            255 => pixel.copy_from_slice(&colour),
+            0 if colour == [0; 4] => {}
+            alpha => Self::blend(
+                pixel,
+                Blend {
+                    source: colour.map(u32::from),
+                    keep: 255 - u32::from(alpha),
+                },
+            ),
+        }
     }
 
     /// Composites `blend` over one pixel of four bytes.

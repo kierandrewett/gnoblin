@@ -109,35 +109,44 @@ impl Texels<'_> {
         )
     }
 
-    /// The premultiplied colour at `local`, a point of the layer's plane from 0 to 1 across it: the four texels round
-    /// it blended by their distance, an edge texel standing in for every texel beyond the edge.
-    fn sample(&self, local: [f32; 2]) -> [f32; 4] {
-        let [u, v] = self.map.sample(local);
-        let x = f64::from(u) * f64::from(self.width) - 0.5;
-        let y = f64::from(v) * f64::from(self.height) - 0.5;
-        let (left, top) = (x.floor(), y.floor());
-        let (across, down) = ((x - left) as f32, (y - top) as f32);
-        let column = |at: f64| at.clamp(0.0, f64::from(self.width - 1)) as usize;
-        let row = |at: f64| at.clamp(0.0, f64::from(self.height - 1)) as usize;
-        let texel = |column: usize, row: usize| {
-            let at = (row * self.width as usize + column) * 4;
-            let pixel = &self.bytes[at..at + 4];
-            pixel.iter().map(|byte| f32::from(*byte) / 255.0)
+    /// The one colour every texel has, or `None` when they differ: a `buffer` node of one colour (a picture of one
+    /// pixel stretched over the node) is drawn as that colour, with no sampling.
+    fn uniform(&self) -> Option<[u8; 4]> {
+        let (first, rest) = self.bytes.split_first_chunk::<4>()?;
+        rest.as_chunks::<4>()
+            .0
+            .iter()
+            .all(|texel| texel == first)
+            .then_some(*first)
+    }
+
+    /// The premultiplied colour at texel coordinates `(x, y)`, where texel centres are whole numbers: the four texels
+    /// round it blended by their distance, an edge texel standing in for every texel beyond the edge. The weights have
+    /// eight bits of fraction, as a GPU's filter has.
+    fn filtered(&self, x: f32, y: f32) -> [u8; 4] {
+        // The floor of a coordinate above -1 without a call to `floorf`, which costs as much as the rest of the sample.
+        let floor = |value: f32| (value.max(-1.0) + 1.0) as i32 - 1;
+        let (left, top) = (floor(x), floor(y));
+        let across = ((x - left as f32) * 256.0).clamp(0.0, 256.0) as u32;
+        let down = ((y - top as f32) * 256.0).clamp(0.0, 256.0) as u32;
+        let last = (self.width as i32 - 1, self.height as i32 - 1);
+        let (x0, x1) = (left.clamp(0, last.0) as usize, (left + 1).clamp(0, last.0) as usize);
+        let (y0, y1) = (top.clamp(0, last.1) as usize, (top + 1).clamp(0, last.1) as usize);
+        let stride = self.width as usize * 4;
+        let pair = |row: usize| {
+            let line = &self.bytes[row * stride..(row + 1) * stride];
+            let texel = |column: usize| -> [u32; 4] {
+                let pixel: &[u8; 4] = line[column * 4..column * 4 + 4].try_into().unwrap_or(&[0; 4]);
+                pixel.map(u32::from)
+            };
+            (texel(x0), texel(x1))
         };
-        let (x0, x1, y0, y1) = (column(left), column(left + 1.0), row(top), row(top + 1.0));
-        let mut colour = [0.0; 4];
-        let weights = [
-            ((x0, y0), (1.0 - across) * (1.0 - down)),
-            ((x1, y0), across * (1.0 - down)),
-            ((x0, y1), (1.0 - across) * down),
-            ((x1, y1), across * down),
-        ];
-        for ((column, row), weight) in weights {
-            for (channel, value) in colour.iter_mut().zip(texel(column, row)) {
-                *channel += value * weight;
-            }
-        }
-        colour
+        let ((a, b), (c, d)) = (pair(y0), pair(y1));
+        std::array::from_fn(|channel| {
+            let upper = a[channel] * (256 - across) + b[channel] * across;
+            let lower = c[channel] * (256 - across) + d[channel] * across;
+            ((upper * (256 - down) + lower * down + (1 << 15)) >> 16) as u8
+        })
     }
 }
 
@@ -158,13 +167,11 @@ impl Paint<'_> {
             alpha,
         ])
     }
+}
 
-    fn at(&self, local: [f32; 2]) -> [f32; 4] {
-        match self {
-            Self::Pixels(texels, opacity) => texels.sample(local).map(|channel| channel * opacity),
-            Self::Colour(colour) => *colour,
-        }
-    }
+/// `colour` scaled by `share` out of 255, rounded.
+fn scaled(colour: [u8; 4], share: u32) -> [u8; 4] {
+    colour.map(|channel| ((u32::from(channel) * share + 127) / 255) as u8)
 }
 
 /// The output's pixels the 3D pass draws on, with the depth of each, which starts at the far plane.
@@ -206,24 +213,78 @@ pub(crate) fn draw(target: &mut Target<'_>, layer: &Layer, placed: Placed, paint
     });
     let shape = shape.map(|value| (value * factor) as f32);
 
+    // A layer of one colour is drawn without sampling; a surface's opacity is applied to each sample.
+    let (one_colour, opacity) = match paint {
+        Paint::Colour(colour) => (Some(colour.map(raster::to_byte)), 255),
+        Paint::Pixels(texels, opacity) => {
+            let opacity = u32::from(raster::to_byte(*opacity));
+            (texels.uniform().map(|texel| scaled(texel, opacity)), opacity)
+        }
+    };
     let area = target.patch.rect;
+    let stride = area.size.w as usize;
     let (columns, rows) = plane.span([width, height], area);
+    let inverse = plane.inverse;
+    let depth_plane = plane.depth_plane();
+    // From the plane to texel coordinates, when the layer is sampled: one multiply and one add an axis.
+    let (texel_scale, texel_origin, swap) = match paint {
+        Paint::Pixels(texels, _) => {
+            let [origin_x, origin_y, span_x, span_y] = texels.map.src;
+            let (w, h) = (texels.width as f32, texels.height as f32);
+            let (across, down) = (1.0 / width as f32, 1.0 / height as f32);
+            (
+                [
+                    span_x * w * if texels.map.swap { down } else { across },
+                    span_y * h * if texels.map.swap { across } else { down },
+                ],
+                [origin_x * w - 0.5, origin_y * h - 0.5],
+                texels.map.swap,
+            )
+        }
+        Paint::Colour(_) => ([0.0; 2], [0.0; 2], false),
+    };
     for y in rows {
+        let row = (y - area.loc.y) as usize * stride;
+        // The plane point under each pixel centre of the row: the inverse homography of the first, then one column of it
+        // added for each step to the right.
+        let (first, centre) = (f64::from(columns.start) + 0.5, f64::from(y) + 0.5);
+        let mut point = inverse.map(|line| line[0] * first + line[1] * centre + line[2]);
+        let mut clip_z = depth_plane[0] * first + depth_plane[1] * centre + depth_plane[2];
         for x in columns.clone() {
-            let Some((u, v)) = plane.locate(f64::from(x) + 0.5, f64::from(y) + 0.5) else {
+            let [across, down, scale] = point;
+            let z = clip_z;
+            point = std::array::from_fn(|axis| point[axis] + inverse[axis][0]);
+            clip_z += depth_plane[0];
+            // `scale` is `1 / W`: a point behind the camera has a negative one.
+            if !(scale > 0.0 && z.abs() <= 1.0) {
                 continue;
-            };
+            }
+            let reciprocal = 1.0 / scale;
+            let (u, v) = (across * reciprocal, down * reciprocal);
             if !(u >= 0.0 && u < width && v >= 0.0 && v < height) {
                 continue;
             }
-            let Some(depth) = plane.depth(u, v) else {
-                continue;
-            };
-            let at = (y - area.loc.y) as usize * area.size.w as usize + (x - area.loc.x) as usize;
+            let depth = ((z + 1.0) / 2.0) as f32;
+            let at = row + (x - area.loc.x) as usize;
             if depth >= target.depth[at] {
                 continue;
             }
-            let mut colour = paint.at([(u / width) as f32, (v / height) as f32]);
+            let mut colour = match (one_colour, paint) {
+                (Some(colour), _) => colour,
+                (None, Paint::Pixels(texels, _)) => {
+                    let (a, b) = if swap {
+                        (v as f32, u as f32)
+                    } else {
+                        (u as f32, v as f32)
+                    };
+                    let sample = texels.filtered(
+                        texel_origin[0] + a * texel_scale[0],
+                        texel_origin[1] + b * texel_scale[1],
+                    );
+                    if opacity < 255 { scaled(sample, opacity) } else { sample }
+                }
+                (None, Paint::Colour(_)) => continue,
+            };
             if radius > 0.0 {
                 let coverage = raster::point_coverage(
                     (u * factor) as f32 - shape[0],
@@ -232,9 +293,11 @@ pub(crate) fn draw(target: &mut Target<'_>, layer: &Layer, placed: Placed, paint
                     shape[3],
                     radius,
                 );
-                colour = colour.map(|channel| channel * coverage);
+                if coverage < 1.0 {
+                    colour = scaled(colour, u32::from(raster::to_byte(coverage)));
+                }
             }
-            target.patch.over(x, y, colour);
+            target.patch.over_bytes(at, colour);
             if placed.opaque {
                 target.depth[at] = depth;
             }
@@ -272,20 +335,14 @@ impl Plane {
         })
     }
 
-    /// The plane point under the physical pixel point `(x, y)`, or `None` when that pixel's ray runs along the plane.
-    fn locate(&self, x: f64, y: f64) -> Option<(f64, f64)> {
-        let dot = |row: &[f64; 3]| row[0] * x + row[1] * y + row[2];
-        let w = dot(&self.inverse[2]);
-        let (u, v) = (dot(&self.inverse[0]) / w, dot(&self.inverse[1]) / w);
-        (u.is_finite() && v.is_finite()).then_some((u, v))
-    }
-
-    /// The depth of the plane point `(u, v)`, 0 at the near plane and 1 at the far one, or `None` when the point is
-    /// behind the camera or outside the near and far planes: the clip volume `-W <= Z <= W`, `W > 0`.
-    fn depth(&self, u: f64, v: f64) -> Option<f32> {
-        let at = |row: usize| self.matrix[row][0] * u + self.matrix[row][1] * v + self.matrix[row][3];
-        let (z, w) = (at(2), at(3));
-        (w > 0.0 && z.abs() <= w).then(|| ((z / w + 1.0) / 2.0) as f32)
+    /// `Z / W` of the plane point under a pixel, as `[a, b, c]` with `Z / W = a * x + b * y + c` at the pixel point
+    /// `(x, y)`. The homography's last row is the matrix's `W` row, so `W` row times the inverse is `(0, 0, 1)` and
+    /// `Z / W` is the matrix's `Z` row times the inverse: affine on the output, as a GPU interpolates it. A point is in
+    /// the clip volume (`-W <= Z <= W`, `W > 0`) when this is between -1 and 1 and the inverse's last row, `1 / W`, is
+    /// positive.
+    fn depth_plane(&self) -> [f64; 3] {
+        let z = [self.matrix[2][0], self.matrix[2][1], self.matrix[2][3]];
+        std::array::from_fn(|column| (0..3).map(|k| z[k] * self.inverse[k][column]).sum())
     }
 
     /// The columns and rows of `area` that can hold a pixel centre of the plane's rectangle of `size`, as half-open
