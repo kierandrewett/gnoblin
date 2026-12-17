@@ -252,13 +252,41 @@ pub fn pointer_generations() -> &'static InputGenerations {
     }
 }
 
+/// The per-process scratch directory `{prefix}-{pid}` under the target's temporary space, empty.
+///
+/// The plugins built there are loaded by sessions for as long as the test process lives, and a static cannot run a destructor
+/// when the process ends, so the directory is not removed at exit. Each process removes what earlier ones left instead: every
+/// `{prefix}-{pid}` whose process is gone. A directory is only ever removed once its owner has ended, so parallel test
+/// processes (each with its own pid) never touch each other's, and repeated runs leave at most the last run's directory.
+fn scratch_dir(prefix: &str) -> PathBuf {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let own = std::process::id();
+    if let Ok(entries) = fs::read_dir(&base) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(pid) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(prefix))
+                .and_then(|rest| rest.strip_prefix('-'))
+                .and_then(|pid| pid.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if pid == own || !Path::new(&format!("/proc/{pid}")).exists() {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    base.join(format!("{prefix}-{own}"))
+}
+
 /// Builds the example `directory` (its library is `lib`) as generation 1, and again with `GENERATION` edited to 2.
 fn build_generations(directory: &str, lib: &str) -> Result<InputGenerations, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{lib}-{}", std::process::id()));
+    let scratch = scratch_dir(lib);
     let project = scratch.join("project");
     fs::create_dir_all(project.join("src")).map_err(|error| error.to_string())?;
     let source =
@@ -563,7 +591,7 @@ fn build_hot() -> Result<Hot, String> {
         .join("../..")
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("hot-{}", std::process::id()));
+    let scratch = scratch_dir("hot");
     let project = scratch.join("project");
     fs::create_dir_all(project.join("src")).map_err(|error| error.to_string())?;
     let source =
