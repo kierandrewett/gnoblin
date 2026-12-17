@@ -3422,6 +3422,12 @@ impl State {
     /// Waits for the plugin's next transaction after a size it wrote went out as a configure, and applies it in this
     /// frame: the frame round the window, laid out for that size, is then drawn with the client's commit of it.
     ///
+    /// The window calls and writes that transaction made are answered at once, as the frame's own drain's are, and go out
+    /// before any client is read again. A size the plugin wrote in it is a newer one than the client was last told, and the client's
+    /// commit of that last size (Xwayland commits whatever size its window was given) puts that size back on the node:
+    /// answered only in the next frame, after that commit, the node told the client the older size and the plugin's
+    /// was lost.
+    ///
     /// `since` is when the commit wait began; the two waits together last at most [`FRAME_PARTS_WAIT`]. Only when a
     /// backend draws this frame and a plugin holds the tree. A plugin that misses the wait [`FRAME_PARTS_MISSES`] frames
     /// in a row is then waited for only once in [`FRAME_PARTS_SKIPS`] frames while the pointer stays in its drag, and
@@ -3445,6 +3451,13 @@ impl State {
         {
             self.frame_parts_misses = 0;
             self.drain_tree();
+            let window_calls = self.tree.take_window_calls();
+            let window_writes = self.tree.take_window_writes();
+            if !window_calls.is_empty() || !window_writes.is_empty() {
+                self.run_window_calls(window_calls);
+                self.answer_window_writes(window_writes);
+                self.flush();
+            }
             // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
             // before its drain, which would otherwise overwrite the write before anything read it.
             self.follow_plugin_seat_focus();
