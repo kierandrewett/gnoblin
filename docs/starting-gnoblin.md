@@ -1,22 +1,26 @@
 # Start Gnoblin
 
-The usual way to start Gnoblin is the login screen: choose your user, open the session menu and choose **Gnoblin**.
-[Your first session](/first-session) shows what you get.
+The usual way to start Gnoblin is the login screen: choose your user, open the session menu and choose **Gnoblin**. The
+[first session guide](/first-session) shows what you get.
 
-This page covers the other ways: from a terminal, in a window of the desktop you have now, and on hardware from a text
-console. It also lists the `compositor` settings, which choose how the session draws.
+You can also start it from a terminal, in a window of the desktop you have now, or on hardware from a text console.
 
 ## From a terminal
 
 `gnoblin` starts the session: the compositor and the plugins `config.kdl` turns on.
 
 ```sh
-gnoblin                       # the compositor and the plugins config.kdl turns on
-gnoblin --config ./dev.kdl    # the same, with another configuration file for this session
+gnoblin                       # the session, with ~/.config/gnoblin/config.kdl
+gnoblin --config ./dev.kdl    # the same, with another configuration file
 ```
 
-`--config FILE` uses `FILE` for this session instead of `~/.config/gnoblin/config.kdl` (or
-`$XDG_CONFIG_HOME/gnoblin/config.kdl`):
+| Option          | Accepted values  | Default                                                                    | Effect                            |
+| --------------- | ---------------- | -------------------------------------------------------------------------- | --------------------------------- |
+| `--config FILE` | A path to a file | `$XDG_CONFIG_HOME/gnoblin/config.kdl`, else `~/.config/gnoblin/config.kdl` | The configuration of this session |
+| `--version`     | none             | none                                                                       | Prints the version and exits      |
+| `--help`        | none             | none                                                                       | Prints the options and exits      |
+
+With `--config FILE`:
 
 - A relative path is read from the directory you run `gnoblin` in.
 - An `include` in `FILE` is read from `FILE`'s directory.
@@ -27,8 +31,8 @@ gnoblin --config ./dev.kdl    # the same, with another configuration file for th
 
 ## Run in a window or on hardware
 
-Gnoblin takes its screens and input from a backend, chosen once at start. Set `GNOBLIN_BACKEND` to one of these values; it wins
-over the `compositor.backend` setting.
+Gnoblin takes its screens and input from a backend, chosen once at start. Set `GNOBLIN_BACKEND` to one of these values;
+it wins over the `backend` setting of the [compositor section](#the-compositor-section).
 
 | Value      | What it does                                                                   | Use it for                                 |
 | ---------- | ------------------------------------------------------------------------------ | ------------------------------------------ |
@@ -39,15 +43,15 @@ over the `compositor.backend` setting.
 
 `auto` takes the first that holds:
 
-1. A Wayland compositor is serving the display (the socket `WAYLAND_DISPLAY` names exists): `nested`. Starting `gnoblin` from a
-   terminal on a GNOME, Sway or KDE desktop gives a window.
-2. A login session with a seat and a GPU (`XDG_SEAT` or `SEATD_SOCK` is set, and `/dev/dri/card*` exists): `drm`. This is
-   what a display manager or a login on a virtual terminal starts.
+1. A Wayland compositor is serving the display (the socket `WAYLAND_DISPLAY` names exists): `nested`. Starting
+   `gnoblin` from a terminal on a Wayland desktop gives a window.
+2. A login session with a seat and a GPU (`XDG_SEAT` or `SEATD_SOCK` is set, and `/dev/dri/card*` exists): `drm`. This
+   is what a display manager or a login on a virtual terminal starts.
 3. Otherwise: `headless`.
 
-An X11 desktop does not count, because a nested session is a Wayland client. `auto` never changes its mind after a start
-fails, and any other value stops the start and names the accepted ones. The compositor logs its choice and the reason, and
-`gnoblinctl session get ID backend` prints it.
+An X11 desktop does not count, because a nested session is a Wayland client. `auto` never changes its mind after a
+start fails, and any other value stops the start and names the accepted ones. The compositor logs its choice and the
+reason, and `gnoblinctl session get ID backend` prints it.
 
 ### In a window
 
@@ -55,171 +59,200 @@ fails, and any other value stops the start and names the accepted ones. The comp
 GNOBLIN_BACKEND=nested gnoblin
 ```
 
-You can fullscreen the window, and move and resize it with the frame the host draws. Closing the last window logs the session
-out; closing one of several removes that output. If the host is not reachable, the start stops and names the socket.
-
-The `compositor.nested-*` settings choose the host socket, the number of windows and the starting size. They are read at
-start, so a change needs a new session.
-
-| Setting          | Accepted values                            | Default                    |
-| ---------------- | ------------------------------------------ | -------------------------- |
-| `nested-display` | A Wayland socket name, or an absolute path | The `WAYLAND_DISPLAY` used |
-| `nested-outputs` | `1` to `8` windows                         | `1`                        |
-| `nested-width`   | `64` to `16384` pixels                     | `1024`                     |
-| `nested-height`  | `64` to `16384` pixels                     | `768`                      |
-
-Each window asks the host to draw its frame and has the host's frame when the host offers one. Gnoblin draws no frame of
-its own. Sway answers server-side and draws the frame; GNOME offers no `xdg-decoration`, so there the window has no frame.
+Each output is a window on the host desktop. This opens two, to try a session with two monitors:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 compositor {
-    // Two host windows, each 1280 by 800 at start.
     nested-outputs 2
-    nested-width 1280
-    nested-height 800
+    nested-width 600
+    nested-height 400
 }
 ```
 
+![Two Gnoblin session windows side by side on a host desktop: a terminal in the first and the session's wallpaper in the second](images/gnoblin-nested-two-outputs.png)
+
+| Setting          | Accepted values                            | Default                    | Effect                                |
+| ---------------- | ------------------------------------------ | -------------------------- | ------------------------------------- |
+| `nested-display` | A Wayland socket name, or an absolute path | The `WAYLAND_DISPLAY` used | The desktop the windows open on       |
+| `nested-outputs` | A whole number, `1` to `8`                 | `1`                        | How many windows, one for each output |
+| `nested-width`   | Pixels, `64` to `16384`                    | `1024`                     | A window's width when it opens        |
+| `nested-height`  | Pixels, `64` to `16384`                    | `768`                      | A window's height when it opens       |
+
+These settings are read when the session starts, so a change needs a new session. A socket name is looked up in the
+runtime directory.
+
+- You can fullscreen a window, and move and resize it with the frame the host draws. Resizing a window resizes its
+  output.
+- Closing the last window logs the session out, and closing one of several removes that output.
+- If the host is not reachable, the start stops and names the socket.
+- Each window asks the host to draw its frame. Gnoblin draws no frame of its own, so on a host that offers no
+  `xdg-decoration` the window has none.
+
+### What a session in a window shares
+
 A nested session shares the host's input, size, scale and clipboard, and nothing more:
 
-- **Input and shortcuts.** Pointer, keyboard, touch and tablets arrive as the session's devices. While the window has the
-  keyboard, the host is asked to leave its shortcuts (such as the Super key) to the session. A client's pointer lock is passed
-  to the host.
-- **Input settings.** The `input` section of your configuration is not applied: the devices are the host's, and the host
-  applies its own pointer and touchpad settings.
-- **Keyboard layout.** The session types with the host's keyboard layout and follows it when you switch layouts on the
+- **Input and shortcuts:** pointer, keyboard, touch and tablets arrive as the session's devices. While the window has
+  the keyboard, the host is asked to leave its shortcuts (such as the Super key) to the session. A client's pointer lock
+  is passed to the host.
+- **Input settings:** the `input` section of your configuration is not applied. The devices are the host's, and the
+  host applies its own pointer and touchpad settings.
+- **Keyboard layout:** the session types with the host's keyboard layout and follows it when you switch layouts on the
   host. `input-sources` does not apply.
-- **Gamma and output power** are refused: they belong to the host's monitor.
-- **Portals.** Apps in the session use the host's portals (file pickers, screenshots, appearance) unless you start the
+- **Gamma and output power:** refused, because they belong to the host's monitor.
+- **Portals:** apps in the session use the host's portals (file pickers, screenshots, appearance) unless you start the
   session with a D-Bus bus of its own, such as `dbus-run-session -- gnoblin`. A nested session never changes the host's
   bus.
-- **Clipboard and primary selection** are shared both ways only while the window has the host's keyboard. A copy made
-  elsewhere never reaches the host. Nothing crosses while the session is locked.
-    - Only `text/plain`, `UTF8_STRING`, `STRING`, `TEXT`, `text/html`, `image/png` and `image/jpeg` cross, at most 16 MiB a paste.
-    - File lists and application types stay where they were made.
-    - A copy marked secret by a password manager (`x-kde-passwordManagerHint`) is not shared at all.
-    - Any program in the focused window can read what crosses, so do not copy what you would not paste there.
+- **Clipboard and primary selection:** shared both ways only while the window has the host's keyboard. A copy made
+  elsewhere never reaches the host, and nothing crosses while the session is locked.
 
-### In a window with the developer viewer
+What crosses the clipboard:
 
-`gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window with a title
-bar, a menu of session actions (outputs, plugins, the log), and the session's input.
+- Only `text/plain`, `UTF8_STRING`, `STRING`, `TEXT`, `text/html`, `image/png` and `image/jpeg` cross, at most 16 MiB a
+  paste.
+- File lists and application types stay where they were made.
+- A copy marked secret by a password manager (`x-kde-passwordManagerHint`) is not shared at all.
+- Any program in the focused window can read what crosses, so do not copy what you would not paste there.
 
-- The window shows what a monitor would show, the lock screen too while the session is locked.
-- It shows only the session it starts.
-- While your desktop does not show the window, on another workspace for example, the session goes on at a few frames
-  a second, and the window shows its newest frame once it is shown again.
+## In a window with the developer viewer
 
-It is the way to see Gnoblin draw with OpenGL ES or Vulkan in a window:
+`gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window, with a
+title bar, a menu of session actions and the session's input. It is the way to see Gnoblin draw with OpenGL ES or Vulkan
+in a window:
 
 ```sh
 gnoblin-devkit --renderer gles -- foot
 ```
 
-`--renderer` takes one of these values:
+![The developer viewer's window with the stats overlay: the session's frames, plugins and configuration on the left, the renderer, CPU and memory on the right, and two charts at the bottom](images/gnoblin-devkit-stats.png)
 
-- `auto` tries OpenGL ES, then Vulkan, on the GPU (when the machine has a render node), then software. The log window
-  says which one started and why each one before it did not.
-- `gles` draws with OpenGL ES, `vulkan` with Vulkan, and `software` on the CPU.
+| Option                | Accepted values                        | Default                                   | Effect                                   |
+| --------------------- | -------------------------------------- | ----------------------------------------- | ---------------------------------------- |
+| `--renderer RENDERER` | `auto`, `gles`, `vulkan` or `software` | what `compositor.renderer` says           | What the session draws with              |
+| `--size WxH`          | Width and height in pixels             | `1280x800`                                | The first output's size                  |
+| `--scale S`           | A number, `0.5` to `4`                 | `1`                                       | The first output's scale                 |
+| `--config FILE`       | A path to a file                       | `devkit.kdl`, which includes `config.kdl` | The configuration the session reads      |
+| `--gnoblin PATH`      | A path to the `gnoblin` program        | beside `gnoblin-devkit`, else on `PATH`   | The session program to start             |
+| `-- COMMAND`          | A program and its arguments            | none                                      | A program to run once the session serves |
 
-Without `--renderer`, the session draws with what `compositor.renderer` in your configuration says, and `auto` there is
-software, as for any headless session. The **Renderer** menu starts the session again with another renderer. Your
-configuration files are not changed.
+The `--renderer` values:
 
-The devkit's own lines, such as the renderer that started or an output's frame rate, are in the log window tagged
-`[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
-`GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
+| Value      | Effect                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `auto`     | Tries OpenGL ES, then Vulkan, on the GPU when the machine has a render node, then software |
+| `gles`     | OpenGL ES                                                                                  |
+| `vulkan`   | Vulkan                                                                                     |
+| `software` | Draws on the CPU                                                                           |
 
-**Run command…** in the menu opens a small box. Type a command and press Enter to run it in the session. Its output
-goes to the log window. Escape closes the box.
+Without `--renderer`, the session draws with what `compositor.renderer` says, and `auto` there is software, as for any
+headless session. The log window says which renderer started and why each one before it did not.
 
-The **Outputs** menu shows the output as two lines, the same as `gnoblinctl output list` shows it (see
-[how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers)). Under them it sets the size, the scale and
-the supersample factor, and adds or removes an output.
+- The window shows what a monitor would show, the lock screen too while the session is locked.
+- It shows only the session it starts.
+- While your desktop does not show the window, on another workspace for example, the session goes on at a few frames a
+  second. The window shows the last frame it received once it is shown again.
+
+### The menu
+
+| Item             | What it does                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
+| **Renderer**     | Starts the session again with another renderer; your configuration files are not changed           |
+| **Run command…** | Opens a box: type a command and press Enter to run it in the session; Escape closes the box        |
+| **Outputs**      | Shows the output's two lines, sets its size, scale and supersample factor, and adds or removes one |
+| **Input**        | Grabs the desktop's shortcuts, emulates touch, or sends a key chord                                |
+| **Show stats**   | Shows the stats overlay, as Ctrl+Shift+F12 does                                                    |
+
+The **Outputs** lines read as `gnoblinctl output list` shows them: see
+[how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers).
 
 The **Input** menu has these items:
 
 - **Grab input** asks the desktop to send its own shortcuts, such as Super and Alt+Tab, to the session while a devkit
   window has the keyboard. The devkit remembers it for next time. While it is on, the window title ends in
-  `Input grabbed`, or in `Input grab refused` when the desktop did not grant it. Then **refused** shows beside the
-  item, and those keys still go to the desktop.
+  `Input grabbed`, or in `Input grab refused` when the desktop did not grant it. Then **refused** shows beside the item,
+  and those keys still go to the desktop.
 - **Emulate touch** turns the left button and the pointer's motion into one touch point.
 - **Send keys** sends a key chord to the session, as if it were typed in the window: the keys are pressed in order and
-  released in reverse. Use it for a chord the desktop keeps for itself. It lists:
-    - Super+L, which does what your `shortcuts` block makes it do. No bundled plugin binds it.
-    - The chords that the bundled plugins bind, each with what the plugin does with it.
-    - The chords of your `shortcuts` block, each with the name of its shortcut.
+  released in reverse. Use it for a chord the desktop keeps for itself.
 
-**Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay over each window's picture, in the style of
-Minecraft's F3 debug screen. Each line of text sits on its own dark strip.
+**Send keys** lists Super+L, which does what your `shortcuts` block makes it do (no bundled plugin binds it), the
+chords that the bundled plugins bind, and the chords of your `shortcuts` block, each with what it does.
 
-The overlay takes no input, so you can still click and type in the session underneath it. The session never gets
-Ctrl+Shift+F12, and the devkit remembers whether the overlay was shown for next time.
+The run command's output and the devkit's own lines, such as the renderer that started or an output's frame rate, go
+to the log window, tagged `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and
+`GNOBLIN_LOG` and `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
-It shows only what the devkit measured or the session reported. A value it does not know is left out, and so is a line
-with nothing in it. Labels and units are grey and values are light.
+### The stats overlay
+
+**Show stats**, or Ctrl+Shift+F12, shows the stats overlay over each window's picture. It takes no input, so you can
+still click and type in the session underneath it. The session never gets Ctrl+Shift+F12, and the devkit remembers
+whether the overlay was shown for next time.
+
+The overlay shows only what the devkit measured or the session reported. A value it does not know is left out, and so
+is a line with nothing in it. Labels and units are grey, values are light, and each line sits on its own dark strip.
 
 The top left is about the session:
 
-- the devkit's version;
-- how many new frames arrived in the last second, then the mean time between them over the last two seconds (`60 fps
-16.6 ms`). The session sends a frame only when the picture changed, so a still desktop sends few. The time is
-  measured only while frames arrive at 10 or more a second. When frames stop, it stays, marked with how many seconds
-  ago it was measured. After 2 seconds with no new frame, `idle` replaces the frame count;
-- `draw`: how long the compositor took to draw a frame, from the last half second in which the output showed new
-  frames, and `show`: how long the devkit took to show a frame;
-- `missed`: how many frames the compositor showed a refresh late, out of all it presented;
-- the output's two lines (see [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers));
-- `Config`: the file the session reads its configuration from;
-- `rev`: the revision of the configuration in force, which goes up each time the session takes a changed one. After
-  `reloaded` is how long ago the devkit saw it change. The devkit cannot tell when the revision it found on starting was
-  made, so that one has no time;
-- `problems`: how many errors and warnings the file has, counted as `gnoblinctl config validate` lists them. The first
-  three follow, each as the file and line and what is wrong, cut to the width of the output's lines, then `+2 more`
-  for the rest;
-- `Plugins`: how many plugins are loaded, off and failed, then each plugin in load order with its state, as
-  `gnoblinctl plugin list` reports it. More than six plugins are listed in two columns.
+| Line       | What it shows                                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| first line | The devkit's version                                                                                                       |
+| fps        | New frames in the last second, then the mean time between them over the last two seconds; `idle` after 2 seconds with none |
+| `draw`     | How long the compositor took to draw a frame, over the last half second with new frames                                    |
+| `show`     | How long the devkit took to show a frame                                                                                   |
+| `missed`   | How many frames the compositor showed a refresh late, out of all it presented                                              |
+| output     | The output's two lines                                                                                                     |
+| `Config`   | The file the session reads its configuration from                                                                          |
+| `rev`      | The revision of the configuration in force, and how long ago it was `reloaded`                                             |
+| `problems` | How many errors and warnings the file has, then the first three, each with its file and line                               |
+| `Plugins`  | How many plugins are loaded, off and failed, then each plugin in load order with its state                                 |
+
+- The session sends a frame only when the picture changed, so a still desktop sends few. The frame time is measured
+  only while frames arrive at 10 or more a second. When frames stop, it stays, marked with how many seconds ago it was
+  measured.
+- `rev` goes up each time the session takes a changed configuration. The revision found when the devkit started has no
+  time, because the devkit cannot tell when it was made.
+- More than three problems end with `+2 more` and the like. An optional include whose file is missing is one problem. A
+  section with a wrong value is one too; the session still takes the rest of the file, and that section keeps its
+  value.
+- `refused` follows the count when the file cannot be read at all, for example after a syntax error. The session then
+  keeps the revision it had.
+- More than six plugins are listed in two columns.
 
 A running plugin is shown by its name alone. Any other plugin has its state after its name:
 
-- `reloading`: it is running, and a reload of it is waiting.
-- `off`, in grey: it is switched off. `stopped` means it asked to stop, and counts as off.
-- `failed`, in red: it did not start. `missing` means its file was not found, and `degraded` means it was stopped for
-  taking too long. Both count as failed.
+| State       | Meaning                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `reloading` | It is running, and a reload of it is waiting                                                                           |
+| `off`       | Grey: it is switched off; `stopped` means it asked to stop, and counts as off                                          |
+| `failed`    | Red: it did not start; `missing` (its file was not found) and `degraded` (stopped for taking too long) count as failed |
 
-An optional include whose file is missing is one problem. A section with a wrong value is a problem too, but the
-session still takes the rest of the file, and that section keeps its value.
-
-`refused` follows the count when the file cannot be read at all, for example after a syntax error. The session then
-keeps the revision it had.
-
-The devkit reads the configuration and plugin lines once a second while the overlay is shown. It reads the file
-itself again only when the revision changes or something it reads from changed on disk, such as an included file
-appearing.
+The devkit reads the configuration and plugin lines once a second while the overlay is shown. It reads the file itself
+again only when the revision changes or something it reads from changed on disk, such as an included file appearing.
 
 The top right is about the system:
 
-- `Renderer`, `GPU` and `Driver`: what draws the output, in the driver's own words (see
-  [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
-- `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
-- `Mem`: the memory the compositor and the devkit hold;
-- `Frames`: whether frames arrive as GPU buffers or in memory;
-- `Input grabbed`, or `Input grab refused` in yellow, while **Grab input** is on.
+| Line                           | What it shows                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `Renderer`, `GPU` and `Driver` | What draws the output, in the driver's own words: see [what draws a monitor](/guides/monitors#read-what-draws-a-monitor) |
+| `CPU`                          | The CPU the compositor and the devkit use, in percent of one core, so two busy cores show 200 %                          |
+| `Mem`                          | The memory the compositor and the devkit hold                                                                            |
+| `Frames`                       | Whether frames arrive as GPU buffers or in memory                                                                        |
+| `Input grabbed`                | Shown while **Grab input** is on; `Input grab refused` in yellow when the desktop refused it                             |
 
-The bottom left shows a chart of frame times with one bar per frame, in the order the frames came, left to right:
+The bottom left is a chart of frame times, one bar per frame, in the order the frames came:
 
-- A bar is green when its frame came within a quarter period of on time, yellow when it was a refresh late and red
+- A bar is green when its frame came within a quarter period of on time, yellow when it was a refresh late, and red
   when it was two or more late. A single frame varies around the refresh period, so a bar gets that quarter period of
   room.
 - Gaps while the desktop was still are grey.
 - Lines mark the refresh rate and half of it, such as `60 FPS` at mid-height and `30 FPS` at the top.
 - The lowest, mean and highest times are written above the bars.
 
-The bottom right shows the compositor's CPU over the last minute, one bar a second, with lines at 50 % and 100 % of
-one core.
+The bottom right is the compositor's CPU over the last minute, one bar a second, with lines at 50 % and 100 % of one
+core.
 
-A value is light while it is in its range, and yellow or red when it is out of it:
+A value is light while it is in its range, and yellow or red out of it:
 
 | Value               | Yellow                                              | Red                                    |
 | ------------------- | --------------------------------------------------- | -------------------------------------- |
@@ -235,8 +268,8 @@ A value is light while it is in its range, and yellow or red when it is out of i
 
 These ranges have exceptions:
 
-- The fps has no range while the desktop is still (fewer than 10 new frames a second). The session sends a frame only
-  when the picture changed, so a low count then is not a problem.
+- The fps has no range while the desktop is still (fewer than 10 new frames a second), since few frames are then
+  expected.
 - The frame time gets 1 % of room over one refresh period. A session that keeps pace has a mean of the period itself,
   give or take the clocks' rounding.
 - Missed refreshes count from the moment the output appeared. The session reports totals, not a count per time window.
@@ -244,7 +277,7 @@ These ranges have exceptions:
   the single thread that draws frames.
 - Mem, the GPU, the driver, the frames, the output's lines, the configuration file and its revision have no range.
 
-### On hardware
+## On hardware
 
 ```sh
 GNOBLIN_BACKEND=drm gnoblin
@@ -260,81 +293,82 @@ missing, the start stops with the failed step:
 | `the seat refused the GPU node`                    | Make the session the active one on its seat, and check that you may open the device.         |
 | `the GPU cannot give the renderer ...`             | Name the other renderer in `compositor.renderer`, or use `nested` or `headless`.             |
 
-It draws with OpenGL ES, or with Vulkan when the `compositor` section of `config.kdl` sets `renderer "vulkan"`. The software
-renderer is refused, because the CPU cannot scan out.
+It draws with OpenGL ES, or with Vulkan when the `compositor` section sets `renderer "vulkan"`. The software renderer
+is refused, because the CPU cannot scan out.
 
-- To drive a GPU other than the default, set `GNOBLIN_DRM_DEVICE=/dev/dri/cardN`.
-- Changing a monitor's mode is refused until the session starts with `GNOBLIN_DRM_MODESET=1`, because a mode change blanks
-  the display. Changing only the scale needs no switch.
+| Variable              | Accepted values               | Default               | Effect                                                     |
+| --------------------- | ----------------------------- | --------------------- | ---------------------------------------------------------- |
+| `GNOBLIN_DRM_DEVICE`  | A card node, `/dev/dri/cardN` | the default GPU       | The GPU the session drives                                 |
+| `GNOBLIN_DRM_MODESET` | `1`                           | unset: no mode change | Allows changing a monitor's mode, which blanks the display |
 
-### The compositor section
+Changing only a monitor's scale needs no `GNOBLIN_DRM_MODESET`.
 
-The `compositor` section of `config.kdl` holds the settings above and the compositor's memory limits. Every setting in it is
-read when the compositor starts, so a change applies at the next login.
+## The compositor section
 
-| Setting                   | Accepted values                                           | Default |
-| ------------------------- | --------------------------------------------------------- | ------- |
-| `backend`                 | `auto`, `nested`, `drm`, `headless` (see the table above) | `auto`  |
-| `renderer`                | `auto`, `gles`, `vulkan`, `software`                      | `auto`  |
-| `user-shaders`            | `true`, `false`                                           | `true`  |
-| `gpu-memory-budget-mib`   | `0` to `16777216` mebibytes; `0` turns the budget off     | `6144`  |
-| `client-memory-limit-mib` | `0` to `16777216` mebibytes; `0` turns the limit off      | `2048`  |
-| `client-surface-limit`    | `0` to `1000000` surfaces; `0` turns the limit off        | `4096`  |
-
-The renderers:
-
-- `auto` depends on the backend:
-    - `drm` draws with OpenGL ES.
-    - `nested` tries OpenGL ES, then Vulkan, on the GPU the host compositor uses, and draws in software when neither starts
-      or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
-    - `headless` draws in software. To watch a session draw with OpenGL ES or Vulkan in a window, use
-      [the developer viewer](#in-a-window-with-the-developer-viewer).
-- `gles` is OpenGL ES, and `vulkan` is Vulkan. A session that cannot create the one you name stops at start.
-- `software` draws on the CPU and needs no GPU. The hardware backend refuses it.
-
-The other settings:
-
-- `user-shaders` lets a plugin give a window its own shader; see
-  [Window effects](/guides/window-effects).
-- The memory limits end a client that passes them; see
-  [Troubleshooting](/troubleshooting#an-app-closes-with-out-of-memory-or-protocol-error-2-on-wl-display).
+The `compositor` section of `config.kdl` holds the backend, the renderer and the compositor's memory limits. Every
+setting in it is read when the compositor starts, so a change applies at the next login. This draws with Vulkan and
+gives each client more room:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 compositor {
-    backend "auto"
     renderer "vulkan"
-    user-shaders true
-    gpu-memory-budget-mib 6144
-    client-memory-limit-mib 2048
-    client-surface-limit 4096
+    client-memory-limit-mib 4096
+    client-surface-limit 8192
 }
 ```
 
-### The visual bell
+| Setting                   | Accepted values                                | Default | Effect                                                   |
+| ------------------------- | ---------------------------------------------- | ------- | -------------------------------------------------------- |
+| `backend`                 | `auto`, `nested`, `drm` or `headless`          | `auto`  | Where the session gets its screens and input (see above) |
+| `renderer`                | `auto`, `gles`, `vulkan` or `software`         | `auto`  | What draws the compositor's frames                       |
+| `user-shaders`            | `true` or `false`                              | `true`  | Whether a plugin may give a window its own shader        |
+| `gpu-memory-budget-mib`   | Mebibytes, `0` to `16777216`; `0` turns it off | `6144`  | The most memory the compositor holds for all clients     |
+| `client-memory-limit-mib` | Mebibytes, `0` to `16777216`; `0` turns it off | `2048`  | The most buffer memory one client may hold               |
+| `client-surface-limit`    | Surfaces, `0` to `1000000`; `0` turns it off   | `4096`  | The most surfaces one client may hold at once            |
 
-The visual bell is the bundled plugin `visual-bell`. It is off until `config.kdl` has a `visual-bell` section, and then a
-bell an application rings flashes the screen. Saving the section applies it at once.
+The renderers:
 
-| Key    | Accepted values                   | Default            |
-| ------ | --------------------------------- | ------------------ |
-| `type` | `fullscreen-flash`, `frame-flash` | `fullscreen-flash` |
+| Value      | Effect                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `auto`     | `drm` draws with OpenGL ES; `nested` tries OpenGL ES, then Vulkan, then software; `headless` draws in software |
+| `gles`     | OpenGL ES; a session that cannot create it stops at start                                                      |
+| `vulkan`   | Vulkan; a session that cannot create it stops at start                                                         |
+| `software` | Draws on the CPU and needs no GPU; the hardware backend refuses it                                             |
 
-`fullscreen-flash` flashes every monitor, over every bar and panel, and `frame-flash` flashes the focused window. A menu
-that a bar has open stays above the flash, and nothing flashes while the session is locked.
+- A nested session's `auto` uses the GPU the host compositor uses, and draws in software when neither GPU renderer
+  starts or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
+- To watch a headless session draw with OpenGL ES or Vulkan in a window, use
+  [the developer viewer](#in-a-window-with-the-developer-viewer).
+- `user-shaders`: see [Window effects](/guides/window-effects).
+- A client that passes a memory limit is ended: see
+  [Troubleshooting](/troubleshooting#an-app-closes-with-out-of-memory-or-protocol-error-2-on-wl-display).
+
+## The visual bell
+
+The bundled `visual-bell` plugin flashes when an application rings the bell. It is off until `config.kdl` has a
+`visual-bell` section. This flashes the focused window:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 visual-bell type="frame-flash"
-
-// The same, as a block. `visual-bell true` flashes the whole screen, and `visual-bell false` turns the bell off.
-// visual-bell {
-//     type "frame-flash"
-// }
 ```
 
-`compositor { visual-bell … }` and `visual-bell-type` were the old keys. Gnoblin still loads a file that has them, logs a
-warning that says what to write instead, and leaves them out, so the bell does not flash until you write the new section.
+| Key    | Accepted values                     | Default            | Effect       |
+| ------ | ----------------------------------- | ------------------ | ------------ |
+| `type` | `fullscreen-flash` or `frame-flash` | `fullscreen-flash` | What flashes |
+
+| Value              | Effect                                                                |
+| ------------------ | --------------------------------------------------------------------- |
+| `fullscreen-flash` | Every monitor flashes, over every bar and panel                       |
+| `frame-flash`      | The focused window flashes; nothing does when no window has the focus |
+
+- A flash is white at half opacity and fades out over 150 ms. With
+  [reduced motion](/guides/appearance#light-and-dark) it shows for one frame, with no fade.
+- A menu that a bar has open stays above the flash, and nothing flashes while the session is locked.
+- `visual-bell true` flashes the whole screen, and `visual-bell false` turns the bell off. The block form
+  `visual-bell { type "frame-flash" }` is the same as the line above.
+- Saving the section applies it at once.
 
 ## Next: shortcuts
 
