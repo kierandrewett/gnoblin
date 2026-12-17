@@ -2059,7 +2059,7 @@ impl State {
                 // Only a changed state is sent: a move changes none of what a client is told, and a client does not
                 // need the same configure again.
                 if surface.is_initial_configure_sent() {
-                    surface.send_pending_configure();
+                    crate::extension::send_pending_configure(surface);
                 }
             }
             Managed::X11(surface) => {
@@ -2204,7 +2204,7 @@ impl State {
                 was != activated
             });
             if changed && surface.is_initial_configure_sent() {
-                surface.send_configure();
+                crate::extension::send_configure(surface);
             }
         }
     }
@@ -2771,7 +2771,7 @@ impl State {
                     pending.bounds = bounds;
                 }
             });
-            surface.send_configure();
+            crate::extension::send_configure(&surface);
             log::debug!(area = "window", %window, "the initial configure was sent");
         }
         let unmapped = matches!(mapping_changed, Some((_, false)));
@@ -4643,7 +4643,7 @@ fn set_suspended(toplevel: &ToplevelSurface, suspended: bool) {
         was != suspended
     });
     if changed && toplevel.is_initial_configure_sent() {
-        toplevel.send_configure();
+        crate::extension::send_configure(toplevel);
     }
 }
 

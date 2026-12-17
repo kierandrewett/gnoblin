@@ -21,6 +21,7 @@
 //! binds the same global to its own state type and drives the same code: the transport
 //! is identical and the only thing a test replaces is the compositor.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gnoblin_compat_core::{CallerContext, Gate, LockState, Mode};
@@ -213,7 +214,19 @@ pub fn handle_plugin_request<H>(
             // one call; what the gate refuses are the requests *on* it, and it carries
             // the same admission either way.
             let _ = admit(admission, Call::GetGtkSurface);
-            data_init.init(gtk_surface, SurfaceData::new(surface, Arc::clone(admission)));
+            let gtk_surface = data_init.init(gtk_surface, SurfaceData::new(surface.clone(), Arc::clone(admission)));
+            // GTK takes an edge it is not told as one the window may not be resized from, once its surface binds version 2:
+            // it draws no resize border there and names no resize cursor. The edges go before every configure.
+            if gtk_surface.version() >= gtk_surface1::EVT_CONFIGURE_EDGES_SINCE {
+                state.listen_to_edges(
+                    &surface,
+                    Rc::new(move |edges| {
+                        if gtk_surface.is_alive() {
+                            gtk_surface.configure_edges(crate::mapping::edge_constraints(edges));
+                        }
+                    }),
+                );
+            }
         }
         gtk_shell1::Request::SetStartupId { startup_id } => {
             if !admit(admission, Call::SetStartupId) {

@@ -41,9 +41,14 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::rc::Rc;
 
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::Serial;
+use smithay::wayland::compositor;
+use smithay::wayland::shell::xdg::{ToplevelStateSet, ToplevelSurface};
 
 use gnoblin_authority::Denial;
 use gnoblin_types::WindowId;
@@ -156,6 +161,76 @@ pub enum Titlebar {
     Unavailable(&'static str),
 }
 
+/// The edges a client may resize its window from, as its next configure states them (`gtk_surface1.configure_edges`): none for a
+/// maximised or fullscreen window, and every edge that is not tiled otherwise.
+///
+/// A client that is told edges at all takes an edge it is not told as one it may not resize from: GTK then draws no resize border
+/// there and names no resize cursor over it. Every configure therefore carries them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ResizableEdges {
+    pub top: bool,
+    pub right: bool,
+    pub bottom: bool,
+    pub left: bool,
+}
+
+impl ResizableEdges {
+    /// The edges the toplevel states `states` leave resizable.
+    pub fn of(states: &ToplevelStateSet) -> Self {
+        if states.contains(xdg_toplevel::State::Maximized) || states.contains(xdg_toplevel::State::Fullscreen) {
+            return Self {
+                top: false,
+                right: false,
+                bottom: false,
+                left: false,
+            };
+        }
+        Self {
+            top: !states.contains(xdg_toplevel::State::TiledTop),
+            right: !states.contains(xdg_toplevel::State::TiledRight),
+            bottom: !states.contains(xdg_toplevel::State::TiledBottom),
+            left: !states.contains(xdg_toplevel::State::TiledLeft),
+        }
+    }
+}
+
+/// Hears a toplevel's [`ResizableEdges`] just before each configure goes to it, so it can send them first.
+pub type EdgesListener = Rc<dyn Fn(ResizableEdges)>;
+
+/// The [`EdgesListener`] of one surface, kept with the surface's own state so it goes when the surface does.
+#[derive(Default)]
+struct EdgesListenerSlot(std::cell::RefCell<Option<EdgesListener>>);
+
+/// Sets the [`EdgesListener`] of `surface`, replacing one it had.
+pub(crate) fn set_edges_listener(surface: &WlSurface, listener: EdgesListener) {
+    compositor::with_states(surface, |states| {
+        states.data_map.insert_if_missing(EdgesListenerSlot::default);
+        if let Some(slot) = states.data_map.get::<EdgesListenerSlot>() {
+            *slot.0.borrow_mut() = Some(listener);
+        }
+    });
+}
+
+/// Sends `toplevel` a configure with its pending state, after its [`EdgesListener`] has been told the edges that state leaves
+/// resizable. Every configure of a toplevel goes through here, so a client never applies one without its edges.
+pub(crate) fn send_configure(toplevel: &ToplevelSurface) -> Serial {
+    let listener = compositor::with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<EdgesListenerSlot>()
+            .and_then(|slot| slot.0.borrow().clone())
+    });
+    if let Some(listener) = listener {
+        listener(toplevel.with_pending_state(|pending| ResizableEdges::of(&pending.states)));
+    }
+    toplevel.send_configure()
+}
+
+/// [`send_configure`] when the pending state differs from the last one sent.
+pub(crate) fn send_pending_configure(toplevel: &ToplevelSurface) -> Option<Serial> {
+    toplevel.has_pending_changes().then(|| send_configure(toplevel))
+}
+
 /// What an activation request did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Activation {
@@ -187,6 +262,11 @@ pub trait Shell1Host {
 
     /// Hands a click on a window's own titlebar to whoever decides what it does.
     fn titlebar(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar;
+
+    /// Tells `listener` the [`ResizableEdges`] of the window of `surface` just before each configure goes to it. A window that
+    /// has had its first configure is sent one now, so a client that asks late learns its edges at once. A second listener for
+    /// the same surface replaces the first.
+    fn listen_to_edges(&mut self, surface: &WlSurface, listener: EdgesListener);
 
     /// Raises a window its own client asked to present.
     ///
@@ -223,6 +303,15 @@ impl Shell1Host for State {
 
     fn titlebar(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar {
         self.titlebar_gesture(window, gesture)
+    }
+
+    fn listen_to_edges(&mut self, surface: &WlSurface, listener: EdgesListener) {
+        set_edges_listener(surface, listener);
+        if let Some(toplevel) = self.window_of(surface).and_then(|window| self.toplevel_of(window))
+            && toplevel.is_initial_configure_sent()
+        {
+            send_configure(&toplevel);
+        }
     }
 
     fn present(&mut self, window: WindowId, time: u32) -> Activation {

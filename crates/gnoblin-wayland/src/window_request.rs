@@ -309,7 +309,7 @@ impl State {
         };
         let bounds = if tiled { self.area_of(window) } else { None };
         if write_pending(&toplevel, state, size, edges, bounds) && toplevel.is_initial_configure_sent() {
-            let serial = toplevel.send_configure();
+            let serial = crate::extension::send_configure(&toplevel);
             // The next drawn frame waits, briefly, for the client to commit it; a newer configure replaces an older one.
             self.configured.retain(|(configured, _)| *configured != window);
             self.configured

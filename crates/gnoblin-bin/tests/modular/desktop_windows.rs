@@ -1123,7 +1123,9 @@ fn a_right_click_on_a_gtk4_header_bar_opens_the_window_menu_at_the_pointer() {
         return;
     }
     let (_prefix, mut session) = start();
-    let _demo = Gtk4Demo::start_on_the_bus(&session).expect("gtk4-demo starts");
+    let demo = Gtk4Demo::start_on_the_bus(&session).expect("gtk4-demo starts");
+    placed(&mut session, Gtk4Demo::APP_ON_THE_BUS);
+    demo.assert_uses_gtk_shell();
     right_click_the_header_bar(&mut session, Gtk4Demo::APP_ON_THE_BUS);
 }
 

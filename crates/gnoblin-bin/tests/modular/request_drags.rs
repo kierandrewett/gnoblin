@@ -15,7 +15,7 @@
 //! its own titlebar and asks for these drags itself, is dragged the same way when `gtk4-demo` is installed. A titlebar
 //! the window frames draw and a Super drag keep a visible pointer too.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -524,6 +524,8 @@ fn a_framed_titlebar_drag_and_a_super_drag_keep_the_pointer_drawn() {
 /// The GTK 4 demo, started on the session with no other display.
 pub(super) struct Gtk4Demo {
     child: Child,
+    /// The client's own protocol log (`WAYLAND_DEBUG`), kept when it runs on the bus.
+    protocol_log: Option<PathBuf>,
 }
 
 impl Gtk4Demo {
@@ -561,9 +563,22 @@ impl Gtk4Demo {
         for (key, value) in session.home().environment() {
             command.env(key, value);
         }
-        match bus {
-            Some(address) => command.env("DBUS_SESSION_BUS_ADDRESS", address),
-            None => command.env_remove("DBUS_SESSION_BUS_ADDRESS"),
+        let mut protocol_log = None;
+        let stderr = match bus {
+            Some(address) => {
+                // On the bus the client logs its protocol traffic, so a test can check that it took the `gtk_shell1` path.
+                let path = session.home().root().join("gtk4-demo-wayland.log");
+                let file = std::fs::File::create(&path).ok()?;
+                command
+                    .env("DBUS_SESSION_BUS_ADDRESS", address)
+                    .env("WAYLAND_DEBUG", "client");
+                protocol_log = Some(path);
+                Stdio::from(file)
+            }
+            None => {
+                command.env_remove("DBUS_SESSION_BUS_ADDRESS");
+                Stdio::null()
+            }
         };
         // The system's data directories: GTK reads its schemas and icons there.
         let child = command
@@ -575,10 +590,48 @@ impl Gtk4Demo {
             .env("GTK_A11Y", "none")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .ok()?;
-        Some(Self { child })
+        Some(Self { child, protocol_log })
+    }
+
+    /// Checks, from the client's own protocol log, that it took the `gtk_shell1` path a test on the bus is about: it bound
+    /// `gtk_shell1` at version 2 or later, made a `gtk_surface1` for its window, and was told its resizable edges
+    /// (`configure_edges`) before the first configure that came after. A session that served no `gtk_shell1` fails here, not
+    /// with a pass that never touched it.
+    pub(super) fn assert_uses_gtk_shell(&self) {
+        let path = self.protocol_log.as_ref().expect("gtk4-demo runs on the bus");
+        let log = std::fs::read_to_string(path).expect("the client's protocol log");
+        let lines: Vec<&str> = log.lines().collect();
+        // `-> wl_registry#2.bind(60, "gtk_shell1", 6, new id [unknown]#26)`: the third argument is the version bound.
+        let version = lines.iter().find_map(|line| {
+            let (_, args) = line.split_once(".bind(")?;
+            let mut args = args.split(", ");
+            (args.nth(1)? == "\"gtk_shell1\"")
+                .then(|| args.next()?.parse::<u32>().ok())
+                .flatten()
+        });
+        assert!(
+            version.is_some_and(|version| version >= 2),
+            "gtk4-demo binds gtk_shell1 at version 2 or later: {version:?}"
+        );
+        // `-> gtk_shell1#26.get_gtk_surface(new id gtk_surface1#48, wl_surface#43)`
+        let (made, surface) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(at, line)| {
+                let (_, rest) = line.split_once(".get_gtk_surface(new id ")?;
+                Some((at, rest.split(',').next()?.to_owned()))
+            })
+            .expect("gtk4-demo makes a gtk_surface1 for its window");
+        let after = |what: &dyn Fn(&str) -> bool| lines.iter().skip(made).position(|line| what(line));
+        let edges = after(&|line| line.contains(&format!("{surface}.configure_edges(")));
+        let configure = after(&|line| line.contains("xdg_toplevel#") && line.contains(".configure("));
+        assert!(
+            matches!((edges, configure), (Some(edges), Some(configure)) if edges < configure),
+            "{surface} is told its edges before the first configure after it was made: edges at {edges:?}, configure at {configure:?}"
+        );
     }
 }
 
@@ -590,23 +643,46 @@ impl Drop for Gtk4Demo {
 }
 
 /// GTK 4 draws its own titlebar and resize borders and asks for the move and the resize itself, with the cursor shapes it
-/// names: a drag of its header bar draws `grabbing` in every frame, and a drag of its right border draws `e-resize`.
+/// names: a drag of its header bar draws `grabbing` in every frame, and a drag of its right border draws `e-resize`. It runs on
+/// the session's bus, as an app a person starts does: there GTK uses `gtk_shell1` and draws a resize border only on the edges
+/// the compositor tells it are resizable (`gtk_surface1.configure_edges`). Told none, it drew no border and named no resize
+/// cursor, so the right border showed the default cursor and could not be dragged.
 #[test]
 fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_drawn() {
     if !Gtk4Demo::installed() {
         return;
     }
     let (_prefix, mut session) = themed_session();
-    let (width, height) = screen_of(&session);
-    let _demo = Gtk4Demo::start(&session).expect("gtk4-demo starts");
-    let before = placed(&mut session, Gtk4Demo::APP);
+    let demo = Gtk4Demo::start_on_the_bus(&session).expect("gtk4-demo starts");
+    placed(&mut session, Gtk4Demo::APP_ON_THE_BUS);
+    demo.assert_uses_gtk_shell();
+    drag_by_the_header_bar_and_the_border(&mut session, demo, Gtk4Demo::APP_ON_THE_BUS);
+}
+
+/// With no bus, GTK 4 uses no `gtk_shell1` surface and takes every edge of a floating window as resizable: the same drags
+/// draw the same cursors.
+#[test]
+fn a_gtk4_window_with_no_bus_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_drawn() {
+    if !Gtk4Demo::installed() {
+        return;
+    }
+    let (_prefix, mut session) = themed_session();
+    let demo = Gtk4Demo::start(&session).expect("gtk4-demo starts");
+    drag_by_the_header_bar_and_the_border(&mut session, demo, Gtk4Demo::APP);
+}
+
+/// Drags the window of `app`, which `_demo` shows, by its header bar and then by its right border, and checks every frame of
+/// each drag draws the drag's cursor.
+fn drag_by_the_header_bar_and_the_border(session: &mut Gnoblin, _demo: Gtk4Demo, app: &str) {
+    let (width, height) = screen_of(session);
+    let before = placed(session, app);
     let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
 
     // The header bar: GTK asks for the move once the pointer has left its drag threshold.
     let at = (before.x + before.width / 2.0, before.y + 20.0);
     pointer.move_to(at.0 as u32 - 30, at.1 as u32);
     pointer.move_to(at.0 as u32, at.1 as u32);
-    let cursors = Cursors::start(&session);
+    let cursors = Cursors::start(session);
     pointer.button(BTN_LEFT, true);
     let by = (120.0, 80.0);
     // The points the move certainly held the pointer at: after the step that started it, and before the last.
@@ -617,7 +693,7 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
         let point = ((at.0 + by.0 * share) as u32, (at.1 + by.1 * share) as u32);
         pointer.move_to(point.0, point.1);
         session.wait_for(&format!("step {step} of the header bar drag is seen"), |session| {
-            window_of(session, Gtk4Demo::APP).is_some_and(|window| {
+            window_of(session, app).is_some_and(|window| {
                 let moved = (window.x - before.x, window.y - before.y);
                 // GTK asks once its threshold is passed: from then the window keeps up with the pointer.
                 moved == (0.0, 0.0) || ((moved.0 - by.0 * share).abs() <= 1.0 && (moved.1 - by.1 * share).abs() <= 1.0)
@@ -625,17 +701,17 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
         });
         let point = (point.0 as i32, point.1 as i32);
         cursors.wait_at(
-            &mut session,
+            session,
             point,
             &format!("a frame of step {step} of the header bar drag is copied"),
         );
         if moving && step < STEPS * 4 {
             held.push(point);
         }
-        moving = window_of(&session, Gtk4Demo::APP).is_some_and(|window| window.x != before.x);
+        moving = window_of(session, app).is_some_and(|window| window.x != before.x);
     }
     pointer.button(BTN_LEFT, false);
-    let moved = window_of(&session, Gtk4Demo::APP).expect("the window");
+    let moved = window_of(session, app).expect("the window");
     assert!(
         (moved.x - (before.x + by.0)).abs() <= 1.0 && (moved.y - (before.y + by.1)).abs() <= 1.0,
         "the header bar drag moved the window by {by:?}: {before:?} to {moved:?}"
@@ -644,7 +720,7 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
 
     // The right border, in the margin outside the window that GTK keeps for its resize borders, reached from inside.
     let at = (moved.x + moved.width + 3.0, moved.y + moved.height / 2.0);
-    let cursors = Cursors::start(&session);
+    let cursors = Cursors::start(session);
     pointer.move_to(at.0 as u32 - 30, at.1 as u32);
     pointer.move_to(at.0 as u32, at.1 as u32);
     session.wait_for("GTK names the right border's resize cursor", |_| {
@@ -660,13 +736,12 @@ fn a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_draw
         session.wait_for(
             &format!("step {step} of the border drag narrows the window"),
             |session| {
-                window_of(session, Gtk4Demo::APP)
-                    .is_some_and(|window| (window.width - (moved.width + by * share)).abs() <= 1.0)
+                window_of(session, app).is_some_and(|window| (window.width - (moved.width + by * share)).abs() <= 1.0)
             },
         );
         let point = (point.0 as i32, point.1 as i32);
         cursors.wait_at(
-            &mut session,
+            session,
             point,
             &format!("a frame of step {step} of the border drag is copied"),
         );

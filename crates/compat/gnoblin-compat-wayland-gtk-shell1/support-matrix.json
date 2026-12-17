@@ -55,13 +55,12 @@
           "kind": "signal",
           "name": "configure",
           "support": "unsupported",
-          "reason": "the tiled states and edge constraints are not sent: the plugin computes geometry from its own state and the adapter has no change hook to announce it"
+          "reason": "the tiled states go in xdg_toplevel's own configure, which every client of gtk_shell1 version 2 or later reads"
         },
         {
           "kind": "signal",
           "name": "configure_edges",
-          "support": "unsupported",
-          "reason": "same reason as configure: nothing publishes edge constraints to the adapter"
+          "support": "supported"
         }
       ]
     },
