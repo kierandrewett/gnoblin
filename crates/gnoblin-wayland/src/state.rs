@@ -2828,6 +2828,12 @@ impl State {
                         .is_some_and(|size| size.w > 0 && size.h > 0)
                 });
                 self.composer.place_held_edges(window, sized);
+            } else {
+                // A commit that answers an older configure (the plugin wrote the next size before the client drew the last)
+                // leaves the node at the size the plugin wrote, but what it drew is shown in the next frame: it is drawn where
+                // each held edge stays for it, or a resize from the left or top showed the far edge a cell away until the
+                // client answered the newest configure.
+                self.composer.draw_at_held_edges(window);
             }
         }
         if unmapped {

@@ -11,6 +11,8 @@
 //! 4. The resize's last step, answered after the plugin cleared the edges, moves the far edge.
 //! 5. A write that moves the near side keeps the far edge with no edge named (the old guess from the write's shape).
 //! 6. A hold outlives what ran it: the window unmapped, or the plugin host let go of the tree.
+//! 7. A commit that answers a configure older than the newest, the plugin having written the next size meanwhile, is drawn
+//!    at the place for the size the client drew before, so the far edge moves until the client answers the newest.
 
 use gnoblin_wayland_testkit::session;
 
@@ -129,6 +131,41 @@ fn a_client_that_draws_its_own_size_keeps_the_far_edge_the_plugin_holds_to_the_l
             plugin.published(node, "x"),
             Some(number(350.0)),
             "nothing holds the right edge"
+        );
+    });
+}
+
+#[test]
+fn a_commit_that_answers_an_older_configure_is_drawn_where_the_far_edge_is_held() {
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.socket());
+        let (window, node) = placed(&plugin, &mut client);
+
+        // A resize from the left, the right edge at 700: the plugin writes the next size before the client has drawn the first.
+        client.state.hold_acks = true;
+        write_rect(&plugin, node, (280.0, 100.0, 420.0, 200.0), Some(&["left"]));
+        client.wait_until("the resize's first configure", |app| app.width == 420);
+        let first = client.state.last_serial;
+        write_rect(&plugin, node, (270.0, 100.0, 430.0, 200.0), None);
+        client.wait_until("the resize's second configure", |app| app.width == 430);
+
+        // The client answers the first, 7 pixels narrower, as a terminal rounds down to whole cells. The node keeps the size the
+        // plugin wrote last, and the window is drawn with its right edge at 700 all the same.
+        window.xdg_surface.ack_configure(first);
+        let red = client.solid_buffer(413, 200, [0, 0, 255, 255]);
+        window.xdg_surface.set_window_geometry(0, 0, 413, 200);
+        window.surface.attach(Some(&red), 0, 0);
+        window.surface.damage(0, 0, 413, 200);
+        window.surface.commit();
+        client.roundtrip();
+        session.wait_for_pixel(700 - 413, 150, RED);
+        assert_ne!(
+            session.probe(700 + 5, 150),
+            RED,
+            "the window is drawn past the right edge the resize holds"
         );
     });
 }

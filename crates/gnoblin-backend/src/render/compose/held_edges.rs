@@ -26,7 +26,9 @@
 //!
 //! 1. **The far edge moves during a left or top resize.** Covered by gnoblin-bin's
 //!    `stepped_sizes::a_stepped_window_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag` and
-//!    `stepped_sizes::foot_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag`, which copy every frame.
+//!    `stepped_sizes::foot_keeps_its_held_edges_in_every_frame_of_a_left_top_and_corner_drag`, which copy every frame, and,
+//!    for a client that answers a configure after the plugin wrote the next size, gnoblin-wayland's
+//!    `resize_edges::a_commit_that_answers_an_older_configure_is_drawn_where_the_far_edge_is_held`.
 //! 2. **The node says the compositor moved a window its client has not redrawn for.** A plugin that reads the window back
 //!    sees the rectangle it wrote until the client answers. Covered by gnoblin-bin's
 //!    `desktop_windows::a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_by_exactly_that_much`,
@@ -129,14 +131,26 @@ impl Composer {
                 continue;
             }
             entry.held = held;
-            if !held.client_answers_sizes {
-                continue;
-            }
-            for (node, property, _, place) in self.held_places(window) {
-                let _ = self
-                    .scene
-                    .set_property(node, property, PropertyValue::Number(place as f32));
-            }
+            self.draw_at_held_edges(window);
+        }
+    }
+
+    /// Draws the window where each held edge stays for the size its client draws now, when its client answers sizes. The node
+    /// keeps the rectangle the plugin wrote: a commit that answers a configure older than the newest (the plugin wrote the next
+    /// size before the client drew the last) is drawn here, and the node takes the place only once the client answers the
+    /// newest ([`Composer::place_held_edges`]).
+    pub fn draw_at_held_edges(&mut self, window: WindowId) {
+        if !self
+            .windows
+            .get(&window)
+            .is_some_and(|entry| entry.held.client_answers_sizes)
+        {
+            return;
+        }
+        for (node, property, _, place) in self.held_places(window) {
+            let _ = self
+                .scene
+                .set_property(node, property, PropertyValue::Number(place as f32));
         }
     }
 
