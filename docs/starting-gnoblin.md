@@ -201,7 +201,7 @@ appearing.
 The top right is about the system:
 
 - `Renderer`, `GPU` and `Driver`: what draws the output, in the driver's own words (see
-  [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
+  [what draws a monitor](/reference/core/output));
 - `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
 - `Mem`: the memory the compositor and the devkit hold;
 - `Frames`: whether frames arrive as GPU buffers or in memory;

@@ -241,7 +241,7 @@ windows to one. To place windows when they open, see the `workspace` setting in 
 - A reload matches workspaces by id. A window stays on the workspace with its id and is not placed again. When the new
   generation does not declare a workspace, its windows go to the first one.
 - With several monitors, each display chooses its own workspace: set the content of each display's viewport to the
-  workspace you want. See [Monitors](/guides/monitors#mirror-or-span-monitors).
+  workspace you want. See [Monitors in plugins](/guides/monitors-in-plugins#mirror-or-span-monitors).
 
 ## Next: window management
 
