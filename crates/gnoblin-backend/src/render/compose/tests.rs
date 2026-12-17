@@ -449,7 +449,7 @@ fn a_window_whose_node_the_plugin_hid_draws_no_content() {
     );
     let over = PointF::new(30.0, 40.0);
     assert!(
-        composer.window_at(over, &|_| true).is_some(),
+        composer.window_at(over, &|_, _| true).is_some(),
         "a shown window takes the pointer"
     );
 
@@ -460,7 +460,7 @@ fn a_window_whose_node_the_plugin_hid_draws_no_content() {
         "a hidden window's content is not drawn"
     );
     assert!(
-        composer.window_at(over, &|_| true).is_none(),
+        composer.window_at(over, &|_, _| true).is_none(),
         "a hidden window takes no pointer"
     );
 
@@ -2760,7 +2760,7 @@ fn a_plugin_node_above_a_window_is_the_pick_in_its_local_space() {
             .expect("the plugin may insert a node below the base");
     });
     let (node, local) = composer
-        .plugin_node_at(PointF::new(10.0, 20.0))
+        .plugin_node_at(PointF::new(10.0, 20.0), &|_, _| true)
         .expect("the plugin node is topmost at the point");
     assert_eq!(node, plugin);
     assert_eq!(local, PointF::new(10.0, 20.0));
@@ -2784,7 +2784,7 @@ fn a_window_above_a_plugin_node_leaves_no_pick() {
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(0, 0, 100, 100));
     composer.set_window_content(window, Some(content()));
-    assert!(composer.plugin_node_at(PointF::new(10.0, 20.0)).is_none());
+    assert!(composer.plugin_node_at(PointF::new(10.0, 20.0), &|_, _| true).is_none());
 }
 
 /// gnoblin #727: the plugin's root takes no input until the plugin gives it a size, as its tree values say it has none. A point
@@ -2796,7 +2796,7 @@ fn the_root_takes_the_pointer_only_once_the_plugin_sizes_it() {
     composer.with_scene(|scene| scene.set_holder_attached(true));
     let corner = PointF::new(10.0, 20.0);
     assert_eq!(
-        composer.plugin_node_at(corner),
+        composer.plugin_node_at(corner, &|_, _| true),
         None,
         "a root nobody sized took the pointer"
     );
@@ -2804,7 +2804,9 @@ fn the_root_takes_the_pointer_only_once_the_plugin_sizes_it() {
     composer
         .with_scene(|scene| scene.set_bounds(root, Rect::new(0, 0, 800, 600)))
         .expect("the root takes a size");
-    let (node, _) = composer.plugin_node_at(corner).expect("the sized root is picked");
+    let (node, _) = composer
+        .plugin_node_at(corner, &|_, _| true)
+        .expect("the sized root is picked");
     assert_eq!(node, root);
 }
 
@@ -2833,12 +2835,12 @@ fn a_node_not_yet_in_a_batch_is_not_picked() {
         index: 0,
     });
     let (node, _) = composer
-        .plugin_node_at(PointF::new(10.0, 20.0))
+        .plugin_node_at(PointF::new(10.0, 20.0), &|_, _| true)
         .expect("the published node under the unpublished one is picked");
     assert_eq!(node, below);
     composer.take_tree_changes();
     let (node, _) = composer
-        .plugin_node_at(PointF::new(10.0, 20.0))
+        .plugin_node_at(PointF::new(10.0, 20.0), &|_, _| true)
         .expect("the node is picked once its batch has taken it");
     assert_eq!(node, above);
 }
@@ -2879,11 +2881,11 @@ fn a_ray_over_a_forwarding_view_lands_on_its_source_window_at_the_point_of_the_p
     view_showing(&mut composer, 10, Rect::new(200, 0, 100, 100), Some(node));
     let over = PointF::new(230.0, 40.0);
     assert!(
-        composer.plugin_node_at(over).is_none(),
+        composer.plugin_node_at(over, &|_, _| true).is_none(),
         "the plugin is sent nothing for a forwarding View"
     );
     let (landed, local) = composer
-        .window_at(over, &|_| true)
+        .window_at(over, &|_, _| true)
         .expect("the window is under the picture's pixel");
     assert_eq!(landed, window);
     assert_eq!(
@@ -2906,11 +2908,13 @@ fn a_ray_over_a_capturing_view_lands_on_the_view_and_no_window() {
             .expect("the mode is stored");
     });
     let over = PointF::new(230.0, 40.0);
-    let (picked, local) = composer.plugin_node_at(over).expect("the View is the plugin's");
+    let (picked, local) = composer
+        .plugin_node_at(over, &|_, _| true)
+        .expect("the View is the plugin's");
     assert_eq!(picked, view);
     assert_eq!(local, over);
     assert!(
-        composer.window_at(over, &|_| true).is_none(),
+        composer.window_at(over, &|_, _| true).is_none(),
         "the client is not under a capturing View"
     );
     composer.with_scene(|scene| {
@@ -2918,8 +2922,8 @@ fn a_ray_over_a_capturing_view_lands_on_the_view_and_no_window() {
             .set_value(view, "input_mode", TreeValue::Text("forward".to_owned()))
             .expect("the mode is stored");
     });
-    assert!(composer.plugin_node_at(over).is_none());
-    assert!(composer.window_at(over, &|_| true).is_some());
+    assert!(composer.plugin_node_at(over, &|_, _| true).is_none());
+    assert!(composer.window_at(over, &|_, _| true).is_some());
 }
 
 /// `none` is a miss: a View without input passes the ray to what lies under it, a window or a plugin node.
@@ -2933,16 +2937,16 @@ fn a_ray_over_a_view_without_input_goes_to_what_lies_under_it() {
     let view = view_showing(&mut composer, 10, Rect::new(200, 0, 100, 100), Some(source));
     let over = PointF::new(230.0, 40.0);
     assert_eq!(
-        composer.window_at(over, &|_| true).map(|(window, _)| window),
+        composer.window_at(over, &|_, _| true).map(|(window, _)| window),
         Some(shown)
     );
     composer.with_scene(|scene| scene.set_input(view, false).expect("input is unset"));
     assert_eq!(
-        composer.window_at(over, &|_| true).map(|(window, _)| window),
+        composer.window_at(over, &|_, _| true).map(|(window, _)| window),
         Some(below),
         "the window under the View takes the ray"
     );
-    assert!(composer.plugin_node_at(over).is_none());
+    assert!(composer.plugin_node_at(over, &|_, _| true).is_none());
 }
 
 /// A View with no source has nothing to forward to, so it is the plugin's like any other node; a View whose source
@@ -2953,19 +2957,19 @@ fn a_view_with_no_source_is_the_plugins_and_a_pixel_of_nothing_lands_nowhere() {
     let (_, node) = window_to_show(&mut composer, 1);
     let empty = view_showing(&mut composer, 10, Rect::new(200, 0, 100, 100), None);
     let (picked, _) = composer
-        .plugin_node_at(PointF::new(230.0, 40.0))
+        .plugin_node_at(PointF::new(230.0, 40.0), &|_, _| true)
         .expect("a View with no source is a node");
     assert_eq!(picked, empty);
 
     // The second View is 200 wide and its picture shows the 40 wide window at its left edge only.
     view_showing(&mut composer, 11, Rect::new(400, 0, 200, 100), Some(node));
     let blank = PointF::new(550.0, 40.0);
-    assert!(composer.plugin_node_at(blank).is_none());
+    assert!(composer.plugin_node_at(blank, &|_, _| true).is_none());
     assert!(
-        composer.window_at(blank, &|_| true).is_none(),
+        composer.window_at(blank, &|_, _| true).is_none(),
         "nothing in the picture takes the ray"
     );
-    assert!(composer.window_at(PointF::new(420.0, 40.0), &|_| true).is_some());
+    assert!(composer.window_at(PointF::new(420.0, 40.0), &|_, _| true).is_some());
 }
 
 /// A ray into a View whose source holds a plugin node is that node's: the plugin hears of the node, in the node's
@@ -2985,19 +2989,25 @@ fn a_ray_through_a_view_to_a_plugin_node_is_the_nodes_and_a_ring_of_views_ends()
     });
     let view = view_showing(&mut composer, 10, Rect::new(300, 100, 100, 100), Some(inner));
     let (picked, local) = composer
-        .plugin_node_at(PointF::new(320.0, 130.0))
+        .plugin_node_at(PointF::new(320.0, 130.0), &|_, _| true)
         .expect("the node in the picture is the plugin's");
     assert_eq!(picked, inner);
     assert_eq!(local, PointF::new(20.0, 30.0));
     assert!(
-        composer.plugin_node_at(PointF::new(390.0, 190.0)).is_none(),
+        composer
+            .plugin_node_at(PointF::new(390.0, 190.0), &|_, _| true)
+            .is_none(),
         "the part of the picture the node does not cover is nothing"
     );
 
     // Two Views that show each other: the ray passes into each in turn and ends.
     let other = view_showing(&mut composer, 11, Rect::new(300, 100, 100, 100), Some(view));
     composer.with_scene(|scene| scene.set_source(view, Some(other)).expect("a source"));
-    assert!(composer.plugin_node_at(PointF::new(320.0, 130.0)).is_none());
+    assert!(
+        composer
+            .plugin_node_at(PointF::new(320.0, 130.0), &|_, _| true)
+            .is_none()
+    );
 }
 
 /// The camera a View is drawn with decides where the picture's pixel is in the source: an orthographic camera
@@ -3028,7 +3038,7 @@ fn the_point_a_ray_lands_on_follows_the_views_camera() {
         scene.set_transform(camera, transform).expect("the camera is placed");
     });
     let (landed, local) = composer
-        .window_at(PointF::new(205.0, 40.0), &|_| true)
+        .window_at(PointF::new(205.0, 40.0), &|_, _| true)
         .expect("the picture shows the window there");
     assert_eq!(landed, window);
     assert_eq!(
@@ -6161,7 +6171,7 @@ fn a_window_made_while_a_plugin_holds_the_tree_is_held_out_of_the_picture_and_ou
     assert!(composer.window_placing(window));
     assert_eq!(surfaces_drawn(&mut composer, output), 0, "a held window is not drawn");
     assert!(
-        composer.window_at(PointF::new(30.0, 40.0), &|_| true).is_none(),
+        composer.window_at(PointF::new(30.0, 40.0), &|_, _| true).is_none(),
         "and takes no pointer"
     );
     composer.release_placed(&[node]);
@@ -6171,7 +6181,7 @@ fn a_window_made_while_a_plugin_holds_the_tree_is_held_out_of_the_picture_and_ou
         1,
         "placed, it is drawn in the next frame"
     );
-    assert!(composer.window_at(PointF::new(30.0, 40.0), &|_| true).is_some());
+    assert!(composer.window_at(PointF::new(30.0, 40.0), &|_, _| true).is_some());
 }
 
 #[test]
