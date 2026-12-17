@@ -291,6 +291,13 @@ impl State {
             self.configure_x11_from_node(window, state, size);
             return;
         };
+        // The node is the size the client drew; a client behind the plugin's writes drew a size the plugin has passed. It is
+        // asked for the size the plugin last wrote, so a late commit never goes back to it as a new size to draw.
+        let size = self
+            .composer
+            .window_asked_size(window)
+            .filter(|&(width, height)| width > 0 && height > 0)
+            .or(size);
         // A minimised window is hidden: its client is told it is suspended and leaves the outputs, as a window on
         // another workspace does.
         let suspended = toplevel.with_pending_state(|pending| pending.states.contains(xdg_toplevel::State::Suspended));

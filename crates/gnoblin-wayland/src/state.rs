@@ -2851,6 +2851,8 @@ impl State {
             // configure, which it would then draw.
             if self.composer.holder_attached() && drew && answered_newest_configure(&toplevel) {
                 self.composer.follow_client_size(window);
+                // The size it drew for the newest configure is the one it is asked for from now on.
+                self.composer.set_window_asked_size(window);
                 // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
                 // answered a configure that named a size redraws for one, which is what holding the edge before it answers is for.
                 // So does one that answered a configure sent after it mapped that left the size to it (the configure a new window's
@@ -3291,6 +3293,12 @@ impl State {
         self.record_compositor_changes();
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
+        // The size the plugin wrote is what the client is asked for next, whatever older size it draws meanwhile.
+        for node in self.tree.take_window_sizes() {
+            if let Some(window) = self.composer.window_of_node(node) {
+                self.composer.set_window_asked_size(window);
+            }
+        }
         // A resize the plugin runs from a toplevel's left or top side, which it names in `resize_edges`, holds the right or
         // bottom edge where its latest write of the rectangle puts it (`Composer::hold_resize_edges`). An X11 window is left
         // out: the X server places it, from the geometry it is told.
