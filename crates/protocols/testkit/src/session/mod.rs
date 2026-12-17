@@ -170,12 +170,22 @@ impl Handle {
 
     /// Injects a pointer press and release at a global position, as a device would.
     pub fn click(&self, at: Point) {
+        self.point(at);
+        self.press_and_release();
+    }
+
+    /// Injects a pointer motion to a global position, as a device would.
+    fn point(&self, at: Point) {
         let output = self.windows().outputs().first().copied().expect("an output");
         self.control.inject_input(InputEvent::PointerMotion {
             device: DeviceId::VIRTUAL,
             output,
             position: at,
         });
+    }
+
+    /// Injects a press and release of the left button where the pointer is, as a device would.
+    fn press_and_release(&self) {
         self.control.inject_input(InputEvent::PointerButton {
             device: DeviceId::VIRTUAL,
             button: BTN_LEFT,
@@ -230,6 +240,10 @@ impl Handle {
 
     /// Clicks the session's only window and returns the serial the button carried to `client`: a serial the session
     /// issued on an input event, the kind a request that names one (a window menu, a move) must hold.
+    ///
+    /// The button goes down only once `client` has heard the pointer enter its window. A window that has mapped may not
+    /// take the pointer yet: while a plugin holds the tree, a new window is kept out of the picture, and out of hits,
+    /// until the plugin has placed it, and a press in that time reaches no client.
     pub fn click_for_serial(&self, client: &mut Client) -> u32 {
         let geometry = self
             .wait_for(|observation| observation.only().is_some_and(|candidate| candidate.mapped))
@@ -237,7 +251,11 @@ impl Handle {
             .expect("the clicked window is managed")
             .geometry;
         // The buffer `map_window` draws sits at the frame origin; only it takes pointer input.
-        self.click(Point::new(geometry.x + 100, geometry.y + 75));
+        self.point(Point::new(geometry.x + 100, geometry.y + 75));
+        client.wait_until("the pointer enter the clicked window", |state| {
+            state.pointer_surface.is_some()
+        });
+        self.press_and_release();
         let deadline = Instant::now() + TIMEOUT;
         loop {
             client.roundtrip();
