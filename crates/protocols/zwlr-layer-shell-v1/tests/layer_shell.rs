@@ -89,6 +89,58 @@ fn map_bar(
     bar
 }
 
+/// Maps a bar across the top of the 1024 wide output as [`map_bar`] does, placed `margin` pixels in from the top and from
+/// each side, with an exclusive zone of its height: what Waybar asks for with `margin-top`, `margin-left` and
+/// `margin-right`.
+fn map_bar_with_margin(client: &mut Client, namespace: &str, height: u32, margin: i32) -> LayerWindow {
+    let plugin = plugin(client);
+    let mut bar = client.layer_surface(&plugin, namespace, zwlr_layer_shell_v1::Layer::Top);
+    bar.layer_surface.set_margin(margin, margin, 0, margin);
+    commit_bar(
+        client,
+        &bar,
+        (0, height),
+        across_the_top(),
+        i32::try_from(height).expect("a small height"),
+    );
+    let width = 1024 - 2 * u32::try_from(margin).expect("a margin of 0 or more");
+    wait_configure(client, (width, height));
+    bar.ack(client);
+    client.attach_buffer(
+        &bar.surface,
+        i32::try_from(width).expect("a small width"),
+        i32::try_from(height).expect("a small height"),
+    );
+    bar
+}
+
+/// Maps a surface of `size` on the `top` layer, anchored to `anchor` with the zone `zone`, and with `edge` named as its
+/// exclusive edge when there is one. `configured` is the size the compositor answers with.
+fn map_surface(
+    client: &mut Client,
+    namespace: &str,
+    size: (u32, u32),
+    anchor: zwlr_layer_surface_v1::Anchor,
+    zone: i32,
+    edge: Option<zwlr_layer_surface_v1::Anchor>,
+    configured: (u32, u32),
+) -> LayerWindow {
+    let plugin = plugin(client);
+    let mut surface = client.layer_surface(&plugin, namespace, zwlr_layer_shell_v1::Layer::Top);
+    if let Some(edge) = edge {
+        surface.layer_surface.set_exclusive_edge(edge);
+    }
+    commit_bar(client, &surface, size, anchor, zone);
+    wait_configure(client, configured);
+    surface.ack(client);
+    client.attach_buffer(
+        &surface.surface,
+        i32::try_from(configured.0).expect("a small width"),
+        i32::try_from(configured.1).expect("a small height"),
+    );
+    surface
+}
+
 /// Maps a 40 high prompt across the top of the output that asks for the keyboard exclusively.
 fn map_prompt(client: &mut Client, namespace: &str, layer: zwlr_layer_shell_v1::Layer) -> LayerWindow {
     let plugin = plugin(client);
@@ -822,6 +874,136 @@ fn everything_reserved_on_an_output_adds_up_in_one_published_fact_and_each_reser
         plugin.detach();
         plugin.wait_published(screen, "reserve", &TreeValue::ListDouble(Vec::new()));
         plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 0.0));
+    });
+}
+
+#[test]
+fn a_bar_with_a_margin_reserves_its_zone_and_the_margin_on_its_edge() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let screen = plugin.wait_screen_nodes(1)[0];
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 0.0));
+
+        // A bar 6 pixels down and in from each side, with a zone of its height: the top 38 pixels are reserved, the margin on
+        // its anchored edge with the zone, and the side margins reserve nothing.
+        let mut client = Client::connect(session.socket());
+        let bar = map_bar_with_margin(&mut client, "org.gnoblin.TestBar", 32, 6);
+        plugin.wait_published(screen, "reserved", &reserved(38.0, 0.0, 0.0, 0.0));
+        let observation = session.wait_for(|observation| {
+            observation
+                .layer("org.gnoblin.TestBar")
+                .is_some_and(|layer| layer.mapped && layer.reserved == Insets::new(38, 0, 0, 0))
+        });
+        let layer = observation.layer("org.gnoblin.TestBar").expect("the bar is published");
+        assert_eq!(layer.rect, Rect::new(6, 6, 1012, 32), "the bar sits inside its margins");
+        assert_eq!(layer.exclusive, 32, "the zone is what the client asked for");
+
+        // A second bar on the same edge sits below the first bar's margin, zone and all, and adds its own strip.
+        let mut second_client = Client::connect(session.socket());
+        let _second = map_bar(
+            &mut second_client,
+            "org.gnoblin.SecondBar",
+            zwlr_layer_shell_v1::Layer::Top,
+            20,
+            20,
+        );
+        plugin.wait_published(screen, "reserved", &reserved(58.0, 0.0, 0.0, 0.0));
+        let observation = session.wait_for(|observation| {
+            observation
+                .layer("org.gnoblin.SecondBar")
+                .is_some_and(|layer| layer.mapped && layer.rect == Rect::new(0, 38, 1024, 20))
+        });
+        assert_eq!(
+            observation.layer("org.gnoblin.SecondBar").map(|layer| layer.reserved),
+            Some(Insets::new(20, 0, 0, 0)),
+            "a bar with no margin reserves its zone"
+        );
+
+        // The first bar goes: its 38 pixels come back and the second moves up to the edge.
+        bar.layer_surface.destroy();
+        bar.surface.destroy();
+        client.roundtrip();
+        plugin.wait_published(screen, "reserved", &reserved(20.0, 0.0, 0.0, 0.0));
+        session.wait_for(|observation| {
+            observation
+                .layer("org.gnoblin.SecondBar")
+                .is_some_and(|layer| layer.rect == Rect::new(0, 0, 1024, 20))
+        });
+    });
+}
+
+#[test]
+fn a_side_dock_reserves_its_side_and_a_corner_only_the_edge_it_names() {
+    use zwlr_layer_surface_v1::Anchor;
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let screen = plugin.wait_screen_nodes(1)[0];
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 0.0));
+        let reserves = |namespace: &str, insets: Insets| {
+            session.wait_for(|observation| {
+                observation
+                    .layer(namespace)
+                    .is_some_and(|layer| layer.mapped && layer.reserved == insets)
+            });
+        };
+
+        // A dock down the left side, anchored to the top and bottom too, and one down the right side: each reserves its
+        // width along its own side.
+        let mut client = Client::connect(session.socket());
+        let left = Anchor::Top | Anchor::Bottom | Anchor::Left;
+        let _left = map_surface(&mut client, "org.gnoblin.LeftDock", (48, 0), left, 48, None, (48, 768));
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 0.0, 0.0, 48.0));
+        reserves("org.gnoblin.LeftDock", Insets::new(0, 0, 0, 48));
+        let right = Anchor::Top | Anchor::Bottom | Anchor::Right;
+        let _right = map_surface(
+            &mut client,
+            "org.gnoblin.RightDock",
+            (40, 0),
+            right,
+            40,
+            None,
+            (40, 768),
+        );
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 40.0, 0.0, 48.0));
+        reserves("org.gnoblin.RightDock", Insets::new(0, 40, 0, 0));
+
+        // A surface in the top-right corner that names no edge reserves nothing.
+        let corner = Anchor::Top | Anchor::Right;
+        let _bare = map_surface(
+            &mut client,
+            "org.gnoblin.Corner",
+            (200, 30),
+            corner,
+            30,
+            None,
+            (200, 30),
+        );
+        reserves("org.gnoblin.Corner", Insets::ZERO);
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 40.0, 0.0, 48.0));
+
+        // One that names the top edge reserves its zone along the top.
+        let named = map_surface(
+            &mut client,
+            "org.gnoblin.NamedCorner",
+            (200, 30),
+            corner,
+            30,
+            Some(Anchor::Top),
+            (200, 30),
+        );
+        plugin.wait_published(screen, "reserved", &reserved(30.0, 40.0, 0.0, 48.0));
+        reserves("org.gnoblin.NamedCorner", Insets::new(30, 0, 0, 0));
+
+        // Naming the right edge instead moves its strip there on the next commit.
+        named.layer_surface.set_exclusive_edge(Anchor::Right);
+        named.surface.commit();
+        client.roundtrip();
+        plugin.wait_published(screen, "reserved", &reserved(0.0, 70.0, 0.0, 48.0));
+        reserves("org.gnoblin.NamedCorner", Insets::new(0, 30, 0, 0));
     });
 }
 

@@ -61,9 +61,10 @@
 //!    destruction, so a bar that exits gives its strip back —
 //!    `a_bar_that_disappears_gives_its_strip_back`.
 //! 3. **An exclusive zone is honoured for a surface that may not reserve anything.**
-//!    A surface anchored to both edges of an axis, or to neither, reserves nothing
-//!    on it (`reserve`), because its size is not a strip along one edge —
-//!    `an_exclusive_zone_needs_one_anchored_edge`.
+//!    Only a surface against one edge reserves: one anchor, or an edge and both edges beside it (a top bar, a full-height
+//!    side dock). A corner reserves only along the edge `set_exclusive_edge` names, and two opposite edges, all four or none
+//!    reserve nothing (`reservation_edge`): `an_exclusive_zone_needs_one_anchored_edge`,
+//!    `a_side_dock_reserves_its_side_and_a_corner_only_the_edge_it_names`.
 //! 4. **A bar's strip is taken out of the screen instead of the work area.** The
 //!    reserved insets go to the window manager, which recomputes the work area, so a
 //!    maximised window shrinks and an unmapped output keeps its full rectangle —
@@ -78,6 +79,9 @@
 //! 7. **A surface that moves to another layer is still published in the old one.** The next commit carries the
 //!    layer, and the published entry follows it without a second entry or a moved strip —
 //!    `a_surface_that_changes_layer_is_published_in_the_one_it_moved_to`.
+//! 8. **A bar's margin is left out of its strip.** A bar drawn a margin away from its edge reserves its zone and that
+//!    margin (`zone_strip`), so a maximised window starts below the bar and not under it. Clients state the zone from
+//!    their own edge and leave the margin to the compositor: `a_bar_with_a_margin_reserves_its_zone_and_the_margin_on_its_edge`.
 //! 8. **Two surfaces in one namespace collide.** A namespace is the client's name for its surface, not a key, so
 //!    two surfaces may share it: both are kept, each reserves its own strip, and the first to exit gives back
 //!    only its own — `two_bars_in_one_namespace_each_keep_their_own_strip`.
@@ -102,7 +106,8 @@ use smithay::reexports::wayland_server::GlobalDispatch;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Size};
 use smithay::wayland::shell::wlr_layer::{
-    Anchor, ExclusiveZone, KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellState,
+    Anchor, ExclusiveZone, KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState, Margins,
+    WlrLayerShellState,
 };
 
 use gnoblin_types::{Edge, Insets, NodeId, OutputId, Rect};
@@ -144,6 +149,8 @@ pub struct ZwlrLayerShellV1LayerEntry {
     pub exclusive: ExclusiveZone,
     /// The edge that zone lies along, when the anchors make it meaningful.
     pub edge: Option<Edge>,
+    /// The margins it asked for. The one on `edge` is part of its strip ([`zone_strip`]).
+    pub margin: Margins,
     /// How much keyboard it wants.
     pub keyboard: KeyboardInteractivity,
     /// Whether it has committed a buffer, which is what "shown" means here.
@@ -169,10 +176,8 @@ pub struct ZwlrLayerShellV1LayerEntry {
 impl ZwlrLayerShellV1LayerEntry {
     /// The reserved insets this surface contributes to its output.
     ///
-    /// Only a strip along one edge reserves anything: the protocol makes an
-    /// exclusive zone meaningless for a surface anchored to both edges of an axis (it
-    /// is a whole band, not a strip) or to neither (it is not against an edge at
-    /// all), so both reserve nothing.
+    /// Only a strip along one edge reserves anything ([`reservation_edge`]): the zone and the margin on that edge
+    /// ([`zone_strip`]).
     pub fn reserve(&self) -> Insets {
         if let Some(insets) = self.reserve_override {
             return insets;
@@ -180,14 +185,7 @@ impl ZwlrLayerShellV1LayerEntry {
         let ExclusiveZone::Exclusive(amount) = self.exclusive else {
             return Insets::ZERO;
         };
-        let amount = i32::try_from(amount).unwrap_or(i32::MAX);
-        match self.edge {
-            Some(Edge::Top) => Insets::new(amount, 0, 0, 0),
-            Some(Edge::Bottom) => Insets::new(0, 0, amount, 0),
-            Some(Edge::Left) => Insets::new(0, 0, 0, amount),
-            Some(Edge::Right) => Insets::new(0, amount, 0, 0),
-            None => Insets::ZERO,
-        }
+        zone_strip(amount, self.edge, self.margin)
     }
 
     /// Whether the surface takes a strip out of its output: it asked for an exclusive zone, or the plugin gave it a strip.
@@ -350,25 +348,71 @@ pub fn configure_size(monitor: Rect, state: &LayerSurfaceCachedState) -> Size<i3
 
 /// Which edge an exclusive zone lies along, if the anchors make it a strip.
 ///
-/// A zone is meaningful only when the surface is anchored to exactly one edge of the
-/// axis it runs along; anchoring both makes it a band across the output and anchoring
-/// neither leaves it away from every edge, and the protocol treats both as neutral.
+/// `set_exclusive_zone` makes a positive zone meaningful for a surface anchored to one edge, or to an edge and both edges
+/// beside it: a top bar spanning the width, or a dock down the left side spanning the height. The zone lies along the
+/// edge whose opposite is free. A surface in a corner reserves only along the edge it names with `set_exclusive_edge`
+/// (smithay refuses one it is not anchored to); a corner with no edge named, two opposite edges, all four and none reserve
+/// nothing.
 pub fn reservation_edge(state: &LayerSurfaceCachedState) -> Option<Edge> {
     if !matches!(state.exclusive_zone, ExclusiveZone::Exclusive(_)) {
         return None;
     }
     let anchor = state.anchor;
-    match (
-        anchor.contains(Anchor::TOP),
-        anchor.contains(Anchor::BOTTOM),
-        anchor.contains(Anchor::LEFT),
-        anchor.contains(Anchor::RIGHT),
-    ) {
-        (true, false, _, _) => Some(Edge::Top),
-        (false, true, _, _) => Some(Edge::Bottom),
-        (false, false, true, false) => Some(Edge::Left),
-        (false, false, false, true) => Some(Edge::Right),
-        _ => None,
+    let edge = match anchor.bits().count_ones() {
+        1 => anchor,
+        // An edge and both edges beside it: the fourth is free, and the strip lies along its opposite.
+        3 => opposite(anchor.complement())?,
+        // A corner, not two opposite edges.
+        2 if anchor != (Anchor::TOP | Anchor::BOTTOM) && anchor != (Anchor::LEFT | Anchor::RIGHT) => {
+            state.exclusive_edge?
+        }
+        _ => return None,
+    };
+    edge_of(edge)
+}
+
+/// The anchor across the output from `anchor`, which is a single edge.
+fn opposite(anchor: Anchor) -> Option<Anchor> {
+    [
+        (Anchor::TOP, Anchor::BOTTOM),
+        (Anchor::BOTTOM, Anchor::TOP),
+        (Anchor::LEFT, Anchor::RIGHT),
+        (Anchor::RIGHT, Anchor::LEFT),
+    ]
+    .into_iter()
+    .find(|(edge, _)| *edge == anchor)
+    .map(|(_, across)| across)
+}
+
+/// The output edge of a single-edge anchor.
+fn edge_of(anchor: Anchor) -> Option<Edge> {
+    [
+        (Anchor::TOP, Edge::Top),
+        (Anchor::BOTTOM, Edge::Bottom),
+        (Anchor::LEFT, Edge::Left),
+        (Anchor::RIGHT, Edge::Right),
+    ]
+    .into_iter()
+    .find(|(edge, _)| *edge == anchor)
+    .map(|(_, edge)| edge)
+}
+
+/// The strip an exclusive zone of `amount` takes off its output's `edge`: the zone and the margin on that edge.
+///
+/// `set_margin` says "the exclusive zone includes the margin": a bar 6 pixels off the top with a zone of 32 keeps the top
+/// 38 pixels free, so a maximised window starts below the bar and not under its last 6 pixels. A client states its zone
+/// from its own edge (a bar's height, as Waybar and gtk-layer-shell set it) and leaves the margin on the anchored edge to
+/// the compositor. Only that edge's margin counts: the margins along the other axis move the bar sideways and reserve
+/// nothing. A negative margin larger than the zone reserves nothing.
+pub fn zone_strip(amount: u32, edge: Option<Edge>, margin: Margins) -> Insets {
+    let amount = i32::try_from(amount).unwrap_or(i32::MAX);
+    let strip = |margin: i32| amount.saturating_add(margin).max(0);
+    match edge {
+        Some(Edge::Top) => Insets::new(strip(margin.top), 0, 0, 0),
+        Some(Edge::Bottom) => Insets::new(0, 0, strip(margin.bottom), 0),
+        Some(Edge::Left) => Insets::new(0, 0, 0, strip(margin.left)),
+        Some(Edge::Right) => Insets::new(0, strip(margin.right), 0, 0),
+        None => Insets::ZERO,
     }
 }
 
@@ -414,9 +458,9 @@ mod tests {
         Anchor, ExclusiveZone, KeyboardInteractivity, Layer, LayerSurfaceCachedState, Margins,
     };
 
-    use gnoblin_types::Rect;
+    use gnoblin_types::{Insets, Rect};
 
-    use super::{Edge, configure_size, place, reservation_edge};
+    use super::{Edge, configure_size, place, reservation_edge, zone_strip};
 
     /// A 1024x768 monitor at the origin, which is the headless backend's only output.
     const MONITOR: Rect = Rect::new(0, 0, 1024, 768);
@@ -504,6 +548,38 @@ mod tests {
         // "Do not care" is not a reservation either.
         let dont_care = state((0, 30), Anchor::TOP, -1, Margins::default());
         assert_eq!(reservation_edge(&dont_care), None);
+        // Anchored to all four edges: the whole output, not a strip.
+        let whole = state((0, 0), Anchor::all(), 30, Margins::default());
+        assert_eq!(reservation_edge(&whole), None);
+    }
+
+    #[test]
+    fn a_dock_down_one_side_reserves_along_that_side() {
+        for (anchor, edge) in [
+            (Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT, Edge::Left),
+            (Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT, Edge::Right),
+            (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, Edge::Bottom),
+            (Anchor::LEFT, Edge::Left),
+            (Anchor::RIGHT, Edge::Right),
+            (Anchor::BOTTOM, Edge::Bottom),
+        ] {
+            let dock = state((48, 48), anchor, 48, Margins::default());
+            assert_eq!(reservation_edge(&dock), Some(edge), "anchored to {anchor:?}");
+        }
+    }
+
+    #[test]
+    fn a_corner_reserves_only_along_the_edge_it_names() {
+        let mut corner = state((200, 40), Anchor::TOP | Anchor::RIGHT, 40, Margins::default());
+        assert_eq!(reservation_edge(&corner), None, "a corner with no edge named");
+        corner.exclusive_edge = Some(Anchor::TOP);
+        assert_eq!(reservation_edge(&corner), Some(Edge::Top));
+        corner.exclusive_edge = Some(Anchor::RIGHT);
+        assert_eq!(reservation_edge(&corner), Some(Edge::Right));
+        // Two opposite edges are a band whatever edge is named.
+        let mut band = state((0, 0), Anchor::LEFT | Anchor::RIGHT, 40, Margins::default());
+        band.exclusive_edge = Some(Anchor::LEFT);
+        assert_eq!(reservation_edge(&band), None);
     }
 
     #[test]
@@ -516,9 +592,60 @@ mod tests {
         );
         let entry_edge = reservation_edge(&bar);
         assert_eq!(entry_edge, Some(Edge::Top));
-        // The zone includes the margins, which is why it is used as stated rather than
-        // recomputed from the rectangle.
+        // The zone is used as the client stated it rather than recomputed from the rectangle.
         assert_eq!(configure_size(MONITOR, &bar).h, 30);
+        assert_eq!(zone_strip(38, entry_edge, bar.margin), Insets::new(38, 0, 0, 0));
+    }
+
+    #[test]
+    fn a_strip_is_the_zone_and_the_margin_on_its_edge() {
+        let margins = Margins {
+            top: 6,
+            right: 8,
+            bottom: 10,
+            left: 12,
+        };
+        // A top bar 6 pixels down with a zone of 32: the top 38 pixels are reserved. Its side margins reserve nothing.
+        let bar = state((0, 32), Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, 32, margins);
+        assert_eq!(place(MONITOR, &bar), Rect::new(12, 6, 1004, 32));
+        assert_eq!(
+            zone_strip(32, reservation_edge(&bar), margins),
+            Insets::new(38, 0, 0, 0)
+        );
+        // Each edge counts its own margin and no other.
+        assert_eq!(zone_strip(56, Some(Edge::Bottom), margins), Insets::new(0, 0, 66, 0));
+        assert_eq!(zone_strip(40, Some(Edge::Left), margins), Insets::new(0, 0, 0, 52));
+        assert_eq!(zone_strip(40, Some(Edge::Right), margins), Insets::new(0, 48, 0, 0));
+    }
+
+    #[test]
+    fn a_surface_anchored_to_opposite_edges_reserves_no_margin() {
+        let margins = Margins {
+            top: 6,
+            right: 0,
+            bottom: 6,
+            left: 0,
+        };
+        // A band from the top edge to the bottom one is not a strip: neither its zone nor either margin is reserved, so the
+        // two margins are not added to anything, once or twice.
+        let band = state((0, 0), Anchor::TOP | Anchor::BOTTOM, 30, margins);
+        assert_eq!(zone_strip(30, reservation_edge(&band), margins), Insets::ZERO);
+        let whole = state((0, 0), Anchor::all(), 30, margins);
+        assert_eq!(zone_strip(30, reservation_edge(&whole), margins), Insets::ZERO);
+    }
+
+    #[test]
+    fn a_negative_margin_shrinks_the_strip_and_never_below_nothing() {
+        let tucked = Margins {
+            top: -4,
+            ..Margins::default()
+        };
+        assert_eq!(zone_strip(30, Some(Edge::Top), tucked), Insets::new(26, 0, 0, 0));
+        let off = Margins {
+            top: -40,
+            ..Margins::default()
+        };
+        assert_eq!(zone_strip(30, Some(Edge::Top), off), Insets::ZERO);
     }
 
     #[test]

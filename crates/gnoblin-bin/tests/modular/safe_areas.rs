@@ -8,7 +8,7 @@ use crate::support::native_plugin::{Home, Launch, Pointer, Prefix, Typist, save_
 use crate::support::{Mapper, snapshot};
 
 use super::bundled_plugins::start;
-use super::desktop_windows::{MOVE_HINT, NO_PINGS, SCREEN, open, rect_of, shows, titlebar_of, wait_focused};
+use super::desktop_windows::{MOVE_HINT, NO_PINGS, SCREEN, open, rect_of, shows, titlebar_of, wait_focused, window_of};
 
 use crate::support::native_plugin::{Gnoblin, KEY_ENTER, KEY_RIGHT};
 
@@ -126,6 +126,52 @@ fn with_the_plugin_a_maximised_window_is_below_the_bar_and_a_drag_is_held_inside
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let right = dragged_to_the_right_edge(&mut session, &mut pointer, "small");
     assert!(right <= WIDTH, "the window is held inside: right side at {right}");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The output's `area` as the plugin publishes it: x, y, width and height.
+fn area_of(session: &Gnoblin) -> Vec<f64> {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "screen")
+        .flat_map(|node| node.props)
+        .find(|prop| prop.key == "area")
+        .map(|prop| prop.value_list)
+        .unwrap_or_default()
+}
+
+/// The height of the titlebar `window-frames` draws over the window of `app`: its buffer above the window's node.
+fn titlebar_height(session: &Gnoblin, app: &str) -> f64 {
+    let Some(window) = window_of(session, app) else {
+        return 0.0;
+    };
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "buffer" && node.parent == window.id)
+        .filter_map(|node| node.props.into_iter().find(|prop| prop.key == "y"))
+        .map(|prop| -prop.value_double)
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_bar_with_a_margin_keeps_its_margin_and_its_zone_off_the_work_area() {
+    // Waybar's `margin-top`: the bar is drawn 6 pixels down and reserves its height. The area starts below both, and a
+    // maximised window fills it from there.
+    const MARGIN: i32 = 6;
+    let top = f64::from(BAR) + f64::from(MARGIN);
+    let (_prefix, mut session) = session_with(Some(""));
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar_with_margin("test-bar", BAR, MARGIN);
+    let wanted = vec![0.0, top, WIDTH, f64::from(SCREEN.1) - top];
+    session.wait_for(&format!("the area is {wanted:?}"), |session| area_of(session) == wanted);
+
+    let _window = maximised(&mut session, "big");
+    session.wait_for("the maximised window's frame starts where the area does", |session| {
+        rect_of(session, "big").is_some_and(|(_, y, _, height)| {
+            let titlebar = titlebar_height(session, "big");
+            titlebar > 0.0 && y - titlebar == top && height + titlebar == wanted[3]
+        })
+    });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 

@@ -36,8 +36,10 @@ logged with its file and line, and keeps its default.
 | `keep-inside`   | `true`, `false`, or a block of the keys below | all on  |
 | `output "NAME"` | a block of the two settings above             | none    |
 
-The area always has the strips that bars reserve taken off, so no setting turns them on or off. A bar that is a
-layer-shell client reserves its exclusive zone, and a plugin's own bar reserves with `desks.reserve`.
+The area always has the strips that bars reserve taken off, so no setting turns them on or off.
+
+A bar that is a layer-shell client reserves its exclusive zone and its margin on the edge it is anchored to, so a
+maximised window starts below a bar drawn a few pixels off the edge. A plugin's own bar reserves with `desks.reserve`.
 
 - `margin` keeps more room free on each side. A side you leave out is `0`, and a side takes a number of 0 or more.
 - `keep-inside true` and `keep-inside false` switch every way below on or off together.

@@ -38,9 +38,11 @@ can be placed or dragged anywhere.
 Gnoblin publishes the facts a plugin needs to decide:
 
 - The output's tree node has `reserved`: what is reserved along the monitor's edges, as top, right, bottom and left, in
-  pixels. Every reserver adds to it the same way: a layer-shell bar through its exclusive zone, as waybar sets it, and a
-  plugin's own bar through `desks.reserve`. Two bars on one edge add up, and a strip goes back when its bar goes or its
-  plugin stops.
+  pixels. Two bars on one edge add up, and a strip goes back when its bar goes or its plugin stops. Every reserver adds
+  to it:
+    - A layer-shell bar adds its exclusive zone and its margin on the edge it is anchored to. A bar 32 pixels high and 6
+      pixels off the top reserves 38.
+    - A plugin's own bar adds what it sets with `desks.reserve`.
 - It has `area`, which a plugin writes to say which part of the monitor windows use: x, y, width and height. Empty means
   the whole monitor.
 
