@@ -22,6 +22,7 @@ mod binding;
 mod drags;
 mod focus;
 mod gesture_actions;
+mod glide;
 mod reposition;
 mod requests;
 mod slide;
@@ -34,12 +35,16 @@ use gnoblin_object::server::Builder;
 
 use crate::runtime::{Runtime, TreeSignal};
 
+pub(crate) use glide::Glide;
+
 /// What the policy keeps for one generation.
 #[derive(Default)]
 pub(crate) struct PolicyWorld {
     focus: focus::Focus,
     requests: requests::WindowRequests,
     reposition: reposition::KeyMode,
+    /// The windows whose maximise or unmaximise motion this runtime writes (`glide.rs`).
+    glides: Vec<u64>,
 }
 
 /// `titlebar_action`'s values, counted from 1 in the catalog's order.
@@ -59,6 +64,8 @@ pub(crate) struct WmSettings {
     pub(crate) focus: focus::Settings,
     /// `window_state.edge_tiling`: a move drag dropped at a screen edge tiles the window.
     pub(crate) edge_tiling: bool,
+    /// `window_state.maximise_motion`: maximise and unmaximise play a short motion of the window's rectangle.
+    pub(crate) maximise_motion: bool,
     /// `window_state.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click`: `titlebar_action` values.
     pub(crate) double_click: u32,
     pub(crate) middle_click: u32,
@@ -71,6 +78,7 @@ impl Default for WmSettings {
         WmSettings {
             focus: focus::Settings::default(),
             edge_tiling: true,
+            maximise_motion: false,
             double_click: TITLEBAR_TOGGLE_MAXIMIZE,
             middle_click: TITLEBAR_LOWER,
             right_click: TITLEBAR_MENU,
@@ -182,17 +190,21 @@ pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
     reposition::on_key(rt, raw)
 }
 
-/// The runtime's turn: the timers that are due, the drag a request started follows the pointer, and a mode that ends with its window ends.
+/// The runtime's turn: the timers that are due, the drag a request started follows the pointer, a maximise or unmaximise motion takes
+/// its next step, and a mode that ends with its window ends.
 pub(crate) fn turn(rt: &Rc<Runtime>) {
     reposition::watch(rt);
     focus::turn(rt);
     requests::turn(rt);
+    glide::turn(rt);
 }
 
-/// The generation ended: the node a keyboard mode holds the keyboard with goes, and no window is left resizing.
+/// The generation ended: the node a keyboard mode holds the keyboard with goes, no window is left resizing, and a maximise or unmaximise
+/// motion it played lands where it was going.
 pub(crate) fn end(rt: &Runtime) {
     reposition::end(rt);
     requests::end_generation(rt);
+    glide::end(rt);
 }
 
 /// How long until the policy needs a turn, in milliseconds.
@@ -202,7 +214,7 @@ pub(crate) fn wake_in(rt: &Runtime) -> Option<u64> {
 
 /// Whether the runtime has to run every frame for the policy.
 pub(crate) fn polls(rt: &Runtime) -> bool {
-    reposition::polls(rt)
+    reposition::polls(rt) || glide::polls(rt)
 }
 
 /// A window that is kept above now (`client.keep_above`, `keep_above_rule`): it goes on top of the windows of its workspace, under a

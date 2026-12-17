@@ -89,6 +89,8 @@ impl CompositorHandler for State {
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        self.toplevel_committed(&root);
+        // A subsurface's commit draws the window again, but only a commit of the window's own surface says what size it drew.
+        let drew = root == *surface;
+        self.toplevel_committed(&root, drew);
     }
 }

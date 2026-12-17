@@ -1,5 +1,5 @@
 //! The plugin's block of `config.kdl` (`g.config()`, `g.on_config`), read into std's window management settings: the focus
-//! settings (`focus_policy.settings`), the edge tiling of drags and the titlebar clicks (`window_state`). A key the block leaves out has its
+//! settings (`focus_policy.settings`), the edge tiling of drags, the motion of maximise and the titlebar clicks (`window_state`). A key the block leaves out has its
 //! documented default (`docs/guides/window-management.md`), and so does a key with a mistake or one written twice in one place,
 //! which is reported with its place.
 
@@ -18,6 +18,7 @@ pub(crate) const KEYS: &[&str] = &[
     "action-middle-click-titlebar",
     "action-right-click-titlebar",
     "edge-tiling",
+    "maximize-motion",
 ];
 
 /// The longest `auto-raise-delay`, in milliseconds.
@@ -44,6 +45,8 @@ pub(crate) struct Settings {
     pub(crate) focus: FocusSettings,
     /// `edge-tiling`.
     pub(crate) edge_tiling: bool,
+    /// `maximize-motion`.
+    pub(crate) maximize_motion: bool,
     /// `action-double-click-titlebar`.
     pub(crate) double_click: TitlebarAction,
     /// `action-middle-click-titlebar`.
@@ -65,6 +68,7 @@ impl Default for Settings {
                 change_on_pointer_rest: false,
             },
             edge_tiling: true,
+            maximize_motion: false,
             double_click: TitlebarAction::ToggleMaximize,
             middle_click: TitlebarAction::Lower,
             right_click: TitlebarAction::Menu,
@@ -115,6 +119,7 @@ fn apply(settings: &mut Settings, node: &Node) -> Result<(), Problem> {
         "action-middle-click-titlebar" => settings.middle_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
         "action-right-click-titlebar" => settings.right_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
         "edge-tiling" => settings.edge_tiling = node.bool()?,
+        "maximize-motion" => settings.maximize_motion = node.bool()?,
         _ => {}
     }
     Ok(())
@@ -187,6 +192,10 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert_eq!(settings.focus.mode, FocusMode::Click);
         assert!(settings.edge_tiling);
+        assert!(
+            !settings.maximize_motion,
+            "maximise and unmaximise land at once unless asked"
+        );
         assert_eq!(settings.right_click, TitlebarAction::Menu);
     }
 
@@ -204,6 +213,7 @@ mod tests {
     action-middle-click-titlebar "none"
     action-right-click-titlebar "toggle-maximize-vertically"
     edge-tiling false
+    maximize-motion true
 }
 "#,
         );
@@ -220,6 +230,7 @@ mod tests {
                     change_on_pointer_rest: true,
                 },
                 edge_tiling: false,
+                maximize_motion: true,
                 double_click: TitlebarAction::Minimize,
                 middle_click: TitlebarAction::None,
                 right_click: TitlebarAction::ToggleMaximizeVertically,

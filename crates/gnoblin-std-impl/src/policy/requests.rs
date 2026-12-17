@@ -7,18 +7,21 @@
 //! plugin that draws the window menu answers it.
 //!
 //! - `maximize` fills the work area (the area the bars leave) and keeps the floating rectangle. A snapped window is unsnapped first. Refused
-//!   when the window is maximised or fullscreen already.
+//!   when the window is maximised or fullscreen already. `unmaximize` gives the floating rectangle back. With `maximise_motion` on, both
+//!   play a short motion of the window's rectangle (`glide.rs`); taking a maximised window away with the pointer does not.
 //! - `fullscreen` covers the whole output, keeps the windowed rectangle and puts the window last among its siblings. Refused when it is
 //!   fullscreen already.
 //! - `minimize` hides the window and, if it held the keyboard, gives it to the topmost sibling that shows, or to nobody. `unminimize` shows it and
 //!   gives it the keyboard only when nothing else has it.
 //! - `activate` presents a window of the shown workspace: it comes back if minimised, and is focused and raised. A window of another workspace is
 //!   left alone.
-//! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled, fullscreen or maximised window is not dragged. A
-//!   resize takes the side or the corner the window named (`client_request.edge`), or the one the press is nearest when it named none.
+//! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled or fullscreen window is not dragged, a
+//!   maximised one is not resized, and it is moved only by a `move` that a held press backs. A resize takes the side or the corner the
+//!   window named (`client_request.edge`), or the one the press is nearest when it named none.
 //! - A drag on a frame's titlebar is the same move drag, so a drop at a screen edge tiles the window when the seat's `edge_tiling` is on.
-//!   A maximised or snapped window taken by its titlebar goes back to the size it floated at first; a window a tiling layout places is not
-//!   dragged.
+//! - A maximised or snapped window that a titlebar or a press-backed `move` takes goes back to the size it floated at first, under the
+//!   pointer: a client that draws its own title bar asks for the `move`, naming the press, when it is dragged by it. A window a tiling
+//!   layout places is not dragged.
 //!
 //! The floating and windowed rectangles a window goes back to are kept in the library's record of the window (`plugin_state.rs` `Rests`),
 //! which every plugin shares: a window one plugin maximised is restored to its size by another (the move binding, a titlebar, a menu).
@@ -31,11 +34,12 @@ use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi::{STD_SIDE_BOTTOM, STD_SIDE_LEFT, STD_SIDE_RIGHT, STD_SIDE_TOP};
 
 use super::drags::work_area;
+use super::glide;
 use super::stack::{self, alive, rect_in, rect_val};
 use crate::bindings::steps::{DragRule, GripChoice, Sides};
 use crate::bindings::{DragCtx, DragHandler, RuleDrag};
 use crate::builtin::Pt;
-use crate::floating::shrink;
+use crate::floating::{grow, shrink};
 use crate::nodes;
 use crate::object::client::{client_node, optional_client_node};
 use crate::object::record::{edit, enumeration, look, record};
@@ -396,29 +400,37 @@ fn forget(rt: &Runtime, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rec
 }
 
 /// Fills the work area and keeps the floating rectangle in the library's shared record. Refused (false) when the window is maximised or
-/// fullscreen already.
+/// fullscreen already. With `window_state.maximise_motion` on, the window grows to the work area over a short motion (`glide.rs`); a
+/// window that was going back to its floating rectangle turns round from where it is, and keeps that rectangle to go back to.
 pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
     if nodes::flag(&rt.g, client, "maximised") || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
+    let floating_end = glide::floating_end(rt, client);
     let done = edit(rt.ctx, |st| {
         if st.snap_of(client).is_some() {
             st.unsnap_client(client, false);
         }
-        let before = nodes::rect_of(&st.g, client);
+        let before = floating_end.unwrap_or_else(|| nodes::rect_of(&st.g, client));
         let inset = st.inset_of(client);
         if let Some(rec) = st.rec.get_mut(&client) {
             rec.state.left_at(before);
             rec.state.rests_mut().floating = Some(before);
         }
         nodes::write_flag(&st.g, client, "maximised", true);
-        if let Some(area) = st.work_area_of_client(client) {
-            nodes::write_rect(&st.g, client, &shrink(&area, &inset));
-        }
-        Ok(())
+        Ok((before, st.work_area_of_client(client).map(|area| shrink(&area, &inset))))
     });
     match done {
-        Ok(()) => true,
+        Ok((before, filled)) => {
+            match filled {
+                Some(filled) if !glide::begin(rt, client, true, before, filled) => {
+                    nodes::write_rect_all(&rt.g, client, &filled);
+                }
+                Some(_) => {}
+                None => glide::stop(rt, client),
+            }
+            true
+        }
         Err(fail) => {
             rt.warn(&format!("the window could not be maximised: {fail}"));
             false
@@ -426,16 +438,93 @@ pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
     }
 }
 
-/// Leaves maximised and returns the floating rectangle. Refused (false) when the window is not maximised.
+/// Leaves maximised and returns the floating rectangle, made smaller when it would cover most of the work area ([`restored`]). Refused (false)
+/// when the window is not maximised. With
+/// `window_state.maximise_motion` on, the window shrinks back over a short motion (`glide.rs`), turning round from where it is when it
+/// was still growing.
 pub(crate) fn unmaximise(rt: &Rc<Runtime>, client: u64) -> bool {
+    leave_maximised(rt, client, true)
+}
+
+/// [`unmaximise`], over the motion when `moves` and the setting is on, else at once: a window the pointer takes away (the move binding,
+/// a titlebar drag) goes back to its size at once, under the pointer.
+fn leave_maximised(rt: &Rc<Runtime>, client: u64, moves: bool) -> bool {
     if !nodes::flag(&rt.g, client, "maximised") {
         return false;
     }
+    let filled = glide::maximised_end(rt, client).unwrap_or_else(|| nodes::rect_of(&rt.g, client));
     nodes::write_flag(&rt.g, client, "maximised", false);
-    if let Some(before) = forget(rt, client, |kept| kept.floating.take()) {
-        nodes::write_rect(&rt.g, client, &before);
+    match forget(rt, client, |kept| kept.floating.take()).map(|kept| restored(rt, client, kept)) {
+        Some(before) if moves && glide::begin(rt, client, false, before, filled) => {}
+        Some(before) => {
+            glide::stop(rt, client);
+            nodes::write_rect_all(&rt.g, client, &before);
+        }
+        None => glide::stop(rt, client),
     }
     true
+}
+
+/// The share of the work area's area above which a window that leaves maximised is made smaller ([`fit_restored`]).
+const MAX_RESTORED_AREA: f64 = 0.8;
+
+/// The rectangle a window that leaves maximised goes back to: `floating`, the one it floated at, unless its frame would cover more than
+/// [`MAX_RESTORED_AREA`] of the work area of its output. Such a window (one that opened too big for the area and was fitted to it, or was
+/// made that big) would still look maximised, so it is made smaller with its shape kept ([`fit_restored`]), never below the least size its
+/// client states. Leaving maximised then gives a smaller window that can be moved.
+fn restored(rt: &Runtime, client: u64, floating: Rect) -> Rect {
+    look(rt.ctx, |st| {
+        let inset = st.inset_of(client);
+        let hints = nodes::numbers(&st.g, client, "size_hints");
+        let hint = |at: usize| hints.get(at).copied().filter(|least| *least > 0.0);
+        let least = (
+            hint(0).map_or(0.0, |width| width + inset.left + inset.right),
+            hint(1).map_or(0.0, |height| height + inset.top + inset.bottom),
+        );
+        Ok(st.work_area_of_client(client).map_or(floating, |area| {
+            shrink(&fit_restored(&grow(&floating, &inset), &area, least), &inset)
+        }))
+    })
+    .unwrap_or(floating)
+}
+
+/// `frame` when it covers at most [`MAX_RESTORED_AREA`] of `area`. Else made smaller with its shape kept: a frame wider than tall becomes
+/// as wide as the area's width times the square root of the share, any other as tall as the area's height times it, the other side in
+/// proportion. Then neither side is longer than the area's (the other side of a window shaped unlike the area can be), nor below `least`,
+/// which wins over the area; at whole pixels. Its top-left corner stays where it was, moved the least way that puts it inside `area` (to
+/// the area's start along a side it is as long as the area or longer).
+fn fit_restored(frame: &Rect, area: &Rect, least: (f64, f64)) -> Rect {
+    if frame.width <= 0.0
+        || frame.height <= 0.0
+        || frame.width * frame.height <= area.width * area.height * MAX_RESTORED_AREA
+    {
+        return *frame;
+    }
+    let side = MAX_RESTORED_AREA.sqrt();
+    let (width, height) = if frame.width > frame.height {
+        let width = area.width * side;
+        (width, width * frame.height / frame.width)
+    } else {
+        let height = area.height * side;
+        (height * frame.width / frame.height, height)
+    };
+    let (width, height) = (
+        width.min(area.width).max(least.0).round(),
+        height.min(area.height).max(least.1).round(),
+    );
+    let inside = |at: f64, size: f64, start: f64, room: f64| {
+        if size >= room {
+            start
+        } else {
+            at.max(start).min(start + room - size)
+        }
+    };
+    Rect::new(
+        inside(frame.x, width, area.x, area.width),
+        inside(frame.y, height, area.y, area.height),
+        width,
+        height,
+    )
 }
 
 /// The move binding (Super+drag) took a maximised window: it leaves maximised and goes back to the size it floated at, placed so the
@@ -447,8 +536,8 @@ pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64))
         return false;
     }
     let at = nodes::rect_of(&rt.g, client);
-    let kept = rests_of(rt, client).floating;
-    unmaximise(rt, client);
+    let kept = rests_of(rt, client).floating.map(|kept| restored(rt, client, kept));
+    leave_maximised(rt, client, false);
     if let Some(back) = kept {
         let share = |offset: f64, size: f64| {
             if size > 0.0 {
@@ -458,13 +547,14 @@ pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64))
             }
         };
         let (across, down) = (share(press.0 - at.x, at.width), share(press.1 - at.y, at.height));
+        // At whole pixels: the share of a size puts the window between two.
         let placed = Rect::new(
-            press.0 - across * back.width,
-            press.1 - down * back.height,
+            (press.0 - across * back.width).round(),
+            (press.1 - down * back.height).round(),
             back.width,
             back.height,
         );
-        nodes::write_rect(&rt.g, client, &placed);
+        nodes::write_rect_all(&rt.g, client, &placed);
     }
     true
 }
@@ -475,13 +565,15 @@ fn enter_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
         return false;
     }
     let output = look(rt.ctx, |st| Ok(st.output_rect_of(client))).ok().flatten();
+    // A maximise or unmaximise that plays ends where it was going: that is the rectangle the window goes back to.
+    let landed = glide::take(rt, client);
     if output.is_some() {
-        let before = nodes::rect_of(&rt.g, client);
+        let before = landed.unwrap_or_else(|| nodes::rect_of(&rt.g, client));
         remember(rt, client, |kept| kept.windowed = Some(before));
     }
     nodes::write_flag(&rt.g, client, "fullscreen", true);
     if let Some(output) = output {
-        nodes::write_rect(&rt.g, client, &output);
+        nodes::write_rect_all(&rt.g, client, &output);
         stack::raise(rt, client);
     }
     true
@@ -495,7 +587,7 @@ fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
     }
     nodes::write_flag(&rt.g, client, "fullscreen", false);
     if let Some(before) = forget(rt, client, |kept| kept.windowed.take()) {
-        nodes::write_rect(&rt.g, client, &before);
+        nodes::write_rect_all(&rt.g, client, &before);
     }
     stack::raise(rt, client);
     true
@@ -637,6 +729,8 @@ fn start_drag(
     let Ok(std) = lookup_quiet(rt.ctx) else {
         return false;
     };
+    // The drag takes the window from where it is drawn.
+    glide::stop(rt, client);
     if rt.policy.borrow().requests.drag.is_some() {
         end(rt);
     }
@@ -662,12 +756,23 @@ fn start_drag(
     true
 }
 
-/// Starts the stock move drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
-/// is when that is `None`. False when none starts.
-pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
-    begin(rt, client, pressed, |_, _| DragRule::Move {
+/// The rule of every move drag the requests start: a drop on a screen edge tiles the window when the seat's `edge_tiling` is on.
+fn move_rule(_: &Rect, _: Pt) -> DragRule {
+    DragRule::Move {
         snap: Some(SNAP_MARGIN),
-    })
+    }
+}
+
+/// Starts the stock move drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
+/// is when that is `None`. A move that a held press backs (`pressed`: a client that draws its own title bar asks for it when it is dragged
+/// by it) first floats a maximised or snapped window under the pointer, as a drag of its titlebar does ([`float_for_move`]). A move with
+/// no press behind it (a client's request with no button held, a plugin's `begin_move`) leaves a maximised window alone, as it leaves a
+/// tiled or fullscreen one. False when none starts.
+pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
+    match pressed {
+        Some(at) => float_for_move(rt, client, at) && start_drag(rt, client, move_rule, false, pressed),
+        None => begin(rt, client, None, move_rule),
+    }
 }
 
 /// Starts the stock resize drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the
@@ -699,17 +804,26 @@ pub(super) fn begin_frame_resize(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> 
 
 /// Starts the stock move drag for `client` from its titlebar, as a `move` request does: the window follows the seat's pointer from
 /// `pressed`, where the press went down in the root's coordinates, and a drop at a screen edge tiles it when the seat's `edge_tiling` is
-/// on. A maximised or snapped window first goes back to the size it floated at, under the pointer at the same place across its width.
-/// False when none starts: the window is gone or fullscreen, or a tiling layout places it.
+/// on. A maximised or snapped window first floats under the pointer ([`float_for_move`]). False when none starts: the window is gone or
+/// fullscreen, or a tiling layout places it.
 pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
+    float_for_move(rt, client, pressed) && start_drag(rt, client, move_rule, true, Some(pressed))
+}
+
+/// Takes `client` out of maximised, or out of its snap zone, for a move whose press went down at `pressed` (the root's coordinates): it
+/// goes back to the size it floated at (made smaller when that would cover most of the work area, [`restored`]), placed so the press
+/// holds it at the same share of its width, at whole pixels, with its top where it was. It goes at once, with no motion even when
+/// `maximise_motion` is on, so the drag that follows moves the window from there and nothing else moves it. A floating window is left as
+/// it is. False when no move takes the window: it is gone or fullscreen, or a tiling layout places it.
+fn float_for_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
     if !alive(rt, client) || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
     let x = pressed.x;
     let at = nodes::rect_of(&rt.g, client);
     let floated = if nodes::flag(&rt.g, client, "maximised") {
-        let kept = rests_of(rt, client).floating;
-        unmaximise(rt, client);
+        let kept = rests_of(rt, client).floating.map(|kept| restored(rt, client, kept));
+        leave_maximised(rt, client, false);
         kept
     } else {
         let snap = look(rt.ctx, |st| Ok(st.snap_of(client))).ok().flatten();
@@ -725,21 +839,13 @@ pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bo
             } else {
                 0.5
             };
-            Rect::new(x - share * back.width, at.y, back.width, back.height)
+            Rect::new((x - share * back.width).round(), at.y, back.width, back.height)
         }
         None if nodes::flag(&rt.g, client, "tiled") => return false,
         None => at,
     };
     nodes::write_rect(&rt.g, client, &moved);
-    start_drag(
-        rt,
-        client,
-        |_, _| DragRule::Move {
-            snap: Some(SNAP_MARGIN),
-        },
-        true,
-        Some(pressed),
-    )
+    true
 }
 
 /// Moves the drag to the pointer's place now. A window that is gone or an expired limit ends the drag.
@@ -913,6 +1019,16 @@ pub(super) fn register(builder: &mut Builder) {
             let on = value.bool()?;
             edit(cx.ctx(), |st| {
                 st.wm.edge_tiling = on;
+                Ok(())
+            })
+        })
+        .get("maximise_motion", |_, cx| {
+            Ok(Val::Bool(super::wm_settings(cx.ctx()).maximise_motion))
+        })
+        .set("maximise_motion", |_, cx, value| {
+            let on = value.bool()?;
+            edit(cx.ctx(), |st| {
+                st.wm.maximise_motion = on;
                 Ok(())
             })
         })
@@ -1149,4 +1265,65 @@ fn listen_to_pointer(rt: &Rc<Runtime>) -> Result<(), gnoblin_core::host::CoreErr
     }
     rt.policy.borrow_mut().requests.listening = listening;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_that_covers_at_most_four_fifths_of_the_area_is_given_back_as_it_was() {
+        let area = Rect::new(0.0, 30.0, 1024.0, 682.0);
+        let frame = Rect::new(40.0, 60.0, 800.0, 600.0);
+        assert_eq!(fit_restored(&frame, &area, (0.0, 0.0)), frame);
+    }
+
+    #[test]
+    fn a_frame_that_covers_more_is_made_smaller_with_its_shape_kept_from_its_longer_side() {
+        // A window that opened too big and was fitted to the area: it would look maximised.
+        let area = Rect::new(0.0, 30.0, 640.0, 394.0);
+        assert_eq!(
+            fit_restored(&area, &area, (0.0, 0.0)),
+            Rect::new(0.0, 30.0, 572.0, 352.0)
+        );
+        // Taller than wide: the height is the area's times the square root of four fifths.
+        let tall = Rect::new(10.0, 40.0, 800.0, 1000.0);
+        let room = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        assert_eq!(
+            fit_restored(&tall, &room, (0.0, 0.0)),
+            Rect::new(10.0, 40.0, 572.0, 716.0)
+        );
+    }
+
+    #[test]
+    fn the_smaller_frame_keeps_its_corner_inside_the_area_and_the_least_size() {
+        let area = Rect::new(0.0, 30.0, 640.0, 394.0);
+        let off = Rect::new(100.0, 100.0, 800.0, 600.0);
+        assert_eq!(
+            fit_restored(&off, &area, (0.0, 0.0)),
+            Rect::new(68.0, 30.0, 572.0, 394.0),
+            "moved in by the least way; its shape would make it taller than the area, so it is as tall as the area"
+        );
+        assert_eq!(
+            fit_restored(&area, &area, (600.0, 0.0)),
+            Rect::new(0.0, 30.0, 600.0, 352.0)
+        );
+    }
+
+    #[test]
+    fn a_side_the_shape_would_make_longer_than_the_area_is_the_areas() {
+        // A browser restored from 1024 by 782 into a work area 682 high: as wide as the area times the square root of four fifths,
+        // and as tall as the area, not the 700 its shape asks for.
+        let area = Rect::new(0.0, 30.0, 1024.0, 682.0);
+        let browser = Rect::new(0.0, 30.0, 1024.0, 782.0);
+        assert_eq!(
+            fit_restored(&browser, &area, (0.0, 0.0)),
+            Rect::new(0.0, 30.0, 916.0, 682.0)
+        );
+        // The least size the client states wins over the area.
+        assert_eq!(
+            fit_restored(&browser, &area, (0.0, 700.0)),
+            Rect::new(0.0, 30.0, 916.0, 700.0)
+        );
+    }
 }

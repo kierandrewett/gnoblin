@@ -58,6 +58,9 @@ outside it, and each takes `true` or `false`:
 | `area-change`    | `true`  | The floating windows of a monitor are fitted again when its area changes, for example when a bar appears or the margin changes |
 | `output-removed` | `true`  | The windows of an unplugged monitor are fitted to a monitor that remains                                                       |
 
+A window that one of these made smaller remembers its own size. Until you move or resize it, the next fit starts from that
+size, so a monitor that shrinks and grows again gives the window back the size and place it had.
+
 A resize is not held inside the area. Maximised, snapped and tiled windows follow the area by themselves, and a
 fullscreen window covers the whole monitor.
 

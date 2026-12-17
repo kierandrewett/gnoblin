@@ -53,7 +53,9 @@ use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::dialog::ToplevelDialogHint;
-use smithay::wayland::shell::xdg::{ToplevelStateSet, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
+use smithay::wayland::shell::xdg::{
+    ToplevelState, ToplevelStateSet, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData,
+};
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
 use smithay::wayland::text_input::TextInputManagerState;
@@ -2690,7 +2692,7 @@ impl State {
     /// An X11 window's `wl_surface` also reaches this commit hook, because the compositor
     /// hook runs for every surface; it has no `xdg_toplevel` attributes, so its commit takes
     /// [`State::x11_committed`] instead.
-    pub(crate) fn toplevel_committed(&mut self, surface: &WlSurface) {
+    pub(crate) fn toplevel_committed(&mut self, surface: &WlSurface, drew: bool) {
         let Some(window) = self.window_of(surface) else {
             return;
         };
@@ -2814,8 +2816,12 @@ impl State {
             let hints = [min.w, min.h, max.w, max.h, 0, 0, 0, 0].map(|hint| f64::from(hint.max(0)));
             self.composer.set_window_size_hints(window, hints);
             // A client that answered the newest configure drew its own size, which a terminal rounds down to whole character
-            // cells: the node takes it, whatever size the plugin wrote.
-            if self.composer.holder_attached() && answered_newest_configure(&toplevel) {
+            // cells, or keeps with a commit that attaches no buffer: the node takes it, whatever size the plugin wrote. Only a
+            // commit of the window's own surface says what size it drew: a client may acknowledge a configure and commit a
+            // subsurface while its own surface still shows the old picture, and the node keeps the size the plugin wrote until the
+            // window's surface commits. Taken, the old size would be sent back to the client as its maximised size by the next
+            // configure, which it would then draw.
+            if self.composer.holder_attached() && drew && answered_newest_configure(&toplevel) {
                 self.composer.follow_client_size(window);
                 // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
                 // answered a configure that named a size redraws for one, which is what holding the edge before it answers is for.
@@ -2827,6 +2833,12 @@ impl State {
                         .is_some_and(|size| size.w > 0 && size.h > 0)
                 });
                 self.composer.place_held_edges(window, sized);
+            } else {
+                // A commit that answers an older configure (the plugin wrote the next size before the client drew the last)
+                // leaves the node at the size the plugin wrote, but what it drew is shown in the next frame: it is drawn where
+                // each held edge stays for it, or a resize from the left or top showed the far edge a cell away until the
+                // client answered the newest configure.
+                self.composer.draw_at_held_edges(window);
             }
         }
         if unmapped {
@@ -3426,7 +3438,7 @@ impl State {
     /// before any client is read again. A size the plugin wrote in it is a newer one than the client was last told, and the client's
     /// commit of that last size (Xwayland commits whatever size its window was given) puts that size back on the node:
     /// answered only in the next frame, after that commit, the node told the client the older size and the plugin's
-    /// was lost.
+    /// was lost. A maximise motion, which writes a size every frame, then ended on a size it passed through.
     ///
     /// `since` is when the commit wait began; the two waits together last at most [`FRAME_PARTS_WAIT`]. Only when a
     /// backend draws this frame and a plugin holds the tree. A plugin that misses the wait [`FRAME_PARTS_MISSES`] frames
@@ -4803,9 +4815,13 @@ impl PendingConfigure {
 }
 
 /// Whether the toplevel's current commit answers the newest size it was sent: it acknowledged a configure, and every one sent after it
-/// asks the same size. A commit that answers an older size is the client lagging a size the plugin wrote since.
+/// asks the same size in the same states that bind the size ([`size_binding`]). A commit that answers an older configure is the client
+/// lagging a size or a state the plugin wrote since. A floating client may draw a size of its own for the size it acknowledged (a
+/// browser draws the size it remembers); a maximised configure of that same size binds the client to it, so a commit made before the
+/// client acknowledges that configure still holds its own size and is not the answer.
 fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
-    let Some(asked) = toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| acked.state.size))
+    let Some(asked) =
+        toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| size_binding(&acked.state)))
     else {
         return false;
     };
@@ -4814,8 +4830,29 @@ fn answered_newest_configure(toplevel: &ToplevelSurface) -> bool {
             .data_map
             .get::<XdgToplevelSurfaceData>()
             .and_then(|data| data.lock().ok())
-            .is_some_and(|role| role.pending_configures().iter().all(|sent| sent.state.size == asked))
+            .is_some_and(|role| {
+                role.pending_configures()
+                    .iter()
+                    .all(|sent| size_binding(&sent.state) == asked)
+            })
     })
+}
+
+/// What of a configure binds the size its client draws: the size, and the maximised, fullscreen and tiled states, which hold the
+/// client to that size or change how it draws its edges. A change of focus or visibility alone asks nothing new of the size.
+fn size_binding(state: &ToplevelState) -> (Option<SmithaySize<i32, Logical>>, [bool; 6]) {
+    let has = |wanted| state.states.contains(wanted);
+    (
+        state.size,
+        [
+            has(xdg_toplevel::State::Maximized),
+            has(xdg_toplevel::State::Fullscreen),
+            has(xdg_toplevel::State::TiledLeft),
+            has(xdg_toplevel::State::TiledRight),
+            has(xdg_toplevel::State::TiledTop),
+            has(xdg_toplevel::State::TiledBottom),
+        ],
+    )
 }
 
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.

@@ -81,6 +81,16 @@ pub(crate) fn fit_into(frame: Rect, area: Rect) -> Rect {
     )
 }
 
+/// Whether a window whose frame is `now` is still where a fit left it at `left`: in the same place, and the size it was given or a
+/// little smaller (a terminal draws whole character cells, [`CELL_SLACK`] at most). A window moved or resized since is someone else's.
+pub(crate) fn untouched(now: Rect, left: Rect) -> bool {
+    let near = |drawn: f64, given: f64| drawn <= given && given - drawn < CELL_SLACK;
+    now.x == left.x && now.y == left.y && near(now.width, left.width) && near(now.height, left.height)
+}
+
+/// How much smaller than its fitted size a window may be drawn and still be where the fit left it, in logical pixels.
+const CELL_SLACK: f64 = 40.0;
+
 /// The frame round a content rectangle: the content with the room the window's frame takes (top, right, bottom, left) added.
 pub(crate) fn grow(content: Rect, inset: [f64; 4]) -> Rect {
     Rect::new(
@@ -182,5 +192,21 @@ mod tests {
         let content = Rect::new(10.0, 40.0, 300.0, 200.0);
         assert_eq!(shrink(grow(content, inset), inset), content);
         assert_eq!(grow(content, inset), Rect::new(8.0, 10.0, 304.0, 232.0));
+    }
+
+    #[test]
+    fn a_window_drawn_where_a_fit_left_it_is_untouched_and_a_moved_or_grown_one_is_not() {
+        let left = Rect::new(0.0, 30.0, 640.0, 394.0);
+        assert!(untouched(left, left));
+        assert!(
+            untouched(Rect::new(0.0, 30.0, 636.0, 390.0), left),
+            "a terminal a cell smaller"
+        );
+        assert!(!untouched(Rect::new(10.0, 30.0, 640.0, 394.0), left), "moved");
+        assert!(
+            !untouched(Rect::new(0.0, 30.0, 600.0, 394.0), left),
+            "made smaller by hand"
+        );
+        assert!(!untouched(Rect::new(0.0, 30.0, 700.0, 394.0), left), "made bigger");
     }
 }

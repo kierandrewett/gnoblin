@@ -573,6 +573,17 @@ type = "bool"
 since = "0.2.0"
 default = true
 
+# Whether `maximise` and `unmaximise` play a short motion: the window's rectangle grows from where it is to the work area, or shrinks back
+# to the rectangle it floated at, over 250 ms on an ease-out curve, written once a frame so the client draws each size. A maximise or
+# unmaximise while one plays turns it round from where it is. It lands at once under reduced motion, and when the move binding or a
+# titlebar drag takes a maximised window away. A plugin sets it (the bundled `window-state` plugin, from its block of `config.kdl`); one
+# value for the session.
+[[object.property]]
+name = "maximise_motion"
+type = "bool"
+since = "0.2.0"
+default = false
+
 # Where a move may put a window, as a plugin says. Every move the library makes (a move binding's drag, a drag that a request started, and the
 # keyboard mode's arrow keys) asks it with the rectangle the move would write, before it writes it, and writes the rectangle the function
 # answers. With none set, a window goes wherever the pointer or the keys take it. One function for the session: the bundled `safe-areas` plugin

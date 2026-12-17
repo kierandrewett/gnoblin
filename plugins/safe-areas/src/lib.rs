@@ -31,6 +31,7 @@ mod config;
 mod geometry;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
@@ -40,7 +41,7 @@ use gnoblin::std::{LayoutRect, WindowState};
 use gnoblin::{Client, Gnoblin};
 
 use config::{Rules, Settings};
-use geometry::{Rect, fit_into, grow, keep_inside, safe_area, shrink};
+use geometry::{Rect, fit_into, grow, keep_inside, safe_area, shrink, untouched};
 
 /// The screen properties whose change moves an output's area.
 const WATCHED: &[&str] = &["x", "y", "width", "height", "reserved", "enabled"];
@@ -53,11 +54,20 @@ struct OutputArea {
     rules: Rules,
 }
 
+/// A window a fit made smaller than its own size: the frame it had (`own`) and the frame the fit gave it (`left`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shrunk {
+    own: Rect,
+    left: Rect,
+}
+
 /// What the plugin keeps, on the plugin thread.
 struct Shared {
     g: Gnoblin,
     settings: Settings,
     outputs: Vec<OutputArea>,
+    /// The windows a fit shrank, by node id, until they are back to their own size or someone else moved or resized them.
+    shrunk: HashMap<u64, Shrunk>,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -87,6 +97,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         g: g.clone(),
         settings,
         outputs: Vec::new(),
+        shrunk: HashMap::new(),
     }));
     let host = g.host();
     update(&state, host, None);
@@ -209,6 +220,10 @@ fn update(state: &State, host: &Host, removed: Option<Why>) {
     let Ok(windows) = host.windows() else {
         return;
     };
+    state
+        .borrow_mut()
+        .shrunk
+        .retain(|id, _| windows.iter().any(|window| window.id().0 == *id));
     let g = state.borrow().g.clone();
     for window in &windows {
         let Some((frame, _)) = frame_of(&g, window) else {
@@ -252,7 +267,9 @@ fn inset_of(g: &Gnoblin, id: &str) -> [f64; 4] {
         .map_or([0.0; 4], |inset| [inset.top, inset.right, inset.bottom, inset.left])
 }
 
-/// Fits a floating window to the area of its output, shrinking it when it is larger, if the output's `keep-inside` has `why` on.
+/// Fits a floating window to the area of its output, shrinking it when it is larger, if the output's `keep-inside` has `why` on. A
+/// window a fit shrank keeps its own size in mind: while nobody moves or resizes it, the next fit starts from that size, so an area that
+/// shrinks and grows again gives the window back the size it had.
 fn fit(state: &State, window: &Window, why: Why) {
     let busy = |flag: Result<bool, _>| flag.unwrap_or(true);
     if busy(window.is_maximised())
@@ -266,8 +283,14 @@ fn fit(state: &State, window: &Window, why: Why) {
     let Some((frame, inset)) = frame_of(&g, window) else {
         return;
     };
+    let id = window.id().0;
     let wanted = {
-        let shared = state.borrow();
+        let mut shared = state.borrow_mut();
+        // A window an earlier fit shrank, untouched since, is fitted from its own size: room that comes back gives it back.
+        let own = match shared.shrunk.get(&id) {
+            Some(shrunk) if untouched(frame, shrunk.left) => shrunk.own,
+            _ => frame,
+        };
         let Some(output) = shared.output_of(frame) else {
             return;
         };
@@ -280,7 +303,13 @@ fn fit(state: &State, window: &Window, why: Why) {
         if !on {
             return;
         }
-        fit_into(frame, output.area)
+        let wanted = fit_into(own, output.area);
+        if wanted.width < own.width || wanted.height < own.height {
+            shared.shrunk.insert(id, Shrunk { own, left: wanted });
+        } else {
+            shared.shrunk.remove(&id);
+        }
+        wanted
     };
     if wanted == frame {
         return;

@@ -618,6 +618,36 @@ fn a_fullscreen_request_covers_the_output_and_goes_on_top() {
 }
 
 #[test]
+fn maximise_restore_and_fullscreen_write_every_side_of_their_rectangle_even_one_the_window_held() {
+    // A client may draw a size of its own while the plugin answers a request: the compositor holds that size before the plugin has
+    // heard of it. A maximise, a restore, a fullscreen and its end each write every side of the rectangle they give, so the window gets
+    // all of it, not only the sides that differ from what the plugin last heard.
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    let floating = (0.0, 0.0, 1000.0, 500.0);
+    for (key, value) in [
+        ("x", floating.0),
+        ("y", floating.1),
+        ("width", floating.2),
+        ("height", floating.3),
+    ] {
+        set(&mut rig, 3, key, MirrorValue::Double(value));
+    }
+    for (ask, flag, on, want) in [
+        ("maximize", "maximised", true, (0.0, 0.0, 1000.0, 800.0)),
+        ("unmaximize", "maximised", false, floating),
+        ("fullscreen", "fullscreen", true, (0.0, 0.0, 1000.0, 800.0)),
+        ("unfullscreen", "fullscreen", false, floating),
+    ] {
+        // The client drew 973 wide, which the plugin has not heard: it still reads the width it asks for.
+        rig.comp.preset(3, "width", MirrorValue::Double(973.0));
+        request(&mut rig, 3, ask);
+        veq!(rig.comp.flag(3, flag), Some(on));
+        veq!(rect_of(&rig, 3), want, "{ask}");
+    }
+}
+
+#[test]
 fn a_fullscreen_window_keeps_the_top_when_another_is_raised() {
     let mut rig = Rig::scratch_policy(2);
     let _state = started_state(&rig);
@@ -846,13 +876,56 @@ fn a_second_move_request_for_the_same_press_keeps_the_drag_it_started() {
 }
 
 #[test]
-fn a_move_or_resize_request_leaves_a_maximised_or_fullscreen_window_alone() {
+fn only_a_move_a_held_press_backs_takes_a_maximised_window_and_a_fullscreen_one_is_left_alone() {
+    // A client that draws its own title bar asks to move its maximised window when it is dragged by it, naming the press (#781): the
+    // window goes back to the size it floated at, under the pointer at the same share of its width, and the drag starts. A move with no
+    // press behind it (a request with no button held, or a plugin's `begin_move`) and a resize leave a maximised window alone, and a
+    // fullscreen window is not moved or resized at all.
     let mut rig = Rig::scratch_policy(1);
     let state = started_state(&rig);
+    let floating = rect_of(&rig, 3);
     rig.comp.set_pointer(SEAT, 50.0, 50.0);
+    rig.settle();
     request(&mut rig, 3, "maximize");
+    let filled = rect_of(&rig, 3);
+    veq!(rig.comp.flag(3, "maximised"), Some(true));
+
+    request(&mut rig, 3, "move");
+    veq!(state.get("dragging"), b(false), "a move with no button held is refused");
+    veq!(
+        state.call("begin_move", &[rig.client(3)]),
+        b(false),
+        "and so is a plugin's"
+    );
+    request(&mut rig, 3, "resize");
+    veq!(state.call("begin_resize", &[rig.client(3)]), b(false));
+    veq!(state.get("dragging"), b(false), "a resize is refused");
+    veq!(rig.comp.flag(3, "maximised"), Some(true));
+    veq!(rect_of(&rig, 3), filled);
+
+    // Pressed at (50, 50); the pointer is 10 px on when the client asks.
+    rig.comp.set_pointer(SEAT, 60.0, 50.0);
+    rig.settle();
+    rig.comp.drag_request(3, "move", "", 50.0, 50.0, LEFT);
+    rig.settle();
+    veq!(rig.comp.flag(3, "maximised"), Some(false));
+    veq!(state.get("dragging"), b(true));
+    let share = (50.0 - filled.0) / filled.2;
+    let x = (50.0 - share * floating.2).round();
+    rig.dispatch();
+    veq!(rect_of(&rig, 3), (x + 10.0, filled.1, floating.2, floating.3));
+    edge(&mut rig, 3, "release");
+    veq!(state.get("dragging"), b(false));
+
+    request(&mut rig, 3, "fullscreen");
+    veq!(rig.comp.flag(3, "fullscreen"), Some(true));
+    rig.comp.drag_request(3, "move", "", 60.0, 50.0, LEFT);
+    rig.settle();
+    request(&mut rig, 3, "resize");
+    veq!(state.get("dragging"), b(false), "a fullscreen window is not dragged");
     veq!(state.call("begin_move", &[rig.client(3)]), b(false));
     veq!(state.call("begin_resize", &[rig.client(3)]), b(false));
+    veq!(rig.comp.flag(3, "fullscreen"), Some(true));
 }
 
 #[test]

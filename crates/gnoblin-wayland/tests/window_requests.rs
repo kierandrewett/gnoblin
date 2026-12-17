@@ -512,6 +512,183 @@ fn a_window_the_plugin_maximises_is_not_configured_back_to_its_old_size() {
     });
 }
 
+/// Commits a buffer of `size` with the window geometry set to it, whatever the client was last asked.
+fn draw_at(client: &mut Client, window: &session::Window, size: (i32, i32)) {
+    let buffer = client.buffer(size.0, size.1);
+    window.xdg_surface.set_window_geometry(0, 0, size.0, size.1);
+    window.surface.attach(Some(&buffer), 0, 0);
+    window.surface.damage(0, 0, size.0, size.1);
+    window.surface.commit();
+    client.roundtrip();
+}
+
+/// A floating client may draw a size of its own for the size it acknowledged, as a browser draws the size it remembers. Maximised to
+/// that very size, it commits once more at its own size before it acknowledges the maximised configure: that commit answers the
+/// floating configure, so the window keeps the size the plugin wrote and the client's old geometry is never published over it.
+#[test]
+fn a_commit_before_the_maximised_configure_is_acknowledged_keeps_the_size_the_plugin_wrote() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.socket());
+        let window = client.map_window("org.example.Remembers", "Remembers");
+        let node = plugin.wait_window_node();
+        let size = |width: i32, height: i32| {
+            [
+                ("width", TreeValue::Double(f64::from(width))),
+                ("height", TreeValue::Double(f64::from(height))),
+            ]
+        };
+        let (asked, own) = ((400, 200), (380, 260));
+
+        // Floating: asked 400 by 200, the client draws 380 by 260, and the window takes the size the client drew.
+        plugin.write(node, &size(asked.0, asked.1));
+        client.wait_until("the floating configure", |state| (state.width, state.height) == asked);
+        draw_at(&mut client, &window, own);
+        plugin.wait_published(node, "height", &TreeValue::Double(f64::from(own.1)));
+        // A redraw: the window holds what the client draws, so the compositor reports no other drawn size.
+        draw_at(&mut client, &window, own);
+        plugin.wait_published(node, "committed_size", &TreeValue::ListDouble(Vec::new()));
+
+        // Maximised to the size it acknowledged. The client hears the configure but commits at its own size before it acknowledges it.
+        let from = |key: &str| plugin.published_all(node, key).len();
+        let (from_width, from_height, from_drawn) = (from("width"), from("height"), from("committed_size"));
+        client.state.hold_acks = true;
+        let [width, height] = size(asked.0, asked.1);
+        plugin.write(node, &[("maximised", TreeValue::Bool(true)), width, height]);
+        client.wait_until("the maximised configure", |state| state.states.contains(&MAXIMIZED));
+        draw_at(&mut client, &window, own);
+        // The compositor tells the plugin what the client drew: in the same batch as any size it gave the window for that commit.
+        let drew = |drawn: (i32, i32)| TreeValue::ListDouble(vec![f64::from(drawn.0), f64::from(drawn.1)]);
+        wait_committed(&plugin, node, from_drawn, &drew(own));
+
+        // Then it acknowledges the maximised configure and draws it.
+        client.state.hold_acks = false;
+        let serial = client.state.last_serial;
+        window.xdg_surface.ack_configure(serial);
+        draw_at(&mut client, &window, asked);
+        plugin.wait_published(node, "committed_size", &TreeValue::ListDouble(Vec::new()));
+        for (key, from, wrote) in [("width", from_width, asked.0), ("height", from_height, asked.1)] {
+            let published = &plugin.published_all(node, key)[from..];
+            assert!(
+                published.iter().all(|value| *value == TreeValue::Double(f64::from(wrote))),
+                "the commit made before the maximised configure was acknowledged gave the window no {key} but the plugin's {wrote}: \
+                 {published:?}"
+            );
+        }
+    });
+}
+
+/// A client may acknowledge the maximised configure and commit only its content subsurface, as a browser does, while its window's
+/// own surface still shows the old picture. That commit says nothing of the window's size: the window keeps the size the plugin
+/// wrote, and the client's old size is never published over it (nor sent back to it as its maximised size).
+#[test]
+fn a_maximised_configure_acknowledged_by_a_subsurface_commit_keeps_the_size_the_plugin_wrote() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.socket());
+        let window = client.map_window("org.example.Later", "Later");
+        let node = plugin.wait_window_node();
+        // The content, in a subsurface that commits on its own.
+        let subcompositor: wayland_client::protocol::wl_subcompositor::WlSubcompositor =
+            client.globals.bind(&client.qh, 1..=1, ()).expect("wl_subcompositor");
+        let content = client.compositor.create_surface(&client.qh, ());
+        let subsurface = subcompositor.get_subsurface(&content, &window.surface, &client.qh, ());
+        subsurface.set_desync();
+        let picture = client.buffer(40, 40);
+        content.attach(Some(&picture), 0, 0);
+        content.commit();
+        let size = |width: i32, height: i32| {
+            [
+                ("width", TreeValue::Double(f64::from(width))),
+                ("height", TreeValue::Double(f64::from(height))),
+            ]
+        };
+        let (floating, filled) = ((400, 200), (500, 300));
+
+        plugin.write(node, &size(floating.0, floating.1));
+        client.wait_until("the floating configure", |state| {
+            (state.width, state.height) == floating
+        });
+        draw_at(&mut client, &window, floating);
+        plugin.wait_published(node, "committed_size", &TreeValue::ListDouble(Vec::new()));
+
+        // Maximised. The client acknowledges the configure and commits its old picture, then draws the maximised size.
+        let from = |key: &str| plugin.published_all(node, key).len();
+        let (from_width, from_height, from_drawn) = (from("width"), from("height"), from("committed_size"));
+        client.state.hold_acks = true;
+        let [width, height] = size(filled.0, filled.1);
+        plugin.write(node, &[("maximised", TreeValue::Bool(true)), width, height]);
+        client.wait_until("the maximised configure", |state| state.states.contains(&MAXIMIZED));
+        client.state.hold_acks = false;
+        let serial = client.state.last_serial;
+        window.xdg_surface.ack_configure(serial);
+        content.damage(0, 0, 40, 40);
+        content.commit();
+        client.roundtrip();
+        let drew = |drawn: (i32, i32)| TreeValue::ListDouble(vec![f64::from(drawn.0), f64::from(drawn.1)]);
+        wait_committed(&plugin, node, from_drawn, &drew(floating));
+
+        draw_at(&mut client, &window, filled);
+        plugin.wait_published(node, "committed_size", &TreeValue::ListDouble(Vec::new()));
+        for (key, from, wrote) in [("width", from_width, filled.0), ("height", from_height, filled.1)] {
+            let published = &plugin.published_all(node, key)[from..];
+            assert!(
+                published
+                    .iter()
+                    .all(|value| *value == TreeValue::Double(f64::from(wrote))),
+                "the subsurface's commit gave the window no {key} but the plugin's {wrote}: {published:?}"
+            );
+        }
+    });
+}
+
+/// A maximised client that draws whole cells draws a little less than the work area: its window is the size it drew, so the frame
+/// and everything drawn round the window meet the picture with no gap.
+#[test]
+fn a_maximised_client_that_draws_less_than_it_was_asked_is_the_size_it_drew() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.socket());
+        let window = client.map_window("org.example.Cells", "Cells");
+        let node = plugin.wait_window_node();
+        let (asked, drawn) = ((500, 300), (493, 288));
+        plugin.write(
+            node,
+            &[
+                ("maximised", TreeValue::Bool(true)),
+                ("width", TreeValue::Double(f64::from(asked.0))),
+                ("height", TreeValue::Double(f64::from(asked.1))),
+            ],
+        );
+        client.wait_until("the maximised configure", |state| {
+            state.states.contains(&MAXIMIZED) && (state.width, state.height) == asked
+        });
+        draw_at(&mut client, &window, drawn);
+        plugin.wait_published(node, "width", &TreeValue::Double(f64::from(drawn.0)));
+        plugin.wait_published(node, "height", &TreeValue::Double(f64::from(drawn.1)));
+    });
+}
+
+/// Waits until the compositor has published `drawn` as the size `node`'s client drew (`committed_size`), after the first `from`
+/// such publishes.
+#[track_caller]
+fn wait_committed(plugin: &Plugin, node: gnoblin_types::NodeId, from: usize, drawn: &TreeValue) {
+    let deadline = Instant::now() + TIMEOUT;
+    while !plugin.published_all(node, "committed_size")[from..].contains(drawn) {
+        assert!(
+            Instant::now() < deadline,
+            "the compositor never published that the client drew {drawn:?}"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// The frame's corner of the only window the session manages: what a surface-local point is shifted by.
 fn frame_corner(session: &session::Handle) -> (i32, i32) {
     let geometry = session
