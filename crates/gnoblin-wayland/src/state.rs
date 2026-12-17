@@ -4431,13 +4431,24 @@ impl State {
     }
 
     /// The window drawn under a position that may take the pointer, with the point in its node's local space, which
-    /// is the surface point under the pointer. A window is a candidate only while managed, shown and uncovered.
+    /// is the surface point under the pointer. A window is a candidate only while managed, shown and uncovered, and only
+    /// where a surface of its tree takes input: the part of a surface outside the window geometry that the client keeps
+    /// in its input region (a resize border) takes the pointer, and a shadow it leaves out passes it to what lies under.
     fn window_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(WindowId, PointF)> {
-        // The scene holds each window where it is drawn, transforms included, so a rotated window is hit where it
-        // appears.
-        self.composer.window_at(PointF::new(position.x, position.y), &|window| {
-            self.window_is_pickable(window)
-        })
+        let mut passed = Vec::new();
+        loop {
+            // The scene holds each window where it is drawn, transforms included, so a rotated window is hit where it
+            // appears. It hits a window over the bounds of its surface tree, whatever its input regions hold.
+            let (window, local) = self
+                .composer
+                .window_at(PointF::new(position.x, position.y), &|window| {
+                    !passed.contains(&window) && self.window_is_pickable(window)
+                })?;
+            if self.window_surface_at(window, local, position).is_some() {
+                return Some((window, local));
+            }
+            passed.push(window);
+        }
     }
 
     /// Whether a window may take the pointer: managed, shown, uncovered and holding a surface.
@@ -4476,10 +4487,11 @@ impl State {
                 {
                     Some(Landing::Node(node, local)) => return Some((node, local)),
                     Some(Landing::Nowhere) => return None,
-                    Some(Landing::Window(..)) => {
-                        let (window, local) = self.window_pick(position)?;
-                        return Some((self.composer.window_node(window)?, local));
-                    }
+                    Some(Landing::Window(..)) => match self.window_pick(position) {
+                        Some((window, local)) => return Some((self.composer.window_node(window)?, local)),
+                        // The windows there take no input at the point: what is under them has it.
+                        None => self.below_windows_at(position)?,
+                    },
                     None => self.below_windows_at(position)?,
                 }
             }

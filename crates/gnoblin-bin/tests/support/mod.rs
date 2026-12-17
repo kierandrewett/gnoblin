@@ -1013,6 +1013,26 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Sets the input region of window number `window` to the rectangles `rects` (`x`, `y`, `width`, `height` in surface
+    /// coordinates, `wl_surface.set_input_region`) and commits its surface, as a toolkit does that takes the pointer over a
+    /// resize border outside its window geometry and not over the rest of its shadow.
+    pub fn input_region(&mut self, window: usize, rects: &[(i32, i32, i32, i32)]) {
+        let region = self.compositor.create_region(&self.qh, ());
+        for &(x, y, width, height) in rects {
+            region.add(x, y, width, height);
+        }
+        let surface = &self.windows[window].0;
+        surface.set_input_region(Some(&region));
+        region.destroy();
+        surface.commit();
+        self.roundtrip();
+    }
+
+    /// The protocol id of window number `window`'s surface, which [`PointerLog::surface`] names while the pointer is over it.
+    pub fn window_surface(&self, window: usize) -> u32 {
+        self.windows[window].0.id().protocol_id()
+    }
+
     /// Gives window number `window` a 48 by 48 icon of pixels (`xdg_toplevel_icon_v1`, one buffer of a pool of its own),
     /// as GTK 4 does for every window, and returns the pool's file as (device, inode). The icon object lives until the
     /// client goes; the compositor holds the pool for as long as the window's state names the icon.
