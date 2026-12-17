@@ -434,6 +434,17 @@ fn assert_inside_the_area(session: &Gnoblin, app: &str) {
     assert!(inside, "{app} is at {rect:?}, the area is {area:?}");
 }
 
+/// A window larger than the work area that opens where the rules step it off another is fitted where the rules leave it. The fit ran a
+/// turn before the rules placed the window: it shrank the window to the area, then the rules' cascade stepped it down and right of
+/// the area's corner, past the right and bottom edges.
+#[test]
+fn a_window_larger_than_the_area_is_fitted_after_the_rules_cascade_it() {
+    let (_prefix, mut session, _bar, _first) = rules_bar_and_a_window();
+    let _large = open(&mut session, "large", (1500, 1000));
+    assert_inside_the_area(&session, "large");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 /// `xdg_toplevel.state.maximized`.
 const STATE_MAXIMIZED: u32 = 1;
 
