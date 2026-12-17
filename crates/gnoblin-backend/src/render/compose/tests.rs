@@ -1616,16 +1616,28 @@ fn a_hidden_window_keeps_no_pixels_to_move() {
 #[test]
 fn a_rotated_window_is_not_drawn_as_a_bounding_box() {
     let (mut composer, output) = screen();
+    // The software renderer, which draws no effect on a layer a matrix places, draws the turned layer all the same.
+    composer.set_spatial_effects(&[]);
+    composer.set_reduced_motion(true);
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(20, 30, 40, 50));
     composer.set_window_content(window, Some(content()));
-    composer.set_window_rotation(window, 90.0);
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    composer.set_window_rotation(window, 0.5);
     composer.begin_frame();
     let mut frame = OutputFrame::new();
     assert!(composer.compose(output, &mut frame));
+    let turned = frame.layers().iter().find_map(|layer| match layer {
+        Layer::Surface(surface) if matches!(surface.source, SurfaceSource::Snapshot(_)) => Some(surface.model),
+        _ => None,
+    });
+    let model = turned
+        .expect("the turned window is drawn")
+        .expect("through its matrix rather than as its bounding box");
     assert!(
-        frame.layers().is_empty(),
-        "the rotation is refused rather than drawn at the wrong angle"
+        model.matrix.m[0][1] != 0.0 && model.matrix.m[1][0] != 0.0,
+        "the matrix turns the window's plane: {:?}",
+        model.matrix
     );
     assert!(
         frame.damage().iter().any(|rect| rect.contains(Point::new(30, 40))),

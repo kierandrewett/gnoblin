@@ -193,11 +193,6 @@ impl Composer {
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
-        // The software renderer cannot turn one layer; a GPU renderer draws a turned canvas through its matrix.
-        if transform.base.rotation.z != 0.0 && self.spatial_effects.is_empty() {
-            log::debug!(area = "render", %canvas, "a rotated canvas is not drawn by the software renderer");
-            return;
-        }
         if model.is_some()
             && let Some(bounds) = self.scene.bounds(canvas)
         {

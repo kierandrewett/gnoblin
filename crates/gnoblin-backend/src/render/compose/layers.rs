@@ -380,8 +380,6 @@ impl Composer {
             node,
             tree: &layer.tree,
             tint: transform.tint,
-            // The software renderer cannot rotate a layer: the surface is left out, as a window is.
-            rotated: transform.base.rotation.z != 0.0,
         })
     }
 }

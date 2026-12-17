@@ -55,8 +55,8 @@
 //! 4. **Damage misses a window whose client drew into the same buffer.** A commit
 //!    damages the window's rectangle even though the node did not move:
 //!    `a_commit_damages_the_window_it_drew_into`.
-//! 5. **A rotated window is drawn as its bounding box.** A rotation is refused with
-//!    a log line and no layer rather than drawn at the wrong angle:
+//! 5. **A rotated window is drawn as its bounding box.** A window turned about the
+//!    depth axis is placed by its matrix, which every renderer draws turned:
 //!    `a_rotated_window_is_not_drawn_as_a_bounding_box`.
 //! 6. **An output resize keeps the old pixels.** A changed or new output rectangle is
 //!    damaged in full, so the first frame on the new buffer repaints everything:
@@ -2428,8 +2428,7 @@ impl Composer {
 
     /// Sets a window's rotation about the depth axis in radians, the 2D rotation.
     ///
-    /// It is recorded so the damage model keeps the rotated bounds and refused when a
-    /// frame is drawn: see [`Composer::compose`].
+    /// The window is drawn turned, through its matrix, and the damage model keeps the rotated bounds.
     pub fn set_window_rotation(&mut self, window: WindowId, radians: f64) {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
@@ -4256,10 +4255,6 @@ impl Composer {
             node,
             tree: &entry.tree,
             tint: pose.transform.tint,
-            // Pixman's frame API rotates the whole destination rather than one layer, so a rotated window would
-            // appear as its bounding box: the window and its tree are left out, and the scene's damage, which
-            // covers the rotated bounds, repaints those pixels with the background rather than leaving stale ones.
-            rotated: pose.transform.base.rotation.z != 0.0,
         })
     }
 
@@ -4454,12 +4449,6 @@ impl Composer {
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
-        // Pixman's frame API cannot turn one layer: the software renderer leaves a turned window out (the scene's damage
-        // repaints where it was), while a GPU renderer draws it through its matrix.
-        if paint.rotated && self.spatial_effects.is_empty() {
-            log::debug!(area = "render", node = %paint.node, "a rotated surface is not drawn by the software renderer");
-            return;
-        }
         let origin = drawn
             .local
             .map_or((0.0, 0.0), |local| (f64::from(local.x), f64::from(local.y)));
@@ -4552,8 +4541,6 @@ struct Paint<'a> {
     /// The tree's surfaces and the node of each.
     tree: &'a SurfaceTree,
     tint: Color,
-    /// Whether the root is rotated, which the software renderer cannot draw.
-    rotated: bool,
 }
 
 /// What one surface's layer shows, which differs between the toplevel surface and the rest of the tree.
