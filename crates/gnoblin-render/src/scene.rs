@@ -34,6 +34,13 @@
 //! under a perspective camera degrades its outputs to full damage directly,
 //! because a projected bound under perspective is not the node's rectangle.
 //!
+//! # What changed of a node itself
+//!
+//! Beside the dirty set, the scene records what changed of each node itself ([`OwnChange`]): its own placement alone,
+//! or anything else of it. A node that only moved with an ancestor is dirty but changed nothing of its own, so a picture
+//! of a subtree seen from its root, which is what a View draws, reads [`Scene::take_own_changes`] to know it still holds
+//! after the subtree's root, the View or an ancestor of either moved.
+//!
 //! # Hit testing
 //!
 //! [`Scene::hit_test`] walks the paint order from the topmost node down, mapping
@@ -226,6 +233,20 @@ pub enum PixelsUpdate {
     Cleared,
     /// A new picture, whole: the header, the damage rectangles and the rows ([`crate::pixels::decode`] reads it).
     Picture(Vec<u8>),
+}
+
+/// What changed of a node itself since the last [`Scene::take_own_changes`], as opposed to what only moved with an
+/// ancestor. A picture of a subtree seen from its root, which is what a View draws, changes only when a node below the
+/// root changed in either way or the root itself is `Drawn`. `Drawn` outranks `Placed` when both happen between two
+/// takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OwnChange {
+    /// Only the node's own placement in its parent: its transform's offset, rotation, scale or depth.
+    Placed,
+    /// Anything else of the node: its rectangle, opacity, tint, corner radius, effects, flags, kind, pixels or children;
+    /// its being added, moved to another parent or removed; or a write of the transform it already holds, which is how a
+    /// surface commit that keeps its place is told.
+    Drawn,
 }
 
 /// A node as the scene stores it.
@@ -585,6 +606,8 @@ pub struct Scene {
     root: Option<NodeId>,
     outputs: BTreeMap<OutputId, Rect>,
     dirty: BTreeSet<NodeId>,
+    /// What changed of each node itself since the last [`Scene::take_own_changes`] ([`OwnChange`]).
+    own_changes: BTreeMap<NodeId, OwnChange>,
     pending: Vec<Rect>,
     full: BTreeSet<OutputId>,
     damage_rect_limit: usize,
@@ -613,6 +636,7 @@ impl Scene {
             root: None,
             outputs: BTreeMap::new(),
             dirty: BTreeSet::new(),
+            own_changes: BTreeMap::new(),
             pending: Vec::new(),
             full: BTreeSet::new(),
             damage_rect_limit: DEFAULT_DAMAGE_RECT_LIMIT,
@@ -730,6 +754,10 @@ impl Scene {
         self.push_sample(sample);
         self.dirty.insert(id);
         self.dirty.extend(self.ancestors(id));
+        // The parent's children are not what they were.
+        for node in std::iter::once(id).chain(spec.parent) {
+            self.own_change(node, OwnChange::Drawn);
+        }
         Ok(())
     }
 
@@ -784,6 +812,10 @@ impl Scene {
                 self.dirty.extend(self.ancestors(parent));
             }
             None => self.dirty.extend(self.roots.iter().copied()),
+        }
+        // A picture of the subtree, or of the parent's, shows it no longer.
+        for node in removed.iter().copied().chain(parent) {
+            self.own_change(node, OwnChange::Drawn);
         }
         Ok(removed)
     }
@@ -880,6 +912,9 @@ impl Scene {
             self.dirty.insert(ancestor);
             self.dirty.extend(self.ancestors(ancestor));
         }
+        for node in [Some(id), old_parent, parent].into_iter().flatten() {
+            self.own_change(node, OwnChange::Drawn);
+        }
         Ok(())
     }
 
@@ -974,7 +1009,7 @@ impl Scene {
         }
         clamp_opacity(&mut transform);
         validate_transform(&transform)?;
-        self.change(id, |node| node.transform = transform);
+        self.change_transform(id, transform);
         Ok(())
     }
 
@@ -1008,7 +1043,7 @@ impl Scene {
         property.apply(&mut candidate, value)?;
         clamp_opacity(&mut candidate);
         validate_transform(&candidate)?;
-        self.change(id, |node| node.transform = candidate);
+        self.change_transform(id, candidate);
         Ok(())
     }
 
@@ -1124,7 +1159,7 @@ impl Scene {
         if node.framed != framed {
             // The shape is the window's, which the node's flag widens or stops widening: the window's bounds are the damage.
             let root = node.parent().unwrap_or(id);
-            self.change_within(root, id, |node| node.framed = framed);
+            self.change_within(root, id, OwnChange::Drawn, |node| node.framed = framed);
         }
         Ok(())
     }
@@ -1277,6 +1312,8 @@ impl Scene {
             self.change(id, |node| node.kind = NodeKind::Visual);
         }
         self.refresh_space(id);
+        // A window's look is drawn round its frame, any other node's round its own rectangle.
+        self.own_change(id, OwnChange::Drawn);
         Ok(())
     }
 
@@ -1354,6 +1391,7 @@ impl Scene {
             }
             self.dirty.insert(id);
             self.dirty.extend(self.ancestors(id));
+            self.own_change(id, OwnChange::Drawn);
         }
         if matches!(key, "projection" | "fov" | "near" | "far") {
             self.refresh_space(id);
@@ -1394,6 +1432,7 @@ impl Scene {
         }
         self.dirty.insert(id);
         self.dirty.extend(self.ancestors(id));
+        self.own_change(id, OwnChange::Drawn);
         Ok(())
     }
 
@@ -1503,6 +1542,7 @@ impl Scene {
     pub fn set_reference(&mut self, id: NodeId, key: &str, target: Option<NodeId>) -> Result<(), SceneError> {
         self.set_value(id, key, TreeValue::Node(target))?;
         self.dirty.insert(id);
+        self.own_change(id, OwnChange::Drawn);
         Ok(())
     }
 
@@ -1551,6 +1591,7 @@ impl Scene {
     pub fn set_number(&mut self, id: NodeId, key: &str, value: f64) -> Result<(), SceneError> {
         self.set_value(id, key, TreeValue::Double(value))?;
         self.dirty.insert(id);
+        self.own_change(id, OwnChange::Drawn);
         Ok(())
     }
 
@@ -1770,6 +1811,9 @@ impl Scene {
         for sample in before.into_iter().chain(after) {
             self.push_sample(sample);
         }
+        if let Some(parent) = parent.filter(|_| !flipped.is_empty()) {
+            self.own_change(parent, OwnChange::Drawn);
+        }
         for node in flipped {
             self.dirty.insert(node);
             self.dirty.extend(self.ancestors(node));
@@ -1907,15 +1951,22 @@ impl Scene {
         std::mem::take(&mut self.dirty)
     }
 
+    /// What changed of each node itself since the last call ([`OwnChange`]), leaving the record empty. A node that only
+    /// moved with an ancestor is not in it, though it is dirty.
+    pub fn take_own_changes(&mut self) -> BTreeMap<NodeId, OwnChange> {
+        std::mem::take(&mut self.own_changes)
+    }
+
     /// Marks a node and its ancestors dirty without changing any property or damaging pixels,
     /// for content the scene does not hold (a window's buffer) that something derived from the
-    /// node, such as a View's picture, must re-read.
+    /// node, such as a View's picture, must re-read. The node is [`OwnChange::Drawn`].
     pub fn mark_dirty(&mut self, id: NodeId) -> Result<(), SceneError> {
         if !self.nodes.contains_key(&id) {
             return Err(SceneError::UnknownNode(id));
         }
         self.dirty.insert(id);
         self.dirty.extend(self.ancestors(id));
+        self.own_change(id, OwnChange::Drawn);
         Ok(())
     }
 
@@ -2137,14 +2188,28 @@ impl Scene {
         Damage { outputs }
     }
 
-    /// Apply a mutation while recording the projected bounds before and after.
+    /// Apply a mutation while recording the projected bounds before and after. The node is [`OwnChange::Drawn`].
     fn change(&mut self, id: NodeId, apply: impl FnOnce(&mut Node)) {
-        self.change_within(id, id, apply);
+        self.change_within(id, id, OwnChange::Drawn, apply);
+    }
+
+    /// Give a node `transform`, as [`Scene::change`] does. A transform that differs from the node's only in its placement
+    /// (`base`) leaves what the node's subtree draws, seen from the node, as it was: the node is [`OwnChange::Placed`].
+    fn change_transform(&mut self, id: NodeId, transform: VisualTransform) {
+        let held = self.nodes[&id].transform;
+        let placed = held != transform
+            && VisualTransform {
+                base: held.base,
+                ..transform
+            } == held;
+        let own = if placed { OwnChange::Placed } else { OwnChange::Drawn };
+        self.change_within(id, id, own, |node| node.transform = transform);
     }
 
     /// Apply a mutation of node `id` while recording the projected bounds before and after of the whole subtree of `root`,
-    /// an ancestor of `id` whose own bounds the mutation changes too.
-    fn change_within(&mut self, root: NodeId, id: NodeId, apply: impl FnOnce(&mut Node)) {
+    /// an ancestor of `id` whose own bounds the mutation changes too. `own` is what changed of `id` itself; the nodes
+    /// below it only moved with it.
+    fn change_within(&mut self, root: NodeId, id: NodeId, own: OwnChange, apply: impl FnOnce(&mut Node)) {
         let scope = self.subtree_ids(root);
         let before: Vec<DamageSample> = scope.iter().filter_map(|node| self.sample(*node)).collect();
         {
@@ -2157,6 +2222,13 @@ impl Scene {
         }
         self.dirty.extend(scope);
         self.dirty.extend(self.ancestors(id));
+        self.own_change(id, own);
+    }
+
+    /// Notes `change` of node `id` itself, keeping [`OwnChange::Drawn`] over [`OwnChange::Placed`].
+    fn own_change(&mut self, id: NodeId, change: OwnChange) {
+        let held = self.own_changes.entry(id).or_insert(change);
+        *held = (*held).max(change);
     }
 
     /// The node and every descendant, in paint order.
@@ -3232,6 +3304,69 @@ mod tests {
         assert!(dirty.contains(&NodeId::new(1)));
         assert!(dirty.contains(&NodeId::new(2)));
         assert!(scene.take_dirty().is_empty());
+    }
+
+    #[test]
+    fn a_move_is_a_change_of_the_node_itself_alone_and_of_its_placement_alone() {
+        let (holder, child, grandchild) = (NodeId::new(1), NodeId::new(2), NodeId::new(3));
+        let mut scene = Scene::new();
+        scene
+            .insert(holder, NodeSpec::new(rect(0, 0, 100, 100)))
+            .expect("the holder");
+        for (id, parent) in [(child, holder), (grandchild, child)] {
+            let mut spec = NodeSpec::new(rect(0, 0, 50, 50));
+            spec.parent = Some(parent);
+            scene.insert(id, spec).expect("a node below");
+        }
+        assert_eq!(
+            scene.take_own_changes(),
+            BTreeMap::from([
+                (holder, OwnChange::Drawn),
+                (child, OwnChange::Drawn),
+                (grandchild, OwnChange::Drawn)
+            ]),
+            "a new node is drawn, and so are its parent's children"
+        );
+        for (property, value) in [
+            (VisualProperty::OffsetX, 40.0),
+            (VisualProperty::RotationY, 0.5),
+            (VisualProperty::Scale, 0.5),
+        ] {
+            scene
+                .set_property(holder, property, PropertyValue::number(value))
+                .expect("the holder moves");
+        }
+        assert!(scene.take_dirty().contains(&grandchild), "what moved with it is dirty");
+        assert_eq!(
+            scene.take_own_changes(),
+            BTreeMap::from([(holder, OwnChange::Placed)]),
+            "the nodes below only moved with the holder"
+        );
+        scene
+            .set_property(child, VisualProperty::OffsetX, PropertyValue::number(5.0))
+            .expect("the child moves");
+        scene
+            .set_property(child, VisualProperty::Opacity, PropertyValue::number(0.5))
+            .expect("the child fades");
+        assert_eq!(
+            scene.take_own_changes(),
+            BTreeMap::from([(child, OwnChange::Drawn)]),
+            "a fade is more than a move, whichever came first"
+        );
+        let held = *scene.transform(grandchild).expect("the grandchild's transform");
+        scene.set_transform(grandchild, held).expect("the same transform again");
+        assert_eq!(
+            scene.take_own_changes(),
+            BTreeMap::from([(grandchild, OwnChange::Drawn)]),
+            "a write of the transform a node holds is how a commit in place is told"
+        );
+        scene.remove(grandchild).expect("the grandchild goes");
+        assert_eq!(
+            scene.take_own_changes(),
+            BTreeMap::from([(child, OwnChange::Drawn), (grandchild, OwnChange::Drawn)]),
+            "the parent's children are not what they were"
+        );
+        assert!(scene.take_own_changes().is_empty());
     }
 
     #[test]
