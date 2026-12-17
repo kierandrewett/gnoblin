@@ -187,6 +187,8 @@ fn a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_wh
     }
     drag.pointer.button(BUTTON_RIGHT, false);
     keys.release_super();
+    // The window is read once the plugin has ended the drag, which clears its `resize_edges`.
+    wait_resize_edges(&mut session, "cells", &[], "once the drag is let go");
     let mut drawn = drag.drawn;
     session.wait_for("the titlebar is as wide as what the terminal drew", |session| {
         // The terminal answers whatever the release configures, as it would.
