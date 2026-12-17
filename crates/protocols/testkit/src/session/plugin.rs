@@ -80,6 +80,8 @@ pub struct Plugin {
     queue: TreeQueue,
     batches: Arc<Mutex<Vec<TreeBatch>>>,
     serial: Arc<AtomicU64>,
+    /// The window nodes the stand-in said are placed, once the compositor applied each saying.
+    placed: Arc<Mutex<Vec<NodeId>>>,
 }
 
 impl Plugin {
@@ -88,19 +90,22 @@ impl Plugin {
         let queue = TreeQueue::default();
         let batches: Arc<Mutex<Vec<TreeBatch>>> = Arc::default();
         let serial = Arc::new(AtomicU64::new(0));
+        let placed: Arc<Mutex<Vec<NodeId>>> = Arc::default();
         // A plugin host says a new window is placed once it has made its writes for it, and the compositor holds the window out of
         // the picture until then. The stand-in has nothing to write, so it says so at once, as a host with nothing to place does.
         let (ready, heard) = mpsc::channel::<NodeId>();
         {
             let queue = queue.clone();
             let serial = Arc::clone(&serial);
+            let placed = Arc::clone(&placed);
             thread::spawn(move || {
                 for node in heard {
+                    let placed = Arc::clone(&placed);
                     queue.submit(
                         serial.load(Ordering::SeqCst),
                         TreeTransaction::new(vec![TreeOp::Placed { node }]),
                         || true,
-                        |_, _| {},
+                        move |_, _| placed.lock().expect("the placed lock is not poisoned").push(node),
                     );
                 }
             });
@@ -124,7 +129,15 @@ impl Plugin {
             },
             ..TreeHooks::default()
         };
-        (Self { queue, batches, serial }, hooks)
+        (
+            Self {
+                queue,
+                batches,
+                serial,
+                placed,
+            },
+            hooks,
+        )
     }
 
     /// Takes the tree, as a connected plugin does: from now on window requests are the plugin's to decide.
@@ -183,6 +196,19 @@ impl Plugin {
     #[track_caller]
     pub fn wait_window_node(&self) -> NodeId {
         wait("a window node", || self.window_node())
+    }
+
+    /// Waits until the compositor has applied the stand-in's saying that `node` is placed: its hold has ended, and what the
+    /// plugin writes from now on is answered as a write to a placed window.
+    #[track_caller]
+    pub fn wait_placed(&self, node: NodeId) {
+        wait("the window placed", || {
+            self.placed
+                .lock()
+                .expect("the placed lock is not poisoned")
+                .contains(&node)
+                .then_some(())
+        });
     }
 
     /// Every window node the compositor announced, in the order it did.

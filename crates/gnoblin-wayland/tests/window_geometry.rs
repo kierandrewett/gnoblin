@@ -174,6 +174,9 @@ fn asking_for_the_published_size_five_times_loses_no_bar() {
         let window = map_csd(&mut client, "Bar", (0, -26, 300, 200), (300, 174), None);
         let node = plugin.wait_window_node();
         plugin.wait_published(node, "height", &TreeValue::Double(200.0));
+        // The asks below are a placed window's: a size written while the window is held for its placement goes out with the one
+        // configure its hold ends with, and one equal to the size the client chose is left out of it.
+        plugin.wait_placed(node);
         for trip in 1..=5 {
             let (width, height) = (number(&plugin, node, "width"), number(&plugin, node, "height"));
             assert_eq!(

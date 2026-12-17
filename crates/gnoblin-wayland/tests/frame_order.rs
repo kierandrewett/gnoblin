@@ -957,8 +957,8 @@ impl Injector {
         Self {
             client,
             pointer,
-            // The last pixel of an output is `width - 1`, so the fraction `x / (width - 1)` lands on `x` exactly.
-            extent: (width as u32 - 1, height as u32 - 1),
+            // The fraction `x / width` lands on pixel `x`.
+            extent: (width as u32, height as u32),
         }
     }
 

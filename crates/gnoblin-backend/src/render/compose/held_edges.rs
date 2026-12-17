@@ -15,7 +15,8 @@
 //! was. A write that moves the window during the resize moves the held edge with it. The edge is held in the window's own
 //! plane: a window drawn with a `scale` or `rotation` about its centre keeps its local `x + width`, not its place on screen.
 //! A client that has never answered a configure that named a size draws one size whatever it is told, so it is drawn where
-//! the plugin put it. An X11 window is drawn where the X server places it, from the geometry it is told.
+//! the plugin put it. A configure sent to the mapped window that left the size to the client (the one a new window's hold ends
+//! with, when the plugins kept the size the client chose) counts as one that named it: the client drew the size it was left. An X11 window is drawn where the X server places it, from the geometry it is told.
 //!
 //! The plugin clears `resize_edges` when the resize ends; an edge it cleared stays held until the client draws the last size
 //! it was asked while held, so the resize's last step keeps the edge too, and a write of the rectangle lets it go at once.

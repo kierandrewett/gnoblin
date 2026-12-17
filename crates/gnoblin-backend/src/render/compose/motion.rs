@@ -57,12 +57,14 @@ impl Composer {
     }
 
     fn advance_motion_capping_new(&mut self, elapsed_ms: u32, first_step_ms: u32) {
+        let before = self.view_clock_ms;
         self.view_clock_ms = self.view_clock_ms.saturating_add(u64::from(elapsed_ms));
         self.rearm_shaders();
         self.motion
             .advance_capping_new(&mut self.scene, elapsed_ms, first_step_ms);
         self.reap_motion_ends();
         self.expire_lingering();
+        self.start_new_placing(before, u64::from(elapsed_ms.saturating_sub(first_step_ms)));
         self.expire_placing();
     }
 

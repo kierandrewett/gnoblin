@@ -89,6 +89,7 @@ use crate::observation::{
     WindowChange, WindowChangeRefusal, WindowVisual, WindowVisualRefusal,
 };
 use crate::output_control::OutputControlState;
+use crate::placement_hold::Resend;
 use crate::protocols::capture_shared::CaptureTables;
 use crate::server::StartupError;
 use crate::session_lock::ExtSessionLockV1Tables;
@@ -257,6 +258,9 @@ pub(crate) struct WindowEntry {
     pub(crate) xdg_decoration: bool,
     /// The rectangle the window was drawn at when [`State::follow_popup_parents`] last looked, `None` before it first did.
     pub(crate) popup_parent: Option<Rect>,
+    /// The configure the commit that mapped the toplevel acknowledged, by serial: one acknowledged later was sent to the mapped
+    /// window. `None` before the toplevel first maps, and for an X11 window.
+    pub(crate) mapped_ack: Option<Serial>,
     /// The states the client asked for (maximised, fullscreen, minimised) before the window had a node, while a plugin holds the
     /// tree: they are the plugin's to decide, so they wait for the node and reach the plugin as its requests once the node is
     /// announced ([`State::deliver_asks_before_node`]).
@@ -280,6 +284,7 @@ impl WindowEntry {
             decoration_asked: None,
             xdg_decoration: false,
             popup_parent: None,
+            mapped_ack: None,
             asked_before_node: Vec::new(),
         }
     }
@@ -741,6 +746,8 @@ pub struct State {
     pub(crate) linger_wake: crate::linger::LingerWake,
     /// The timer that wakes the loop when a window held for its placement runs out of time: see [`crate::placement_hold`].
     pub(crate) placement_wake: crate::placement_hold::PlacementWake,
+    /// The configures of windows held for their placement, sent as one when the hold ends: see [`crate::placement_hold`].
+    pub(crate) held_configures: crate::placement_hold::HeldConfigures,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
     pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
@@ -1104,6 +1111,7 @@ impl State {
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
             placement_wake: crate::placement_hold::PlacementWake::default(),
+            held_configures: crate::placement_hold::HeldConfigures::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
             seat_injector: None,
@@ -2042,6 +2050,7 @@ impl State {
             // The window closed between the decision and this action.
             return;
         };
+        let mut changed = None;
         let surface = &entry.surface;
         match surface {
             Managed::Wayland(surface) => {
@@ -2065,8 +2074,8 @@ impl State {
                 });
                 // Only a changed state is sent: a move changes none of what a client is told, and a client does not
                 // need the same configure again.
-                if surface.is_initial_configure_sent() {
-                    crate::extension::send_pending_configure(surface);
+                if surface.is_initial_configure_sent() && surface.has_pending_changes() {
+                    changed = Some(surface.clone());
                 }
             }
             Managed::X11(surface) => {
@@ -2078,6 +2087,9 @@ impl State {
                     log::debug!(area = "wm", %error, %window, "the X11 configure failed");
                 }
             }
+        }
+        if let Some(surface) = changed {
+            self.send_toplevel_configure(window, &surface, Resend::IfChanged);
         }
         // The state follows the geometry on the X connection as well: `_NET_WM_STATE` is how an X11 client learns it
         // is maximised or fullscreen. `_NET_WM_STATE_HIDDEN` is `set_visible`'s.
@@ -2114,8 +2126,13 @@ impl State {
                 }
             }
         }
-        if let Some(toplevel) = entry.surface.toplevel() {
-            set_suspended(toplevel, !visible);
+        let suspended = entry
+            .surface
+            .toplevel()
+            .filter(|toplevel| set_suspended(toplevel, !visible))
+            .cloned();
+        if let Some(toplevel) = suspended {
+            self.send_toplevel_configure(window, &toplevel, Resend::IfChanged);
         }
         // An X11 window is told the same thing as `_NET_WM_STATE_HIDDEN`, which is how it learns it may stop drawing.
         self.sync_x11_flags(window, |flags| X11Flags {
@@ -2198,21 +2215,27 @@ impl State {
     /// learns to draw itself focused, and the only one of the window states the focus decides.
     ///
     /// A toplevel whose state changes is sent a configure with the new state, as the focus-follows rule does for
-    /// every other state; one that has not had its initial configure yet carries the state into that configure.
-    fn announce_activation(&self, focused: Option<WindowId>) {
-        for (window, entry) in &self.windows {
-            let Managed::Wayland(surface) = &entry.surface else {
-                continue;
-            };
-            let activated = Some(*window) == focused;
-            let changed = surface.with_pending_state(|pending| {
-                let was = pending.states.contains(xdg_toplevel::State::Activated);
-                set_flag(&mut pending.states, xdg_toplevel::State::Activated, activated);
-                was != activated
-            });
-            if changed && surface.is_initial_configure_sent() {
-                crate::extension::send_configure(surface);
-            }
+    /// every other state, unless it is held for its placement; one that has not had its initial configure yet carries the
+    /// state into that configure.
+    fn announce_activation(&mut self, focused: Option<WindowId>) {
+        let changed: Vec<(WindowId, ToplevelSurface)> = self
+            .windows
+            .iter()
+            .filter_map(|(window, entry)| {
+                let Managed::Wayland(surface) = &entry.surface else {
+                    return None;
+                };
+                let activated = Some(*window) == focused;
+                let changed = surface.with_pending_state(|pending| {
+                    let was = pending.states.contains(xdg_toplevel::State::Activated);
+                    set_flag(&mut pending.states, xdg_toplevel::State::Activated, activated);
+                    was != activated
+                });
+                (changed && surface.is_initial_configure_sent()).then(|| (*window, surface.clone()))
+            })
+            .collect();
+        for (window, surface) in changed {
+            self.send_toplevel_configure(window, &surface, Resend::IfChanged);
         }
     }
 
@@ -2628,6 +2651,7 @@ impl State {
                 xdg_decoration: false,
                 tag: None,
                 popup_parent: None,
+                mapped_ack: None,
                 asked_before_node: Vec::new(),
             },
         );
@@ -2741,6 +2765,10 @@ impl State {
                 if !toplevel.is_initial_configure_sent() {
                     initial_configure = Some(toplevel.clone());
                 }
+                if newly_mapped {
+                    entry.mapped_ack =
+                        toplevel.with_cached_state(|state| state.last_acked.as_ref().map(|acked| acked.serial));
+                }
             }
             entry.mapped = mapped;
         }
@@ -2831,12 +2859,14 @@ impl State {
                 self.composer.follow_client_size(window);
                 // In the same frame, the window is placed so a resize's held edge stays for the size it drew. A client that has
                 // answered a configure that named a size redraws for one, which is what holding the edge before it answers is for.
+                // So does one that answered a configure sent after it mapped that left the size to it (the configure a new window's
+                // hold ends with, when the plugins kept the size the client chose): it drew the size it was left.
+                let mapped_ack = self.windows.get(&window).and_then(|entry| entry.mapped_ack);
                 let sized = toplevel.with_cached_state(|state| {
-                    state
-                        .last_acked
-                        .as_ref()
-                        .and_then(|acked| acked.state.size)
-                        .is_some_and(|size| size.w > 0 && size.h > 0)
+                    state.last_acked.as_ref().is_some_and(|acked| match acked.state.size {
+                        Some(size) => size.w > 0 && size.h > 0,
+                        None => mapped_ack.is_some_and(|mapped| mapped != acked.serial),
+                    })
                 });
                 self.composer.place_held_edges(window, sized);
             } else {
@@ -2888,14 +2918,7 @@ impl State {
         if self.composer.holder_attached() || !has_buffer(surface) {
             return;
         }
-        let size = geometry
-            .map(|geometry| (geometry.size.w, geometry.size.h))
-            .or_else(|| {
-                committed_content(surface).map(|(_, content)| (content.size.width as i32, content.size.height as i32))
-            })
-            .and_then(|(width, height)| Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?)))
-            .filter(|&(width, height)| width > 0 && height > 0);
-        let Some((width, height)) = size else {
+        let Some((width, height)) = client_size(surface) else {
             return;
         };
         if self.wm.adopt_size(window, gnoblin_types::Size::new(width, height))
@@ -3479,6 +3502,10 @@ impl State {
             // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
             // before its drain, which would otherwise overwrite the write before anything read it.
             self.follow_plugin_seat_focus();
+            // A window whose hold this drain ended is sent the configure it kept, focus included.
+            if self.send_held_configures() {
+                self.flush();
+            }
         } else {
             // A miss of the frame that tried again starts the skipped frames over.
             self.frame_parts_misses = self.frame_parts_misses.saturating_add(1).min(FRAME_PARTS_MISSES);
@@ -4679,19 +4706,16 @@ pub(crate) fn set_flag(states: &mut ToplevelStateSet, state: xdg_toplevel::State
     }
 }
 
-/// Sets `suspended` on a toplevel and sends a configure when that changes it.
-///
-/// The change is judged against the pending state, which is the state the next configure carries. A
-/// configure before the first one carries the state in the initial configure, so nothing is sent then.
-fn set_suspended(toplevel: &ToplevelSurface, suspended: bool) {
+/// Sets `suspended` on a toplevel's pending state, and says whether a configure is due for it: the state changed and the
+/// toplevel has had its initial configure. The change is judged against the pending state, which is the state the next
+/// configure carries. A configure before the first one carries the state in the initial configure.
+fn set_suspended(toplevel: &ToplevelSurface, suspended: bool) -> bool {
     let changed = toplevel.with_pending_state(|pending| {
         let was = pending.states.contains(xdg_toplevel::State::Suspended);
         set_flag(&mut pending.states, xdg_toplevel::State::Suspended, suspended);
         was != suspended
     });
-    if changed && toplevel.is_initial_configure_sent() {
-        crate::extension::send_configure(toplevel);
-    }
+    changed && toplevel.is_initial_configure_sent()
 }
 
 /// An X11 rectangle in the policy's coordinates.
@@ -4769,6 +4793,18 @@ fn contains(rect: &Rect, point: SmithayPoint<f64, Logical>) -> bool {
     let right = f64::from(rect.x + i32::try_from(rect.width).unwrap_or(i32::MAX));
     let bottom = f64::from(rect.y + i32::try_from(rect.height).unwrap_or(i32::MAX));
     point.x >= f64::from(rect.x) && point.x < right && point.y >= f64::from(rect.y) && point.y < bottom
+}
+
+/// The size a toplevel's client gave its window: its window geometry's, or the surface's content while it set none. `None`
+/// while it has no content of a size.
+pub(crate) fn client_size(surface: &WlSurface) -> Option<(u32, u32)> {
+    xdg_geometry(surface)
+        .map(|geometry| (geometry.size.w, geometry.size.h))
+        .or_else(|| {
+            committed_content(surface).map(|(_, content)| (content.size.width as i32, content.size.height as i32))
+        })
+        .and_then(|(width, height)| Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?)))
+        .filter(|&(width, height)| width > 0 && height > 0)
 }
 
 /// The window geometry a surface's client committed with `xdg_surface.set_window_geometry`, in surface coordinates,
@@ -5079,6 +5115,9 @@ impl Host for State {
         // again here once the node it names exists.
         let focused = self.keyboard_focus_window();
         self.composer.set_main_seat_focus(focused);
+        // A window held for its placement keeps its configures until this frame's tree work is done, so the transaction that
+        // ends its hold and the ones after it in this frame reach its client as one configure.
+        self.hold_configures_of_placing();
         // The tree's transactions apply to the scene the composer draws from, before the
         // damage is taken, so a transaction applied here draws in this frame.
         self.drain_tree();
@@ -5145,6 +5184,8 @@ impl Host for State {
         self.refresh_plugin_hover();
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
         self.composer.publish_skipped_effects();
+        // A window whose hold ended is sent the one configure it kept, with everything the plugins wrote for it.
+        self.send_held_configures();
         // The configures the tree work queued (a size or a state the plugin wrote) go out now, before the frame is
         // drawn: a client that redraws for one has the whole frame period to commit, where a flush after the draw left
         // it the remainder, and its commit missed the next frame whenever the draw took longer than that.
