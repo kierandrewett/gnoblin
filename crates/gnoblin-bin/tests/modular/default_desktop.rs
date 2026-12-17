@@ -730,6 +730,96 @@ fn an_entry_recorded_but_never_started_does_not_run_when_the_plugin_starts_again
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// Makes `fsync` and `fdatasync` fail with `EIO` on this thread and in every process it starts from now on, with a seccomp filter.
+/// The test's other threads keep flushing. The filter tests the call's number only, which a test needs: it is not a sandbox.
+#[allow(unsafe_code)]
+fn refuse_flushes() {
+    use libc::{
+        BPF_ABS, BPF_JEQ, BPF_JMP, BPF_K, BPF_LD, BPF_RET, BPF_W, SECCOMP_RET_ALLOW, SECCOMP_RET_ERRNO, c_ulong,
+        sock_filter, sock_fprog,
+    };
+    let op = |code: u32| u16::try_from(code).expect("a filter instruction");
+    let returns = |value: u32| sock_filter {
+        code: op(BPF_RET | BPF_K),
+        jt: 0,
+        jf: 0,
+        k: value,
+    };
+    // The call's number is the first word of `struct seccomp_data`.
+    let mut program = vec![sock_filter {
+        code: op(BPF_LD | BPF_W | BPF_ABS),
+        jt: 0,
+        jf: 0,
+        k: 0,
+    }];
+    for call in [libc::SYS_fsync, libc::SYS_fdatasync] {
+        // That call fails, and any other goes on to the next test.
+        program.push(sock_filter {
+            code: op(BPF_JMP | BPF_JEQ | BPF_K),
+            jt: 0,
+            jf: 1,
+            k: u32::try_from(call).expect("a system call number"),
+        });
+        program.push(returns(SECCOMP_RET_ERRNO | libc::EIO.unsigned_abs()));
+    }
+    program.push(returns(SECCOMP_RET_ALLOW));
+    let filter = sock_fprog {
+        len: u16::try_from(program.len()).expect("a short filter"),
+        filter: program.as_mut_ptr(),
+    };
+    let (zero, one, mode): (c_ulong, c_ulong, c_ulong) = (0, 1, c_ulong::from(libc::SECCOMP_MODE_FILTER));
+    // SAFETY: both calls read only their arguments, and the kernel copies the filter before `prctl` returns.
+    let installed = unsafe {
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) == 0
+            && libc::prctl(libc::PR_SET_SECCOMP, mode, std::ptr::from_ref(&filter)) == 0
+    };
+    assert!(
+        installed,
+        "the seccomp filter is installed: {}",
+        std::io::Error::last_os_error()
+    );
+}
+
+/// The plugin flushed each record to the disk, on the thread that runs every plugin's callbacks. Beside a busy disk the two flushes
+/// of an entry held that thread for seconds: no plugin ran meanwhile, and past 5 s the compositor detached every plugin as hung, so
+/// an X11 window opened then never got its titlebar. A record only has to outlive the plugin, not the machine, so it is written without a flush: here no
+/// process of the session can flush, and the entry is recorded before it starts all the same.
+#[test]
+fn an_autostart_entry_is_recorded_without_a_flush_to_the_disk() {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let runtime = home.root().to_path_buf();
+    let ran = home.root().join("fixture").join("welcome");
+    home.write("config/gnoblin/config.kdl", &autostart_config(&[("welcome", &ran)]));
+    let launch = Launch::guardian(&[]).with_binary(prefix.binary());
+    // The session's processes keep the filter of the thread that starts them.
+    let mut session = std::thread::spawn(move || {
+        refuse_flushes();
+        Gnoblin::launch(home, launch)
+    })
+    .join()
+    .expect("the session starts");
+    session.wait_serving();
+    // The plugin writes the record, then starts the program and logs it.
+    session.wait_log("the entry starts", |line| line.contains("autostart: started welcome"));
+    assert_eq!(
+        count(&session, "autostart: welcome is not recorded"),
+        0,
+        "{}",
+        session.log_text()
+    );
+    let records = session_records(&mut session, &runtime);
+    let record = std::fs::read(records.join("welcome")).expect("the entry's record");
+    assert!(
+        record.ends_with(format!("touch\0{}\0", ran.display()).as_bytes()),
+        "the record holds the entry's command: {:?}",
+        String::from_utf8_lossy(&record)
+    );
+    session.wait_for("the entry ran", |_| ran.exists());
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 /// An entry taken out of the block has its program stopped: `SIGTERM` to its group, and `SIGKILL` two seconds later to a program
 /// that ignores it. Its record goes, so listing it again starts it again.
 #[test]

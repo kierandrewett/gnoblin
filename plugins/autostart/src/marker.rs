@@ -6,6 +6,10 @@
 //! program's pid and the time it started, which tells a later reader the pid was not reused). A later generation of the plugin
 //! in the session (a reload, the plugin turned off and on) finds the files; a new session has another id and starts clean.
 //!
+//! A file is never flushed to the disk. It only has to outlive a generation of the plugin, never the machine: a compositor that
+//! crashes ends the session. A flush would wait for the disk on the thread that runs every plugin's callbacks, and on a busy disk
+//! that wait takes seconds, long enough for the compositor to detach every plugin as hung.
+//!
 //! A file holds `PID START\n` (or `-\n` before the program started), then each word of the command followed by a NUL byte.
 
 use std::collections::BTreeMap;
@@ -170,7 +174,6 @@ impl Dir {
             .mode(0o600)
             .open(&part)?;
         file.write_all(&record.encode())?;
-        file.sync_all()?;
         std::fs::rename(&part, self.0.join(name))
     }
 
