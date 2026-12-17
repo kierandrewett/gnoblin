@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use crate::support::native_plugin::{Home, Launch, Pointer, Prefix, Typist, save_over, std_plugins, wait_plugin_state};
-use crate::support::{Mapper, snapshot};
+use crate::support::{Mapper, flag_of, snapshot};
 
 use super::bundled_plugins::start;
 use super::desktop_windows::{MOVE_HINT, NO_PINGS, SCREEN, open, rect_of, shows, titlebar_of, wait_focused, window_of};
@@ -400,4 +400,80 @@ fn the_new_windows_key_fits_a_window_that_opens_larger_than_the_area() {
             "keys {keys:?}: the window is {width} by {height}"
         );
     }
+}
+
+/// The rule of the showcase config for every window: it opens in the middle of the work area, stepped down and right off a window
+/// already there.
+const CENTRE_AND_CASCADE: &str =
+    "window-rules {\n    rule \"all-windows\" {\n        centre true\n        cascade true\n    }\n}\n";
+
+/// A session with `safe-areas`, the rule [`CENTRE_AND_CASCADE`] and a layer-shell bar along the top, and a window already in the middle
+/// of the work area, which a new window centred there steps off. The bar's client and the window's live as long as the session.
+fn rules_bar_and_a_window() -> (Prefix, Gnoblin, Mapper, Mapper) {
+    let (prefix, mut session) = start(&format!("{NO_PINGS}safe-areas {{\n}}\n{CENTRE_AND_CASCADE}"));
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", BAR);
+    session.wait_for("the work area starts below the bar", |session| {
+        area_of(session).get(1).is_some_and(|top| *top >= f64::from(BAR))
+    });
+    let first = open(&mut session, "first", (400, 300));
+    (prefix, session, bar, first)
+}
+
+/// Asserts that the window of `app`, its titlebar included, is inside the output's work area.
+fn assert_inside_the_area(session: &Gnoblin, app: &str) {
+    let area = area_of(session);
+    let rect = rect_of(session, app);
+    let titlebar = titlebar_height(session, app);
+    let inside = match (rect, area.as_slice()) {
+        (Some((x, y, width, height)), [left, top, area_width, area_height]) => {
+            x >= *left && y - titlebar >= *top && x + width <= left + area_width && y + height <= top + area_height
+        }
+        _ => false,
+    };
+    assert!(inside, "{app} is at {rect:?}, the area is {area:?}");
+}
+
+/// A window larger than the work area that opens where the rules step it off another is fitted where the rules leave it. The fit ran a
+/// turn before the rules placed the window: it shrank the window to the area, then the rules' cascade stepped it down and right of
+/// the area's corner, past the right and bottom edges.
+#[test]
+fn a_window_larger_than_the_area_is_fitted_after_the_rules_cascade_it() {
+    let (_prefix, mut session, _bar, _first) = rules_bar_and_a_window();
+    let _large = open(&mut session, "large", (1500, 1000));
+    assert_inside_the_area(&session, "large");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// `xdg_toplevel.state.maximized`.
+const STATE_MAXIMIZED: u32 = 1;
+
+/// A toolkit that opens its window maximised asks before its first buffer (Firefox does on a 1280 by 800 screen).
+/// The plugins decide that ask as they decide every request, so the window opens maximised in the work area. The compositor answered
+/// it in their place and the plugins never heard of it: the rules centred and stepped the window at the size of the whole output, the
+/// configure that ended its hold took it out of maximised, and the client drew its own size there, past the bottom of the screen.
+#[test]
+fn a_window_that_asks_to_open_maximised_opens_maximised_in_the_work_area() {
+    let (_prefix, mut session, _bar, _first) = rules_bar_and_a_window();
+    let mut client = Mapper::connect(&session.wayland());
+    client.open_window_without_buffer("asks", "asks");
+    client.maximize(0);
+    client.draw_configured(0, (1000, 700));
+    let mut drawn = client.configured(0);
+    session.wait_for(
+        "the window is maximised and fills the work area below the bar",
+        |session| {
+            client.roundtrip();
+            // A client answers each configure that names a size with a buffer of that size.
+            if client.configured(0) != drawn {
+                client.draw_configured(0, (1000, 700));
+                drawn = client.configured(0);
+            }
+            flag_of(&session.ipc(), "asks", "maximised")
+                && client.states(0).contains(&STATE_MAXIMIZED)
+                && fills_the_output_less(session, "asks", 0.0, f64::from(BAR))
+        },
+    );
+    assert_inside_the_area(&session, "asks");
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }

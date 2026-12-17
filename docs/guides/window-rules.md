@@ -58,26 +58,34 @@ rule "pip" {
 
 A window matches when all of the tests hold:
 
-| Property        | Matches                                                                         |
-| --------------- | ------------------------------------------------------------------------------- |
-| `app-id`        | The app ID, exactly                                                             |
-| `title`         | The title, exactly                                                              |
-| `class`         | The class of an X11 window's `WM_CLASS` (`Firefox`); empty for a Wayland window |
-| `instance`      | The instance of an X11 window's `WM_CLASS` (`Navigator`)                        |
-| `parent-app-id` | The app ID of the window that a dialog belongs to                               |
-| `type`          | `normal`, `dialog` or `modal`; `dialog` also matches modal dialogs              |
-| `xwayland`      | `true` for X11 windows, `false` for Wayland windows                             |
-| `workspace`     | The ID of the window's workspace                                                |
-| `output`        | The name of the output that shows the window's workspace (`DP-1`)               |
+| Property        | Value                                  | Matches                                                        |
+| --------------- | -------------------------------------- | -------------------------------------------------------------- |
+| `app-id`        | Text                                   | The app ID                                                     |
+| `title`         | Text                                   | The title                                                      |
+| `class`         | Text                                   | The class of an X11 window's `WM_CLASS`; empty for Wayland     |
+| `instance`      | Text                                   | The instance of an X11 window's `WM_CLASS`                     |
+| `parent-app-id` | Text                                   | The app ID of the window that a dialog belongs to              |
+| `type`          | `normal`, `dialog`, `modal`            | Ordinary windows, dialogs (modal ones included), modal dialogs |
+| `xwayland`      | `true`, `false`                        | `true` matches X11 windows, `false` Wayland windows            |
+| `workspace`     | A workspace ID: text or a whole number | The workspace the window is on                                 |
+| `output`        | A connector name, such as `DP-1`       | The output that shows the window's workspace                   |
 
-To match a regular expression instead of exact text, add `-regex` to a property that matches text. For example,
-`title-regex="^Picture"` matches any title that starts with `Picture`. A regular expression matches part of the text unless
-you anchor it with `^` and `$`. These properties take `-regex`:
+Text must equal the whole value, with the same capitals. To match a regular expression instead, add `-regex` to a
+property that takes text. For example, `title-regex="^Picture"` matches any title that starts with `Picture`:
 
-- `app-id`, `title` and `parent-app-id`
-- `class` and `instance`
+- A regular expression matches part of the text unless you anchor it with `^` and `$`.
+- It uses the [syntax of the Rust regex crate](https://docs.rs/regex/latest/regex/#syntax). Start it with `(?i)` to
+  ignore capitals.
+- `app-id`, `title`, `parent-app-id`, `class` and `instance` take `-regex`.
 
-To list the app IDs, titles and other properties of open windows, run `gnoblinctl window list --json`.
+To find the values to match:
+
+- **App IDs and titles:** `gnoblinctl window list --json` prints the `app_id` and `title` of every open window.
+- **Workspace IDs:** the ID after `workspace` in the [workspace-switcher](/guides/workspaces) block.
+  `gnoblinctl workspace list` lists the workspaces.
+- **Output names:** `gnoblinctl output list`.
+- **An X11 window's class and instance:** Gnoblin has no command that prints them. The X11 tool `xprop WM_CLASS` prints
+  them when you click the window, the instance first.
 
 ## When a rule applies
 
@@ -93,35 +101,46 @@ Some settings apply when a window opens, and others apply while the window match
   [`window-state::sticky`](/guides/window-management#window-keys).
 
 When you save `config.kdl`, settings that apply while a window matches are applied again to every open window. Settings
-that apply when a window opens affect only windows opened after you save. To apply them again to the windows that are
-already open, add `reapply-on-reload true` to the rule.
+that apply when a window opens affect only windows opened after you save, unless the rule says `reapply-on-reload true`:
+
+| Setting             | Accepted values | Default | Effect                                                                           |
+| ------------------- | --------------- | ------- | -------------------------------------------------------------------------------- |
+| `reapply-on-reload` | `true`, `false` | `false` | `true` applies the rule's open settings, except `focus`, to open windows on save |
 
 The `workspace` and `output` tests are checked when the window opens and when its title or app ID changes, not each time
 it moves to another workspace.
 
 ## Settings
 
+The settings below have no default. A setting that no matching rule gives leaves that part of the window alone: the
+window opens where it would without the rules, and looks the way its app and the other plugins draw it.
+
 Settings applied when the window opens:
 
-| Setting      | Accepted values                                          | Effect                                                    |
-| ------------ | -------------------------------------------------------- | --------------------------------------------------------- |
-| `float`      | `true`, `false`                                          | `true` floats the window; `false` lets the layout tile it |
-| `size`       | Two lengths: pixels (`640 360`) or percentages (`"50%"`) | The window's size, on its output's work area              |
-| `position`   | Two lengths, from the work area's top-left corner        | Where the window's top-left corner goes                   |
-| `centre`     | `true`, `false`                                          | `true` puts the window in the middle of the work area     |
-| `cascade`    | `true`, `false`                                          | `true` moves the window off windows already in that place |
-| `workspace`  | A workspace ID                                           | Opens the window on that workspace                        |
-| `output`     | An output name                                           | Opens the window on the workspace that output shows       |
-| `focus`      | `true`, `false`                                          | `false` leaves the keyboard with the window that had it   |
-| `fullscreen` | `true`                                                   | Opens the window fullscreen                               |
-| `maximised`  | `true`                                                   | Opens the window maximised                                |
+| Setting      | Accepted values                                   | Effect                                                    |
+| ------------ | ------------------------------------------------- | --------------------------------------------------------- |
+| `float`      | `true`, `false`                                   | `true` floats the window; `false` lets the layout tile it |
+| `size`       | Two lengths: pixels (`640 360`) or percentages    | The window's size, on its output's work area              |
+| `position`   | Two lengths, from the work area's top-left corner | Where the window's top-left corner goes                   |
+| `centre`     | `true`, `false`                                   | `true` puts the window in the middle of the work area     |
+| `cascade`    | `true`, `false`                                   | `true` moves the window off windows already in that place |
+| `workspace`  | A workspace ID: text or a whole number            | Opens the window on that workspace                        |
+| `output`     | A connector name, such as `DP-1`                  | Opens the window on the workspace that output shows       |
+| `focus`      | `true`, `false`                                   | `true` focuses and raises the window                      |
+| `fullscreen` | `true`, `false`                                   | `true` opens the window fullscreen                        |
+| `maximised`  | `true`, `false`                                   | `true` opens the window maximised                         |
 
 How these settings combine:
 
-- A rule with a size, a position or `centre true` floats the window, unless it says `float false`.
+- A length is pixels, a number of at least 0, or a percentage from `"0%"` to `"100%"`, in quotes. The two lengths of
+  one setting may mix them.
 - In a size or a position, a percentage is a share of the work area: of its width for the first value, of its height for
   the second. The work area is the whole monitor, or what [safe-areas](/guides/safe-areas) leaves of it; a rule does not
   keep a window inside it.
+- A rule with a size, a position or `centre true` floats the window, unless it says `float false`.
+- `focus false` leaves the keyboard with the window that had it.
+- `centre false`, `cascade false`, `fullscreen false` and `maximised false` do nothing alone. In a later rule, each
+  cancels an earlier rule's `true`.
 - `centre true` wins over a position.
 - `cascade true` acts only with `centre true` or a position. Without it, windows centred by one rule open exactly on
   top of each other.
@@ -129,21 +148,53 @@ How these settings combine:
       new window's, the new window moves 32 pixels down and right, and again until it is clear.
     - If a step would push it past the right or bottom edge of the work area, it starts again 32 pixels from the
       top-left corner.
+- A window whose app asks for it to open maximised or fullscreen opens that way. `size`, `position`, `centre` and
+  `cascade` leave it alone.
 - A workspace or output that doesn't exist is reported in the log, and the window opens where it otherwise would.
+
+To open every window in the middle of the screen, clear of your bars, add these two sections to `config.kdl`. The rule
+applies to the windows that open after you save:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+window-rules {
+    // No `match`, so the rule applies to every window.
+    rule "all-windows" {
+        centre true  // open in the middle of the work area
+        cascade true // step down and right off a window already in that place
+    }
+}
+
+// Turns on the safe-areas plugin: the work area then leaves out the bars and docks.
+safe-areas true
+```
+
+![GTK Demo near the top-left corner of the work area, over a foot terminal in the middle, with a top bar and a dock](../images/gnoblin-window-rules-cascade.png)
+
+_foot opened first, in the middle. GTK Demo opened next, centred on the same spot, so it stepped down and right. The next
+step would have taken it past the bottom of the work area, so it started again 32 pixels from the area's top-left corner,
+below the bar._
+
+![Firefox maximised, filling the work area between the top bar and the dock](../images/gnoblin-window-rules-maximised.png)
+
+_Firefox asked to open maximised. It opened filling the work area between the bar and the dock, and the rule did not
+centre it._
 
 Settings applied while the window matches:
 
-| Setting         | Accepted values                               | Effect                                                                  |
-| --------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
-| `opacity`       | A number from 0 to 1                          | The window's opacity                                                    |
-| `corner-radius` | Pixels                                        | Rounds the window's corners                                             |
-| `background`    | A colour (`"#202020"`)                        | Fills the window's background                                           |
-| `border`        | `width=2 colour="#3584e4"`                    | A border round the window                                               |
-| `shadow`        | `x=0 y=8 blur=24 spread=0 colour="#00000055"` | A shadow under the window; `colour` is required, the others are 0       |
-| `keep-above`    | `true`, `false`                               | Keeps the window above the other windows of its workspace               |
-| `sticky`        | `true`, `false`                               | Shows the window on every workspace of its output                       |
-| `decoration`    | `"none"`, `"default"`                         | `"none"` removes the frame: no titlebar and no resize handles           |
-| `idle-inhibit`  | `"open"`, `"focused"`, `"fullscreen"`         | Keeps the session awake while the window is open, focused or fullscreen |
+| Setting         | Accepted values                               | Effect                                                                    |
+| --------------- | --------------------------------------------- | ------------------------------------------------------------------------- |
+| `opacity`       | A number from 0 to 1                          | The window's opacity                                                      |
+| `corner-radius` | Pixels, a number of at least 0                | Rounds the window's corners                                               |
+| `background`    | A colour (`"#202020"`)                        | Fills the window's background                                             |
+| `border`        | `width=2 colour="#3584e4"`                    | A border round the window; `colour` is required, `width` is 0 if left out |
+| `shadow`        | `x=0 y=8 blur=24 spread=0 colour="#00000055"` | A shadow under the window; `colour` is required, the others are 0         |
+| `keep-above`    | `true`, `false`                               | Keeps the window above the other windows of its workspace                 |
+| `sticky`        | `true`, `false`                               | Shows the window on every workspace of its output                         |
+| `decoration`    | `"none"`, `"default"`                         | `"none"`: no titlebar and no resize handles; `"default"`: the usual frame |
+| `idle-inhibit`  | `"open"`, `"focused"`, `"fullscreen"`         | Keeps the session awake while the window is open, focused or fullscreen   |
+
+A colour is `"#rgb"`, `"#rgba"`, `"#rrggbb"` or `"#rrggbbaa"`, in quotes.
 
 The look settings go through the same [style](/guides/window-effects#choose-which-windows) that plugins use. A plugin that
 sets the style of one window overrides the rules for that window.

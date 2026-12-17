@@ -125,15 +125,20 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         let state = Rc::clone(&state);
         g.clients()?
             .on_added(move |g, client: Client, _| {
-                // After std placed the window.
+                // After every plugin placed the window: std places it as it arrives, and a plugin that has the last word on where a new
+                // window goes (`window-rules`' centre and cascade) does so a turn later, once every plugin has heard of it. The fit waits
+                // a turn more, so it starts from where they put the window: fitted any earlier, the rule's cascade could step it back
+                // past the edge.
                 let state = Rc::clone(&state);
                 let _ = g.host().after(0, move |host| {
-                    if let Ok(id) = client.id()
-                        && let Ok(windows) = host.windows()
-                        && let Some(window) = windows.iter().find(|window| window.id().0.to_string() == id)
-                    {
-                        fit(&state, window, Why::NewWindow);
-                    }
+                    let _ = host.after(0, move |host| {
+                        if let Ok(id) = client.id()
+                            && let Ok(windows) = host.windows()
+                            && let Some(window) = windows.iter().find(|window| window.id().0.to_string() == id)
+                        {
+                            fit(&state, window, Why::NewWindow);
+                        }
+                    });
                 });
             })?
             .keep();

@@ -1,8 +1,14 @@
 # Window management
 
-The block of the bundled `window-state` plugin in [config.kdl](/guides/configuration-files) sets how windows take the
-keyboard focus, when they come to the front, what a click on a titlebar does, how a drag behaves and how a window
-maximises. Saving the file applies it at once.
+The block of the bundled `window-state` plugin in [config.kdl](/guides/configuration-files) sets:
+
+- how windows take the keyboard [focus](#focus)
+- when they come to the front ([raising](#raising))
+- what a [click on a titlebar](#titlebar-clicks) does
+- how a [drag](#dragging) behaves
+- how a window [maximises](#maximise)
+
+Saving the file applies it at once.
 
 How long Gnoblin waits for an app that does not answer is the `window-management` section's; see
 [Unresponsive windows](#unresponsive-windows).
@@ -39,9 +45,10 @@ window-management {
 }
 ```
 
-A value that is wrong is logged with its file and line, and that setting keeps its default. With `window-state false` the
-plugin is off: windows take no focus by policy, their requests are not answered, and the settings keep their defaults for
-the plugins that read them.
+A value that is wrong is logged with its file and line, and that setting keeps its default.
+
+With `window-state false` the plugin is off: windows take no focus by policy, their requests are not answered, and the
+settings keep their defaults for the plugins that read them.
 
 ## Focus
 
@@ -83,11 +90,11 @@ that opens without the focus keeps its place.
 
 ## Titlebar clicks
 
-| Setting                        | Default           |
-| ------------------------------ | ----------------- |
-| `action-double-click-titlebar` | `toggle-maximize` |
-| `action-middle-click-titlebar` | `lower`           |
-| `action-right-click-titlebar`  | `menu`            |
+| Setting                        | Accepted values | Default           |
+| ------------------------------ | --------------- | ----------------- |
+| `action-double-click-titlebar` | An action below | `toggle-maximize` |
+| `action-middle-click-titlebar` | An action below | `lower`           |
+| `action-right-click-titlebar`  | An action below | `menu`            |
 
 Each takes one of these:
 
@@ -115,6 +122,9 @@ monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
 
 ## Maximise
 
+A maximised window fills the work area: the monitor, less the bars and docks when the [safe-areas](/guides/safe-areas)
+plugin is on. A window whose app asks for it to open maximised opens that way.
+
 | Setting           | Accepted values | Default |
 | ----------------- | --------------- | ------- |
 | `maximize-motion` | `true`, `false` | `false` |
@@ -132,6 +142,8 @@ size.
   pointer.
 - Fullscreen and snapping do not play the motion.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
+
+### Restore a window that opened too big
 
 A window that would cover more than 80% of the work area, such as one that opened too big for the monitor, would still
 look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
@@ -166,8 +178,10 @@ With none of these plugins running, no drag and no request from the window itsel
 where it is and keeps its size.
 
 A window that draws its own titlebar and borders, as GTK apps and many X11 apps do, asks to be moved or resized when you
-drag them, and is resized from the border it names. During that drag the pointer shows the theme's `grabbing` cursor for a move, or the resize cursor of the dragged
-border. When you let go, the window under the pointer sets its own cursor again.
+drag them. It is resized from the border it names.
+
+During that drag the pointer shows the theme's `grabbing` cursor for a move, or the resize cursor of the dragged border.
+When you let go, the window under the pointer sets its own cursor again.
 
 A maximised or snapped window that you drag away gets back the size it had before, under the pointer. This works with
 the titlebar `window-frames` draws, with `Super`, and with the title bar an app draws itself, such as a GTK app's header
@@ -193,8 +207,10 @@ window-frames {
 
 _The pointer is 12 pixels beyond the corner, inside the default reach of 20._
 
-A value outside that range is reported in the log with its line, and the reach stays at 20. The handles belong to the
-frames the plugin draws, so a window that draws its own frame, such as a GTK app, decides where its edges are.
+A value outside that range is reported in the log with its line, and the reach stays at 20.
+
+The handles belong to the frames the plugin draws, so a window that draws its own frame, such as a GTK app, decides where
+its edges are.
 
 A handle gives way to other windows where it lies outside its own window:
 
@@ -233,8 +249,8 @@ it, whatever size the app draws.
 
 ### Minimised windows
 
-A minimised window is hidden completely. With no taskbar, `Super+Shift+H` is the way back: each press brings back, and focuses, the
-last-opened window that is still minimised.
+A minimised window is hidden completely. With no taskbar, `Super+Shift+H` is the way back: each press brings back, and
+focuses, the last-opened window that is still minimised.
 
 ### Snap to a screen edge
 
@@ -247,11 +263,15 @@ With `edge-tiling true`, the default, a window you drag by its titlebar or with 
 | The right edge | The right half                 |
 | The top edge   | The whole work area            |
 
-Left and right win over top at a corner. The work area is the whole monitor, or what [Safe areas](/guides/safe-areas)
-leaves of it. Minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+- At a corner, the left or right edge wins over the top.
+- Minimum sizes still apply.
+- Fullscreen and fixed-size windows are not snapped.
 
-A snapped window is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a
-gap. It keeps its resize handles. Drag a snapped window away to get its size back.
+A snapped window:
+
+- is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a gap
+- keeps its resize handles
+- gets its size back when you drag it away
 
 ## Window keys
 
@@ -295,6 +315,13 @@ it off, and pressed again turns it back on. What you choose with the key wins ov
 `window-state::sticky-rule WINDOW true|false` is the call the `window-rules` plugin makes for a rule's `sticky`. It
 takes a window id, not the window that has the keyboard.
 
+Each function answers what it did, such as `maximised` or `restored`. With no window holding the keyboard it does
+nothing and answers `no window has the keyboard`.
+
+To try one from a terminal, run `gnoblinctl plugin call window-state::snap left`.
+
+### Snap zones
+
 The zones of `window-state::snap`:
 
 | Zone                          | Part of the work area                   |
@@ -307,8 +334,9 @@ The zones of `window-state::snap`:
 
 ![A terminal, Text Editor, Firefox and GTK Demo snapped into the four quarters of the work area, between the top bar and the dock](../images/gnoblin-snap-quarters.png)
 
-A snapped window gets its size back with `window-state::restore`, or when you drag it away. These keys give the number
-pad the grid of Wayfire's `grid` plugin:
+A snapped window gets its size back with `window-state::restore`.
+
+These keys give the number pad the grid of Wayfire's `grid` plugin:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -326,10 +354,6 @@ shortcuts {
 }
 ```
 
-Each function answers what it did, such as `maximised` or `restored`, and with no window holding the keyboard it does
-nothing and answers `no window has the keyboard`. Try one from a terminal with `gnoblinctl plugin call window-state::snap
-left`.
-
 ## Unresponsive windows
 
 The `window-management` section of `config.kdl` has one setting:
@@ -344,9 +368,13 @@ window-management {
 | --------------------- | -------------------------------- | ------- |
 | `check-alive-timeout` | `0` to `4294967295` milliseconds | `5000`  |
 
-Gnoblin pings a window's app, and an app that does not answer within `check-alive-timeout` milliseconds is not responding.
-`0` stops the pings. The `alerts` plugin then shows the alert with Wait and Force quit; see
+Gnoblin pings a window's app. An app that does not answer within `check-alive-timeout` milliseconds is not responding,
+and the `alerts` plugin shows the alert with Wait and Force quit; see
 [Window menu](/guides/window-menu#the-not-responding-alert).
+
+With `check-alive-timeout 0`, Gnoblin sends no pings, so no app is marked as not responding.
+
+Saving `config.kdl` applies a new timeout at once.
 
 ## Next: the window menu
 

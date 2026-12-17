@@ -261,6 +261,10 @@ pub(crate) struct WindowEntry {
     /// The configure the commit that mapped the toplevel acknowledged, by serial: one acknowledged later was sent to the mapped
     /// window. `None` before the toplevel first maps, and for an X11 window.
     pub(crate) mapped_ack: Option<Serial>,
+    /// The states the client asked for (maximised, fullscreen, minimised) before the window had a node, while a plugin holds the
+    /// tree: they are the plugin's to decide, so they wait for the node and reach the plugin as its requests once the node is
+    /// announced ([`State::deliver_asks_before_node`]).
+    pub(crate) asked_before_node: Vec<WindowRequest>,
 }
 
 impl WindowEntry {
@@ -281,6 +285,7 @@ impl WindowEntry {
             xdg_decoration: false,
             popup_parent: None,
             mapped_ack: None,
+            asked_before_node: Vec::new(),
         }
     }
 }
@@ -2647,6 +2652,7 @@ impl State {
                 tag: None,
                 popup_parent: None,
                 mapped_ack: None,
+                asked_before_node: Vec::new(),
             },
         );
         // The window is placed now and takes focus when it first maps; the activation is decided from
@@ -5104,6 +5110,7 @@ impl Host for State {
         for node in self.composer.take_tree_ready() {
             log::debug!(area = "window", %node, "the window is announced to the plugin as ready");
             self.tree.ready(node);
+            self.deliver_asks_before_node(node);
         }
         for node in self.composer.take_lock_requested() {
             self.tree.requested(node);

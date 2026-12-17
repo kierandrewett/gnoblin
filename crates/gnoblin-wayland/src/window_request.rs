@@ -7,6 +7,8 @@
 //! `close`. The compositor turns those writes into the window's configure ([`State::answer_window_writes`]) and runs
 //! the call ([`State::run_window_calls`]). A request the plugin leaves alone changes nothing. A Wayland toplevel is
 //! told through its `xdg_toplevel` states and size, an X11 window through its `_NET_WM_STATE` and a configure.
+//! A state the client asks for before its window has a node (a toolkit that opens maximised asks before its first buffer)
+//! waits for the node and becomes its `request` event once the node is announced, so the plugin decides it too.
 //!
 //! With no plugin attached the provider decides ([`gnoblin_wm_api::WindowManager`]): the request is applied directly.
 //! The protocol files name a [`WindowRequest`] and never reach the record themselves.
@@ -103,7 +105,10 @@ impl State {
     }
 
     /// Hands a request to whoever decides it: the plugin as an event on the window's node, or the provider directly
-    /// when no holder decides.
+    /// when no holder decides. A state asked for before the window has a node, while the plugin would decide it, waits for the
+    /// node ([`State::deliver_asks_before_node`]): a toolkit that opens a window maximised asks before its first buffer, and the
+    /// provider answering in the plugin's place put a maximised size in the initial configure that the plugin's node then took
+    /// back, so the client left maximised at a size no plugin placed.
     pub(crate) fn window_request(&mut self, window: WindowId, request: WindowRequest) {
         if self.decider(window) == Decider::Plugin
             && let Some(node) = self.composer.window_node(window)
@@ -111,7 +116,36 @@ impl State {
             self.tree.event(node, tree_request(request));
             return;
         }
+        // Whether the plugin would decide the request if the window had a node.
+        let plugin_would_decide = decide(
+            self.lock.state() == gnoblin_lock::State::Unlocked,
+            self.composer.holder_attached(),
+            true,
+        ) == Decider::Plugin;
+        if asks_state(request)
+            && plugin_would_decide
+            && let Some(entry) = self.windows.get_mut(&window)
+        {
+            entry.asked_before_node.push(request);
+            return;
+        }
         self.window_request_directly(window, request);
+    }
+
+    /// The window's node was announced to the plugin: the states its client asked for before the node existed reach the plugin now,
+    /// as requests on the node, in the order they were asked, so the plugin answers them in the batch that tells it of the window.
+    pub(crate) fn deliver_asks_before_node(&mut self, node: NodeId) {
+        let Some(window) = self.composer.window_of_node(node) else {
+            return;
+        };
+        let asked = self
+            .windows
+            .get_mut(&window)
+            .map(|entry| std::mem::take(&mut entry.asked_before_node))
+            .unwrap_or_default();
+        for request in asked {
+            self.window_request(window, request);
+        }
     }
 
     /// Hands a click on a window's own titlebar to the plugin, as a `titlebar_*` request on the window's node (std
@@ -438,6 +472,15 @@ const fn decide(unlocked: bool, holder_attached: bool, has_node: bool) -> Decide
     } else {
         Decider::Provider
     }
+}
+
+/// Whether a request asks for a state of the window (maximised, fullscreen, minimised), which a client may ask for before its
+/// window has a node.
+const fn asks_state(request: WindowRequest) -> bool {
+    matches!(
+        request,
+        WindowRequest::Maximise(_) | WindowRequest::Fullscreen(_) | WindowRequest::Minimise(_)
+    )
 }
 
 /// What an X11 window is told for the state its node holds.
