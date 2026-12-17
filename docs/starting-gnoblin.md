@@ -70,7 +70,7 @@ compositor {
 }
 ```
 
-![Two Gnoblin session windows side by side on a host desktop: a terminal in the first and the session's wallpaper in the second](../images/gnoblin-nested-two-outputs.png)
+![Two Gnoblin session windows side by side on a host desktop: a terminal in the first and the session's wallpaper in the second](images/gnoblin-nested-two-outputs.png)
 
 | Setting          | Accepted values                            | Default                    | Effect                                |
 | ---------------- | ------------------------------------------ | -------------------------- | ------------------------------------- |
@@ -125,7 +125,7 @@ in a window:
 gnoblin-devkit --renderer gles -- foot
 ```
 
-![The developer viewer's window with the stats overlay: the session's frames, plugins and configuration on the left, the renderer, CPU and memory on the right, and two charts at the bottom](../images/gnoblin-devkit-stats.png)
+![The developer viewer's window with the stats overlay: the session's frames, plugins and configuration on the left, the renderer, CPU and memory on the right, and two charts at the bottom](images/gnoblin-devkit-stats.png)
 
 | Option                | Accepted values                        | Default                                   | Effect                                   |
 | --------------------- | -------------------------------------- | ----------------------------------------- | ---------------------------------------- |
