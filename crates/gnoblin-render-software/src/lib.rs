@@ -25,6 +25,10 @@
 //!   texture's edge (Smithay draws with `Repeat::None`), so an upscaled client buffer fades at its edges. A buffer
 //!   node's picture ([`SurfaceSource::Picture`]) is imported with a one-pixel border that repeats its edge pixels and
 //!   drawn from inside it, so a picture stretched over its node covers it at full strength up to sharp edges.
+//! - **A layer placed in depth** (a `model` matrix: a node tilted, moved in depth or drawn under a perspective camera)
+//!   is drawn through its matrix, after the flat layers and with a depth test, by the GPU renderers' rules: the opaque
+//!   layers nearest first, writing depth, then the transparent ones farthest first (`spatial.rs`). Its pixels are
+//!   sampled with perspective, and it is cut to its rounded corners on its own plane.
 //! - **Opacity** is the alpha a layer is blended with, so it is exact.
 //! - **Tint** is a per-channel multiply of the layer's own colour. Pixman's mask
 //!   path has no multiply operator, so a tinted layer is copied out of the client
@@ -53,7 +57,8 @@
 //!   CPU WGSL interpreter. A layer with a shader is drawn without it, the node's `skipped` list says
 //!   `shader: unsupported-by-renderer`, and the log says why once. An effect `program` (the `blur` plugin's) is WGSL
 //!   too: the layer is drawn without it and its `skipped` list says `program: unsupported-by-renderer`.
-//! - **Effects on a layer placed in depth** (a `model` matrix). The layer is drawn flat, as before, without its effects.
+//! - **Effects on a layer placed in depth** (a `model` matrix): its shadows, background, borders and filter. The layer
+//!   is drawn through its matrix without them, and its `skipped` list names them `unsupported-effect-on-3d`.
 //! - **Four different corner radii**, which the node cannot state yet.
 //!
 //! # Failure modes
@@ -99,6 +104,7 @@ mod colour;
 mod dress;
 mod layers;
 mod raster;
+mod spatial;
 mod stereo;
 mod view;
 pub use dress::{Dressing, ViewLook, dress};
@@ -131,6 +137,11 @@ pub struct Software {
     cursor_under_rect: Option<Rectangle<i32, Physical>>,
     /// The bytes of a tinted layer, reused for the same reason.
     scratch: Vec<u8>,
+    /// The layers a matrix places, in the order they are drawn, the depth of each pixel the 3D pass draws on and the
+    /// pixels of the layer it draws, all reused across frames (`spatial.rs`).
+    placed: Vec<spatial::Placed>,
+    depth: Vec<f32>,
+    texels: Vec<u8>,
     /// The frame's damage and the current layer's share of it, in physical pixels,
     /// both reused for the same reason.
     damage: Vec<Rectangle<i32, Physical>>,
@@ -196,6 +207,9 @@ impl Software {
             cursor_under: Vec::new(),
             cursor_under_rect: None,
             scratch: Vec::new(),
+            placed: Vec::new(),
+            depth: Vec::new(),
+            texels: Vec::new(),
             damage: Vec::new(),
             clipped: Vec::new(),
             filter: None,
@@ -238,7 +252,9 @@ impl Software {
                 )
             })
             .fold(0, u64::saturating_add);
-        let scratch = self.scratch.capacity() as u64;
+        let scratch = (self.scratch.capacity() as u64)
+            .saturating_add(self.texels.capacity() as u64)
+            .saturating_add((self.depth.capacity() * std::mem::size_of::<f32>()) as u64);
         Footprint {
             target: image_bytes(self.physical, COLOUR_BYTES_PER_PIXEL),
             scratch: scratch
@@ -246,18 +262,21 @@ impl Software {
                 .saturating_add(self.conversions.bytes()),
             staging: textures,
             // `prepare` clears and imports every layer again at the start of each draw, so neither the snapshots
-            // nor the tint bytes are read between frames.
+            // nor the tint bytes are read between frames, and the 3D pass starts its depth and its pixels again.
             releasable: textures.saturating_add(scratch),
             ..Footprint::default()
         }
     }
 
     /// Gives back what holds nothing between frames: the snapshot of each layer's buffer, the cursor's snapshot and
-    /// the tint bytes. The next draw makes them again, which is what it does every frame.
+    /// the tint bytes, and the 3D pass's depth and pixels. The next draw makes them again, which is what it does every
+    /// frame.
     pub fn release_scratch(&mut self) {
         self.textures = Vec::new();
         self.cursor = None;
         self.scratch = Vec::new();
+        self.depth = Vec::new();
+        self.texels = Vec::new();
     }
 
     /// Replaces the buffer with one of the given size.
@@ -567,6 +586,9 @@ impl Software {
             cursor,
             cursor_under,
             cursor_under_rect,
+            placed,
+            depth,
+            texels,
             ..
         } = self;
         let output = PhysicalSize::from((physical.width as i32, physical.height as i32));
@@ -581,14 +603,15 @@ impl Software {
             let _sync = pixman_frame.finish().map_err(failed)?;
         }
         // Each layer opens and closes the frames it needs: a layer with a shadow, a blur, a border or a rounded corner
-        // reads pixels back and writes them over, which a Pixman frame in progress would not allow.
-        for (index, layer) in frame.layers().iter().enumerate() {
-            let texture = textures.get(index).and_then(Option::as_ref);
-            if let Layer::Overlay(overlay) = layer {
-                // The overlay is a bitmap, drawn in a pass of its own with nearest-neighbour scaling.
-                draw_overlay_layer(renderer, &mut target, output, overlay, texture, scale, damage, clipped)?;
+        // reads pixels back and writes them over, which a Pixman frame in progress would not allow. The flat layers come
+        // first, in the order of the list; then the layers a matrix places, over them with a depth test; then the
+        // overlay, as the GPU renderers draw them.
+        let list = frame.layers();
+        for (index, layer) in list.iter().enumerate() {
+            if matches!(layer, Layer::Overlay(_)) || spatial::model_of(layer).is_some() {
                 continue;
             }
+            let texture = textures.get(index).and_then(Option::as_ref);
             let mut canvas = layers::LayerCanvas {
                 renderer,
                 target: &mut target,
@@ -597,6 +620,24 @@ impl Software {
                 scale,
             };
             layers::paint(&mut canvas, layer, texture, clipped)?;
+        }
+        spatial::order(list, placed);
+        if !placed.is_empty() {
+            let mut canvas = layers::LayerCanvas {
+                renderer,
+                target: &mut target,
+                output,
+                damage,
+                scale,
+            };
+            draw_placed(&mut canvas, list, textures, placed, depth, texels)?;
+        }
+        for (index, layer) in list.iter().enumerate() {
+            if let Layer::Overlay(overlay) = layer {
+                // The overlay is a bitmap, drawn in a pass of its own with nearest-neighbour scaling.
+                let texture = textures.get(index).and_then(Option::as_ref);
+                draw_overlay_layer(renderer, &mut target, output, overlay, texture, scale, damage, clipped)?;
+            }
         }
         *cursor_under_rect = None;
         if let (Some(cursor), Some(texture)) = (frame.cursor(), cursor.as_ref()) {
@@ -657,6 +698,83 @@ fn layer_damage(
             clipped.push(Rectangle::new(part.loc - dst.loc, part.size));
         }
     }
+}
+
+/// Draws the layers a matrix places over the flat picture, in `order` (`spatial.rs`): on one patch of the output that
+/// holds every damaged pixel, its depth at the far plane, written back over the damage when every layer is drawn.
+/// `depth` and `texels` are scratch reused across frames.
+fn draw_placed(
+    canvas: &mut layers::LayerCanvas<'_, '_>,
+    list: &[Layer],
+    textures: &[Option<PixmanTexture>],
+    order: &[spatial::Placed],
+    depth: &mut Vec<f32>,
+    texels: &mut Vec<u8>,
+) -> Result<(), RenderError> {
+    // The damage is already cut to the output.
+    let Some(area) = canvas.damage.iter().copied().reduce(Rectangle::merge) else {
+        return Ok(());
+    };
+    let mut patch = canvas.read(area)?;
+    depth.clear();
+    depth.resize(area.size.w as usize * area.size.h as usize, 1.0);
+    let mut target = spatial::Target {
+        patch: &mut patch,
+        depth,
+        scale: canvas.scale,
+    };
+    for placed in order {
+        let layer = &list[placed.index];
+        match layer {
+            Layer::Solid(solid) => {
+                let paint = spatial::Paint::solid(tinted(solid.colour, solid.tint));
+                spatial::draw(&mut target, layer, *placed, &paint);
+            }
+            Layer::Surface(surface) => {
+                // A layer whose pixels could not be imported is skipped, as a flat one is.
+                let Some(texture) = textures.get(placed.index).and_then(Option::as_ref) else {
+                    continue;
+                };
+                let (width, height) = read_texels(canvas.renderer, texture, texels)?;
+                let src = source(surface);
+                let src = [src.loc.x, src.loc.y, src.size.w, src.size.h];
+                let pixels = spatial::Texels {
+                    bytes: texels,
+                    width,
+                    height,
+                    map: spatial::Texels::map_of(surface, src, width, height),
+                };
+                let paint = spatial::Paint::Pixels(pixels, surface.opacity.clamp(0.0, 1.0));
+                spatial::draw(&mut target, layer, *placed, &paint);
+            }
+            Layer::Overlay(_) => {}
+        }
+    }
+    canvas.write(&patch, area)
+}
+
+/// Reads `texture` back into `texels`, rows packed, and gives its width and height.
+fn read_texels(
+    renderer: &mut PixmanRenderer,
+    texture: &PixmanTexture,
+    texels: &mut Vec<u8>,
+) -> Result<(u32, u32), RenderError> {
+    let mapping = renderer
+        .copy_texture(texture, Rectangle::from_size(texture.size()), READBACK_FORMAT)
+        .map_err(failed)?;
+    let (width, height) = (mapping.width(), mapping.height());
+    let bytes = renderer.map_texture(&mapping).map_err(failed)?;
+    if width == 0 || height == 0 {
+        return Err(RenderError::Failed);
+    }
+    // The mapping's stride is pixman's own, so it is measured from the slice rather than assumed.
+    let stride = bytes.len() / height as usize;
+    let row = width as usize * 4;
+    texels.clear();
+    for line in bytes.chunks_exact(stride) {
+        texels.extend_from_slice(&line[..row]);
+    }
+    Ok((width, height))
 }
 
 /// Draws the overlay layer at its place in the list with nearest-neighbour scaling. A capture

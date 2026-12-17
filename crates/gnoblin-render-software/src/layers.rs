@@ -184,8 +184,6 @@ struct LayerGeometry<'a> {
     effects: &'a Effects,
     tint: Color,
     opacity: f32,
-    /// Whether the layer is on the flat plane: a layer placed in depth is drawn without its effects.
-    flat: bool,
 }
 
 /// What a layer's `filter` does to how it is drawn.
@@ -227,7 +225,7 @@ pub(crate) fn treatment(effects: &Effects, flat: bool) -> Treatment {
 /// The largest picture a filter's blur draws, on a side: the texture limit the GLES renderer holds a filtered layer to.
 const MAX_PICTURE: i32 = 16_384;
 
-/// Draws one layer into the canvas.
+/// Draws one flat layer into the canvas. A layer a matrix places is drawn by `spatial`, not here.
 ///
 /// `texture` is the layer's imported pixels, which a solid layer has none of. `clipped` is scratch for the damage a
 /// draw is clipped to, reused across layers.
@@ -238,14 +236,13 @@ pub(crate) fn paint(
     clipped: &mut Vec<Area>,
 ) -> Result<(), RenderError> {
     let scale = canvas.scale;
-    let (dst, silhouette, effects, tint, opacity, flat, logical_radius) = match layer {
+    let (dst, silhouette, effects, tint, opacity, logical_radius) = match layer {
         Layer::Surface(surface) => (
             physical_rect(surface.dst, scale),
             surface.silhouette,
             &surface.effects,
             surface.tint,
             surface.opacity,
-            surface.model.is_none(),
             surface.corner_radius,
         ),
         Layer::Solid(solid) => (
@@ -254,7 +251,6 @@ pub(crate) fn paint(
             &solid.effects,
             solid.tint,
             1.0,
-            solid.model.is_none(),
             solid.corner_radius,
         ),
         Layer::Overlay(_) => return Ok(()),
@@ -269,7 +265,6 @@ pub(crate) fn paint(
         effects,
         tint,
         opacity: opacity.clamp(0.0, 1.0),
-        flat,
     };
     paint_parts(canvas, &parts, layer, texture, clipped)
 }
@@ -288,18 +283,14 @@ fn paint_parts(
         effects,
         tint,
         opacity,
-        flat,
     } = *parts;
     let shape = RoundedShape::new(outline, radius);
 
-    // A layer placed in depth is drawn flat here, without the effects: they are not drawn on a node in 3D.
-    let Treatment { grade, picture } = treatment(effects, flat);
-    if flat {
-        warn_unsupported(effects);
-        // A filter that blurs draws the shadows into its picture, with the rest of the layer.
-        if !picture {
-            shadows(canvas, effects, (dst, outline), radius, opacity, grade)?;
-        }
+    let Treatment { grade, picture } = treatment(effects, true);
+    warn_unsupported(effects);
+    // A filter that blurs draws the shadows into its picture, with the rest of the layer.
+    if !picture {
+        shadows(canvas, effects, (dst, outline), radius, opacity, grade)?;
     }
     // A filter's picture draws the layer's own pixels, so on the frame there is nothing more to draw.
     if !picture && let Some(need) = canvas.touched(dst) {
@@ -317,9 +308,7 @@ fn paint_parts(
             before.push(canvas.read(*rect)?);
         }
 
-        if flat {
-            under_content(canvas, effects, (dst, need), radius, (tint, grade), opacity)?;
-        }
+        under_content(canvas, effects, (dst, need), radius, (tint, grade), opacity)?;
         layer_damage(canvas.damage, dst, clipped);
         if !clipped.is_empty() {
             draw_own_pixels(canvas, layer, texture, (dst, clipped), opacity, (tint, grade))?;
@@ -331,12 +320,10 @@ fn paint_parts(
             canvas.write(&drawn, *rect)?;
         }
     }
-    if flat {
-        if picture {
-            filter_picture(canvas, parts, layer, texture, &effect::filter_of(effects))?;
-        } else {
-            borders(canvas, effects, outline, radius, (tint, grade), opacity)?;
-        }
+    if picture {
+        filter_picture(canvas, parts, layer, texture, &effect::filter_of(effects))?;
+    } else {
+        borders(canvas, effects, outline, radius, (tint, grade), opacity)?;
     }
     Ok(())
 }
@@ -425,7 +412,6 @@ fn draw_picture(
         effects: &effects,
         tint: Color::WHITE,
         opacity: 1.0,
-        flat: true,
     };
     let damage = [whole];
     let mut sub = LayerCanvas {
@@ -928,12 +914,14 @@ mod tests {
     #[test]
     fn a_layer_placed_in_depth_is_drawn_without_its_border_and_shadow() {
         let mut solid = Solid::new(Rect::new(32, 32, 32, 32), RED);
+        // The matrix places the layer's plane, from its corner: here where its rectangle says.
         solid.model = Some(Model {
-            matrix: gnoblin_render::Mat4::IDENTITY,
+            matrix: gnoblin_render::Mat4::translation(32.0, 32.0, 0.0),
             opaque: true,
         });
         solid.effects = chain(vec![soft_shadow(false), stroke(2.0, 1.0, false, GREEN)]);
         let image = picture(Color::WHITE, vec![solid]);
+        assert_eq!(image.colour_at(48, 48), Some([255, 0, 0, 255]), "the layer is drawn");
         assert_eq!(
             image.colour_at(30, 48),
             Some([255, 255, 255, 255]),

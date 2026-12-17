@@ -54,7 +54,7 @@ impl Patch {
     }
 
     /// `colour` composited over the pixel at (`x`, `y`): the blend every pass draws with, `ONE, ONE_MINUS_SRC_ALPHA`.
-    fn over(&mut self, x: i32, y: i32, colour: [f32; 4]) {
+    pub(crate) fn over(&mut self, x: i32, y: i32, colour: [f32; 4]) {
         if colour[3] <= 0.0 {
             return;
         }
