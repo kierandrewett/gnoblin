@@ -221,6 +221,11 @@ fn a_client_drag_let_go_over_nothing_is_cancelled() {
 /// of the session gets it: an autostart entry writes its `DISPLAY`. `None`, with the reason printed, when no `Xwayland`
 /// is on `PATH`.
 pub(super) fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
+    x11_session_with("")
+}
+
+/// [`x11_session`], with `extra` appended to `config.kdl` (a plugin's block).
+pub(super) fn x11_session_with(extra: &str) -> Option<(Prefix, Gnoblin, String)> {
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
     if !std::env::split_paths(&path).any(|dir| dir.join("Xwayland").is_file()) {
         eprintln!("skipped: no Xwayland on PATH, so the session has no X11");
@@ -234,7 +239,7 @@ pub(super) fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
     home.write(
         "config/gnoblin/config.kdl",
         &format!(
-            "{NO_PINGS}autostart {{\n    probe {{\n        command \"/bin/sh\" \"-c\" \"printf %s \\\"${{DISPLAY-}}\\\" > '{}' && mv '{}' '{}'\"\n    }}\n}}\n",
+            "{NO_PINGS}autostart {{\n    probe {{\n        command \"/bin/sh\" \"-c\" \"printf %s \\\"${{DISPLAY-}}\\\" > '{}' && mv '{}' '{}'\"\n    }}\n}}\n{extra}",
             part.display(),
             part.display(),
             marker.display()

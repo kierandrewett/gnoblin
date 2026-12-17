@@ -1004,7 +1004,7 @@ pub struct Gnoblin {
     home: Option<Home>,
     fixture: PathBuf,
     lines: Arc<Mutex<Vec<Line>>>,
-    _bus: Option<Bus>,
+    bus: Option<Bus>,
 }
 
 impl Gnoblin {
@@ -1104,7 +1104,7 @@ impl Gnoblin {
             home: Some(home),
             fixture,
             lines,
-            _bus: bus,
+            bus,
         }
     }
 
@@ -1128,6 +1128,11 @@ impl Gnoblin {
     /// The Wayland socket clients connect to.
     pub fn wayland(&self) -> PathBuf {
         self.home().root().join(gnoblin_wayland::DEFAULT_SOCKET_NAME)
+    }
+
+    /// The address of the session's message bus, which a guardian session has and a compositor alone does not.
+    pub fn bus_address(&self) -> Option<&str> {
+        self.bus.as_ref().map(|bus| bus.address.as_str())
     }
 
     /// The directory the test and the fixture plugin command each other through.

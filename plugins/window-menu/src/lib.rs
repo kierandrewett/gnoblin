@@ -2,11 +2,12 @@
 //! (`Repositioning`).
 //!
 //! - The menu opens where a window asks for it: a client's `show_window_menu`, or a titlebar's right click or menu (the
-//!   frame calls the window's `show_menu`), and Alt+space opens the focused window's. Its Move and Resize items, Alt+F7 (move)
-//!   and Alt+F8 (resize) put the window in
-//!   the keyboard mode: the arrow keys move or resize it, Return keeps it, Escape puts it back. A window the mode does not take
-//!   (maximised, fullscreen, tiled) is left alone, and its Move and Resize items are disabled. While the mode runs a hint
-//!   says which it is and which keys end it.
+//!   frame calls the window's `show_menu`), and Alt+space opens the focused window's with its first item chosen, so Return
+//!   runs it. A menu the pointer or a client opened has no item chosen until the pointer or a key chooses one.
+//! - Its Move and Resize items, Alt+F7 (move) and Alt+F8 (resize) put the window in the keyboard mode: the arrow keys move
+//!   or resize it, Return keeps it, Escape puts it back. A window the mode does not take (maximised, fullscreen, tiled) is
+//!   left alone, and its Move and Resize items are disabled. While the mode runs a hint says which it is and which keys end
+//!   it.
 //! - Up and Down choose an item, Return runs it, Escape or a press outside the menu closes it.
 //! - "Move to workspace" opens the list of workspaces beside it when the pointer comes onto its row, or with Right or Return.
 //!   Left or Escape closes the list; a list the keyboard closed stays closed until the pointer comes onto another row.
@@ -252,7 +253,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         let shared = Rc::clone(&shared);
         host.on_window_request(move |host, window, request: &WindowRequest| {
             if request.name == "menu" {
-                show(&shared, host, window, request.x, request.y)
+                show(&shared, host, window, request.x, request.y, false)
             } else {
                 Ok(())
             }
@@ -279,7 +280,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 let focused = crate::seat(host).and_then(|seat| seat.get_node("focus").ok().flatten());
                 if let Some(window) = focused.and_then(|node| host.window(node.id()).ok()) {
                     let (x, y) = (window.get_f64("x")?, window.get_f64("y")?);
-                    show(&shared, host, &window, x, y)?;
+                    show(&shared, host, &window, x, y, true)?;
                 }
                 Ok(true)
             }),
@@ -476,8 +477,8 @@ fn card_height(items: &[MenuItem]) -> f64 {
     items.iter().map(MenuItem::height).sum::<f64>() + 2.0 * PAD
 }
 
-/// Opens `window`'s menu at (`x`, `y`), in global coordinates, closing one that is open.
-fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64) -> gnoblin::Result<()> {
+/// Opens `window`'s menu at (`x`, `y`), in global coordinates, closing one that is open. With `keyboard` its first item is chosen.
+fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64, keyboard: bool) -> gnoblin::Result<()> {
     close(shared);
     if !window.is_alive() || window.is_minimised()? {
         return Ok(());
@@ -506,7 +507,7 @@ fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64) -> gnobli
         let shared = Rc::clone(shared);
         listening.push(host.on_node_event(&layer, move |host, event| on_layer(&shared, host, event))?);
     }
-    let menu = build_card(
+    let mut menu = build_card(
         shared,
         host,
         &layer,
@@ -515,6 +516,9 @@ fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64) -> gnobli
         (left - sx, top - sy),
         &mut listening,
     )?;
+    if keyboard {
+        menu.selected = menu.choosable().first().copied();
+    }
     let before = seat(host).and_then(|seat| seat.get_node("focus").ok().flatten());
     shared.borrow_mut().open = Some(OpenMenu {
         window: window.id(),

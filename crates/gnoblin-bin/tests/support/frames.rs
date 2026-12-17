@@ -184,7 +184,16 @@ pub struct FrameRecorder<T> {
 
 impl<T: Send + 'static> FrameRecorder<T> {
     /// Starts copying the frames of the session listening on `socket`, and returns once the first frame is copied.
-    pub fn start(socket: &Path, mut measure: impl FnMut(&Shot<'_>) -> T + Send + 'static) -> Self {
+    pub fn start(socket: &Path, measure: impl FnMut(&Shot<'_>) -> T + Send + 'static) -> Self {
+        Self::copying(socket, false, measure)
+    }
+
+    /// [`FrameRecorder::start`], with the pointer drawn into every copy (`overlay_cursor`), as a person sees it.
+    pub fn start_with_cursor(socket: &Path, measure: impl FnMut(&Shot<'_>) -> T + Send + 'static) -> Self {
+        Self::copying(socket, true, measure)
+    }
+
+    fn copying(socket: &Path, cursor: bool, mut measure: impl FnMut(&Shot<'_>) -> T + Send + 'static) -> Self {
         let stream = UnixStream::connect(socket).expect("the session is listening");
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
@@ -208,7 +217,7 @@ impl<T: Send + 'static> FrameRecorder<T> {
                 let mut started = Some(started);
                 loop {
                     let mut state = Copying::Asked;
-                    let frame = manager.capture_output(0, &output, &qh, ());
+                    let frame = manager.capture_output(i32::from(cursor), &output, &qh, ());
                     if !wait_for(&connection, &mut queue, &mut state, &stopping, |state| {
                         matches!(state, Copying::Known(..) | Copying::Failed)
                     }) {

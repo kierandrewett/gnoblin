@@ -3,7 +3,8 @@
 //! This is the window management a floating desktop needs: X11 clients position
 //! themselves and expect their position honoured, their windows are managed when they
 //! map rather than when they are created, and an override-redirect window (a menu, a
-//! tooltip, a drag icon) is never a window at all. The table below is the whole
+//! tooltip, a drag icon) is never a window at all: the compositor draws it as a popup of
+//! the X11 window it belongs to, and this table only records it. The table below is the whole
 //! policy, and it is pure: no X connection, no Smithay type, no clock. The compositor
 //! asks it what an event means and performs the answer, and the answer is the same
 //! facts a Wayland toplevel's lifecycle carries (open, title, application id,

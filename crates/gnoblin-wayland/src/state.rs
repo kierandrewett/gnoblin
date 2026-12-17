@@ -16,7 +16,9 @@ use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::utils::{bbox_from_surface_tree, under_from_surface_tree};
 use smithay::desktop::{PopupManager, WindowSurfaceType};
 use smithay::input::keyboard::KeyboardHandle;
-use smithay::input::pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, RelativeMotionEvent};
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, MotionEvent, RelativeMotionEvent,
+};
 use smithay::input::touch::{DownEvent, MotionEvent as TouchMotionEvent, TouchHandle, UpEvent};
 use smithay::input::{Seat, SeatState, pointer::PointerHandle};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale as OutputScale, Subpixel};
@@ -626,8 +628,10 @@ pub struct State {
     /// Smithay discards a text input's requests when there is no input method, and an input method that starts after an
     /// application enabled its text field would otherwise never hear of it.
     pub(crate) held_text_inputs: HashMap<ObjectId, gnoblin_wayland_protocols::zwp_text_input_v3::HeldTextInput>,
-    /// The last cursor image a client set.
+    /// The last cursor image a client set, or the shape a drag a client asked for shows (`request_drag.rs`).
     pub(crate) cursor_image: CursorImageStatus,
+    /// The shape a drag a client asked for shows while it holds the pointer; no client sets the cursor until it ends.
+    pub(crate) request_drag_cursor: Option<CursorIcon>,
     /// The surface `cursor_image` names, if it names one, with its picture (`cursor_surface.rs`).
     pub(crate) surface_cursor: Option<crate::cursor_surface::SurfaceCursor>,
     /// The client drag and drop under way, if any (`glue/wl_data_device_manager.rs`).
@@ -1050,6 +1054,7 @@ impl State {
             announced_text_inputs: HashSet::new(),
             held_text_inputs: HashMap::new(),
             cursor_image: CursorImageStatus::default_named(),
+            request_drag_cursor: None,
             surface_cursor: None,
             client_drag: crate::glue::ClientDrag::Idle,
             drag_icon: None,
@@ -2056,7 +2061,7 @@ impl State {
                 // Only a changed state is sent: a move changes none of what a client is told, and a client does not
                 // need the same configure again.
                 if surface.is_initial_configure_sent() {
-                    surface.send_pending_configure();
+                    crate::extension::send_pending_configure(surface);
                 }
             }
             Managed::X11(surface) => {
@@ -2201,7 +2206,7 @@ impl State {
                 was != activated
             });
             if changed && surface.is_initial_configure_sent() {
-                surface.send_configure();
+                crate::extension::send_configure(surface);
             }
         }
     }
@@ -2768,7 +2773,7 @@ impl State {
                     pending.bounds = bounds;
                 }
             });
-            surface.send_configure();
+            crate::extension::send_configure(&surface);
             log::debug!(area = "window", %window, "the initial configure was sent");
         }
         let unmapped = matches!(mapping_changed, Some((_, false)));
@@ -3136,8 +3141,9 @@ impl State {
     /// window, which the frames then treat as a drag ([`State::pointer_dragging`]), and carries where that press went
     /// down: a client asks for a move only once the pointer has left its drag threshold (GTK's is 8 px), and a drag
     /// started from where the pointer is then would leave the window that far behind it for the whole drag. The press is the
-    /// drag's from then on, so the client is told the pointer left (`crate::request_drag`).
-    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) {
+    /// drag's from then on, so the client is told the pointer left, and the pointer shows `cursor` until the release
+    /// (`crate::request_drag`).
+    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest, cursor: CursorIcon) {
         let Some(node) = self
             .window_of(surface)
             .and_then(|window| self.plugin_decides_for(window))
@@ -3154,7 +3160,7 @@ impl State {
             Some((serial, press)) => {
                 self.tree
                     .drag_request(node, request, (press.location.x, press.location.y), press.button);
-                self.hold_pointer_for_request_drag(serial, press);
+                self.hold_pointer_for_request_drag(serial, press, cursor);
             }
             None => self.tree.event(node, request),
         }
@@ -3627,6 +3633,7 @@ impl State {
                 }
             }
             self.answer_layer_frame_callbacks(time);
+            self.answer_x11_unmanaged_frame_callbacks(time);
             self.answer_drag_icon_frame_callbacks(time);
             self.answer_cursor_surface_frame_callbacks(time);
         }
@@ -4655,7 +4662,7 @@ fn set_suspended(toplevel: &ToplevelSurface, suspended: bool) {
         was != suspended
     });
     if changed && toplevel.is_initial_configure_sent() {
-        toplevel.send_configure();
+        crate::extension::send_configure(toplevel);
     }
 }
 

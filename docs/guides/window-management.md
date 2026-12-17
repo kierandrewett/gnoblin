@@ -162,6 +162,10 @@ The [bundled plugins](/plugins#bundled-plugins) give every window these controls
 With none of these plugins running, no drag and no request from the window itself moves or resizes it: the window stays
 where it is and keeps its size.
 
+A window that draws its own titlebar, as GTK apps do, asks to be moved or resized when you drag its titlebar or border.
+During that drag the pointer shows the theme's `grabbing` cursor for a move, or the resize cursor of the dragged
+border. When you let go, the window under the pointer sets its own cursor again.
+
 A maximised or snapped window that you drag away gets back the size it had before, under the pointer. This works with
 the titlebar `window-frames` draws, with `Super`, and with the title bar an app draws itself, such as a GTK app's header
 bar.

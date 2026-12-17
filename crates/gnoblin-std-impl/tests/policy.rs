@@ -724,6 +724,15 @@ fn a_click_on_a_windows_own_titlebar_does_what_window_state_says() {
     request(&mut rig, 3, "titlebar_double_click");
     veq!(rig.comp.flag(3, "maximised"), Some(false), "`none` does nothing");
     veq!(state.get("titlebar_middle_click"), en(4), "the setting reads back");
+    // The stock right click asks the compositor for the window's menu, which every plugin then hears as the `menu` request.
+    request(&mut rig, 5, "titlebar_right_click");
+    assert!(
+        rig.comp
+            .calls()
+            .iter()
+            .any(|(node, name)| *node == 5 && name == "show_menu"),
+        "the stock right click asks for the window menu"
+    );
 }
 
 #[test]

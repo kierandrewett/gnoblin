@@ -14,7 +14,7 @@
 //! this crate's only dependency on the engine and the reason the transport rule
 //! ("the `gnoblin-wayland` extension trait for the Wayland redirects") can hold.
 //!
-//! # The three rules the mapping keeps
+//! # The rules the mapping keeps
 //!
 //! - **A gesture is handed on, not turned into a built-in action.** `titlebar_gesture`
 //!   names `double_click`, `right_click` or `middle_click`, and the session hands that
@@ -26,6 +26,10 @@
 //!   the only trusted context `gtk_shell1` can offer is "the user is already working in
 //!   this window". A window that names an application id and asks to be raised is
 //!   refused with `activation-denied: no-authority`.
+//! - **Every configure carries the edges the window may be resized from.** A GTK client
+//!   that binds `gtk_surface1` version 2 or later takes an edge it is not told as fixed,
+//!   and draws no resize border there, so `configure_edges` goes before each configure
+//!   ([`gnoblin_wayland::ResizableEdges`]).
 //! - **The bell is a signal.** `system_bell` raises the session's `bell` count and
 //!   publishes it; whether a bell flashes, sounds or both is the plugins' (the opt-in
 //!   `visual-bell` plugin, which its own `visual-bell` section in `config.kdl` turns on)

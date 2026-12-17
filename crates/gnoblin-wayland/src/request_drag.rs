@@ -8,6 +8,11 @@
 //! pointer is given the surface it is over at that moment, which is told `enter` (`State::input`). The keyboard stays
 //! where it was.
 //!
+//! While the drag holds the pointer, the pointer shows the theme's `grabbing` hand for a move and the resize arrow of
+//! the edges a resize names, and no client's cursor request is drawn: the seat still lets the client whose press
+//! started the drag set the cursor (Smithay allows it the cursor of a grab its press started, for drag and drop). At the
+//! release the seat's arrow is back, until the client the pointer enters sets its own.
+//!
 //! # Failure modes
 //!
 //! 1. **The client keeps the pointer through the drag.** It hears every motion of the drag with its button down and
@@ -17,13 +22,20 @@
 //! 2. **The pointer is not given back.** The release ends the hold and the surface under the pointer is entered at
 //!    once, in the same tests.
 //! 3. **The release reaches the client.** It does not: the client was told `leave`, so the press it saw is over.
+//! 4. **The pointer disappears for the drag.** The client that lost the pointer may still set the cursor, and a cursor it
+//!    sets then is not drawn; the drag's shape is, in every frame until the release, and the client's own again once it
+//!    sets one on entering: `a_move_request_draws_the_grabbing_cursor_for_the_whole_drag`,
+//!    `a_resize_request_draws_the_resize_cursor_of_its_edge_for_the_whole_drag` and, with GTK 4,
+//!    `a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_drawn` (the same file).
 
 use gnoblin_wayland_protocols::zwp_pointer_constraints_v1::PointerConstraintsExt as _;
 use smithay::input::pointer::{
-    AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
-    GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
-    GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab, PointerInnerHandle, RelativeMotionEvent,
+    AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
+    GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
+    GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab, PointerInnerHandle,
+    RelativeMotionEvent,
 };
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::utils::{Logical, Point, Serial};
 
 use crate::State;
@@ -31,10 +43,17 @@ use crate::pointer_focus::PointerFocus;
 
 impl State {
     /// Takes the pointer from the surface that has it, for the drag a client's request started with the press that
-    /// `serial` and `start_data` name, until the last button is released.
-    pub(crate) fn hold_pointer_for_request_drag(&mut self, serial: Serial, start_data: GrabStartData<State>) {
+    /// `serial` and `start_data` name, until the last button is released. The pointer shows `cursor` until then.
+    pub(crate) fn hold_pointer_for_request_drag(
+        &mut self,
+        serial: Serial,
+        start_data: GrabStartData<State>,
+        cursor: CursorIcon,
+    ) {
         let pointer = self.pointer.clone();
         pointer.set_grab(self, RequestDragGrab { start_data }, serial, Focus::Clear);
+        self.show_cursor_image(CursorImageStatus::Named(cursor));
+        self.request_drag_cursor = Some(cursor);
         self.update_pointer_constraints();
     }
 
@@ -43,6 +62,21 @@ impl State {
         self.pointer
             .with_grab(|_, grab| grab.is::<RequestDragGrab>())
             .unwrap_or(false)
+    }
+}
+
+/// The theme cursor a resize from `edges` shows: the arrow of that side or corner, as a frame's resize handle shows it.
+pub(crate) fn resize_cursor(edges: ResizeEdge) -> CursorIcon {
+    match edges {
+        ResizeEdge::Top => CursorIcon::NResize,
+        ResizeEdge::Bottom => CursorIcon::SResize,
+        ResizeEdge::Left => CursorIcon::WResize,
+        ResizeEdge::Right => CursorIcon::EResize,
+        ResizeEdge::TopLeft => CursorIcon::NwResize,
+        ResizeEdge::TopRight => CursorIcon::NeResize,
+        ResizeEdge::BottomLeft => CursorIcon::SwResize,
+        ResizeEdge::BottomRight => CursorIcon::SeResize,
+        _ => CursorIcon::Default,
     }
 }
 
@@ -165,5 +199,9 @@ impl PointerGrab<State> for RequestDragGrab {
         &self.start_data
     }
 
-    fn unset(&mut self, _data: &mut State) {}
+    fn unset(&mut self, data: &mut State) {
+        // The seat's arrow, as when a client loses the pointer: the client the pointer enters next sets its own.
+        data.request_drag_cursor = None;
+        data.show_cursor_image(CursorImageStatus::default_named());
+    }
 }

@@ -54,6 +54,15 @@ With `allow-grabs true`, `grab-access-rules` says which apps may:
 - `scaling-factor` is the scale X11 apps are drawn at. `0` follows the monitors; a fixed value such as `2` suits a monitor
   whose scale X11 apps do not follow.
 
+## Menus and tooltips
+
+An X11 app draws its menus, tooltips and drop-down lists where it chooses. Gnoblin shows each one there, over the app's
+windows and over bars and docks, and under the `overlay` layer. Each takes the pointer where it is drawn and never takes
+the keyboard focus from the window you were using.
+
+A menu belongs to one window of its app: the window it names as its owner, or else another window of the app. It is
+shown and hidden with that window. Plugins see it as a popup of that window, not as a window of its own.
+
 ## When X11 apps misbehave
 
 [Troubleshooting](/troubleshooting#x11-apps-closed-but-wayland-apps-kept-running) covers an X server that stops and an X11

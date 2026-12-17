@@ -43,8 +43,8 @@ use smithay::xwayland::xwm::WmInputModel;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask,
-    InputFocus, PropMode, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
+    EventMask, InputFocus, PropMode, StackMode, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -247,6 +247,26 @@ impl RootWatch {
     /// no decoration says. Set when the window maps, and again on request.
     pub(crate) fn set_frame_extents(&self, window: u32) {
         write_frame_extents(&self.connection, self.frame_extents, window);
+    }
+
+    /// The part of an X resource id that says which client made it: every window of one client has the same. The server
+    /// gives every client the same mask, so this connection's own says it.
+    pub(crate) fn client_of(&self, window: u32) -> u32 {
+        window & !self.connection.setup().resource_id_mask
+    }
+
+    /// Raises `windows`, bottom first, over every other child of the root, so they keep their order among themselves.
+    pub(crate) fn raise(&self, windows: impl Iterator<Item = u32>) {
+        let connection = &self.connection;
+        let raised = (|| -> Result<(), x11rb::errors::ConnectionError> {
+            for window in windows {
+                connection.configure_window(window, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE))?;
+            }
+            connection.flush()
+        })();
+        if let Err(error) = raised {
+            log::warn!(area = "xwayland", %error, "the X11 menus could not be raised over the windows");
+        }
     }
 
     /// Gives the X server's input focus to `window`, or to no window, and names it in `_NET_ACTIVE_WINDOW`.

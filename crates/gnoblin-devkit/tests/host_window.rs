@@ -10,6 +10,8 @@
 //!   animating client in the session keeps drawing, and a click on the window reaches the client;
 //! - the host moves the window to a workspace it does not show, so it sends the window no frame callbacks: the client
 //!   keeps drawing (slower), and once the window is shown again a click reaches it.
+//! - a GTK 4 window in the session is dragged by its header bar through the devkit's window: the devkit shows the
+//!   `grabbing` cursor the session draws while the drag runs, and an arrow after the release.
 //!
 //! It needs a running Sway, so every test is ignored until `scripts/real-host-conformance.sh sway` starts one: the host is
 //! `GNOBLIN_HOST_SOCKET` (a socket name in `XDG_RUNTIME_DIR`), its command socket `SWAYSOCK`. The pointer is a virtual
@@ -515,4 +517,226 @@ fn a_window_the_host_does_not_show_keeps_the_session_drawing() {
         devkit.log()
     );
     devkit.click_reaches_the_client(&mut pointer, "once the window is shown again");
+}
+
+// ---- the pointer of a client's drag ---------------------------------------------------------------------------------
+
+/// The session's cursor theme in the drag test: each cursor a solid square of its own colour, `CURSOR_EDGE` pixels on a
+/// side, so a picture of the host's screen shows which one the devkit's window shows.
+const CURSORS: [(&str, u32); 3] = [("default", 0x10_e0_20), ("grabbing", 0xe0_10_d0), ("text", 0x20_40_f0)];
+
+/// The edge of each cursor's square, in pixels, at the session's default cursor size.
+const CURSOR_EDGE: u32 = 24;
+
+/// Writes `name` of the theme `drag-test` under `icons`: an Xcursor file of one opaque square of `colour`.
+fn install_cursor(icons: &std::path::Path, name: &str, colour: u32) {
+    const IMAGE: u32 = 0xfffd_0002;
+    let directory = icons.join("drag-test").join("cursors");
+    std::fs::create_dir_all(&directory).expect("the theme's directory");
+    let mut bytes = b"Xcur".to_vec();
+    // The file header and its one table entry, then the image's header, size, hotspot and delay.
+    let header = [
+        16,
+        0x0001_0000,
+        1,
+        IMAGE,
+        CURSOR_EDGE,
+        28,
+        36,
+        IMAGE,
+        CURSOR_EDGE,
+        1,
+        CURSOR_EDGE,
+        CURSOR_EDGE,
+        0,
+        0,
+        0,
+    ];
+    for value in header {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    for _ in 0..CURSOR_EDGE * CURSOR_EDGE {
+        bytes.extend_from_slice(&(0xff00_0000_u32 | colour).to_le_bytes());
+    }
+    std::fs::write(directory.join(name), bytes).expect("the cursor file");
+}
+
+/// The theme's cursor the host's screen shows whole, through the devkit's window, from a capture with the host's own
+/// cursor drawn (`grim -c`), or `None` for none of them.
+fn cursor_shown() -> Option<&'static str> {
+    let capture = Command::new("grim")
+        .args(["-c", "-t", "ppm", "-"])
+        .env("WAYLAND_DISPLAY", host_socket())
+        .output()
+        .expect("grim runs: install it beside sway");
+    assert!(
+        capture.status.success(),
+        "grim failed: {}",
+        String::from_utf8_lossy(&capture.stderr)
+    );
+    // A binary PPM: "P6", the width, the height and the largest value, each followed by one whitespace byte, then RGB.
+    let data = capture.stdout;
+    let mut at = 0;
+    for _ in 0..4 {
+        while data[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        while !data[at].is_ascii_whitespace() {
+            at += 1;
+        }
+    }
+    let mut counts = [0_u32; CURSORS.len()];
+    for pixel in data[at + 1..].as_chunks::<3>().0 {
+        let colour = (u32::from(pixel[0]) << 16) | (u32::from(pixel[1]) << 8) | u32::from(pixel[2]);
+        if let Some(index) = CURSORS.iter().position(|(_, theirs)| *theirs == colour) {
+            counts[index] += 1;
+        }
+    }
+    CURSORS
+        .iter()
+        .zip(counts)
+        .find(|(_, count)| *count == CURSOR_EDGE * CURSOR_EDGE)
+        .map(|((name, _), _)| *name)
+}
+
+/// The GTK 4 demo in the devkit's session draws its own header bar and asks the session to move its window when that is
+/// dragged. Dragged through the devkit's window, the devkit shows the theme's `grabbing` cursor the session draws for
+/// the drag, and an arrow again once the button is released.
+#[test]
+#[ignore = "needs a running Sway: scripts/real-host-conformance.sh sway"]
+fn a_window_a_client_moves_shows_the_grabbing_cursor_in_the_devkit_window() {
+    if Command::new("gtk4-demo").arg("--help").output().is_err() {
+        eprintln!("skipping: gtk4-demo is not on PATH (install gtk-4-examples)");
+        return;
+    }
+    let home = tempfile::Builder::new()
+        .prefix("gnoblin-devkit-drag-")
+        .tempdir()
+        .expect("a home");
+    let root = home.path();
+    for (name, colour) in CURSORS {
+        install_cursor(&root.join(".icons"), name, colour);
+    }
+    let config = root.join("config.kdl");
+    std::fs::write(
+        &config,
+        "cursor {\n    theme \"drag-test\"\n}\nwindow-management {\n    check-alive-timeout 0\n}\n",
+    )
+    .expect("config.kdl");
+    let log = root.join("devkit.log");
+    let output = std::fs::File::create(&log).expect("the devkit's log");
+    let log_text = || std::fs::read_to_string(&log).unwrap_or_default();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gnoblin-devkit"))
+        .arg("--gnoblin")
+        .arg(prefix().join("bin/gnoblin"))
+        .args(["--renderer", "software", "--size", "1000x700", "--config"])
+        .arg(&config)
+        .env("WAYLAND_DISPLAY", host_socket())
+        .env("HOME", root)
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("XDG_CACHE_HOME", root.join("cache"))
+        .env("LD_LIBRARY_PATH", "")
+        .env("GNOBLIN_LOG", "info")
+        .stdin(Stdio::null())
+        .stdout(output.try_clone().expect("the log twice"))
+        .stderr(output)
+        .spawn()
+        .expect("gnoblin-devkit starts");
+    let directory = runtime_dir().join(format!("gnoblin-devkit-{}-0", child.id()));
+    let deadline = Instant::now() + PATIENCE;
+    while !directory.join("ipc.sock").exists() {
+        assert!(Instant::now() < deadline, "the session never served\n{}", log_text());
+        std::thread::sleep(POLL);
+    }
+    let mut link = DevkitLink::connect(&directory.join("ipc.sock"), config)
+        .unwrap_or_else(|error| panic!("the test connects to the session: {error}\n{}", log_text()));
+    let output = link
+        .wait_for("the first output", PATIENCE, |link| link.outputs().into_iter().next())
+        .unwrap_or_else(|error| panic!("{error}\n{}", log_text()));
+    // The system's data directories: GTK reads its schemas and icons there.
+    let mut demo = Command::new("gtk4-demo")
+        .env(
+            "WAYLAND_DISPLAY",
+            directory.join(gnoblin_devkit::launch::WAYLAND_SOCKET_NAME),
+        )
+        .env_remove("DISPLAY")
+        .env("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env("GTK_A11Y", "none")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("gtk4-demo starts");
+    let demo_window = |link: &mut DevkitLink, what: &str, mut held: Box<dyn FnMut(&DevkitWindow) -> bool>| {
+        link.wait_for(what, PATIENCE, |link| {
+            link.windows()
+                .into_iter()
+                .find(|window| window.app_id == "gtk4-demo" && window.width > 0 && held(window))
+        })
+        .unwrap_or_else(|error| panic!("{error}\n{}", log_text()))
+    };
+    let before = demo_window(&mut link, "the demo's window", Box::new(|_| true));
+    let until_window = |what: &str, placed: &dyn Fn((i64, i64, i64, i64)) -> bool| {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            match host_window() {
+                Some(rect) if placed(rect) => return rect,
+                shown => assert!(Instant::now() < deadline, "{what}: {shown:?}\n{}", log_text()),
+            }
+            std::thread::sleep(POLL);
+        }
+    };
+    until_window("the devkit's window on the host", &|_| true);
+    swaymsg(&[&format!("[app_id=\"{APP_ID}\"] floating enable, move position 0 0")]);
+    let (x, y, _, _) = until_window("the devkit's window at the left edge", &|rect| rect.0 == 0);
+    let mut pointer = HostPointer::connect();
+    // The middle of the header bar, through the devkit's window.
+    let at = (
+        x + BORDER + before.x - output.x + i64::from(before.width / 2),
+        y + TITLE_BAR + before.y - output.y + 20,
+    );
+    let until_shown = |what: &str, wanted: &dyn Fn(Option<&str>) -> bool| {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let shown = cursor_shown();
+            if wanted(shown) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{what}: the devkit's window shows {shown:?}\n{}",
+                log_text()
+            );
+            std::thread::sleep(POLL);
+        }
+    };
+    pointer.move_to(at.0 - 30, at.1);
+    pointer.move_to(at.0, at.1);
+    until_shown("the arrow over the header bar", &|shown| shown == Some("default"));
+    pointer.button(true);
+    for step in 1..=6 {
+        pointer.move_to(at.0 + step * 10, at.1 + step * 6);
+        demo_window(
+            &mut link,
+            &format!("the window follows step {step}"),
+            Box::new(move |window| {
+                (window.x - before.x - step * 10).abs() <= 1 && (window.y - before.y - step * 6).abs() <= 1
+            }),
+        );
+        until_shown(&format!("the grabbing cursor at step {step}"), &|shown| {
+            shown == Some("grabbing")
+        });
+    }
+    pointer.button(false);
+    until_shown("an arrow after the release", &|shown| shown == Some("default"));
+    let _ = demo.kill();
+    let _ = demo.wait();
+    if let Some(pid) = i32::try_from(child.id()).ok().and_then(rustix::process::Pid::from_raw) {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    }
+    let _ = child.wait();
 }

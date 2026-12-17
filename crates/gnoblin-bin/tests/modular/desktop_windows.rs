@@ -8,6 +8,8 @@ use gnoblin_proto::tree::snapshot_node::Properties;
 use std::time::{Duration, Instant};
 
 use super::bundled_plugins::FOUR;
+use super::client_dnd::placed;
+use super::request_drags::Gtk4Demo;
 
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
@@ -907,6 +909,20 @@ fn menu_open(session: &Gnoblin) -> bool {
     label_of(session, "Always on top").is_some()
 }
 
+/// The rectangle on the output of the open window menu's card.
+fn menu_card(session: &Gnoblin) -> Option<Rect4> {
+    let nodes = snapshot(&session.ipc());
+    let card = nodes.iter().find(|node| {
+        node.class == "buffer"
+            && node
+                .props
+                .iter()
+                .any(|prop| prop.key == "name" && prop.value_text == "menu-card")
+    })?;
+    let (x, y) = place_on_output(&nodes, card);
+    Some((x, y, number(card, "width"), number(card, "height")))
+}
+
 /// Right-clicks the titlebar of the window of `app` and waits for its menu.
 pub(super) fn open_menu(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, why: &str) {
     let mut at = None;
@@ -1095,6 +1111,76 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
         !shows(session, RESIZE_HINT) && rect_of(session, "menu") == Some((x + 16.0, y, width, height))
     });
     wait_focused(&mut session, "menu");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// GTK 4 draws its own header bar. On the session's bus, as a person runs it, it hands a right click on the bar to the compositor
+/// (`gtk_surface1.titlebar_gesture`): the window menu opens with its corner at the pointer. It opened none: std answered the gesture
+/// with a `menu` request that only std's own listeners heard, not the plugin that draws the menu.
+#[test]
+fn a_right_click_on_a_gtk4_header_bar_opens_the_window_menu_at_the_pointer() {
+    if !Gtk4Demo::installed() {
+        return;
+    }
+    let (_prefix, mut session) = start();
+    let demo = Gtk4Demo::start_on_the_bus(&session).expect("gtk4-demo starts");
+    placed(&mut session, Gtk4Demo::APP_ON_THE_BUS);
+    demo.assert_uses_gtk_shell();
+    right_click_the_header_bar(&mut session, Gtk4Demo::APP_ON_THE_BUS);
+}
+
+/// With no bus, GTK 4 asks for the window menu itself when its header bar is right-clicked (`xdg_toplevel.show_window_menu`, with the
+/// serial of the press): the menu opens at the pointer too.
+#[test]
+fn a_gtk4_header_bar_right_clicked_with_no_bus_asks_for_the_window_menu_at_the_pointer() {
+    if !Gtk4Demo::installed() {
+        return;
+    }
+    let (_prefix, mut session) = start();
+    let _demo = Gtk4Demo::start(&session).expect("gtk4-demo starts");
+    right_click_the_header_bar(&mut session, Gtk4Demo::APP);
+}
+
+/// Right-clicks the middle of the header bar of the GTK 4 window of `app`, checks that the window menu opens at the pointer, and closes
+/// it with Escape.
+fn right_click_the_header_bar(session: &mut Gnoblin, app: &str) {
+    let window = placed(session, app);
+    wait_focused(session, app);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    // The middle of the header bar, away from its buttons, reached from its left as a hand comes to it.
+    let at = ((window.x + window.width / 2.0) as u32, (window.y + 20.0) as u32);
+    pointer.move_to(at.0 - 30, at.1);
+    pointer.move_to(at.0, at.1);
+    pointer.click(BUTTON_RIGHT);
+    session.wait_for(
+        &format!("the right click on the header bar of {app} opens the window menu"),
+        menu_open,
+    );
+    let card = menu_card(session).expect("the menu's card");
+    assert!(
+        (card.0 - f64::from(at.0)).abs() <= 1.0 && (card.1 - f64::from(at.1)).abs() <= 1.0,
+        "the menu of {app} opens at the pointer {at:?}: {card:?}"
+    );
+    let mut keys = Typist::connect(&session.wayland());
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape closes the menu", |session| !menu_open(session));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// A menu opened from the keyboard has its first item chosen, so Alt+Space then Return runs it: the window is maximised.
+#[test]
+fn alt_space_then_return_runs_the_first_item_of_the_window_menu() {
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "keys", (400, 300));
+    wait_focused(&mut session, "keys");
+    let mut keys = Typist::connect(&session.wayland());
+    keys.alt_plus(KEY_SPACE);
+    session.wait_for("Alt+Space opens the window menu", menu_open);
+    keys.tap(KEY_ENTER);
+    session.wait_for("Return runs Maximise, the first item, and closes the menu", |session| {
+        !menu_open(session) && flag_of(&session.ipc(), "keys", "maximised") && fills(session, "keys")
+    });
+    wait_focused(&mut session, "keys");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 

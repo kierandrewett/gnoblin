@@ -80,7 +80,7 @@ impl LinkedAgent for MutterDisplayConfig {
         let service = match DisplayConfigService::with_gate(gate, Box::new(WritesOff)) {
             Ok(service) => service,
             Err(error) => {
-                log::warn!(area = "services", %error, "the display configuration adapter refused its support matrix");
+                log::error!(area = "services", adapter = "gnoblin-compat-dbus-mutter-displayconfig", %error, "the display configuration adapter refused its support matrix");
                 return false;
             }
         };

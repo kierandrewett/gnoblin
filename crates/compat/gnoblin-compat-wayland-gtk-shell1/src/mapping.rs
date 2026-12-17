@@ -11,7 +11,7 @@
 //! mapping that baked the actions in would make that setting a lie for exactly the
 //! applications that draw their own titlebars.
 
-use gnoblin_wayland::TitlebarGesture;
+use gnoblin_wayland::{ResizableEdges, TitlebarGesture};
 
 /// The three titlebar gestures the protocol defines.
 ///
@@ -92,9 +92,47 @@ pub enum Requested {
     Titlebar(TitlebarGesture),
 }
 
+/// The `edge_constraint` values of `gtk_surface1.configure_edges` for `edges`, as the protocol's array: one native-endian
+/// 32-bit number per edge the window may be resized from (1 top, 2 right, 3 bottom, 4 left).
+pub fn edge_constraints(edges: ResizableEdges) -> Vec<u8> {
+    [(edges.top, 1_u32), (edges.right, 2), (edges.bottom, 3), (edges.left, 4)]
+        .into_iter()
+        .filter(|(resizable, _)| *resizable)
+        .flat_map(|(_, constraint)| constraint.to_ne_bytes())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each resizable edge is its protocol number, and an edge the window may not be resized from is left out, as GTK reads it.
+    #[test]
+    fn the_resizable_edges_become_the_protocols_constraints() {
+        let numbers = |edges| {
+            edge_constraints(edges)
+                .chunks(4)
+                .map(|bytes| u32::from_ne_bytes(bytes.try_into().expect("four bytes")))
+                .collect::<Vec<_>>()
+        };
+        let all = ResizableEdges {
+            top: true,
+            right: true,
+            bottom: true,
+            left: true,
+        };
+        assert_eq!(numbers(all), [1, 2, 3, 4]);
+        assert_eq!(numbers(ResizableEdges { left: false, ..all }), [1, 2, 3]);
+        assert!(
+            edge_constraints(ResizableEdges {
+                top: false,
+                right: false,
+                bottom: false,
+                left: false,
+            })
+            .is_empty()
+        );
+    }
 
     /// Each protocol number reaches the gesture it names, so the plugin hears the click the user made; what that click
     /// does is the plugin's setting, not this mapping's.
