@@ -7,5 +7,5 @@
 mod compat;
 mod settings;
 
-pub use compat::configure;
+pub use compat::{AdapterError, check_matrices, configure};
 pub use settings::{export_dconf_profile, export_guardian_environment, export_qt_settings};

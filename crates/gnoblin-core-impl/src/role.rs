@@ -176,10 +176,11 @@ fn serve() -> i32 {
         power: Some(gnoblin_services_role::power::system_power_backend()),
         ..SessionConfig::default()
     };
-    // The compat adapters are served with the session's default mode until a configuration key selects one. A failure to
-    // build them starts the session without them.
+    // The compat adapters are served with the session's default mode until a configuration key selects one. An adapter whose
+    // support matrix is unusable is a build bug: the session names it and does not start, rather than run without a protocol.
     if let Err(error) = gnoblin_compat_host::session::configure(&mut config, gnoblin_compat_host::Mode::default()) {
-        log::warn!("compat adapters not loaded, starting without them: {error:?}");
+        log::error!(adapter = error.adapter(), "{error}");
+        return EXIT_FAILED;
     }
     // The accepted document is read once, and every start-up setting comes from it: the cursor, the session tables, the
     // monitors, the X11 session, the renderer and then the backend, which also reads the environment. A refusal of the

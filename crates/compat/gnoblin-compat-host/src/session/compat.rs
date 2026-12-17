@@ -6,13 +6,108 @@
 //! uses `Mode::default()` because no configuration key selects one yet. `Mode::Off` serves
 //! nothing, so the globals are not advertised at all rather than advertised and refused.
 
+use std::fmt;
 use std::sync::Arc;
 
-use gnoblin_compat_core::{DesktopSettings, Gate, MatrixError, Mode, Switch, settings_from_environment};
+use gnoblin_compat_core::SupportMatrix;
+use gnoblin_compat_core::{DesktopSettings, Gate, Mode, Switch, settings_from_environment};
 use gnoblin_compat_wayland_gtk_shell1::Redirect;
 use gnoblin_compat_wayland_mutter_x11_interop::{Admission as InteropAdmission, Interop};
 use gnoblin_compat_x11_xsettings::Owner as XsettingsOwner;
 use gnoblin_compositor::{Extension, SessionConfig, XSettings};
+
+/// Every compat adapter's checked-in support matrix, named by its crate.
+///
+/// The list is the one place a session and the tests read every adapter from: an adapter added without
+/// a line here fails `every_adapter_with_a_manifest_is_listed`.
+const MATRICES: [(&str, &str); 8] = [
+    (
+        "gnoblin-compat-dbus-gnome-shell-introspect",
+        gnoblin_compat_dbus_gnome_shell_introspect::MATRIX,
+    ),
+    (
+        "gnoblin-compat-dbus-mutter-displayconfig",
+        gnoblin_compat_dbus_mutter_displayconfig::MATRIX,
+    ),
+    (
+        "gnoblin-compat-dbus-mutter-idlemonitor",
+        gnoblin_compat_dbus_mutter_idlemonitor::MATRIX,
+    ),
+    (
+        "gnoblin-compat-gtk-dconf-settings",
+        gnoblin_compat_gtk_dconf_settings::MATRIX,
+    ),
+    (
+        "gnoblin-compat-qt-portal-settings",
+        gnoblin_compat_qt_portal_settings::MATRIX,
+    ),
+    (
+        "gnoblin-compat-wayland-gtk-shell1",
+        gnoblin_compat_wayland_gtk_shell1::MATRIX,
+    ),
+    (
+        "gnoblin-compat-wayland-mutter-x11-interop",
+        gnoblin_compat_wayland_mutter_x11_interop::MATRIX,
+    ),
+    ("gnoblin-compat-x11-xsettings", gnoblin_compat_x11_xsettings::MATRIX),
+];
+
+/// An adapter whose support matrix cannot be used, with the adapter's crate name.
+#[derive(Debug)]
+pub struct AdapterError {
+    adapter: &'static str,
+    reason: String,
+}
+
+impl AdapterError {
+    /// The crate of the adapter that failed.
+    #[must_use]
+    pub const fn adapter(&self) -> &'static str {
+        self.adapter
+    }
+}
+
+impl fmt::Display for AdapterError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the support matrix of `{}` is unusable: {}",
+            self.adapter, self.reason
+        )
+    }
+}
+
+impl std::error::Error for AdapterError {}
+
+impl AdapterError {
+    fn new(adapter: &'static str, reason: impl fmt::Display) -> Self {
+        Self {
+            adapter,
+            reason: reason.to_string(),
+        }
+    }
+}
+
+/// Reads the support matrix of every compat adapter, whatever the mode.
+///
+/// A matrix that cannot be read, or that declares nothing, is a build-time bug. It is reported here with the
+/// adapter's name, so no adapter is ever left out of a session without a message.
+///
+/// # Errors
+///
+/// [`AdapterError`] for the first adapter whose matrix fails.
+pub fn check_matrices() -> Result<(), AdapterError> {
+    for (adapter, manifest) in MATRICES {
+        let matrix = SupportMatrix::from_json(manifest).map_err(|error| AdapterError::new(adapter, error))?;
+        if matrix.is_empty() {
+            return Err(AdapterError::new(
+                adapter,
+                "the matrix declares no interface, so the adapter serves nothing",
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// Registers the adapters for `mode` on the session's Wayland configuration.
 ///
@@ -21,9 +116,10 @@ use gnoblin_compositor::{Extension, SessionConfig, XSettings};
 ///
 /// # Errors
 ///
-/// [`MatrixError`] when a checked-in manifest cannot be read, which is a build-time bug. Nothing
-/// is registered in that case.
-pub fn configure(config: &mut SessionConfig, mode: Mode) -> Result<(), MatrixError> {
+/// [`AdapterError`] when a checked-in manifest cannot be read, which is a build-time bug. Nothing
+/// is registered in that case, and the caller ends the session rather than start without an adapter.
+pub fn configure(config: &mut SessionConfig, mode: Mode) -> Result<(), AdapterError> {
+    check_matrices()?;
     let extensions = extensions(mode)?;
     gnoblin_compositor::configure_compat_extensions(config, extensions);
     config.xsettings = xsettings(&settings_from_environment(), mode);
@@ -42,12 +138,14 @@ pub fn xsettings(settings: &DesktopSettings, mode: Mode) -> Option<Box<dyn XSett
         .then(|| Box::new(XsettingsOwner::new(settings.clone(), switch)) as Box<dyn XSettings>)
 }
 
-fn extensions(mode: Mode) -> Result<Vec<Arc<dyn Extension>>, MatrixError> {
+fn extensions(mode: Mode) -> Result<Vec<Arc<dyn Extension>>, AdapterError> {
     if mode == Mode::Off {
         return Ok(Vec::new());
     }
-    let redirect = Redirect::for_mode(mode)?;
-    let admission = InteropAdmission::load(Gate::new(mode, Default::default(), Default::default()))?;
+    let redirect =
+        Redirect::for_mode(mode).map_err(|error| AdapterError::new("gnoblin-compat-wayland-gtk-shell1", error))?;
+    let admission = InteropAdmission::load(Gate::new(mode, Default::default(), Default::default()))
+        .map_err(|error| AdapterError::new("gnoblin-compat-wayland-mutter-x11-interop", error))?;
     let interop = Interop::new(admission);
     Ok(vec![Arc::new(redirect), Arc::new(interop)])
 }
@@ -62,6 +160,48 @@ mod tests {
     use wayland_client::globals::{GlobalListContents, registry_queue_init};
     use wayland_client::protocol::wl_registry;
     use wayland_client::{Connection, Dispatch, QueueHandle};
+
+    #[test]
+    fn every_adapter_matrix_is_readable_and_declares_something() {
+        check_matrices().expect("every adapter's support matrix is usable");
+        for (adapter, manifest) in MATRICES {
+            let matrix = SupportMatrix::from_json(manifest).unwrap_or_else(|error| panic!("{adapter}: {error}"));
+            for interface in matrix.interfaces() {
+                assert!(
+                    !interface.members().is_empty(),
+                    "{adapter}: `{}` declares no member",
+                    interface.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_adapter_with_a_manifest_is_listed() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut on_disk = Vec::new();
+        for entry in std::fs::read_dir(&root).expect("the adapters directory") {
+            let entry = entry.expect("a directory entry");
+            if entry.path().join("support-matrix.json").is_file() {
+                on_disk.push(entry.file_name().into_string().expect("a UTF-8 crate name"));
+            }
+        }
+        on_disk.sort();
+        let listed: Vec<&str> = MATRICES.iter().map(|(adapter, _)| *adapter).collect();
+        assert_eq!(
+            on_disk, listed,
+            "MATRICES must name every adapter that checks in a support matrix"
+        );
+    }
+
+    #[test]
+    fn a_broken_matrix_names_its_adapter() {
+        let error = SupportMatrix::from_json("{\"interfaces\": 3}")
+            .map_err(|error| AdapterError::new("gnoblin-compat-example", error))
+            .expect_err("a matrix whose interfaces is not a list is refused");
+        assert_eq!(error.adapter(), "gnoblin-compat-example");
+        assert!(error.to_string().contains("gnoblin-compat-example"), "{error}");
+    }
 
     /// Takes the registry's globals and nothing else.
     struct Probe;
