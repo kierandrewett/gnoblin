@@ -27,6 +27,15 @@
 //!    with PAM, so no right password can be typed here: what is asserted is that the screen's check reaches the compositor and is
 //!    answered while the session stays locked. That an accepted check unlocks is `tests/lock_cover.rs` and
 //!    `gnoblin-compositor`'s `tests/lock_screen.rs`, which script the password check.
+//! 7. **A slow callback costs its own plugin, not the others:** example 21 runs beside the fixture, and a window's title changes
+//!    all along, so the compositor always has something waiting for the plugin host. A callback that returns after six seconds
+//!    (past the five a socket client may leave its link unread) is a strike against the fixture; the example, which waited for it,
+//!    runs on and still reads the tree, and the compositor never lets go of the host.
+//! 8. **A callback that never returns holds the plugins for thirty seconds:** meanwhile the compositor answers at once and the host
+//!    keeps the tree, with the lock screen it drew; then the compositor lets go of it: the screen's node is reaped, the session
+//!    stays locked behind its cover, and another connection may hold the tree.
+//! 9. **The plugins start again when the host comes back:** when a callback returns after the compositor let go of the host, the
+//!    host stops every plugin and starts them all again over a fresh link, and both the fixture and the example serve again.
 
 use std::fs;
 use std::time::{Duration, Instant};
@@ -46,6 +55,62 @@ const HELD_LOCKED: Duration = Duration::from_secs(6);
 
 /// How long a test types at a locked session to see that nothing reaches a window.
 const TYPED_FOR: Duration = Duration::from_secs(2);
+
+/// How long the compositor lets what it sent the plugin host wait untaken before it lets go of the host: `HOST_STALL_LIMIT` in
+/// `gnoblin-core-impl`'s `native_plugin.rs`.
+const HOST_STALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// Whether a line of the log is the compositor letting go of the plugin host.
+fn let_go(line: &str) -> bool {
+    line.contains("so the compositor lets go of it")
+}
+
+/// The fault fixture, with example 21 loaded after it. The example logs each terminal window that opens (`model: a terminal joined:
+/// TITLE`), so a test can tell that a plugin other than the fixture runs and reads the tree.
+fn started_with_a_neighbour() -> Gnoblin {
+    let launch = Launch::compositor(&[])
+        .with_plugin(&plugins().fault)
+        .with_plugin(&plugins().model);
+    let mut session = Gnoblin::launch(Home::new(), launch);
+    session.wait_plugin_runs();
+    session.wait_noted("started");
+    session.wait_log("the example runs", |line| line.contains("model: running"));
+    session
+}
+
+/// Changes the title of the client's first window every 100 ms until `done` holds: each title is published to the plugin host, so
+/// the compositor has something waiting for it all along.
+#[track_caller]
+fn keep_talking_until(
+    session: &mut Gnoblin,
+    mapper: &mut Mapper,
+    what: &str,
+    patience: Duration,
+    mut done: impl FnMut(&Gnoblin) -> bool,
+) {
+    let deadline = Instant::now() + patience;
+    let mut said = 0u32;
+    while !done(session) {
+        assert!(
+            session.exited().is_none(),
+            "gnoblin ended before: {what}\n{}",
+            session.log_text()
+        );
+        assert!(
+            Instant::now() < deadline,
+            "never reached: {what}\n{}",
+            session.log_text()
+        );
+        said += 1;
+        mapper.set_title(0, &format!("Chatty {said}"));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// How many times the fixture's timer has run, as it last wrote.
+fn ticks(session: &Gnoblin) -> u64 {
+    session.noted("ticks").and_then(|ticks| ticks.parse().ok()).unwrap_or(0)
+}
 
 /// Where the fixture plugin puts the nth window it places.
 fn plugin_place(n: u32) -> (f64, f64) {
@@ -583,4 +648,164 @@ fn a_lock_screen_that_cannot_load_leaves_the_cover_until_its_block_is_edited() {
     typing_at_the_lock_reaches_nothing(&session, &mut typist, &mut mapper, &keys);
     the_screen_checks_a_password(&mut session);
     assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_callback_that_runs_six_seconds_costs_its_own_plugin_a_strike_and_the_other_plugins_run_on() {
+    let mut session = started_with_a_neighbour();
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("org.example.chatty", "Chatty");
+
+    // The callback returns after six seconds, past the five a socket client may leave its link unread, while the session keeps
+    // talking to the plugin host.
+    session.command("slow", "6000");
+    session.wait_noted("slowing");
+    keep_talking_until(
+        &mut session,
+        &mut mapper,
+        "the slow callback returned",
+        PATIENCE,
+        |session| session.noted("slowed").is_some(),
+    );
+
+    // It is a strike against its own plugin, which runs on.
+    session.wait_log("the slow callback is a strike against the fixture", |line| {
+        line.contains("the plugin fixture_plugin_fault: the callback timer_add of generation")
+            && line.contains("strike 1 within 30 s")
+    });
+    session.wait_log("the budget saw the slow callback return", |line| {
+        line.contains("the plugin fixture_plugin_fault: timer_add of generation") && line.contains("returned after")
+    });
+    let after = ticks(&session);
+    session.wait_for("the fixture's timer runs on", |session| ticks(session) > after + 3);
+
+    // The other plugin waited for it and runs on, still reading the tree: it hears of a window that opens now.
+    mapper.map_window("foot", "after the slow callback");
+    session.wait_log("the example hears of the new window", |line| {
+        line.contains("model: a terminal joined: after the slow callback")
+    });
+    for name in ["fixture_plugin_fault", "native_model"] {
+        assert_eq!(
+            plugin_row(&session, name).map(|row| row["state"].clone()),
+            Some("running".into()),
+            "{name}:\n{}",
+            session.log_text()
+        );
+    }
+    assert!(
+        session.find(let_go).is_none(),
+        "the compositor let go of the plugin host:\n{}",
+        session.log_text()
+    );
+    assert!(
+        session.exited().is_none(),
+        "the compositor runs on:\n{}",
+        session.log_text()
+    );
+}
+
+#[test]
+fn a_callback_that_never_returns_keeps_the_tree_for_thirty_seconds_and_then_the_compositor_lets_go_of_the_plugins() {
+    let mut session = started_with_a_neighbour();
+    let ipc = session.ipc();
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("org.example.chatty", "Chatty");
+    // The fixture holds the lock screen: its node under the lock node is what the plugin host has in the tree.
+    take_lock(&ipc);
+    session.wait_for("the fixture's lock screen is up", |_| {
+        let seen = view(&ipc);
+        seen.state == "locked" && seen.engaged && !seen.screen.is_empty()
+    });
+
+    session.command("hang", "");
+    session.wait_noted("hanging");
+    let since = Instant::now();
+    // The session talks to the plugin host all along and the compositor answers at once. Well inside the limit the host keeps the
+    // tree, and the lock screen it drew with it. The margin covers what waited for the host since just before the hang.
+    let mut said = 0u32;
+    while session.find(let_go).is_none() {
+        said += 1;
+        mapper.set_title(0, &format!("Chatty {said}"));
+        let asked = Instant::now();
+        let seen = view(&ipc);
+        assert!(
+            asked.elapsed() < SERVE_WITHIN,
+            "the compositor took {:?} to answer",
+            asked.elapsed()
+        );
+        assert_eq!(seen.state, "locked", "the session stays locked while the plugin hangs");
+        if since.elapsed() < HOST_STALL_LIMIT - Duration::from_secs(5) {
+            assert!(
+                !seen.screen.is_empty(),
+                "the lock screen was reaped {:?} into the hang: the plugin host was let go early\n{}",
+                since.elapsed(),
+                session.log_text()
+            );
+        }
+        assert!(
+            since.elapsed() < HOST_STALL_LIMIT + PATIENCE,
+            "the compositor never let go of the plugin host\n{}",
+            session.log_text()
+        );
+        assert!(session.exited().is_none(), "{}", session.log_text());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Let go: the fixture's screen is reaped, the session stays locked behind its cover, and the tree is free for another holder.
+    session.wait_for("the fixture's screen is reaped", |_| view(&ipc).screen.is_empty());
+    assert_eq!(view(&ipc).state, "locked", "the session stays locked after the let-go");
+    support::TreeHold::take(&ipc).release(&ipc);
+    assert!(
+        session.exited().is_none(),
+        "the compositor runs on:\n{}",
+        session.log_text()
+    );
+}
+
+#[test]
+fn a_callback_that_returns_after_the_compositor_let_go_of_the_plugins_has_every_plugin_start_again() {
+    let mut session = started_with_a_neighbour();
+    let before = wait_plugin_state(&mut session, "fixture_plugin_fault", "running")["generation"]
+        .as_u64()
+        .expect("the fixture's generation");
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("org.example.chatty", "Chatty");
+
+    // The callback returns four seconds after the limit, and the session talks to the plugin host until it is let go.
+    let slow = HOST_STALL_LIMIT + Duration::from_secs(4);
+    session.command("slow", &slow.as_millis().to_string());
+    session.wait_noted("slowing");
+    keep_talking_until(
+        &mut session,
+        &mut mapper,
+        "the compositor lets go of the plugin host",
+        HOST_STALL_LIMIT + PATIENCE,
+        |session| session.find(let_go).is_some(),
+    );
+    session.wait_noted("slowed");
+
+    // Back on its thread, the host stops every plugin and starts them all again over a fresh link.
+    session.wait_log("the plugin host starts every plugin again", |line| {
+        line.contains("so every plugin stops and starts again over a fresh link")
+    });
+    session.wait_for("the fixture runs in a new generation", |session| {
+        plugin_row(session, "fixture_plugin_fault").is_some_and(|row| {
+            row["state"] == "running" && row["generation"].as_u64().is_some_and(|generation| generation > before)
+        })
+    });
+    wait_plugin_state(&mut session, "native_model", "running");
+
+    // Both serve again: the example hears of a window that opens now, and the fixture places it.
+    mapper.map_window("foot", "after the plugins started again");
+    session.wait_log("the example hears of the new window", |line| {
+        line.contains("model: a terminal joined: after the plugins started again")
+    });
+    wait_for_window(&mut session, "the fixture places the new window", "foot", |window| {
+        (window.y - 200.0).abs() < 0.5 && window.x > 299.5
+    });
+    assert!(
+        session.exited().is_none(),
+        "the compositor runs on:\n{}",
+        session.log_text()
+    );
 }

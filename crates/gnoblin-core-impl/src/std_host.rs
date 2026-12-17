@@ -3,8 +3,9 @@
 //! The plugin host ([`crate::native_plugin`]) opens `libgnoblin-std.so.1` itself before it loads any plugin, when the library is
 //! installed, and asks it to register its defaults (the window manager, the portal dialog UI and the configuration observer) on a
 //! context of the host's own: not a plugin generation, so the registrations and the object model on it (windows, outputs,
-//! workspaces) live as long as the process. Every plugin that uses std works on that one model, and a plugin that reloads, fails or
-//! is turned off takes only what it made.
+//! workspaces) outlive every plugin. Every plugin that uses std works on that one model, and a plugin that reloads, fails or is turned
+//! off takes only what it made. The context is closed only when the compositor lets go of the plugin host, whose tree the model
+//! describes; the host then opens std again on a new one, before its plugins start again.
 //!
 //! The library is found through `$GNOBLIN_STD_DIR`, then beside the core (`<libdir>/libgnoblin-std.so.1`, which is where an
 //! install and a build tree put it), then by its name through the dynamic loader's own search
@@ -41,8 +42,13 @@ unsafe extern "C" {
 /// What the host did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StdHostOutcome {
-    /// Std registered its defaults, from this file.
-    Installed(PathBuf),
+    /// Std registered its defaults on `ctx`, from the file `path`.
+    Installed {
+        /// The library's file.
+        path: PathBuf,
+        /// The host's context std registered on.
+        ctx: GnoblinCtx,
+    },
     /// Std is not installed, or would not load, or would not register: the session runs core-only.
     CoreOnly(String),
 }
@@ -98,13 +104,16 @@ pub fn install() -> StdHostOutcome {
                 crate::guard::last_error()
             ));
         }
-        return StdHostOutcome::Installed(path.clone());
+        return StdHostOutcome::Installed {
+            path: path.clone(),
+            ctx,
+        };
     }
     StdHostOutcome::CoreOnly(format!("not found ({})", why.join("; ")))
 }
 
-/// A context for the std library: a generation of the host's own that is active from the start and never retires, so what
-/// std registers on it lives as long as the process.
+/// A context for the std library: a generation of the host's own that is active from the start and retires only when the host
+/// closes it, so what std registers on it outlives every plugin.
 fn new_context(path: &std::path::Path) -> GnoblinCtx {
     let ctx = registry::new_context(&path.display().to_string(), 0);
     // An active generation is one whose registrations receive events: the shared model's listeners stand on this context.

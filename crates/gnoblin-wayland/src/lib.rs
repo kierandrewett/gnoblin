@@ -335,8 +335,8 @@ pub use smithay::wayland::{Dispatch2, GlobalDispatch2};
 /// frame publishes for the plugin's mirror.
 pub use tree_frame::{
     ChordEvent, ChordState, FrameTreeEvent, ObservedInput, PointerButtonEvent, PointerChordEvent, PointerChordPhase,
-    TREE_FRAME_BUDGET, TabletStep, TouchStep, TreeAnswer, TreeBatch, TreeFrame, TreeFrameInput, TreeHooks, TreeInput,
-    TreeQueue, TreeRequest, keysym_name, keysym_text,
+    RequestEdge, TREE_FRAME_BUDGET, TabletStep, TouchStep, TreeAnswer, TreeBatch, TreeFrame, TreeFrameInput, TreeHooks,
+    TreeInput, TreeQueue, TreeRequest, keysym_name, keysym_text,
 };
 
 /// Protocol extension trait and host traits, with the activation and surface types they use.

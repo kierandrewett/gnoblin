@@ -1550,8 +1550,8 @@ impl FakeCompositor {
     }
 
     /// The compositor's `move` or `resize` request of a window made while a press of `button` at `x`, `y` (the root's coordinates) holds
-    /// the pointer.
-    pub fn drag_request(&self, node: u64, name: &str, x: f64, y: f64, button: u64) {
+    /// the pointer. `edge` is the side or corner a resize names (`bottom_right`), empty for none.
+    pub fn drag_request(&self, node: u64, name: &str, edge: &str, x: f64, y: f64, button: u64) {
         self.0.borrow_mut().queue.push(TreeIncoming::Event(TreeEvent {
             frame: 0,
             seq: 0,
@@ -1562,6 +1562,7 @@ impl FakeCompositor {
                 y,
                 button,
                 request: name.to_owned(),
+                edge: edge.to_owned(),
                 ..EventFields::default()
             },
         }));

@@ -567,6 +567,7 @@ object tree since 0.2.0 secret false
     field dy type double since 0.2.0 secret false
     field request type string since 0.2.0 secret false
     field pressed type bool since 0.2.0 secret false
+    field edge type string since 0.2.0 secret false
   signal answer since 0.2.0 secret false
     field token type uint since 0.2.0 secret false
     field result type bytes since 0.2.0 secret false
@@ -2433,6 +2434,8 @@ message Tree {
     string request = 12;
     // since 0.2.0
     bool pressed = 13;
+    // since 0.2.0
+    string edge = 14;
   }
 
   // Signal `answer`, since 0.2.0.

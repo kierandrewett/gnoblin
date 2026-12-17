@@ -17,7 +17,8 @@
 //! A frame that answered its callbacks before its commit wait answers again, when it is described, the callbacks that
 //! came after them: the one a client commits with the buffer the wait takes, and a new window's whose hold the frame's
 //! wait for frame parts ends. It draws the subsurface commits the wait takes, so it answers no callback of a commit it
-//! did not draw.
+//! did not draw. A size the plugin writes in the transaction that wait applies reaches the client in the same frame,
+//! before the client's commit of the size before it can put that size back on the node.
 //!
 //! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
 //! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
@@ -60,6 +61,8 @@ struct Held {
     caught: Option<bool>,
     /// The held frame, as the backend drew it.
     drawn: Option<Image>,
+    /// The loop is held now.
+    holding: bool,
 }
 
 /// A turn stopped before its frame is decided.
@@ -116,6 +119,16 @@ impl Gate {
         held.caught.expect("a drawn frame held the loop")
     }
 
+    /// Waits until a drawn frame holds the loop: every wait of that frame is over.
+    #[track_caller]
+    fn wait_holding(&self) {
+        let (held, _) = self
+            .changed
+            .wait_timeout_while(self.lock(), session::TIMEOUT, |held| !held.holding)
+            .unwrap_or_else(PoisonError::into_inner);
+        assert!(held.holding, "no drawn frame held the loop");
+    }
+
     /// The frame that held the loop, as it was drawn, once one has.
     fn drawn(&self) -> Image {
         let (mut held, _) = self
@@ -128,15 +141,18 @@ impl Gate {
     /// Called once a frame has been drawn (`drawn`, its capture): holds the loop for at most [`HOLD`] for the client's
     /// word, once.
     fn hold(&self, drawn: Option<Image>) {
-        let held = self.lock();
+        let mut held = self.lock();
         if !held.armed {
             return;
         }
+        held.holding = true;
+        self.changed.notify_all();
         let (mut held, _) = self
             .changed
             .wait_timeout_while(held, HOLD, |held| !held.signalled)
             .unwrap_or_else(PoisonError::into_inner);
         held.armed = false;
+        held.holding = false;
         held.caught = Some(held.signalled);
         held.drawn = drawn;
         self.changed.notify_all();
@@ -1200,12 +1216,12 @@ fn a_subsurface_commit_the_commit_wait_takes_is_drawn_by_the_frame_that_answers_
     });
 }
 
-/// Writes a held window's size and, in the reply to that write, says the window is placed. The reply comes on the
-/// frame's thread as the drain that applied the write ends, so the placement is queued after that drain and applied by
-/// the frame's next one. A write refused as stale because the compositor published meanwhile is built again against
-/// the new serial, and places nothing.
+/// Writes a window's size and, in the reply to that write, sends `next`. The reply comes on the frame's thread as the
+/// drain that applied the write ends, so `next` is queued after that drain and applied by the frame's next one: the
+/// frame's wait for frame parts. A write refused as stale because the compositor published meanwhile is built again
+/// against the new serial, and sends nothing.
 #[track_caller]
-fn write_size_then_place(queue: &TreeQueue, serial: &AtomicU64, node: NodeId, (width, height): (f64, f64)) {
+fn write_size_then(queue: &TreeQueue, serial: &AtomicU64, node: NodeId, (width, height): (f64, f64), next: &[TreeOp]) {
     type Reply = (Mutex<Option<Result<(), Code>>>, Condvar);
     let set = |key: &str, value: f64| TreeOp::Set {
         node,
@@ -1216,7 +1232,8 @@ fn write_size_then_place(queue: &TreeQueue, serial: &AtomicU64, node: NodeId, (w
     let deadline = Instant::now() + session::TIMEOUT;
     loop {
         let reply: Arc<Reply> = Arc::default();
-        let placing = queue.clone();
+        let following = queue.clone();
+        let next = next.to_vec();
         let answer = Arc::clone(&reply);
         queue.submit(
             serial.load(Ordering::SeqCst),
@@ -1224,8 +1241,7 @@ fn write_size_then_place(queue: &TreeQueue, serial: &AtomicU64, node: NodeId, (w
             || true,
             move |serial, result| {
                 if result.is_ok() {
-                    let placed = TreeTransaction::new(vec![TreeOp::Placed { node }]);
-                    placing.submit(serial, placed, || true, |_, _| {});
+                    following.submit(serial, TreeTransaction::new(next), || true, |_, _| {});
                 }
                 *answer.0.lock().unwrap_or_else(PoisonError::into_inner) =
                     Some(result.map(|_| ()).map_err(|refusal| refusal.code));
@@ -1286,10 +1302,68 @@ fn a_new_window_whose_hold_ends_while_the_frame_waits_is_answered_the_frame_call
         client.attach_buffer(&window.surface, 200, 150);
         let node = plugin.wait_window_node();
 
-        write_size_then_place(&queue, &serial, node, (240.0, 180.0));
+        write_size_then(&queue, &serial, node, (240.0, 180.0), &[TreeOp::Placed { node }]);
         // Nothing else changes, so no later frame is drawn to answer it.
         receive_until(&mut client, "the frame callback of the window's first buffer", |_| {
             answers.load(Ordering::SeqCst) > 0
+        });
+    });
+}
+
+#[test]
+fn a_size_the_plugin_writes_in_the_transaction_the_wait_for_frame_parts_applies_reaches_the_client() {
+    // An X11 window resized by its own border sometimes ended a step short of the pointer. The plugin wrote the drag's
+    // last size in the transaction the frame's wait for frame parts applied, and that size was told to the client only in
+    // the next frame. Xwayland's commit of the size before it was read first and put that size back on the node, so the
+    // next frame told the client the older size and the plugin's was lost. Here the plugin writes a second size in the
+    // reply to the first, which the wait for frame parts applies every time, and the client commits the first size while
+    // the loop is held after that frame.
+    let serial = Arc::new(AtomicU64::new(0));
+    let (plugin, mut hooks) = Plugin::new();
+    let queue = hooks.queue.clone();
+    let publish = Arc::clone(&hooks.publish);
+    hooks.publish = {
+        let serial = Arc::clone(&serial);
+        Arc::new(move |batch: TreeBatch| {
+            serial.store(batch.serial, Ordering::SeqCst);
+            publish(batch);
+        })
+    };
+    let (session, plugin, gate) = start_with(plugin, hooks);
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let set = |key: &str, value: f64| TreeOp::Set {
+            node,
+            key: key.to_owned(),
+            value: TreeValue::Double(value),
+            timing: None,
+        };
+        gate.arm();
+        write_size_then(
+            &queue,
+            &serial,
+            node,
+            (240.0, 180.0),
+            &[set("width", 280.0), set("height", 200.0)],
+        );
+        receive_until(&mut client, "the configure for the first size", |app| {
+            app.configure_log
+                .iter()
+                .any(|configure| configure.width == 240 && configure.height == 180)
+        });
+        gate.wait_holding();
+        let first = client.solid_buffer(240, 180, [0, 0, 255, 255]);
+        window.xdg_surface.set_window_geometry(0, 0, 240, 180);
+        window.surface.attach(Some(&first), 0, 0);
+        window.surface.damage(0, 0, 240, 180);
+        window.surface.commit();
+        client.queue.flush().expect("the commit is sent");
+        gate.signal();
+        assert!(gate.caught(), "the frame that applied both sizes held the loop");
+        receive_until(&mut client, "the configure for the second size", |app| {
+            app.configure_log
+                .iter()
+                .any(|configure| configure.width == 280 && configure.height == 200)
         });
     });
 }

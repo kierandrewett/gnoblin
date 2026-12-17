@@ -99,9 +99,6 @@ A block named after a plugin configures it. These keys belong to Gnoblin; any ot
 Gnoblin watches the file of every plugin that is on, a bundled plugin's too. When you rebuild the file or a package update
 replaces it, the plugin reloads; no key asks for that.
 
-`watch` was such a key and is gone. A block that still has it loads as before, and `gnoblinctl config validate` shows a
-warning that names the line, which does nothing.
-
 A relative `path` is read from the directory the session started in. Write an absolute path or one that starts with `~/`.
 
 ## Add a plugin
@@ -282,14 +279,19 @@ When two plugins export the same name, the one earlier in [load order](#load-ord
 
 ## Slow plugins
 
-All plugins share one thread, so a plugin that takes too long to answer delays the others. Gnoblin stops such a plugin and
-marks it `degraded`; its keys and frames go to the next plugin, and the others keep running.
+All plugins share one thread, so a plugin that is slow to answer delays the others.
 
-A degraded plugin starts again by itself after a few seconds, or at once when you save `config.kdl`. One that keeps being
-slow is `failed` and stays stopped until you edit its block or replace its file.
+- A callback that runs longer than 2 seconds is a strike against its plugin.
+- Three strikes within 30 seconds make the plugin `degraded`. Gnoblin stops it, its keys and frames go to the next plugin,
+  and the others keep running.
+- A degraded plugin starts again after 1 second, then 2, then 4, or at once when you save `config.kdl`. One that is
+  degraded three times within 30 seconds is `failed` and stays stopped until you edit its block or replace its file.
 
-A plugin that never answers holds every plugin, and nothing in the session can unlock a locked screen until it does. End
-the session from another virtual terminal or over SSH; see
+A call that runs on holds the other plugins for at most 30 seconds. Then Gnoblin lets go of them all and removes what they
+drew. When the call returns, it starts them all again.
+
+A call that never returns leaves the session without plugins, and nothing in the session can unlock a locked screen.
+End the session from another virtual terminal or over SSH; see
 [Without a lock screen](/guides/lock-screen#without-a-lock-screen). [Slow callbacks](/write-a-plugin#slow-callbacks) has
 the exact limits for plugin authors.
 

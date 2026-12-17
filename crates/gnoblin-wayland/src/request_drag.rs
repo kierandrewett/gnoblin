@@ -1,8 +1,8 @@
 //! The seat's pointer while a plugin drags a window that a client asked to move or resize.
 //!
-//! `xdg_toplevel.move` and `xdg_toplevel.resize` ask the compositor to start a user gesture with the press that holds the
-//! pointer. The plugin that decides for the window runs the drag (`State::request_to_plugin`); this module is the seat's
-//! part of it, which is the protocol's and moves no window: the press stops being the client's. The pointer leaves the
+//! `xdg_toplevel.move` and `xdg_toplevel.resize`, and an X11 client's `_NET_WM_MOVERESIZE` through Xwayland, ask the
+//! compositor to start a user gesture with the press that holds the pointer. The plugin that decides for the window runs
+//! the drag (`State::window_request_to_plugin`); this module is the seat's part of it, which is the protocol's and moves no window: the press stops being the client's. The pointer leaves the
 //! client's surface as the request arrives, so the client is told `wl_pointer.leave` before the drag's first motion, and
 //! no client hears the pointer's motion, buttons, scrolling or gestures until the last button is released. Then the
 //! pointer is given the surface it is over at that moment, which is told `enter` (`State::input`). The keyboard stays
@@ -35,11 +35,11 @@ use smithay::input::pointer::{
     GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab, PointerInnerHandle,
     RelativeMotionEvent,
 };
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::utils::{Logical, Point, Serial};
 
 use crate::State;
 use crate::pointer_focus::PointerFocus;
+use crate::tree_frame::RequestEdge;
 
 impl State {
     /// Takes the pointer from the surface that has it, for the drag a client's request started with the press that
@@ -65,18 +65,19 @@ impl State {
     }
 }
 
-/// The theme cursor a resize from `edges` shows: the arrow of that side or corner, as a frame's resize handle shows it.
-pub(crate) fn resize_cursor(edges: ResizeEdge) -> CursorIcon {
-    match edges {
-        ResizeEdge::Top => CursorIcon::NResize,
-        ResizeEdge::Bottom => CursorIcon::SResize,
-        ResizeEdge::Left => CursorIcon::WResize,
-        ResizeEdge::Right => CursorIcon::EResize,
-        ResizeEdge::TopLeft => CursorIcon::NwResize,
-        ResizeEdge::TopRight => CursorIcon::NeResize,
-        ResizeEdge::BottomLeft => CursorIcon::SwResize,
-        ResizeEdge::BottomRight => CursorIcon::SeResize,
-        _ => CursorIcon::Default,
+/// The theme cursor a resize from `edge` shows: the arrow of that side or corner, as a frame's resize handle shows it, and
+/// the arrow of no side for a resize that names none.
+pub(crate) const fn resize_cursor(edge: Option<RequestEdge>) -> CursorIcon {
+    match edge {
+        Some(RequestEdge::Top) => CursorIcon::NResize,
+        Some(RequestEdge::Bottom) => CursorIcon::SResize,
+        Some(RequestEdge::Left) => CursorIcon::WResize,
+        Some(RequestEdge::Right) => CursorIcon::EResize,
+        Some(RequestEdge::TopLeft) => CursorIcon::NwResize,
+        Some(RequestEdge::TopRight) => CursorIcon::NeResize,
+        Some(RequestEdge::BottomLeft) => CursorIcon::SwResize,
+        Some(RequestEdge::BottomRight) => CursorIcon::SeResize,
+        None => CursorIcon::Default,
     }
 }
 

@@ -173,7 +173,7 @@ pub(crate) fn focus_runs(ctx: gnoblin_core_abi::GnoblinCtx) -> bool {
 
 /// A request a window made. Answers whether a listener handled it.
 pub(crate) fn on_request(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
-    requests::on_request(rt, raw.node, &raw.request, raw.x, raw.y, raw.button)
+    requests::on_request(rt, raw.node, &raw.request, (raw.x, raw.y), raw.button, &raw.edge)
 }
 
 /// A pointer edge on a window (`enter`, `motion`, `leave`, `press`, `release`).

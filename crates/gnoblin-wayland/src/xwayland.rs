@@ -79,6 +79,12 @@
 //!    `an_x11_tooltip_away_from_its_window_is_drawn_and_takes_the_pointer` and
 //!    `x11_menus_follow_their_moves_and_keep_their_stacking` (gnoblin-bin
 //!    `tests/modular/x11_popups.rs`).
+//! 10. **An X11 window ignores its own title bar's drag** (#788). A toolkit that draws its own
+//!     title bar or border sends `_NET_WM_MOVERESIZE` with the button held. Smithay decodes the
+//!     move and the eight resize edges, and they take the path an `xdg_toplevel.move` or
+//!     `.resize` takes, with the press that holds the pointer and the edge the client named
+//!     ([`State::window_request_to_plugin`]). Covered by the tests in gnoblin-bin
+//!     `tests/modular/x11_move_requests.rs`.
 //!
 //! # What this slice does not do
 //!
@@ -87,8 +93,10 @@
 //!   application id, its ready announcement and its geometry are the ones a Wayland window
 //!   has. A window with no content contributes no layer, which is the same rule a Wayland
 //!   window with no buffer follows.
-//! - Interactive move and resize from an X11 client's title bar are reported by Smithay
-//!   and answered with nothing; the same drag works from the Wayland side.
+//! - `_NET_WM_MOVERESIZE` with the keyboard actions (`_NET_WM_MOVERESIZE_SIZE_KEYBOARD`,
+//!   `_NET_WM_MOVERESIZE_MOVE_KEYBOARD`) and `_NET_WM_MOVERESIZE_CANCEL` is dropped by
+//!   Smithay's window manager before it reaches a callback. A drag the pointer holds ends at
+//!   the release whatever the client sends.
 //! - Above/below, sticky and shade requests from X11 clients are not carried into the
 //!   policy, so an X11 client that asks for them keeps its floating geometry.
 
@@ -97,6 +105,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use smithay::input::Seat;
+use smithay::input::pointer::CursorIcon;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 use smithay::reexports::wayland_server::Client;
@@ -128,8 +137,10 @@ use gnoblin_backend::x11::{
 use gnoblin_types::{Rect, Scale, WindowId};
 use gnoblin_wm_api::{Open, WindowKind};
 
+use crate::request_drag::resize_cursor;
 use crate::selection_bridge::ToWayland;
 use crate::state::{State, x11_geometry};
+use crate::tree_frame::{RequestEdge, TreeRequest};
 use crate::window_request::{Decider, X11Flags, request_of_ask};
 use crate::x11_root::{RootMessage, RootWatch};
 
@@ -862,6 +873,26 @@ impl State {
         );
     }
 
+    /// An X11 client asked the window manager to move or resize its window (`_NET_WM_MOVERESIZE`), as a toolkit does when
+    /// its own title bar or border is dragged. The request takes the path an `xdg_toplevel.move` or `.resize` takes
+    /// ([`State::window_request_to_plugin`]): the plugin that decides for the window runs the drag from where the press that
+    /// holds the pointer went down, a resize from the edge the client named, and the pointer is held from the client until
+    /// the release (`crate::request_drag`). The button the message names is not passed on: the held press is the drag's
+    /// button, as for a Wayland client. A window the compositor does not manage, such as an override-redirect menu, gets
+    /// nothing.
+    fn x11_drag_request(&mut self, window: &X11Surface, request: TreeRequest) {
+        let (what, cursor) = match request {
+            TreeRequest::Resize(edge) => ("resize", resize_cursor(edge)),
+            _ => ("move", CursorIcon::Grabbing),
+        };
+        if self.client_drag_holds_pointer(what) {
+            return;
+        }
+        if let Some(managed) = self.x11_window(window.window_id()) {
+            self.window_request_to_plugin(managed, request, cursor);
+        }
+    }
+
     /// Answers an X11 client's `ConfigureRequest` once the policy has seen it (ICCCM 4.1.5): the client waits for a
     /// `ConfigureNotify` that tells it the geometry it got, and a toolkit such as Xt that maps at a placeholder size
     /// does not draw until that geometry is the one it asked for.
@@ -1220,6 +1251,20 @@ fn rect_of(rectangle: Rectangle<i32, Logical>) -> Rect {
         u32::try_from(rectangle.size.w).unwrap_or(1).max(1),
         u32::try_from(rectangle.size.h).unwrap_or(1).max(1),
     )
+}
+
+/// The side or corner a `_NET_WM_MOVERESIZE` size action names, as Smithay decodes it.
+const fn x11_edge(edge: ResizeEdge) -> RequestEdge {
+    match edge {
+        ResizeEdge::Top => RequestEdge::Top,
+        ResizeEdge::Bottom => RequestEdge::Bottom,
+        ResizeEdge::Left => RequestEdge::Left,
+        ResizeEdge::Right => RequestEdge::Right,
+        ResizeEdge::TopLeft => RequestEdge::TopLeft,
+        ResizeEdge::TopRight => RequestEdge::TopRight,
+        ResizeEdge::BottomLeft => RequestEdge::BottomLeft,
+        ResizeEdge::BottomRight => RequestEdge::BottomRight,
+    }
 }
 
 /// An override-redirect window that is mapped: a menu, a tooltip or a combo list of an X11 app.
@@ -1808,20 +1853,27 @@ impl XwmHandler for State {
         self.x11_ask(&window, WindowAsk::Minimise(false));
     }
 
-    fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32, _resize_edge: ResizeEdge) {
+    fn resize_request(&mut self, xwm: XwmId, window: X11Surface, button: u32, resize_edge: ResizeEdge) {
+        ignore_stale_xwm!(self, xwm);
         log::debug!(
             area = "xwayland",
             window = window.window_id(),
-            "a resize request is not interactive yet"
+            button = button,
+            ?resize_edge,
+            "an X11 window asks to be resized"
         );
+        self.x11_drag_request(&window, TreeRequest::Resize(Some(x11_edge(resize_edge))));
     }
 
-    fn move_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32) {
+    fn move_request(&mut self, xwm: XwmId, window: X11Surface, button: u32) {
+        ignore_stale_xwm!(self, xwm);
         log::debug!(
             area = "xwayland",
             window = window.window_id(),
-            "a move request is not interactive yet"
+            button = button,
+            "an X11 window asks to be moved"
         );
+        self.x11_drag_request(&window, TreeRequest::Move);
     }
 
     fn disconnected(&mut self, xwm: XwmId) {

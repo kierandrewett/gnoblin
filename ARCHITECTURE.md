@@ -204,7 +204,10 @@ change, not a patch.
   in the first frame its hook does not set it. Every other callback runs on the one plugin host thread, where a slow or hung plugin cannot stall a frame. A
   callback there that overruns its budget (2 s) counts a strike against its own plugin: three strikes within 30 s degrade
   it, and it is retired and restarted after 1 s, 2 s and then 4 s, or at the next config save, while a third degradation
-  within 30 s marks it failed. A callback that never returns still stops every plugin, because they share the thread.
+  within 30 s marks it failed. The other plugins wait for a slow callback, and the compositor only queues what it has
+  for them: it lets go of the host (releases the tree and reaps the plugins' nodes) once that has waited 30 s, and the
+  host starts every plugin again when the call returns. A callback that never returns stops every plugin for good,
+  because they share the thread.
 - **A retired generation cannot call back in.** After a reload the old generation's registrations are removed and its
   calls return `E_RETIRED`. A native module is never `dlclose`d; each reload loads a unique copy. One plugin's reload or
   failure never touches another plugin's generation chain.
