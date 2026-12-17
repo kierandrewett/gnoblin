@@ -81,6 +81,14 @@ impl Composer {
         self.windows.get(&window).is_some_and(|entry| entry.placing.is_some())
     }
 
+    /// The windows held until the plugin places them.
+    pub fn placing_windows(&self) -> impl Iterator<Item = WindowId> + '_ {
+        self.windows
+            .iter()
+            .filter(|(_, entry)| entry.placing.is_some())
+            .map(|(window, _)| *window)
+    }
+
     /// The plugin host said these window nodes are placed: the held ones among them are let go, to be drawn in this frame where the
     /// plugins put them.
     pub fn release_placed(&mut self, nodes: &[NodeId]) {
