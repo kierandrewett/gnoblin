@@ -1053,6 +1053,133 @@ fn a_view_on_the_far_half_of_a_turned_opaque_face_is_drawn_in_front_of_it() {
     );
 }
 
+/// The cube plugin's scene, turned part of the way between two faces: a perspective `camera` node over the output, four
+/// opaque faces the output's size standing round a vertical axis behind it, each with a window-sized buffer a pixel in
+/// front of it, and a View on the face coming into sight. `turn` is the cube's turn in degrees.
+fn turned_cube(composer: &mut Composer, turn: f64) {
+    const SPACE: NodeId = NodeId::new(103);
+    const COLOURS: [([u8; 4], [u8; 4]); 4] = [
+        ([200, 60, 60, 255], [240, 200, 200, 255]),
+        ([60, 160, 60, 255], [200, 240, 200, 255]),
+        ([60, 60, 200, 255], [200, 200, 240, 255]),
+        ([200, 160, 40, 255], [250, 230, 180, 255]),
+    ];
+    let (width, height) = (800.0_f64, 600.0_f64);
+    let fov = 50.0_f64;
+    // As the plugin places them (`plugins/cube/src/geometry.rs`): four faces round an axis half a face behind the output,
+    // the whole cube pushed back by 0.4 of the output's width.
+    let apothem = width / 2.0;
+    let back = 0.4 * width;
+    let eye = (height / 2.0) / (fov.to_radians() / 2.0).tan();
+    composer.with_scene(|scene| {
+        scene
+            .insert(SPACE, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(SPACE, Some("camera".to_owned())).expect("its class");
+        scene
+            .set_text(SPACE, "projection", "perspective".to_owned())
+            .expect("the projection");
+        for (key, value) in [
+            ("fov", fov),
+            ("near", 10.0),
+            ("far", eye + 2.0 * apothem + back + width),
+        ] {
+            scene.set_number(SPACE, key, value).expect("a camera number");
+        }
+        scene
+            .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height)))
+            .expect("the source root");
+    });
+    canvas(
+        composer,
+        1,
+        SOURCE.get(),
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        GREEN,
+        BLUE,
+    );
+    for (rank, (face, window)) in COLOURS.iter().enumerate() {
+        let id = 110 + rank as u64;
+        canvas(composer, id, SPACE.get(), Rect::new(0, 0, 800, 600), *face, *face);
+        canvas(
+            composer,
+            120 + rank as u64,
+            id,
+            Rect::new(0, 0, 300, 200),
+            *window,
+            GREY,
+        );
+        transform(composer, 120 + rank as u64, |pose| {
+            pose.base.offset = Vec3::new(100.0, 80.0, 1.0)
+        });
+        let rotation = (rank as f64 * 90.0 + turn).to_radians();
+        transform(composer, id, |pose| {
+            pose.base.offset = Vec3::new(apothem * rotation.sin(), 0.0, apothem * rotation.cos() - apothem - back);
+            pose.base.rotation = Vec3::new(0.0, rotation, 0.0);
+        });
+    }
+    // The View stands on the face before the front one, the face a turn to the right brings into sight.
+    composer.with_scene(|scene| {
+        let mut spec = NodeSpec::new(Rect::new(0, 0, FLAT.width * 3, FLAT.height * 3));
+        spec.parent = Some(NodeId::new(113));
+        scene.insert(VIEW, spec).expect("the view, on a face");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
+    });
+    transform(composer, VIEW.get(), |pose| {
+        pose.base.offset = Vec3::new(450.0, 320.0, 1.0)
+    });
+    let centre = Vec3::new(f64::from(FLAT.width) / 2.0, f64::from(FLAT.height) / 2.0, 100.0);
+    camera(composer, "orthographic", centre, &[]);
+}
+
+/// The cube turned part of the way, drawn by every renderer this machine has: the software renderer draws the layers a
+/// perspective camera places through their matrices with a depth test, as GLES and Vulkan do, so its picture is theirs
+/// but for the faces' edges.
+///
+/// The software renderer once drew every such layer flat at its rectangle, in the order of the list: the faces lay flat
+/// on the screen with no perspective, the face behind the cube was drawn over the faces in front, and each face covered
+/// the windows of the faces before it but for a strip along its top edge.
+#[test]
+fn a_turned_cube_draws_alike_on_the_software_renderer_and_the_gpu_renderers() {
+    let size = Size::new(800, 600);
+    let mut pictures = Vec::new();
+    for (name, mut renderer) in OutputRenderer::all(size) {
+        let (mut composer, output) = composer();
+        composer.set_gpu_views(renderer.gpu_views());
+        if !renderer.gpu_views() {
+            // The session tells the composer what the software renderer draws in 3D.
+            composer.set_spatial_effects(gnoblin_render_software::Software::DRAWS.spatial_effects);
+        }
+        turned_cube(&mut composer, 30.0);
+        draw(&mut composer, output);
+        pictures.push((name, renderer.picture(&draw(&mut composer, output), Scale::IDENTITY)));
+    }
+    let (software, rest) = pictures.split_first().expect("the software renderer draws the cube");
+    assert_eq!(software.0, "software");
+    let whole = Rect::new(0, 0, size.width, size.height);
+    let total = size.width as usize * size.height as usize;
+    let mut failures = Vec::new();
+    for (name, picture) in rest {
+        let (wrong, largest) = differences(&software.1, picture, whole);
+        println!(
+            "software against {name}: {} of {total} pixels differ by more than {TOLERANCE}, the largest by {largest}",
+            wrong.len()
+        );
+        // The faces' and windows' edges: a pixel the two rasterisers put on either side of an edge.
+        if wrong.len() as f64 > 0.0025 * total as f64 {
+            failures.push(format!(
+                "{name}: {} of {total} pixels differ from the software renderer's, the first at {:?}",
+                wrong.len(),
+                &wrong[..wrong.len().min(8)]
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A window's corner radius and effects (here a drop shadow and a border).
 fn look(composer: &mut Composer, node: NodeId, radius: f32) {
     let mut effects = Effects::new();
