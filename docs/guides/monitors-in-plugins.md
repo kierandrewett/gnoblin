@@ -1,7 +1,7 @@
 # Monitors in plugins
 
 A plugin can place monitors, switch them off, tint them, watch for dropped frames and show one workspace across several
-monitors. The lines below go in the `main` function of a plugin's `src/lib.rs`; [Write a plugin](/write-a-plugin) shows
+monitors. Each example below is a whole `src/lib.rs` of a plugin; [Write a plugin](/write-a-plugin) shows
 how to build and load one. For settings in `config.kdl`, see [Monitors](/guides/monitors).
 
 ## Place a monitor
@@ -10,22 +10,37 @@ An output profile keeps settings for one monitor and applies them at once when i
 is plugged in. This gives `DP-1` a scale of 1.25 and puts its top-left corner at the origin:
 
 ```rust
-use gnoblin::std::{DisplayManager, GnoblinStdExt, ObjectsStdExt, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings};
+use gnoblin::Gnoblin;
+use gnoblin::std::{
+    DisplayManager, GnoblinStdExt, ObjectsStdExt, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions,
+    PositionKind, ProfileSettings,
+};
 
-let std = g.objects()?.std()?;
-let mut origin = OutputPosition::new(PositionKind::Absolute);
-origin.x = Some(0);
-origin.y = Some(0);
-let profile = OutputProfile::new_with(
-    &std,
-    // Which monitor: here by connector name.
-    &OutputMatch { connector: Some("DP-1".to_owned()), ..OutputMatch::default() },
-    OutputProfileOptions {
-        id: None, // the profile's name; left out, it is the match written out, `DP-1`
-        settings: Some(ProfileSettings { scale: Some(1.25), position: Some(origin), ..ProfileSettings::default() }),
-    },
-)?;
-DisplayManager::get(&std)?.add_profile(&profile)?;
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let std = g.objects()?.std()?;
+    let mut origin = OutputPosition::new(PositionKind::Absolute);
+    origin.x = Some(0);
+    origin.y = Some(0);
+    let profile = OutputProfile::new_with(
+        &std,
+        // Which monitor: here by connector name.
+        &OutputMatch {
+            connector: Some("DP-1".to_owned()),
+            ..OutputMatch::default()
+        },
+        OutputProfileOptions {
+            id: None, // the profile's name; left out, it is the match written out, `DP-1`
+            settings: Some(ProfileSettings {
+                scale: Some(1.25),
+                position: Some(origin),
+                ..ProfileSettings::default()
+            }),
+        },
+    )?;
+    DisplayManager::get(&std)?.add_profile(&profile)?;
+    Ok(())
+}
 ```
 
 `OutputMatch` picks the monitor. Give at least one field, and enough of them to pick one monitor; each one you give
@@ -87,8 +102,14 @@ The [OutputMatch](/reference/std/types/display#output_match) and
 A monitor that is off keeps its place, its mode and its windows, and the pointer still crosses it:
 
 ```rust
-for output in g.outputs()?.to_list()? {
-    output.set_powered(false)?; // `true` lights it again
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    for output in g.outputs()?.to_list()? {
+        output.set_powered(false)?; // `true` lights it again
+    }
+    Ok(())
 }
 ```
 
@@ -104,13 +125,19 @@ Both take effect at once. When Gnoblin runs in a window it cannot switch its hos
 `colour_matrix` changes the colours of everything a monitor shows, the lock screen included. This makes white warmer:
 
 ```rust
-for output in g.host().outputs()? {
-    output.set_colour_matrix(&[
-        1.0, 0.0, 0.0, 0.0, 0.0, // red out: all of the red in
-        0.0, 0.8, 0.0, 0.0, 0.0, // green out: 80 % of the green in
-        0.0, 0.0, 0.6, 0.0, 0.0, // blue out: 60 % of the blue in
-        0.0, 0.0, 0.0, 1.0, 0.0, // alpha out: unchanged
-    ])?;
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    for output in g.host().outputs()? {
+        output.set_colour_matrix(&[
+            1.0, 0.0, 0.0, 0.0, 0.0, // red out: all of the red in
+            0.0, 0.8, 0.0, 0.0, 0.0, // green out: 80 % of the green in
+            0.0, 0.0, 0.6, 0.0, 0.0, // blue out: 60 % of the blue in
+            0.0, 0.0, 0.0, 1.0, 0.0, // alpha out: unchanged
+        ])?;
+    }
+    Ok(())
 }
 ```
 
@@ -128,15 +155,21 @@ clears every tint.
 ## Watch for dropped frames
 
 ```rust
-for output in g.outputs()?.to_list()? {
-    output.set_frame_events(true)?;
-    output
-        .on_frame(|_, output, sequence, _draw_ms, _interval_ms, missed, _presented_ms| {
-            if missed {
-                eprintln!("{}: frame {sequence} missed a refresh", output.name().unwrap_or_default());
-            }
-        })?
-        .keep();
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    for output in g.outputs()?.to_list()? {
+        output.set_frame_events(true)?;
+        output
+            .on_frame(|_, output, sequence, _draw_ms, _interval_ms, missed, _presented_ms| {
+                if missed {
+                    eprintln!("{}: frame {sequence} missed a refresh", output.name().unwrap_or_default());
+                }
+            })?
+            .keep();
+    }
+    Ok(())
 }
 ```
 
