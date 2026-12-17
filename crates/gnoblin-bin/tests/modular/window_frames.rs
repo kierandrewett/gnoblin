@@ -15,6 +15,8 @@
 //!   neighbour's content keeps the cursor and the press and its close button keeps the pointer; in the gap and over the
 //!   desktop the handles still resize.
 //! - A Super-drag moves a window by exactly as far as the pointer went, on the right half of the screen too.
+//! - The handles do not give way to a shadow: where a window's shadow outside its input region lies over the right handle of a
+//!   window below, the handle has the cursor and a drag from there resizes that window.
 
 use std::time::Duration;
 
@@ -438,6 +440,54 @@ fn a_super_drag_of_60_pixels_moves_a_window_exactly_60() {
         rect_of(&session, "dragged"),
         Some((placed.0 + 60.0, placed.1, placed.2, placed.3)),
         "the window moved exactly 60 pixels and stayed"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The shadowed window's geometry inside its buffer: an 80 pixel shadow round it, which its input region leaves out.
+const SHADOWED: (i32, i32, i32, i32) = (80, 80, 300, 200);
+
+#[test]
+fn a_resize_handle_under_the_shadow_of_a_window_above_still_resizes() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let _below = open(&mut session, "below", (300, 200));
+    let mut shadowed = Mapper::connect(&session.wayland())
+        .requesting_client_side()
+        .with_window_geometry(SHADOWED);
+    shadowed.map_window_sized("shadowed", "shadowed", SHADOWED.2 + 160, SHADOWED.3 + 160);
+    shadowed.input_region(0, &[SHADOWED]);
+    wait_focused(&mut session, "shadowed");
+    // Move the window below 60 pixels left, so the shadow of the window beside it, and not that window's own left handle, lies
+    // over its right handle; then raise the shadowed window again.
+    let placed = rect_of(&session, "below").expect("the window below");
+    super_drag(&session, "below", |(x, y)| (x - 60, y));
+    session.wait_for("the window below moves 60 pixels left", |session| {
+        rect_of(session, "below").is_some_and(|now| now.0 <= placed.0 - 50.0)
+    });
+    let above = rect_of(&session, "shadowed").expect("the shadowed window");
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to((above.0 + above.2 / 2.0) as u32, (above.1 + above.3 / 2.0) as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "shadowed");
+    let below = rect_of(&session, "below").expect("the window below");
+    let on_handle = ((below.0 + below.2 + 5.0) as u32, (below.1 + below.3 / 2.0) as u32);
+    let x = f64::from(on_handle.0);
+    assert!(
+        above.0 - 80.0 < x && x < above.0 - 25.0 && above.1 - 80.0 < f64::from(on_handle.1),
+        "5 pixels right of the window below lies under the shadow, clear of the shadowed window's own handle: {below:?}, {above:?}"
+    );
+
+    hover(
+        &mut session,
+        &mut pointer,
+        on_handle,
+        "e-resize",
+        "the right handle of the window below has the cursor under the shadow",
+    );
+    drag_right(&mut pointer, on_handle, 20);
+    session.wait_for(
+        "a drag from under the shadow widens the window below by 20",
+        |session| rect_of(session, "below").is_some_and(|now| now.2 == below.2 + 20.0 && now.0 == below.0),
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

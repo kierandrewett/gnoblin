@@ -4143,10 +4143,11 @@ impl State {
                         HookedPick::Window(..) | HookedPick::Nothing => None,
                     };
                 }
-                match self
-                    .composer
-                    .landing_at(PointF::new(position.x, position.y), Band::Normal)
-                {
+                match self.composer.landing_at(
+                    PointF::new(position.x, position.y),
+                    Band::Normal,
+                    &self.window_input_at(position),
+                ) {
                     Some(Landing::Node(node, local)) => return Some((node, local)),
                     Some(Landing::Window(..) | Landing::Nowhere) => return None,
                     None => self.below_windows_at(position)?,
@@ -4435,19 +4436,20 @@ impl State {
     /// where a surface of its tree takes input: the part of a surface outside the window geometry that the client keeps
     /// in its input region (a resize border) takes the pointer, and a shadow it leaves out passes it to what lies under.
     fn window_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(WindowId, PointF)> {
-        let mut passed = Vec::new();
-        loop {
-            // The scene holds each window where it is drawn, transforms included, so a rotated window is hit where it
-            // appears. It hits a window over the bounds of its surface tree, whatever its input regions hold.
-            let (window, local) = self
-                .composer
-                .window_at(PointF::new(position.x, position.y), &|window| {
-                    !passed.contains(&window) && self.window_is_pickable(window)
-                })?;
-            if self.window_surface_at(window, local, position).is_some() {
-                return Some((window, local));
-            }
-            passed.push(window);
+        // The scene holds each window where it is drawn, transforms included, so a rotated window is hit where it appears.
+        self.composer
+            .window_at(PointF::new(position.x, position.y), &self.window_input_at(position))
+    }
+
+    /// Whether a window takes the pointer at `position`, which is `local` in the window node's local space: it is pickable
+    /// and a surface of its tree takes input there. The composer's hit tests pass the ray through a window it refuses (a
+    /// client's shadow outside its input region), so what is really under that point is hit, a plugin's node included.
+    pub(crate) fn window_input_at(
+        &self,
+        position: SmithayPoint<f64, Logical>,
+    ) -> impl Fn(WindowId, PointF) -> bool + '_ {
+        move |window, local| {
+            self.window_is_pickable(window) && self.window_surface_at(window, local, position).is_some()
         }
     }
 
@@ -4481,17 +4483,14 @@ impl State {
                         HookedPick::Nothing => None,
                     };
                 }
-                match self
-                    .composer
-                    .landing_at(PointF::new(position.x, position.y), Band::Normal)
-                {
+                match self.composer.landing_at(
+                    PointF::new(position.x, position.y),
+                    Band::Normal,
+                    &self.window_input_at(position),
+                ) {
                     Some(Landing::Node(node, local)) => return Some((node, local)),
                     Some(Landing::Nowhere) => return None,
-                    Some(Landing::Window(..)) => match self.window_pick(position) {
-                        Some((window, local)) => return Some((self.composer.window_node(window)?, local)),
-                        // The windows there take no input at the point: what is under them has it.
-                        None => self.below_windows_at(position)?,
-                    },
+                    Some(Landing::Window(window, local)) => return Some((self.composer.window_node(window)?, local)),
                     None => self.below_windows_at(position)?,
                 }
             }
@@ -4546,7 +4545,7 @@ impl State {
                 if self.composer.holder_attached()
                     && self
                         .composer
-                        .plugin_node_at(PointF::new(position.x, position.y))
+                        .plugin_node_at(PointF::new(position.x, position.y), &self.window_input_at(position))
                         .is_some()
                 {
                     return None;
