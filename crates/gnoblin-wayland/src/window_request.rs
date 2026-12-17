@@ -24,7 +24,8 @@ use gnoblin_wm_api::WindowState;
 
 use crate::extension::{Titlebar, TitlebarGesture};
 use crate::observation::{MenuAnchor, MenuSource, WindowChangeRefusal};
-use crate::state::{Managed, PendingConfigure, committed_content, set_flag, x11_geometry};
+use crate::placement_hold::Resend;
+use crate::state::{Managed, PendingConfigure, client_size, committed_content, set_flag, x11_geometry};
 use crate::tree_frame::TreeRequest;
 use crate::{State, log};
 
@@ -308,8 +309,23 @@ impl State {
             self.composer.plugin_window_tiled_edges(window)
         };
         let bounds = if tiled { self.area_of(window) } else { None };
-        if write_pending(&toplevel, state, size, edges, bounds) && toplevel.is_initial_configure_sent() {
-            let serial = crate::extension::send_configure(&toplevel);
+        // While the window is held for its placement, the plugins write its first size, and a client that has been told no size
+        // chose its own. A node that holds that size (the layout kept it, or wrote back the size it had) asks nothing new of it: the
+        // size is left out of the configure the hold ends with, so it stays the client's to choose and the client does not redraw
+        // for a size it has. A maximised, fullscreen or tiled window is always told its size, and so is a placed window whose plugin
+        // writes a size.
+        let size = size.filter(|&size| {
+            !self.configures_held(window)
+                || state.maximised
+                || state.fullscreen
+                || edges.contains(&true)
+                || toplevel.with_pending_state(|pending| pending.size.is_some())
+                || client_size(toplevel.wl_surface()) != Some(size)
+        });
+        if write_pending(&toplevel, state, size, edges, bounds)
+            && toplevel.is_initial_configure_sent()
+            && let Some(serial) = self.send_toplevel_configure(window, &toplevel, Resend::IfChanged)
+        {
             // The next drawn frame waits, briefly, for the client to commit it; a newer configure replaces an older one.
             self.configured.retain(|(configured, _)| *configured != window);
             self.configured

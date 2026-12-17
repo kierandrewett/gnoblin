@@ -226,11 +226,6 @@ pub(crate) fn send_configure(toplevel: &ToplevelSurface) -> Serial {
     toplevel.send_configure()
 }
 
-/// [`send_configure`] when the pending state differs from the last one sent.
-pub(crate) fn send_pending_configure(toplevel: &ToplevelSurface) -> Option<Serial> {
-    toplevel.has_pending_changes().then(|| send_configure(toplevel))
-}
-
 /// What an activation request did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Activation {
@@ -264,8 +259,8 @@ pub trait Shell1Host {
     fn titlebar(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar;
 
     /// Tells `listener` the [`ResizableEdges`] of the window of `surface` just before each configure goes to it. A window that
-    /// has had its first configure is sent one now, so a client that asks late learns its edges at once. A second listener for
-    /// the same surface replaces the first.
+    /// has had its first configure is sent one now, or when the hold for its placement ends, so a client that asks late learns its
+    /// edges at once. A second listener for the same surface replaces the first.
     fn listen_to_edges(&mut self, surface: &WlSurface, listener: EdgesListener);
 
     /// Raises a window its own client asked to present.
@@ -307,10 +302,11 @@ impl Shell1Host for State {
 
     fn listen_to_edges(&mut self, surface: &WlSurface, listener: EdgesListener) {
         set_edges_listener(surface, listener);
-        if let Some(toplevel) = self.window_of(surface).and_then(|window| self.toplevel_of(window))
+        if let Some(window) = self.window_of(surface)
+            && let Some(toplevel) = self.toplevel_of(window)
             && toplevel.is_initial_configure_sent()
         {
-            send_configure(&toplevel);
+            self.send_toplevel_configure(window, &toplevel, crate::placement_hold::Resend::Always);
         }
     }
 

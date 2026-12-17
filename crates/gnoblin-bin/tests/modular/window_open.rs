@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Line, Prefix, Start, plugins};
-use crate::support::{Mapper, Watcher, flag_of};
+use crate::support::{Mapper, STATE_ACTIVATED, STATE_MAXIMIZED, Watcher, flag_of};
 
 use super::bundled_plugins::FOUR;
 use super::desktop_windows::{NO_PINGS, open, wait_focused, window_of};
@@ -455,5 +455,108 @@ fn a_window_opens_in_its_place_while_a_plugin_posts_to_the_host_every_millisecon
             "FIRST-FRAME while a plugin posts every millisecond: {} ms after the first buffer",
             opening.first_frame_after().as_millis()
         );
+    });
+}
+
+/// The configures `client`'s window got after its first buffer, once the window is placed and focused: everything the compositor sent
+/// before the round trip's answer, which it sends after the frame that ended the hold. Fails the scenario, to be tried again, when the
+/// `nth` window's hold ran out instead.
+fn configures_after_hold(session: &Gnoblin, client: &mut Mapper, nth: usize) -> Vec<(i32, i32, Vec<u32>)> {
+    client.roundtrip();
+    let log = session.log();
+    let opening = Opening::of(&log, nth);
+    assert_eq!(opening.ended_by().as_deref(), Some(PLACED), "{}", opening.text());
+    let configures = client.configures_since_buffer(0).to_vec();
+    assert_eq!(
+        configures.len(),
+        1,
+        "the client is sent one configure for its new window, when the hold ends: {configures:?}\n{}",
+        timeline(&log, nth)
+    );
+    configures
+}
+
+#[test]
+fn a_new_window_is_configured_once_when_its_hold_ends() {
+    until_placed(|| {
+        let more = "    rule \"big\" {\n        match app-id=\"big\"\n        maximised true\n    }\n";
+        let (_prefix, mut session) = start_with_rules(more, "", |launch| launch);
+        // A window the plugins only place and focus is told it is activated, and its size stays its own (0 by 0).
+        let mut plain = open(&mut session, "plain", (400, 300));
+        wait_focused(&mut session, "plain");
+        let configures = configures_after_hold(&session, &mut plain, 0);
+        let (width, height, states) = &configures[0];
+        assert!(states.contains(&STATE_ACTIVATED), "{configures:?}");
+        assert!(!states.contains(&STATE_MAXIMIZED), "{configures:?}");
+        assert_eq!((*width, *height), (0, 0), "{configures:?}");
+        // A window a rule maximises is told it is activated and maximised, with its size, in the same configure.
+        let mut big = open(&mut session, "big", (400, 300));
+        session.wait_for("big is maximised", |session| {
+            flag_of(&session.ipc(), "big", "maximised")
+        });
+        wait_focused(&mut session, "big");
+        let configures = configures_after_hold(&session, &mut big, 1);
+        let (width, height, states) = &configures[0];
+        assert!(states.contains(&STATE_ACTIVATED), "{configures:?}");
+        assert!(states.contains(&STATE_MAXIMIZED), "{configures:?}");
+        assert!(*width > 0 && *height > 0, "{configures:?}");
+    });
+}
+
+/// How long a client takes to draw its first buffer after its initial configure in
+/// [`a_window_drawn_after_a_still_stretch_waits_for_the_plugin_host`], with nothing else happening: the loop sleeps through ten
+/// times the wait for the plugin host.
+const STILL: Duration = Duration::from_secs(3);
+
+/// Whether the plugin host heard that the `nth` window is ready before the window's hold ended. A hold the clock ended at once, before
+/// the plugin host was told of the window, gave it no chance to place it.
+fn held_until_heard(log: &[Line], nth: usize) -> bool {
+    let field = |text: &str, key: &str| -> Option<String> {
+        Some(text.split(key).nth(1)?.split([')', ' ']).next()?.to_owned())
+    };
+    let Some(window) = log
+        .iter()
+        .filter(|line| line.text.contains("the first buffer was committed"))
+        .nth(nth)
+        .and_then(|line| field(&line.text, "window=WindowId("))
+    else {
+        return false;
+    };
+    let tag = format!("window=WindowId({window})");
+    let Some(node) = log
+        .iter()
+        .find(|line| line.text.contains("the window's node was made") && line.text.contains(&tag))
+        .and_then(|line| field(&line.text, "node=NodeId("))
+    else {
+        return false;
+    };
+    let heard = log.iter().position(|line| {
+        line.text.contains("heard that the window is ready") && line.text.contains(&format!("node={node}"))
+    });
+    let ended = log
+        .iter()
+        .position(|line| line.text.contains("hold ended") && line.text.contains(&tag));
+    matches!((heard, ended), (Some(heard), Some(ended)) if heard < ended)
+}
+
+#[test]
+fn a_window_drawn_after_a_still_stretch_waits_for_the_plugin_host() {
+    until_placed(|| {
+        let (_prefix, mut session) = start("", |launch| launch);
+        let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
+        client.map_window_drawn_late("late", "late", 400, 300, STILL);
+        session.wait_for("late is placed", |session| {
+            window_of(session, "late").is_some_and(|window| window.x > 0.0)
+        });
+        wait_focused(&mut session, "late");
+        session.wait_log("late's hold ended", |line| line.contains("hold ended"));
+        let log = session.log();
+        assert!(
+            held_until_heard(&log, 0),
+            "the hold ended before the plugin host heard of the window: the still stretch was counted against it\n{}",
+            timeline(&log, 0).replace(WAIT_RAN_OUT, "[the wait was over]")
+        );
+        let configures = configures_after_hold(&session, &mut client, 0);
+        assert!(configures[0].2.contains(&STATE_ACTIVATED), "{configures:?}");
     });
 }
