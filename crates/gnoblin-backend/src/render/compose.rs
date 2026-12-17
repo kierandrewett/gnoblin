@@ -2488,21 +2488,48 @@ impl Composer {
 
     /// The window a ray at a point on the output plane lands on, and the point in that window's local space, which is
     /// relative to the window geometry's origin (the surface point is that point plus the geometry's origin in the
-    /// surface). The topmost window wins, and a window `accept` refuses passes the point through to what lies under it.
+    /// surface). The topmost window wins, and a window `accept` refuses at its local point (one whose surfaces take no
+    /// input there) passes the point through to what lies under it.
     ///
     /// A View of the `normal` band above the windows that forwards its input takes the ray into its source first (see
     /// [`Composer::plugin_node_at`]): the window is then the one the View's picture shows under the ray, wherever that
     /// window is drawn on the output, and a ray that lands on nothing in the picture lands on no window. A View the
     /// plugin put in another band is [`Composer::landing_at`]'s.
     #[must_use]
-    pub fn window_at(&self, point: PointF, accept: &dyn Fn(WindowId) -> bool) -> Option<(WindowId, PointF)> {
-        let hit = self.scene.hit_test_where(point, &|node| {
-            self.window_of(node).is_some_and(accept)
-                || (self.forwards_input(node) && self.scene.drawn_band(node) == Band::Normal)
-        })?;
-        match self.landing(hit.node, hit.local, VIEW_DEPTH) {
-            Landing::Window(window, local) if accept(window) => Some((window, local)),
-            _ => None,
+    pub fn window_at(&self, point: PointF, accept: &dyn Fn(WindowId, PointF) -> bool) -> Option<(WindowId, PointF)> {
+        let landing = self.landing_where(
+            point,
+            &|node| {
+                self.window_of(node).is_some()
+                    || (self.forwards_input(node) && self.scene.drawn_band(node) == Band::Normal)
+            },
+            accept,
+        )?;
+        match landing {
+            Landing::Window(window, local) => Some((window, local)),
+            Landing::Node(..) | Landing::Nowhere => None,
+        }
+    }
+
+    /// Where a ray at a point on the output plane lands among the nodes `admit` lets take it. A window that `takes_input`
+    /// refuses at its local point (a client's shadow outside its input region) passes the ray through to what lies under
+    /// it, as an input-unset node does, so a node of the plugin's or another window below is hit there. A View that lands
+    /// the ray on such a window passes it through the same way.
+    fn landing_where(
+        &self,
+        point: PointF,
+        admit: &dyn Fn(NodeId) -> bool,
+        takes_input: &dyn Fn(WindowId, PointF) -> bool,
+    ) -> Option<Landing> {
+        let mut passed = Vec::new();
+        loop {
+            let hit = self
+                .scene
+                .hit_test_where(point, &|node| !passed.contains(&node) && admit(node))?;
+            match self.landing(hit.node, hit.local, VIEW_DEPTH) {
+                Landing::Window(window, local) if !takes_input(window, local) => passed.push(hit.node),
+                landing => return Some(landing),
+            }
         }
     }
 
@@ -2892,8 +2919,12 @@ impl Composer {
     /// the source is the plugin's, and a point where the picture shows nothing that takes input lands on nothing. A
     /// View that has no source has nothing to forward to and is the plugin's like any other node.
     #[must_use]
-    pub fn plugin_node_at(&self, point: PointF) -> Option<(NodeId, PointF)> {
-        match self.landing_at(point, Band::Normal)? {
+    pub fn plugin_node_at(
+        &self,
+        point: PointF,
+        takes_input: &dyn Fn(WindowId, PointF) -> bool,
+    ) -> Option<(NodeId, PointF)> {
+        match self.landing_at(point, Band::Normal, takes_input)? {
             Landing::Node(node, local) => Some((node, local)),
             Landing::Window(..) | Landing::Nowhere => None,
         }
@@ -2905,19 +2936,28 @@ impl Composer {
     /// under it. A node the compositor created since the last frame and has not yet published in a batch is skipped
     /// (F29): the plugin has not heard of it, so it cannot be sent input, and the pick falls through to what lies under
     /// it. A View that forwards its input takes the ray into its source ([`Composer::plugin_node_at`]), so a View of any
-    /// band may land the ray on a window.
+    /// band may land the ray on a window. A window that `takes_input` refuses at its local point is not hit there
+    /// ([`Composer::window_at`]): the ray lands on what is really under it, a plugin's node included.
     #[must_use]
-    pub fn landing_at(&self, point: PointF, band: Band) -> Option<Landing> {
+    pub fn landing_at(
+        &self,
+        point: PointF,
+        band: Band,
+        takes_input: &dyn Fn(WindowId, PointF) -> bool,
+    ) -> Option<Landing> {
         if band != Band::Normal && !self.scene.has_bands() {
             return None;
         }
-        let hit = self.scene.hit_test_where(point, &|node| {
-            if self.window_of(node).is_some() {
-                return band == Band::Normal;
-            }
-            !self.unpublished(node) && self.scene.drawn_band(node) == band
-        })?;
-        Some(self.landing(hit.node, hit.local, VIEW_DEPTH))
+        self.landing_where(
+            point,
+            &|node| {
+                if self.window_of(node).is_some() {
+                    return band == Band::Normal;
+                }
+                !self.unpublished(node) && self.scene.drawn_band(node) == band
+            },
+            takes_input,
+        )
     }
 
     /// `point` of the output plane in the local space of the plugin node `node`, wherever it lies: what a press that

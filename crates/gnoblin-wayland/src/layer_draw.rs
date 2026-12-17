@@ -196,7 +196,11 @@ impl State {
             return None;
         }
         self.composer
-            .landing_at(PointF::new(position.x, position.y), band)
+            .landing_at(
+                PointF::new(position.x, position.y),
+                band,
+                &self.window_input_at(position),
+            )
             .map(Over::Node)
     }
 

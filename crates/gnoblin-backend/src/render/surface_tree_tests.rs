@@ -800,13 +800,13 @@ fn only_windows_are_windows() {
     let popup_node = tree_node(&composer, window, 10);
     assert_eq!(composer.window_of_node(popup_node), None);
     assert_eq!(
-        composer.window_at(PointF::new(215.0, 215.0), &|_| true),
+        composer.window_at(PointF::new(215.0, 215.0), &|_, _| true),
         None,
         "the pick passes through a popup: the protocol engine finds it from its own lookup"
     );
     assert_eq!(
         composer
-            .window_at(PointF::new(150.0, 150.0), &|_| true)
+            .window_at(PointF::new(150.0, 150.0), &|_, _| true)
             .map(|(found, _)| found),
         Some(window)
     );
@@ -1273,14 +1273,17 @@ fn the_pick_is_the_geometry_and_the_surface_tree_extent_the_client_asks_to_be_hi
             "the point is {local:?}, expected {expected:?}"
         );
     };
-    near(composer.window_at(PointF::new(150.0, 160.0), &|_| true), (50.0, 60.0));
+    near(
+        composer.window_at(PointF::new(150.0, 160.0), &|_, _| true),
+        (50.0, 60.0),
+    );
     assert_eq!(
-        composer.window_at(PointF::new(94.0, 94.0), &|_| true),
+        composer.window_at(PointF::new(94.0, 94.0), &|_, _| true),
         None,
         "the shadow is not the window until the surface says it is hit there"
     );
     composer.set_window_hit_extent(window, Some(Rect::new(0, 0, 124, 124)));
-    near(composer.window_at(PointF::new(94.0, 94.0), &|_| true), (-6.0, -6.0));
+    near(composer.window_at(PointF::new(94.0, 94.0), &|_, _| true), (-6.0, -6.0));
 }
 
 #[test]
@@ -1955,12 +1958,12 @@ fn a_ray_lands_on_a_banded_node_only_in_its_band() {
     let under = plugin_buffer(&mut composer, 2, None, Rect::new(0, 0, 60, 60), WHITE, Band::Normal);
     let point = PointF::new(160.0, 160.0);
     assert_eq!(
-        landed_node(composer.landing_at(point, Band::Normal)),
+        landed_node(composer.landing_at(point, Band::Normal, &|_, _| true)),
         Some(card),
         "the control: at normal the card inserted after the window is over it"
     );
     assert_eq!(
-        composer.landing_at(point, Band::Top),
+        composer.landing_at(point, Band::Top, &|_, _| true),
         None,
         "and no band has a node yet"
     );
@@ -1970,26 +1973,30 @@ fn a_ray_lands_on_a_banded_node_only_in_its_band() {
     let window_node = node_of(&composer, window);
     composer.with_scene(|scene| scene.raise(window_node).expect("raise the window"));
     assert_eq!(
-        landed_node(composer.landing_at(point, Band::Top)),
+        landed_node(composer.landing_at(point, Band::Top, &|_, _| true)),
         Some(card),
         "at top the card is over every window"
     );
     assert!(
-        matches!(composer.landing_at(point, Band::Normal), Some(Landing::Window(found, _)) if found == window),
+        matches!(composer.landing_at(point, Band::Normal, &|_, _| true), Some(Landing::Window(found, _)) if found == window),
         "and the window is what normal has there"
     );
     assert_eq!(
-        composer.plugin_node_at(point),
+        composer.plugin_node_at(point, &|_, _| true),
         None,
         "so the normal pick has no node of the plugin's"
     );
     let corner = PointF::new(10.0, 10.0);
     assert_eq!(
-        landed_node(composer.landing_at(corner, Band::Normal)),
+        landed_node(composer.landing_at(corner, Band::Normal, &|_, _| true)),
         Some(under),
         "a node left at normal is found there"
     );
-    assert_eq!(composer.landing_at(corner, Band::Overlay), None, "and in no other band");
+    assert_eq!(
+        composer.landing_at(corner, Band::Overlay, &|_, _| true),
+        None,
+        "and in no other band"
+    );
 }
 
 /// The lock cover shows the plugin's lock screen and nothing else: a node at `overlay` outside the `lock` node is not
