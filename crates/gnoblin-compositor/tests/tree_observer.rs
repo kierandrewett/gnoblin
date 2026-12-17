@@ -36,14 +36,33 @@ fn attach_as(wire: &mut Wire, request_id: u64, mode: &str) {
     ));
 }
 
-fn reply<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> M {
-    let envelope = wire.receive().expect("a frame");
-    assert!(
-        matches!(envelope.kind, Some(Kind::Reply(_))),
-        "a Reply frame for `{member}`, got {envelope:?}"
-    );
-    assert_eq!(envelope.member, member);
-    envelope.payload_as::<M>().expect("the payload decodes")
+/// The event frames that arrived before a reply. The host orders frames only within one delivery, so a connection
+/// that already holds the tree can hear a `changes` batch or a node `event` from another delivery before the reply
+/// it waits for; the test keeps them rather than assuming the reply comes first.
+#[derive(Default)]
+struct Before {
+    changes: Vec<change::Properties>,
+    other_events: Vec<String>,
+}
+
+/// Reads frames until the Reply for `member`, keeping the event frames before it.
+fn reply<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> (M, Before) {
+    let mut before = Before::default();
+    loop {
+        let envelope = wire.receive().expect("a frame");
+        match envelope.kind {
+            Some(Kind::Event(_)) if envelope.member == "changes" => {
+                let batch: ChangesPayload = envelope.payload_as().expect("the payload decodes");
+                before.changes.extend(batch.changes);
+            }
+            Some(Kind::Event(_)) => before.other_events.push(envelope.member.clone()),
+            Some(Kind::Reply(_)) => {
+                assert_eq!(envelope.member, member);
+                return (envelope.payload_as::<M>().expect("the payload decodes"), before);
+            }
+            _ => panic!("an unexpected frame while waiting for the reply to `{member}`: {envelope:?}"),
+        }
+    }
 }
 
 fn event<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> M {
@@ -75,7 +94,9 @@ fn snapshot_holding_window(wire: &mut Wire, title: &str) -> (AttachedPayload, Ve
     let mut request_id = 1;
     loop {
         attach(wire, request_id);
-        let attached: AttachedPayload = reply(wire, "attach");
+        // What came before the reply was applied at or before the attach serial, so the snapshot supersedes it. The
+        // snapshot chunks follow the reply in the same delivery, with nothing between them.
+        let (attached, _superseded): (AttachedPayload, Before) = reply(wire, "attach");
         let nodes = snapshot_nodes(wire, attached.serial);
         if nodes.iter().any(|node| node.class == "window" && node.title == title) {
             return (attached, nodes);
@@ -103,14 +124,17 @@ fn fresh_observer(session: &Session) -> (Wire, AttachedPayload, Vec<snapshot_nod
     }
 }
 
+/// What a transaction's reply came with: the change batches that arrived before it, and the members of any other
+/// event frames. The host delivers a node's input and request events apart from the change batches, so an `event`
+/// frame may land between the request and its reply; the test keeps it rather than assuming only batches arrive.
+struct Transacted {
+    reply: ReplyPayload,
+    changes: Vec<change::Properties>,
+    other_events: Vec<String>,
+}
+
 /// Sends a transaction and reads frames until its reply, collecting the change batches before it.
-fn transact(
-    wire: &mut Wire,
-    request_id: u64,
-    base_serial: u64,
-    serial: u64,
-    ops: Vec<op::Properties>,
-) -> (ReplyPayload, Vec<change::Properties>) {
+fn transact(wire: &mut Wire, request_id: u64, base_serial: u64, serial: u64, ops: Vec<op::Properties>) -> Transacted {
     wire.send(&Envelope::request_message(
         NAMESPACE,
         "transact",
@@ -121,22 +145,11 @@ fn transact(
             ops,
         },
     ));
-    let mut changes = Vec::new();
-    loop {
-        let envelope = wire.receive().expect("a frame");
-        match envelope.kind {
-            Some(Kind::Event(_)) => {
-                assert_eq!(envelope.member, "changes");
-                let batch: ChangesPayload = envelope.payload_as().expect("the payload decodes");
-                changes.extend(batch.changes);
-            }
-            Some(Kind::Reply(_)) => {
-                assert_eq!(envelope.member, "transact");
-                let reply: ReplyPayload = envelope.payload_as().expect("the payload decodes");
-                return (reply, changes);
-            }
-            _ => panic!("an unexpected frame in the transact reply loop"),
-        }
+    let (reply, before) = reply(wire, "transact");
+    Transacted {
+        reply,
+        changes: before.changes,
+        other_events: before.other_events,
     }
 }
 
@@ -198,32 +211,40 @@ fn the_holder_parents_a_window_and_a_fresh_observer_sees_it_under_its_node() {
     assert_eq!(window.parent, 0, "A1: the window is parentless");
 
     // A2: the holder creates P under the root.
-    let (reply, _) = transact(
+    let created = transact(
         &mut holder,
         10,
         attached.serial,
         attached.serial + 1,
         create_node(PLUGIN_PARENT, attached.root),
     );
-    assert!(reply.applied, "A2: P applies: {reply:?}");
-    let parent_serial = reply.serial;
+    assert!(created.reply.applied, "A2: P applies: {:?}", created.reply);
+    let parent_serial = created.reply.serial;
 
     // A3: the holder inserts the window under P.
-    let (reply, mut changes) = transact(
+    let inserted = transact(
         &mut holder,
         11,
         parent_serial,
         parent_serial + 1,
         vec![insert(window_id, PLUGIN_PARENT)],
     );
-    assert!(reply.applied, "A3: insert W into P applies: {reply:?}");
+    assert!(
+        inserted.reply.applied,
+        "A3: insert W into P applies: {:?}",
+        inserted.reply
+    );
+    let mut changes = inserted.changes;
     changes.extend(drain_changes(&mut holder));
 
     // Recorded, not asserted: whether the author gets its own reparent back.
     let echoed = changes
         .iter()
         .any(|change| change.kind == "parented" && change.node == window_id && change.parent == PLUGIN_PARENT);
-    eprintln!("OBSERVER echo_to_author={echoed} batches_after_reply={changes:?}");
+    eprintln!(
+        "OBSERVER echo_to_author={echoed} batches_after_reply={changes:?} events_before_replies={:?} {:?}",
+        created.other_events, inserted.other_events
+    );
 
     // A4: a fresh observer's snapshot shows the window under P, and P under the root. The holder stays attached:
     // its nodes are destroyed with its connection.
