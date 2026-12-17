@@ -115,6 +115,9 @@ monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
 
 ## Maximise
 
+A maximised window fills the work area: the monitor, less the bars and docks when the [safe-areas](/guides/safe-areas)
+plugin is on. A window whose app asks for it to open maximised opens that way.
+
 | Setting           | Accepted values | Default |
 | ----------------- | --------------- | ------- |
 | `maximize-motion` | `true`, `false` | `false` |
@@ -132,8 +135,6 @@ size.
   pointer.
 - Fullscreen and snapping do not play the motion.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
-
-An app can ask for its window to open maximised. The window then opens filling the work area.
 
 A window that would cover more than 80% of the work area, such as one that opened too big for the monitor, would still
 look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
@@ -168,8 +169,10 @@ With none of these plugins running, no drag and no request from the window itsel
 where it is and keeps its size.
 
 A window that draws its own titlebar and borders, as GTK apps and many X11 apps do, asks to be moved or resized when you
-drag them, and is resized from the border it names. During that drag the pointer shows the theme's `grabbing` cursor for a move, or the resize cursor of the dragged
-border. When you let go, the window under the pointer sets its own cursor again.
+drag them. It is resized from the border it names.
+
+During that drag the pointer shows the theme's `grabbing` cursor for a move, or the resize cursor of the dragged border.
+When you let go, the window under the pointer sets its own cursor again.
 
 A maximised or snapped window that you drag away gets back the size it had before, under the pointer. This works with
 the titlebar `window-frames` draws, with `Super`, and with the title bar an app draws itself, such as a GTK app's header
