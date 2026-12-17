@@ -18,9 +18,11 @@
 //!
 //! The frame only ever *pushes* into the mailbox: a short lock and an eventfd write, never a wait for the plugin. A plugin
 //! that stops draining it therefore costs nothing but its own mailbox, and that is bounded: more than
-//! [`MailboxLimits::items`] waiting, or nothing taken for [`MailboxLimits::stall`] (the socket's own limit), and the
-//! plugin is **detached**, as the dispatcher drops a socket client that does not read. The hold is released, the plugin's
-//! nodes are reaped and the compositor's window management takes the windows again. A locked session stays locked
+//! [`MailboxLimits::items`] waiting, or nothing taken for [`MailboxLimits::stall`] (by default the socket's own limit),
+//! and the plugin is **detached**, as the dispatcher drops a socket client that does not read. The hold is released, the
+//! plugin's nodes are reaped and the compositor's window management takes the windows again. A plugin whose thread comes
+//! back reads why on its link ([`InProcContext::detached`]) and may attach again over a fresh one
+//! ([`InProcContext::relink`]), as a socket client that was dropped may connect again. A locked session stays locked
 //! meanwhile and after: the compositor draws no lock screen of its own, so a plugin that stops serving its lock screen
 //! leaves the cover, with every input gated, until a lock screen runs again.
 //!
@@ -270,8 +272,8 @@ struct Relinker {
 impl InProcContext {
     /// Lets go of the tree and returns a fresh link to attach over: the failed start's hold, its nodes and its observation
     /// are released as a closed socket's are, so the compositor's own window management places windows until the plugin
-    /// starts again, and the link returned has attached nothing yet. For a plugin that did not start and will try again; `None`
-    /// when it cannot (the compositor is stopping, or the plugin was detached for not draining its mailbox).
+    /// starts again, and the link returned has attached nothing yet. For a plugin that did not start and will try again, and for
+    /// one the compositor let go of for not draining its link ([`Self::detached`]); `None` once the compositor is stopping.
     #[must_use]
     pub fn relink(&self) -> Option<Box<dyn TreeLink>> {
         let Relinker { host, client, mailbox } = &self.relinker;
@@ -291,6 +293,15 @@ impl InProcContext {
             pending: Vec::new(),
         }))
     }
+
+    /// Why the compositor let go of the plugin, while it has: the plugin took nothing from its link for
+    /// [`MailboxLimits::stall`], or let more than [`MailboxLimits::items`] wait. Its hold was released and its nodes were
+    /// reaped, so what it knew of the tree is gone; it may attach again over a fresh link ([`Self::relink`]). `None` while it
+    /// is served, once it has a fresh link, and once it ended or the compositor is stopping.
+    #[must_use]
+    pub fn detached(&self) -> Option<String> {
+        self.relinker.mailbox.detached()
+    }
 }
 
 impl std::fmt::Debug for InProcContext {
@@ -308,7 +319,8 @@ pub struct MailboxLimits {
     /// nodes. A socket client is held to a byte count of what waits for it; an in-process mailbox holds values, not
     /// frames, so it is counted in them.
     pub items: usize,
-    /// How long something may wait with nothing taken, the socket's own limit.
+    /// How long something may wait with nothing taken. The default is the socket's own limit, for a client that stopped
+    /// reading; a plugin whose calls are timed by other means (the plugin host's callback budget) is given a longer one.
     pub stall: Duration,
 }
 
@@ -423,6 +435,8 @@ fn weight(delivery: &TreeDelivery) -> usize {
 
 /// What the frame has told the plugin and the plugin has not yet read, and the descriptor that says so.
 struct Mailbox {
+    /// The plugin's name, for the log.
+    name: String,
     limits: MailboxLimits,
     state: Mutex<MailboxState>,
     /// An eventfd: readable while something waits, and for good once the mailbox is closed.
@@ -437,15 +451,19 @@ struct MailboxState {
     waiting_since: Option<Instant>,
     /// Why the plugin is no longer served, once it is not. What is waiting is still read first.
     closed: Option<String>,
+    /// Whether the compositor closed the mailbox because the plugin did not drain it. The plugin may come back from that and
+    /// be served again ([`Mailbox::restart`]); from an end or a stop it may not.
+    detached: bool,
 }
 
 impl Mailbox {
-    fn new(limits: MailboxLimits) -> std::io::Result<Self> {
+    fn new(name: &str, limits: MailboxLimits) -> std::io::Result<Self> {
         let wake = rustix::event::eventfd(
             0,
             rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
         )?;
         Ok(Self {
+            name: name.to_owned(),
             limits,
             state: Mutex::new(MailboxState::default()),
             wake,
@@ -485,9 +503,11 @@ impl Mailbox {
             };
             state.queue.clear();
             state.items = 0;
-            state.closed = Some(why);
+            state.closed = Some(why.clone());
+            state.detached = true;
             drop(state);
             self.signal();
+            log::error!(area = "plugin", plugin = %self.name, "{why}, so the compositor lets go of it: its hold is released and its nodes are reaped until it attaches again");
             return false;
         }
         state.items += weight;
@@ -518,24 +538,33 @@ impl Mailbox {
         Ok(taken)
     }
 
-    /// Ends the service: what is waiting is still read, and then every read is `why`.
+    /// Ends the service: what is waiting is still read, and then every read is `why`. An end or a stop is final, also for a
+    /// plugin the compositor had let go of.
     fn close(&self, why: &str) {
         let mut state = self.state();
         if state.closed.is_none() {
             state.closed = Some(why.to_owned());
         }
+        state.detached = false;
         drop(state);
         self.signal();
     }
 
-    /// Clears what a former attachment left (what waits, the wake-up) so the same mailbox serves the next one. `false` when
-    /// the mailbox is closed: the plugin ended, the compositor is stopping or the plugin was detached for not draining it, and
-    /// none of those is a mailbox to serve again.
+    /// Why the compositor closed the mailbox for not being drained, while that is the reason it is closed.
+    fn detached(&self) -> Option<String> {
+        let state = self.state();
+        state.detached.then(|| state.closed.clone()).flatten()
+    }
+
+    /// Clears what a former attachment left (what waits, the wake-up, a let-go for not draining) so the same mailbox serves the
+    /// next one. `false` when the mailbox is closed for good: the plugin ended or the compositor is stopping.
     fn restart(&self) -> bool {
         let mut state = self.state();
-        if state.closed.is_some() {
+        if state.closed.is_some() && !state.detached {
             return false;
         }
+        state.closed = None;
+        state.detached = false;
         state.queue.clear();
         state.items = 0;
         state.waiting_since = None;
@@ -664,7 +693,7 @@ impl InProcPlugin {
     pub(crate) fn spawn(host: &TreeHostHandle, spec: InProcPluginSpec) -> std::io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let client = ClientId::new(FIRST_CLIENT + NEXT.fetch_add(1, Ordering::Relaxed));
-        let mailbox = Arc::new(Mailbox::new(spec.limits)?);
+        let mailbox = Arc::new(Mailbox::new(&spec.name, spec.limits)?);
         let stop = PluginStop::default();
         let ended = Arc::new(Ended {
             end: Mutex::new(None),
@@ -1225,6 +1254,72 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_let_go_for_taking_nothing_is_told_why_when_it_comes_back_and_attaches_again_over_a_fresh_link() {
+        let mut rig = Rig::new();
+        let gate = Gate::default();
+        let (progress, progressed) = channel::<(&'static str, Option<String>)>();
+        let spec = InProcPluginSpec::new("comes-back", {
+            let gate = gate.clone();
+            move |mut link, context| {
+                link.attach(1).expect("the attach is sent");
+                read_until(link.as_mut(), attached_and_snapshotted);
+                progress
+                    .send(("attached", context.detached()))
+                    .expect("the test is waiting");
+                // Held, as by a callback that runs long, until the test lets it go on.
+                gate.wait();
+                progress
+                    .send(("back", context.detached()))
+                    .expect("the test is waiting");
+                let mut fresh = context.relink().ok_or("the compositor gave no fresh link")?;
+                fresh.attach(1).expect("the second attach is sent");
+                read_until(fresh.as_mut(), attached_and_snapshotted);
+                progress
+                    .send(("reattached", context.detached()))
+                    .expect("the test is waiting");
+                Ok(())
+            }
+        })
+        .with_limits(MailboxLimits {
+            items: usize::MAX / 2,
+            stall: Duration::from_millis(100),
+        });
+        let plugin = InProcPlugin::spawn(&rig.host, spec).expect("the plugin starts");
+        let heard = |rig: &mut Rig, what: &'static str| {
+            let mut said = None;
+            rig.until(what, |_| {
+                said = progressed.try_recv().ok().filter(|(step, _)| *step == what);
+                said.is_some()
+            });
+            said.and_then(|(_, why)| why)
+        };
+        assert_eq!(
+            heard(&mut rig, "attached"),
+            None,
+            "a plugin that is served was not let go"
+        );
+
+        // Something waits for the plugin past the stall limit: the compositor lets go of it.
+        rig.make_a_change(0x100);
+        rig.pump();
+        std::thread::sleep(Duration::from_millis(150));
+        rig.make_a_change(0x101);
+        rig.until("the stalled plugin let go", |rig| rig.another_holder_may_attach(7));
+
+        // Its thread comes back, reads why, and holds the tree again over a fresh link.
+        gate.release();
+        let why = heard(&mut rig, "back").expect("the plugin is told it was let go");
+        assert!(why.contains("took nothing"), "{why}");
+        assert_eq!(
+            heard(&mut rig, "reattached"),
+            None,
+            "a plugin that attached again is served"
+        );
+        assert!(rig.scene.holder_attached(), "the plugin holds the tree again");
+        assert_eq!(plugin.stop(), PluginEnd::Returned);
+    }
+
+    #[test]
     fn stop_wakes_a_plugin_asleep_on_its_link_and_joins_its_thread() {
         let mut rig = Rig::new();
         let (attached, attached_rx) = channel();
@@ -1358,7 +1453,7 @@ mod tests {
         }
         // The plugin attaches, and that very frame decides the attach.
         let client = ClientId::new(FIRST_CLIENT);
-        let mailbox = Arc::new(Mailbox::new(MailboxLimits::default()).expect("a mailbox"));
+        let mailbox = Arc::new(Mailbox::new("framed", MailboxLimits::default()).expect("a mailbox"));
         let host = rig.borrow().host.clone();
         host.serve_locally(client, Arc::clone(&mailbox) as Arc<dyn LocalSink>);
         let link = FramedLink {

@@ -183,22 +183,18 @@ impl TreeHostHandle {
 
     /// Hands `delivery` to the connection it is for.
     pub(crate) fn deliver(&self, client: ClientId, delivery: TreeDelivery) {
-        let sink = self
-            .route
-            .local
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&client)
-            .cloned();
-        match sink {
-            Some(sink) => {
-                if !sink.deliver(delivery) {
-                    self.detach_locally(client);
-                }
-            }
-            None => {
-                let _ = self.route.events.send(IpcEvent::Tree { client, delivery });
-            }
+        let mut local = self.route.local.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(sink) = local.get(&client) else {
+            drop(local);
+            let _ = self.route.events.send(IpcEvent::Tree { client, delivery });
+            return;
+        };
+        // The route stays locked until a sink that refused is gone from it: a connection that comes back at once and is served
+        // again (`serve_locally`, which waits for the lock) is not then unrouted by this refusal.
+        if !sink.deliver(delivery) {
+            local.remove(&client);
+            drop(local);
+            self.detach(client);
         }
     }
 

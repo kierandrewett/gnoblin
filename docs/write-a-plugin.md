@@ -15,7 +15,7 @@ You need:
 
 - Gnoblin installed and running, or a [nested session](/starting-gnoblin#in-a-window) to try plugins in.
 - Rust from [rustup](https://rustup.rs/), at least the `rust-version` in the Gnoblin source's `Cargo.toml`.
-- A C compiler, such as `gcc` or `clang`. The build compiles a small link stub for each Gnoblin library.
+- A C compiler, such as `gcc` or `clang`.
 - The Gnoblin source. Your plugin builds against the `gnoblin` crate in it:
 
 ```sh
@@ -24,31 +24,23 @@ git clone https://github.com/kierandrewett/gnoblin.git ~/src/gnoblin
 
 ## Make the crate
 
-Make a library crate outside the Gnoblin source:
+Make a library crate outside the Gnoblin source, and add the `gnoblin` crate from the source to it:
 
 ```sh
 cargo new --lib ~/dev/myplugin
 cd ~/dev/myplugin
+cargo add gnoblin --path ~/src/gnoblin/crates/gnoblin
 ```
 
-Replace `Cargo.toml` with:
+Add this to `Cargo.toml`, so that Cargo builds a shared library that Gnoblin can load:
 
 ```toml
-[package]
-name = "myplugin"
-version = "0.1.0"
-edition = "2024"
-
 [lib]
-# A plugin is a shared library that Gnoblin loads.
 crate-type = ["cdylib"]
-
-[dependencies]
-gnoblin = { path = "../../src/gnoblin/crates/gnoblin" }
 ```
 
-The `gnoblin` crate is the only dependency a plugin needs. It holds no copy of Gnoblin: the finished library uses the
-Gnoblin libraries installed on the machine, so an update of Gnoblin does not need a rebuild of your plugin.
+The `gnoblin` crate is the only dependency a plugin needs. The built library uses the Gnoblin libraries installed on the
+machine, so updating Gnoblin does not need a rebuild of your plugin.
 
 ## Write the plugin
 
@@ -69,8 +61,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 `#[gnoblin::main]` marks the function Gnoblin runs when it loads the plugin. `g` is the root of everything the plugin
 can reach: the windows, the outputs, the input and the session.
 
-Pick a key that nothing else binds. [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists the keys the
-bundled plugins take.
+The first argument of `bind` is a chord: modifiers and one key joined by `+`, as [Chord syntax](/guides/shortcuts#chord-syntax)
+writes it. Pick a chord that nothing else binds. [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists the keys
+the bundled plugins take.
 
 ## Build and run it
 
@@ -97,10 +90,14 @@ bundled plugins take.
     myplugin true
     ```
 
-Saving `config.kdl` loads the plugin. Press `Super+T` to start a terminal. Check that it runs:
+Saving `config.kdl` loads the plugin. `myplugin true` is the short form of `myplugin { enabled true }`, and
+[Configure a plugin](/plugins#configure-a-plugin) lists the keys Gnoblin reads in a plugin's block.
+
+Press `Super+T` to start a terminal. Check that the plugin runs:
 
 ```sh
 gnoblinctl plugin list
+# --since takes an age, such as 5m or 2h, or an RFC 3339 time.
 gnoblinctl log --plugin myplugin --since 5m
 ```
 
@@ -129,8 +126,10 @@ the plugin:
 
 ```kdl
 // ~/dev/myplugin/dev.kdl
+// Your own configuration, then this plugin's build.
 include "~/.config/gnoblin/config.kdl"
 myplugin {
+    // Load this file instead of searching the plugins folder.
     path "~/dev/myplugin/target/debug/libmyplugin.so"
 }
 ```
@@ -138,6 +137,10 @@ myplugin {
 ```sh
 GNOBLIN_BACKEND=nested gnoblin --config ~/dev/myplugin/dev.kdl
 ```
+
+`GNOBLIN_BACKEND=nested` opens the session as a window of the desktop you are in.
+[Run in a window or on hardware](/starting-gnoblin#run-in-a-window-or-on-hardware) lists every value of
+`GNOBLIN_BACKEND` and the window's size settings.
 
 `println!` from the plugin prints in this terminal.
 
@@ -171,10 +174,11 @@ Every plugin's code runs on one thread, between frames. Use the plugin's objects
 callbacks short: a slow callback delays every plugin. See [Slow callbacks](#slow-callbacks).
 
 A new window is not drawn until the plugins have run what its arrival started: the listeners that hear of it, and the
-`after(0)` timers and posts they make. A place you write in one of those is the place of the window's first frame.
+posts and `g.host().after(0, ...)` timers they make. A place you write in one of those is the place of the window's first
+frame.
 
-A place you write later, from a timer with a delay, moves a window that is already on screen. A window waits for 300 ms
-at most, then appears where the tree has it.
+A place you write later, such as from `after` with a delay above `0` ms, moves a window that is already on screen. A
+window waits for the plugins for 300 ms at most, then appears where the tree has it.
 
 ## Use workspaces, layouts and styles
 
@@ -206,8 +210,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 Write `use gnoblin::std::prelude::*;`, never `use gnoblin::std;`, which hides Rust's own `std`.
 
 Every plugin sees the same model: the workspaces the bundled `workspace-switcher` made are the ones your plugin reads. A
-plugin with rules of its own, such as a tiler, can use the core alone: set `default-features = false` on the `gnoblin`
-dependency, and the plugin never loads the std library.
+plugin with rules of its own, such as a tiler, can use the core alone and turn the `std` feature off (see
+[Use services](#use-services)).
 
 The guides show one task each:
 
@@ -217,19 +221,29 @@ The guides show one task each:
 
 ## Use services
 
-The services library reads the battery, sound, media players and notifications from the system. Turn on the `services`
-feature:
+The services library reads the battery, sound, media players and notifications from the system. The `gnoblin` crate
+has a Cargo feature for each library above the core, and a plugin never loads a library whose feature is off:
 
-```toml
-[dependencies]
-gnoblin = { path = "../../src/gnoblin/crates/gnoblin", features = ["services"] }
+| Feature    | Default | Adds                                                                           |
+| ---------- | ------- | ------------------------------------------------------------------------------ |
+| `std`      | on      | `gnoblin::std`: workspaces, layouts, styles, the scene and the window policies |
+| `services` | off     | `gnoblin::services`: the battery, sound, media players and notifications       |
+
+Change them from the plugin's folder:
+
+```sh
+# Turn the services library on.
+cargo add gnoblin --path ~/src/gnoblin/crates/gnoblin --features services
+# Turn the std library off.
+cargo add gnoblin --path ~/src/gnoblin/crates/gnoblin --no-default-features
 ```
 
 [Services library](/services/overview) shows how every service works, and each service has a page of its own.
 
 ## Read your settings
 
-Your plugin's settings are the keys of its own block in `config.kdl`, written the way the user writes any section:
+Your plugin's settings are the keys of its own block in `config.kdl`, written the way the user writes any section. This
+plugin reads two:
 
 ```kdl
 myplugin {
@@ -238,24 +252,39 @@ myplugin {
 }
 ```
 
+| Setting    | Accepted values            | Default   | Effect                          |
+| ---------- | -------------------------- | --------- | ------------------------------- |
+| `greeting` | a string                   | `"hello"` | The line the plugin logs        |
+| `count`    | a whole number, `1` to `5` | `1`       | How many times it logs the line |
+
 `g.config()` gives the block as the user wrote it: each key with its arguments, properties, children and the line it is on.
-The host's keys `enabled` and `path` are not in it, so do not use those names for settings of your own.
+The host's keys `enabled` and `path` are not in it, so do not use those names for settings of your own. [Configure a
+plugin](/plugins#configure-a-plugin) lists them.
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::config::Block;
+use gnoblin::config::{Block, Node, Problem};
+
+/// The setting `name`, or `default` when it is missing or wrong.
+fn setting<T>(g: &Gnoblin, block: &Block, name: &str, default: T, read: impl Fn(&Node) -> Result<T, Problem>) -> T {
+    match block.get(name).and_then(|key| key.map(&read).transpose()) {
+        Ok(value) => value.unwrap_or(default),
+        Err(problem) => {
+            g.report_config(&problem);
+            default
+        }
+    }
+}
 
 fn apply(g: &Gnoblin, block: &Block) {
     for problem in block.unknown(&["greeting", "count"]) {
         g.report_config(&problem);
     }
-    match block.get("greeting") {
-        Ok(Some(key)) => match key.string() {
-            Ok(greeting) => g.log(greeting),
-            Err(problem) => g.report_config(&problem),
-        },
-        Ok(None) => {}
-        Err(problem) => g.report_config(&problem),
+    let greeting = setting(g, block, "greeting", "hello".to_owned(), |key| key.string().map(str::to_owned));
+    // A count out of range is brought into it.
+    let count = setting(g, block, "count", 1, |key| key.int()).clamp(1, 5);
+    for _ in 0..count {
+        g.log(&greeting);
     }
 }
 
@@ -267,17 +296,27 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-`block.get("greeting")` reads a single setting. It returns a problem that names both lines when one file writes the
-setting twice in one place. A later file that writes it again replaces it instead (see
-[How plugin sections merge](/guides/configuration-files#how-plugin-sections-merge)).
+Find a key with these:
 
-`block.all("workspace")` reads a list: every key of that name, in the order written. `node.child("name")` reads a single
-setting inside a block, as `get` does.
+| Call                 | Returns                          | Finds                                                  |
+| -------------------- | -------------------------------- | ------------------------------------------------------ |
+| `block.get("name")`  | `Result<Option<&Node>, Problem>` | the one key `name`; `None` when it is not written      |
+| `block.all("name")`  | an iterator of `&Node`           | every key `name`, in the order written: a list         |
+| `node.child("name")` | `Result<Option<&Node>, Problem>` | the one key `name` inside a key's block, as `get` does |
+
+`get` and `child` return a problem that names both lines when one file writes the key twice in one place. A later file
+that writes it again replaces it instead (see
+[How plugin sections merge](/guides/configuration-files#how-plugin-sections-merge)).
 
 Each key has typed readers:
 
-- `bool`, `int`, `float` and `string` take one value.
-- `strings` takes a list of strings, such as a command and its arguments.
+| Reader    | Returns       | Reads                                             |
+| --------- | ------------- | ------------------------------------------------- |
+| `bool`    | `bool`        | `true` or `false`                                 |
+| `int`     | `i64`         | one whole number, such as `3`                     |
+| `float`   | `f64`         | one number, such as `0.5` or `3`                  |
+| `string`  | `&str`        | one string, such as `"hello"`                     |
+| `strings` | `Vec<String>` | one or more strings, such as `"foot" "-e" "htop"` |
 
 A reader returns a problem when the key has another kind of value. `report_config` logs a problem as a warning, with the
 file and line in front:
@@ -288,12 +327,21 @@ config.kdl:5: `count` of this plugin's section is written twice, at config.kdl:4
 ```
 
 An entry of a list, such as one shortcut, can take its settings as properties (`terminal binding="Super+Return"`) or as
-children, mixed in one entry. Read them with these:
+children (`terminal { binding "Super+Return" }`), mixed in one entry:
 
-- `entry.key("binding")` reads one setting from either form, and returns a problem when it is written twice.
-- `words()` reads a command: a property string is split into words the way a shell splits them, without running one, and
-  the strings of a child are taken as written.
-- `entry.unknown_keys(&[...])` reports properties and children with a name you do not read.
+| Call                         | Returns                        | Reads                                                          |
+| ---------------------------- | ------------------------------ | -------------------------------------------------------------- |
+| `entry.key("binding")`       | `Result<Option<Key>, Problem>` | one setting in either form; a problem when it is written twice |
+| `key.words()`                | `Result<Vec<String>, Problem>` | a program and its arguments, split as below                    |
+| `entry.unknown_keys(&[...])` | `Vec<Problem>`                 | a problem for each property and child not in the list          |
+
+A `Key` also has the readers `bool`, `int`, `float` and `string`.
+
+`words()` takes each string of a child as one word, and splits a property's string the way a shell does:
+
+- Spaces separate words, and quotes keep spaces in a word.
+- A backslash takes the next character as it is.
+- No shell runs, so `$HOME`, `~` and pipes stay as written.
 
 Check your settings when you read them, and keep going with the ones that are right. `gnoblinctl config validate` checks
 the host's keys of a block, and not yours. It cannot load your plugin to ask it.
@@ -302,8 +350,8 @@ When the user saves `config.kdl` with different settings for your plugin, the `o
 Your plugin keeps running. A plugin with no `on_config` callback is reloaded instead, and its `main` reads the new block.
 A line that only moves your block, such as a comment added above it, changes nothing.
 
-Example 44 (`examples/44-native-config`) reads its settings this way and calls another plugin's export with
-`g.call_export`.
+The `native-config` example in the Gnoblin source's `examples` folder reads its settings this way and calls another
+plugin's export with `g.call_export`.
 
 ## Export a function
 
@@ -349,8 +397,10 @@ The function receives each argument as a `Val`:
 | A number with a fraction | `Val::Double` |
 | Anything else            | `Val::Text`   |
 
-What the function returns is the answer the caller prints, and an `Err` is the reason the call failed. Name exports
-`area::verb`. When two plugins export one name, the plugin earlier in [load order](/plugins#load-order) runs it.
+What the function returns is the answer the caller prints, and an `Err` is the reason the call failed.
+
+An export's name is any text that is not empty. Name exports `area::verb`, such as `myplugin::greet`, so that names do
+not clash. When two plugins export one name, the plugin earlier in [load order](/plugins#load-order) runs it.
 
 ## Send events to other plugins
 
@@ -375,7 +425,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-The arguments are the same kinds an export takes. Name events `area::what`, as you name exports.
+An event's name is any text that is not empty; `area::what` is the convention, as for exports. Its arguments are `Val`s,
+the kinds an export takes: `Bool`, `Int`, `Double` and `Text`.
 
 - `emit_event` returns at once. The listeners run later, between callbacks, in the order the events were emitted, so an
   event never runs another plugin's code inside your callback.
@@ -397,45 +448,72 @@ A reload starts a new generation of the plugin beside the old one. The new one t
 Register everything in `main`, every time it runs. The old registrations are removed, so nothing runs twice. A key that
 the new build does not bind reaches the focused app again.
 
-`g.kept_state(key)` gives the bytes and the version an earlier generation kept. The version is yours: when the new code
-finds a version it does not understand, it starts from nothing. The store is empty after Gnoblin restarts.
+`g.keep_state(key, bytes, version)` stores bytes for the next generation:
+
+- `key` is a name of your choosing, such as `"layout"`. Keep several keys for several pieces of state.
+- `bytes` is any byte slice your code can read back, up to 16 MiB for all keys together.
+- `version` is a `u32` of your choosing. Raise it when the format of the bytes changes.
+
+`g.kept_state(key)` gives the bytes and the version, or `None` when nothing is kept. When the new code finds a version it
+does not understand, it starts from nothing. The store is empty after Gnoblin restarts.
 
 ## Run code in the compositor's path
 
 Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,
-before it decides:
+before it decides. Register hooks on `g.host()` in `main`. Each takes a function `f`:
 
-| Hook                      | Runs                                                                                  | Answers                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `g.host().input_filter`   | for each input event and each device joining or leaving the seat, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
-| `g.host().hit_test`       | each time the compositor asks what is under the pointer                               | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
-| `g.host().frame_hook`     | before each frame of an output and after it is presented                              | `true` to draw the next frame too; may set a node's `mesh` for the frame   |
-| `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol                          | events and errors through the `ProtocolSender`                             |
+- **`input_filter(priority, f)`** runs for each input event and each device joining or leaving the seat, before the lock
+  screen, shortcuts and windows see it.
+    - `f(event, inject)` gets the event as `&mut InputEvent`, which it may change, and an `Injector` that routes more
+      events after this one.
+    - `Verdict::Pass` routes the event as `f` left it.
+    - `Verdict::Drop` ends it: no later filter, shortcut or window sees it.
+- **`hit_test(priority, f)`** runs each time the compositor asks what takes the pointer at a point.
+    - `f(x, y)` gets the point in logical pixels of the layout, as `f64`.
+    - `Hit::Default` leaves the choice to the next test, then to the compositor.
+    - `Hit::Node(node)` gives the pointer to a window's node or a node of the scene tree.
+    - `Hit::Nothing` gives the pointer to nothing.
+- **`frame_hook(output, f)`** runs before each frame of an output is composed, and after it is shown.
+    - `f(frame)` gets a `FrameInfo`: the output's connector `name`, the `phase` and the frame's timing.
+    - In the phase `FramePhase::BeforeCompose`, `true` draws the next frame even when nothing changed, which keeps an
+      animation running. `false` draws it only when something changes.
+    - In the phase `FramePhase::Presented`, the frame is on screen, and the answer is ignored.
+- **`serve_protocol(xml, global, version, f)`** runs for each bind, request and destroyed object of your protocol.
+    - `f(sender, message)` gets a `ProtocolSender` to answer with and a `ProtocolMessage`.
+    - The message's `kind` is `Bind`, `Request` or `Destroyed`. `f` returns nothing.
 
-A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
-crashes hangs or crashes the session.
+The arguments before `f` choose which calls a hook gets:
 
-Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames, protocols) is logged with your plugin's
-name. Keep a hook to arithmetic and table lookups, and post longer work to the plugin thread with `g.host().poster()`.
+| Argument   | Type           | Accepted values                                 | Effect                                                                              |
+| ---------- | -------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `priority` | `i32`          | any whole number; the examples use `0`          | Lower runs first. Equal priorities run in load order, then in the order registered. |
+| `output`   | `Option<&str>` | a connector name, such as `DP-2`, or `None`     | A name runs for that connector's frames only. `None` runs for every output.         |
+| `xml`      | `&str`         | a protocol's XML, as `wayland-scanner` reads it | The interfaces, requests and events your plugin serves.                             |
+| `global`   | `&str`         | the name of an interface in `xml`               | The global that clients bind.                                                       |
+| `version`  | `u32`          | `1` or more                                     | The version advertised, capped at the interface's own version.                      |
 
-Before a compose, a frame hook's `frame.writer` reads where a node is in that frame and sets its `mesh` for it, with
-no frame of lag: [bend a window with a mesh](/guides/window-effects#animate-a-mesh-each-frame) shows it.
+`gnoblinctl output list` prints the connector names. A hook for a connector with no monitor runs once a monitor appears
+on it. A `global` that `xml` does not declare, or a `version` of `0`, makes the registration fail with the reason.
 
-A hook ends with your plugin's generation: turning the plugin off or reloading it removes it, after a call that is
-running returns.
+Every argument is required, and a hook keeps the values it was registered with. To change one, call `unsubscribe` on
+the `Subscription` the registration returned, and register the hook again.
 
-### Filter input
+A hook runs from the moment your plugin's generation takes over. Reloading the plugin or turning it off removes it, after
+a call that is running returns.
 
-An input filter sees every event before the lock screen, grabs, shortcuts and clients do, so it sees the keys of the
-lock screen's password too. Filters run in ascending priority, then in load order, and each sees the event as the ones
-before it left it.
+A hook blocks the compositor while it runs, so a slow hook delays every frame and every key, and a hook that hangs or
+crashes hangs or crashes the session. A call longer than 1 ms (input, hit tests) or 2 ms (frames, protocols) is logged
+with your plugin's name. Post longer work to the plugin thread with `g.host().poster()`.
+
+This input filter turns Caps Lock into Escape for the lock screen, shortcuts and every window:
 
 ```rust
+use gnoblin::Gnoblin;
 use gnoblin::hooks::{InputKind, Verdict};
 
 #[gnoblin::main]
-fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
-    // CapsLock (58) is Escape (1) for every reader of the key.
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Evdev codes: Caps Lock is 58, Escape is 1.
     g.host().input_filter(0, |event, _inject| {
         if event.kind == InputKind::Key && event.code == 58 {
             event.code = 1;
@@ -446,108 +524,15 @@ fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-The `kind` of an event says which fields mean something:
-
-| Kind                                          | Fields                                                                                 |
-| --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `Key`                                         | `code` (evdev), `state` 1 pressed or 0 released, `keysym` what the keymap makes it     |
-| `PointerButton`                               | `code` (evdev), `state` 1 pressed or 0 released                                        |
-| `PointerMotion`, `PointerMotionRelative`      | `x`, `y`, and `output` for a position                                                  |
-| `PointerAxis`                                 | `x`, `y` in 1/120 of a wheel step                                                      |
-| `PointerScroll`                               | a virtual pointer's frame: `x`, `y` in pixels, `source`, `flags`, `steps_x`, `steps_y` |
-| `Touch`                                       | `code` the slot, `state` a `TouchState`, `x`, `y` on `output`                          |
-| `GestureSwipe`, `GesturePinch`, `GestureHold` | `code` the fingers, `state` a `GestureState`, `x`, `y`, a pinch's `scale` and `angle`  |
-| `TabletToolIn` to `TabletPad`                 | a drawing tablet's tool or pad                                                         |
-| `DeviceAdded`, `DeviceRemoved`                | `device`, and for an arrival `name` and `code` the `device_caps` bits                  |
-
-To find Super or Alt, read a key's `keysym`, not its `code`. The keysym is the key's symbol on the first level of the
-active layout, such as `0xffeb` for Super_L. It follows the keymap, and these put a modifier on another key:
-
-- an XKB option such as `caps:super` or `altwin:swap_alt_win`;
-- a virtual keyboard's own keymap.
-
-A key's `flags` has `key_flags::SHORTCUTS_INHIBITED` while the window with the keyboard grabs the session's shortcuts,
-as a remote desktop or a virtual machine viewer does. A filter that reads a shortcut of its own, such as a tap of Super,
-should let that key pass:
-
-```rust
-use gnoblin::hooks::{InputKind, Verdict, key_flags};
-
-#[gnoblin::main]
-fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
-    // F13 (183) is this plugin's key, except in a window that grabs the shortcuts.
-    g.host().input_filter(0, |event, _inject| {
-        let grabbed = event.flags & key_flags::SHORTCUTS_INHIBITED != 0;
-        if event.kind == InputKind::Key && event.code == 183 && !grabbed {
-            // Act on F13 here. Dropping it keeps it from the focused window.
-            return Verdict::Drop;
-        }
-        Verdict::Pass
-    })?;
-    Ok(())
-}
-```
-
-A filter may change the fields or the kind, drop the event, or inject events with `inject.inject(...)`: a key, a
-pointer event, a scroll frame, a touch point or a gesture sample. An injected event is routed after the one being
-filtered and meets no filter.
-
-A device joining or leaving is routed as it came whatever a filter does, because the seat must know its devices. A
-filter cannot inject a device or a tablet event.
-
-### Serve a protocol
-
-`serve_protocol` takes your protocol's XML and the interface to advertise as a global. Every client sees the global while
-your plugin runs. The callback gets each bind, request and destroyed object, and answers through the `ProtocolSender`
-it is given, or one from `g.host().protocol_sender()` on another thread.
-
-- An event that makes an object takes `EventArg::NewId`. Make the object first with `sender.create(parent, interface)`,
-  for the client of `parent`; it exists for the client once that event is sent.
-- An argument of the compositor's own `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat` crosses as its tree node.
-  A request gives you `Arg::Node`: the window's node for its surface or toplevel, the screen node of an output, the
-  seat node. An event takes `EventArg::Node`, and the compositor sends the receiving client's own object of that node.
-
-```rust
-use gnoblin::hooks::{EventArg, ProtocolEvent};
-
-const XML: &str = r#"<protocol name="example_notes_v1">
-  <interface name="example_notes_v1" version="1">
-    <request name="take"/>
-    <event name="note"><arg name="id" type="new_id" interface="example_note_v1"/></event>
-    <event name="finished" type="destructor"/>
-  </interface>
-  <interface name="example_note_v1" version="1">
-    <event name="finished" type="destructor"/>
-  </interface>
-</protocol>"#;
-
-#[gnoblin::main]
-fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
-    g.host().serve_protocol(XML, "example_notes_v1", 1, |sender, message| {
-        if let (ProtocolEvent::Request, "take", []) = (message.kind, message.request, message.args.as_slice()) {
-            // The note is the client's once the event `note` names it.
-            if let Ok(note) = sender.create(message.object, "example_note_v1") {
-                let _ = sender.send(message.object, 0, &[EventArg::NewId(note)]);
-            }
-        }
-    })?;
-    Ok(())
-}
-```
-
-When your plugin stops or reloads, its protocol ends. The global goes, and each object a client still holds is ended:
-
-- An object whose interface has a destructor event without arguments, as `finished` above, is sent that event.
-- A client that holds any other object of the protocol is disconnected with a protocol error that names your plugin.
-
-Give each interface such an event to let clients outlive your plugin.
-
-Examples `45-native-key-remap`, `46-native-hot-corner`, `47-native-frame-time` and `48-native-protocol` run hooks: a key
-remapper, a hot corner, a frame-time logger and a protocol with its client.
+[Hooks and plugin protocols](/reference/hooks) lists the fields of each input event, what a hit test may name, a frame's
+timing and mesh writer, and each protocol message. The examples `native-key-remap`, `native-hot-corner`,
+`native-frame-time` and `native-protocol` show one hook each: a key remapper, a hot corner, a frame-time logger and a
+protocol with its client.
 
 ## Slow callbacks
 
-Every plugin's callbacks run on one thread, so a slow callback delays every plugin. Gnoblin times each callback:
+Every plugin's callbacks run on one thread, so a slow callback delays every plugin. The other plugins wait for it and run
+on when it returns. Gnoblin times each callback:
 
 1. A callback that runs longer than 2 seconds is a strike against its plugin, and the log names the plugin.
 2. Three strikes within 30 seconds make the plugin `degraded`. Gnoblin stops it, and the other plugins keep running.
@@ -558,9 +543,15 @@ Every plugin's callbacks run on one thread, so a slow callback delays every plug
 
 A `main` that runs longer than 5 seconds does not take over a reload, and the running generation keeps serving.
 
-A callback that never returns cannot be stopped, because native code cannot be interrupted. No plugin receives events
-until it returns, and a locked session cannot be unlocked. Keep callbacks short, and move long work to a thread of your
-own.
+Native code cannot be interrupted, so no plugin receives events while a callback runs. If the plugins keep the session
+waiting for 30 seconds, Gnoblin lets go of them all:
+
+- Their nodes go, so what they drew disappears, such as window frames and the lock screen. A locked session stays
+  locked.
+- When the callback returns, every plugin starts again in a new generation.
+- A callback that never returns leaves the session without plugins, and a locked session cannot be unlocked.
+
+Keep callbacks short, and move long work to a thread of your own.
 
 ## When a call fails
 
@@ -598,7 +589,8 @@ A panic in a callback is caught and logged, and the next event still arrives. Th
 
 - `gnoblinctl log --plugin myplugin --follow` shows the plugin's lines as they come, and Gnoblin's lines about the plugin:
   loaded, reloaded, degraded, failed.
-- `gnoblinctl log --plugin myplugin --level WARN` shows why a plugin was degraded or failed.
+- `gnoblinctl log --plugin myplugin --level WARN` shows why a plugin was degraded or failed. `--level` takes `ERROR`,
+  `WARN`, `INFO`, `DEBUG` or `TRACE`, in any case, and keeps that level and the more severe ones.
 - In a [nested session](#try-it-in-a-nested-session), `println!` prints in the terminal.
 
 [Logging](/guides/logging#read-one-plugin-s-records) has every filter.

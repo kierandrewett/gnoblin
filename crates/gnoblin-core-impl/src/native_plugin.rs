@@ -5,8 +5,8 @@
 //!
 //! 1. the thread gives the core the tree link the compositor made for it ([`host::set_tree_link_provider`]), so the first read of the
 //!    tree opens it, and a fresh one each time the plugins attach again after the tree was dropped ([`HostLink`]);
-//! 2. std is opened on a context of the host's own that never retires ([`crate::std_host::install`]): its one object model (windows,
-//!    outputs, workspaces) is shared by every plugin and outlives each of them;
+//! 2. std is opened on a context of the host's own ([`crate::std_host::install`]): its one object model (windows, outputs, workspaces)
+//!    is shared by every plugin and outlives each of them;
 //! 3. the plugin set is read from the session's configuration (`gnoblin --config FILE`, else `config.kdl`: bundled plugins first,
 //!    then the blocks in the order they were written), each enabled plugin's file is looked up ([`gnoblin_plugin_lookup::find`]) and
 //!    the plugins load one at a time, each into a generation chain of its own;
@@ -23,6 +23,18 @@
 //! start broke the tree link leaves the next plugin a fresh link to attach over. Every transition is one log line whose `plugin`
 //! field names the plugin, and `gnoblinctl plugin list` reads the same rows ([`PluginControl`]), with each plugin's callback budget
 //! as it is when the list is read.
+//!
+//! # A call that holds the thread
+//!
+//! Native code cannot be interrupted, so a callback that runs long holds this thread and every plugin waits for it. What it costs is
+//! the callback budget's to say ([`crate::budget`]): a strike against its own plugin at 2 s, and three strikes degrade that plugin.
+//! The compositor meanwhile only queues what it has for the host, and waits [`HOST_STALL_LIMIT`] for it to be taken, far past the
+//! budget, so a slow callback never costs the other plugins. A host held for that long, by one call or a run of them, is let go:
+//! the compositor releases the tree and reaps every node the plugins made. When the thread comes back, what each plugin and std's
+//! shared model knew of the tree is gone with it, so the host stops every plugin, closes std's context, and starts std and every
+//! plugin again over a fresh link (the plugins load new copies of their files, as a reload does). A call that never returns keeps the
+//! thread for good, and the session runs without plugins: nothing can run them, and a second host thread would share this
+//! one's tables (exports, events, the budget, the generations) with a call still inside them.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -34,7 +46,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin_client::wire::PluginRow;
 use gnoblin_compositor::inproc_plugin::{
-    ExportAnswer, InProcContext, InProcPluginSpec, PluginControl, PluginError, PluginReports,
+    ExportAnswer, InProcContext, InProcPluginSpec, MailboxLimits, PluginControl, PluginError, PluginReports,
 };
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_kdl::{PluginEntry, PluginSet};
@@ -67,6 +79,12 @@ const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DE
 /// The directories a program plugin that is a directory is not watched in: what a build, a package manager, Python and Git write.
 const NOT_WATCHED: &[&str] = &["__pycache__", ".venv", "node_modules", ".git", "target"];
 
+/// How long the compositor lets what it sent the plugin host wait untaken before it lets go of the host. A socket client is let go
+/// after 5 s: it stopped reading. The host reads at every turn, and only a call it cannot interrupt keeps it from that, which the
+/// callback budget times and charges to the call's own plugin (2 s, three strikes degrade it), so this limit is far past the budget
+/// and only a host that is really stuck reaches it.
+const HOST_STALL_LIMIT: Duration = Duration::from_secs(30);
+
 /// The spec the compositor runs on the plugin host thread.
 pub(crate) fn spec() -> InProcPluginSpec {
     let rows = Rows::default();
@@ -75,7 +93,12 @@ pub(crate) fn spec() -> InProcPluginSpec {
         rows: rows.clone(),
         config_read: Arc::clone(&config_read),
     });
-    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, context)).with_control(control)
+    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, context))
+        .with_control(control)
+        .with_limits(MailboxLimits {
+            stall: HOST_STALL_LIMIT,
+            ..MailboxLimits::default()
+        })
 }
 
 /// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change, each with
@@ -135,9 +158,9 @@ impl PluginControl for HostControl {
 
 /// What `tree_attach` opens: the link the compositor made for the host, and after it a fresh one over the same connection
 /// ([`InProcContext::relink`]) each time the plugins attach again because the tree was dropped: the link failed, the compositor
-/// refused the attach, or the snapshot did not come. Every plugin of the host shares the one tree, so a plugin whose start broke the
-/// link would otherwise leave each plugin after it with none. Once the compositor is stopping, or it detached the host for not
-/// reading its link, it gives no fresh one.
+/// refused the attach, the snapshot did not come, or the compositor let go of the host. Every plugin of the host shares the one tree,
+/// so a plugin whose start broke the link would otherwise leave each plugin after it with none. Once the compositor is stopping it
+/// gives no fresh one.
 struct HostLink {
     first: RefCell<Option<Box<dyn TreeLink>>>,
     context: Rc<InProcContext>,
@@ -149,9 +172,9 @@ impl TreeLinkProvider for HostLink {
             return Ok(link);
         }
         log::info!("the plugin host attaches to the tree again, over a fresh link");
-        self.context.relink().ok_or_else(|| {
-            LinkError("no fresh tree link: the compositor is stopping, or it detached the plugin host".to_owned())
-        })
+        self.context
+            .relink()
+            .ok_or_else(|| LinkError("no fresh tree link: the compositor is stopping".to_owned()))
     }
 }
 
@@ -1094,7 +1117,10 @@ fn run(
     let outcome = serve(
         rows,
         config_read,
-        &|| context.stop.requested(),
+        &Watched {
+            stopped: &|| context.stop.requested(),
+            let_go: &|| context.detached(),
+        },
         Arc::clone(&context.reports),
     );
     // The tree is detached by the compositor when this thread returns; what belongs to the plugins goes with it.
@@ -1103,45 +1129,88 @@ fn run(
     outcome
 }
 
-/// The host thread's whole life.
-fn serve(
-    rows: &Rows,
-    config_read: &AtomicBool,
-    stopped: &dyn Fn() -> bool,
-    reports: Arc<dyn PluginReports>,
-) -> Result<(), PluginError> {
-    host::set_reports(Arc::clone(&reports));
+/// What the host thread asks of the compositor between turns.
+struct Watched<'a> {
+    /// Whether the compositor asked the host to stop.
+    stopped: &'a dyn Fn() -> bool,
+    /// Why the compositor let go of the host, while it has ([`InProcContext::detached`]).
+    let_go: &'a dyn Fn() -> Option<String>,
+}
+
+/// Why the dispatch loop stopped turning.
+enum Turned {
+    /// The compositor asked the host to stop.
+    Stopped,
+    /// The compositor let go of the host, for the reason given: a call held the thread past [`HOST_STALL_LIMIT`], or too much
+    /// waited for it.
+    LetGo(String),
+}
+
+/// Opens std on a context of the host's own ([`crate::std_host`]) and says how it went. The context, when std registered on it.
+fn open_std() -> Option<GnoblinCtx> {
     match crate::std_host::install() {
-        crate::std_host::StdHostOutcome::Installed(path) => {
+        crate::std_host::StdHostOutcome::Installed { path, ctx } => {
             log::info!("std's object model is shared by every plugin ({})", path.display());
+            Some(ctx)
         }
         crate::std_host::StdHostOutcome::CoreOnly(why) => {
             log::warn!(
                 "libgnoblin-std is not loaded ({why}): plugins that use std will not start, windows are placed at the origin by NullWm and portal requests are refused no-ui"
             );
+            None
         }
     }
-    let mut plugins = HostThread::new();
-    plugins.apply(&plugins.read_set());
-    rows.set(plugins.rows());
-    plugins.commit_settings();
-    match host::reported_revision() {
-        Some(revision) => reports.ready(revision),
-        None => {
-            reports.config_accepted(NO_DOCUMENT);
-            reports.ready(NO_DOCUMENT);
-        }
-    }
-    // The session's configuration (`config.kdl`, or the file `gnoblin --config` named, and every file either includes) is the only
-    // control: each time the compositor reads it again, the set is read again and applied.
-    let outcome = turn_until_done(&mut plugins, rows, config_read, stopped);
-    plugins.stop();
-    rows.set(plugins.rows());
-    outcome
 }
 
-/// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit, or that the callback budget degrades, stops
-/// alone.
+/// The host thread's whole life. It runs the plugin set until the compositor stops it, and again from the start each time the
+/// compositor lets go of it (see "A call that holds the thread" above).
+fn serve(
+    rows: &Rows,
+    config_read: &AtomicBool,
+    watched: &Watched<'_>,
+    reports: Arc<dyn PluginReports>,
+) -> Result<(), PluginError> {
+    host::set_reports(Arc::clone(&reports));
+    let mut plugins = HostThread::new();
+    let mut ready = false;
+    loop {
+        let std = open_std();
+        plugins.apply(&plugins.read_set());
+        rows.set(plugins.rows());
+        plugins.commit_settings();
+        if !ready {
+            ready = true;
+            match host::reported_revision() {
+                Some(revision) => reports.ready(revision),
+                None => {
+                    reports.config_accepted(NO_DOCUMENT);
+                    reports.ready(NO_DOCUMENT);
+                }
+            }
+        }
+        // The session's configuration (`config.kdl`, or the file `gnoblin --config` named, and every file either includes) is the
+        // only control: each time the compositor reads it again, the set is read again and applied.
+        let outcome = turn_until_done(&mut plugins, rows, config_read, watched);
+        plugins.stop();
+        rows.set(plugins.rows());
+        let why = match outcome? {
+            Turned::Stopped => return Ok(()),
+            Turned::LetGo(why) => why,
+        };
+        log::error!(
+            "the compositor let go of the plugin host ({why}), so every plugin stops and starts again over a fresh link"
+        );
+        // Std's model, the tree session and the tables the plugins filled describe the tree the compositor let go of: they go, and
+        // the next pass builds them again. The plugin set, its watches and the back-offs stay.
+        if let Some(ctx) = std {
+            host::close_generation(ctx);
+        }
+        host::reset_session();
+    }
+}
+
+/// Turns the dispatch loop until the compositor stops the host or lets go of it. A plugin that asks to exit, or that the callback
+/// budget degrades, stops alone.
 ///
 /// A turn sleeps until the first of a timer, a post, a message on the link, a poke and the next restart that is due
 /// ([`HostThread::next_wake`]); there is no fixed turn.
@@ -1149,15 +1218,20 @@ fn turn_until_done(
     plugins: &mut HostThread,
     rows: &Rows,
     config_read: &AtomicBool,
-    stopped: &dyn Fn() -> bool,
-) -> Result<(), PluginError> {
+    watched: &Watched<'_>,
+) -> Result<Turned, PluginError> {
     loop {
-        if stopped() {
-            return Ok(());
+        if (watched.stopped)() {
+            return Ok(Turned::Stopped);
         }
         let wait = plugins.next_wake().unwrap_or(IDLE_CAP);
         let turn =
             crate::registry::dispatch_any(u32::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(u32::MAX));
+        // A call that held the thread past the compositor's patience got the host let go while it ran: nothing the plugins do from
+        // here reaches the tree, so they all start again.
+        if let Some(why) = (watched.let_go)() {
+            return Ok(Turned::LetGo(why));
+        }
         // Taken before anything is looked at, so a poke that lands while the turn's work runs ends the next sleep at once.
         crate::wake::take_poke();
         crate::wake::drain();
@@ -1193,11 +1267,10 @@ fn turn_until_done(
         crate::plugin_events::serve_queued();
         match turn {
             Some(code) if code < 0 => {
-                if stopped() {
-                    return Ok(());
+                if (watched.stopped)() {
+                    return Ok(Turned::Stopped);
                 }
-                // The core's last-error text for this thread says why: the link ended (the compositor detached the host for not
-                // draining its mailbox, or went away).
+                // The core's last-error text for this thread says why the link ended.
                 return Err(format!("the plugin host's dispatch loop ended: {}", guard::last_error()).into());
             }
             Some(_) => {}
@@ -1393,7 +1466,11 @@ mod tests {
             reached.get().is_some() || begun.elapsed() >= limit
         };
         crate::wake::host_loop(true);
-        let _ = turn_until_done(plugins, &rows, &AtomicBool::new(false), &stopped);
+        let watched = Watched {
+            stopped: &stopped,
+            let_go: &|| None,
+        };
+        let _ = turn_until_done(plugins, &rows, &AtomicBool::new(false), &watched);
         crate::wake::host_loop(false);
         drop(cancel);
         watchdog.join().expect("the watchdog");
