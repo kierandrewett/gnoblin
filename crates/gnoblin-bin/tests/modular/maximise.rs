@@ -421,6 +421,21 @@ fn recorded(
     // The tree is not read while the motion plays: a snapshot of it is work for the compositor too.
     std::thread::sleep(Duration::from_millis(800));
     wait_state(session, app, maximised, "the motion ends");
+    // A loaded client reads its configures late: the sizes are read once the last size it drew is the one the window has.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let now = rect_of(session, app);
+        if now.is_some_and(|rect| cells.drawn_sizes()[from..].last().map(|size| f64::from(size.0)) == Some(rect.2)) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the client draws the size the motion ended on, {now:?}: it drew {:?}, published {:?}",
+            &cells.drawn_sizes()[from..],
+            watcher.shapes(app)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let drawn: Vec<i32> = cells.drawn_sizes()[from..].iter().map(|size| size.0).collect();
     let published: Vec<i32> = watcher.shapes(app).iter().map(|shape| shape.2 as i32).collect();
     (once(&drawn), once(&published))
@@ -526,9 +541,16 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
             "the restore ended on the floating size before the maximise: {drawn:?}"
         );
     } else {
+        // It turned round at a size the compositor published, part of the way down. The client draws whole cells, so a turn
+        // within a cell of the floating width is drawn at the floating width, which is whole cells.
+        let turned = *published.iter().min().expect("sizes published");
         assert!(
-            f64::from(narrowest) < full.2 && f64::from(narrowest) > floating.2,
-            "it shrank part of the way and turned round: {drawn:?}"
+            f64::from(turned) < full.2 && f64::from(turned) > floating.2,
+            "it shrank part of the way and turned round: published {published:?}"
+        );
+        assert!(
+            f64::from(narrowest) < full.2 && f64::from(narrowest) > floating.2 - f64::from(CELL.0),
+            "it drew the turn within a cell of where it was published: {drawn:?}, published {published:?}"
         );
     }
     assert!(

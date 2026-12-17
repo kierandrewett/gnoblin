@@ -532,6 +532,8 @@ struct WindowNode {
     /// The content size the node's bounds were last set from. The bounds follow the content only
     /// when it changes, so a width the plugin wrote survives the client's commits.
     applied_size: Option<Size>,
+    /// The size the client was last asked to draw ([`Composer::window_asked_size`]).
+    asked_size: Option<(u32, u32)>,
     /// The position and size last published to the node, as `[x, y, width, height]`.
     published_geometry: Option<[f64; 4]>,
     /// The window state last published to the node: focused, fullscreen, maximised, minimised.
@@ -1389,6 +1391,7 @@ impl Composer {
                 published_size_hints: Vec::new(),
                 published_committed: Vec::new(),
                 applied_size: None,
+                asked_size: None,
                 published_geometry: None,
                 hit_extent: None,
                 applied_extents: (None, None),
@@ -1886,6 +1889,24 @@ impl Composer {
         let node = self.windows.get(&window)?.node?;
         let bounds = self.scene.bounds(node)?;
         Some((bounds.width, bounds.height))
+    }
+
+    /// The size the client of `window` is asked to draw: the size the plugin last wrote on its node, or the size the client
+    /// drew of its own once it answered the newest configure ([`Composer::set_window_asked_size`]). The node itself follows what
+    /// the client drew, so a client behind the plugin's writes (a maximise motion's steps under load) has its node at a size the
+    /// plugin has passed; asked that size again, it would draw it again. `None` until either has happened.
+    #[must_use]
+    pub fn window_asked_size(&self, window: WindowId) -> Option<(u32, u32)> {
+        self.windows.get(&window)?.asked_size
+    }
+
+    /// Records the size the client of `window` is asked to draw: what its node holds now, read right after the plugin wrote
+    /// its size, or after the client drew its own size for the newest configure.
+    pub fn set_window_asked_size(&mut self, window: WindowId) {
+        let size = self.window_node_size(window);
+        if let Some(entry) = self.windows.get_mut(&window) {
+            entry.asked_size = size;
+        }
     }
 
     /// Stores a window's title and app id for its node's read-only texts. Each one that changes

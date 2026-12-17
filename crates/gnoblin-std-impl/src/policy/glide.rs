@@ -55,9 +55,9 @@ impl Leg {
         self.from + (self.to - self.from) * ease_out((now - self.started) / self.ms)
     }
 
-    /// The leg from where this one is at `now` to `to`, over the share of `full_ms` left to cover.
-    fn toward(&self, to: f64, now: f64, full_ms: f64) -> Leg {
-        let from = self.progress(now);
+    /// The leg from where this one was at `at` to `to`, starting `now`, over the share of `full_ms` left to cover.
+    fn toward(&self, to: f64, at: f64, now: f64, full_ms: f64) -> Leg {
+        let from = self.progress(at);
         Leg {
             from,
             to,
@@ -164,7 +164,16 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
     let now = rt.core_now();
     let to = if maximise { 1.0 } else { 0.0 };
     let leg = match glide_of(rt, client) {
-        Some(playing) => playing.leg.toward(to, now, full_ms),
+        // The turn starts from the step last written, which is the size the client was last asked for: from where the leg
+        // has come since, a maximise that turns an unmaximise round would first ask for a size below the last one.
+        Some(playing) => {
+            let at = if playing.stepped.is_finite() {
+                playing.stepped
+            } else {
+                now
+            };
+            playing.leg.toward(to, at, now, full_ms)
+        }
         None => Leg {
             from: 1.0 - to,
             to,
@@ -318,10 +327,28 @@ mod tests {
             ms: FULL_MS,
         };
         let reached = growing.progress(40.0);
-        let shrinking = growing.toward(0.0, 40.0, FULL_MS);
+        let shrinking = growing.toward(0.0, 40.0, 40.0, FULL_MS);
         assert_eq!(shrinking.progress(40.0), reached, "no jump");
         assert!((shrinking.ms - reached * FULL_MS).abs() < 1e-9);
         assert_eq!(shrinking.progress(40.0 + shrinking.ms), 0.0);
+    }
+
+    #[test]
+    fn turning_round_starts_from_the_step_last_written() {
+        let growing = Leg {
+            from: 0.0,
+            to: 1.0,
+            started: 0.0,
+            ms: FULL_MS,
+        };
+        let written = growing.progress(40.0);
+        let shrinking = growing.toward(0.0, 40.0, 60.0, FULL_MS);
+        assert_eq!(
+            shrinking.progress(60.0),
+            written,
+            "it turns where the last step put the window, not where the leg got to since"
+        );
+        assert!((shrinking.ms - written * FULL_MS).abs() < 1e-9);
     }
 
     #[test]

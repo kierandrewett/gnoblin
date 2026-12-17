@@ -894,6 +894,9 @@ pub struct TreeFrame {
     /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the plugin wrote, in the order
     /// the writes applied, for the compositor to answer with a configure.
     window_writes: Vec<NodeId>,
+    /// Window nodes whose `width` or `height` the plugin wrote, each once, in the order the writes applied: the size the
+    /// compositor asks the client for next is the one the node holds after them.
+    window_sizes: Vec<NodeId>,
     /// Window nodes whose `x`, `y`, `width` or `height` the plugin wrote at once, each with the `resize_edges` in effect at
     /// its last such write, in the order the transactions applied, for the compositor to hold a resize's far edge where the
     /// latest write puts it.
@@ -949,6 +952,7 @@ impl TreeFrame {
             authentications: Vec::new(),
             lock_calls: Vec::new(),
             window_writes: Vec::new(),
+            window_sizes: Vec::new(),
             window_rects: Vec::new(),
             placed: Vec::new(),
             window_calls: Vec::new(),
@@ -1131,6 +1135,11 @@ impl TreeFrame {
     /// compositor to turn into configures.
     pub fn take_window_writes(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.window_writes)
+    }
+
+    /// Take the window nodes the plugin wrote a `width` or `height` on since the last take, each once.
+    pub fn take_window_sizes(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.window_sizes)
     }
 
     /// Take the window nodes whose rectangle the plugin's transactions wrote at once since the last take, each with the
@@ -1383,6 +1392,13 @@ impl TreeFrame {
                             && !self.window_writes.contains(node)
                         {
                             self.window_writes.push(*node);
+                        }
+                        if let TreeChange::Set { node, key, .. } = change
+                            && matches!(key.as_str(), "width" | "height")
+                            && scene.class(*node) == Some("window")
+                            && !self.window_sizes.contains(node)
+                        {
+                            self.window_sizes.push(*node);
                         }
                     }
                     for node in done.placed.drain(..) {
