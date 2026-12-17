@@ -860,6 +860,23 @@ impl Mapper {
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
             i32::try_from(height).expect("a bar height"),
+            0,
+        );
+    }
+
+    /// Maps a bar as [`Mapper::map_bar`] does, placed `margin` pixels down from the top edge and in from the left and right
+    /// ones: what Waybar asks for with `margin-top`, `margin-left` and `margin-right`. Its zone is its height, as Waybar sets
+    /// it, so the strip it reserves is the zone and the top margin.
+    pub fn map_bar_with_margin(&mut self, namespace: &str, height: u32, margin: i32) {
+        self.map_layer(
+            namespace,
+            zwlr_layer_shell_v1::Layer::Top,
+            height,
+            zwlr_layer_surface_v1::Anchor::Top
+                | zwlr_layer_surface_v1::Anchor::Left
+                | zwlr_layer_surface_v1::Anchor::Right,
+            i32::try_from(height).expect("a bar height"),
+            margin,
         );
     }
 
@@ -875,6 +892,7 @@ impl Mapper {
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
             i32::try_from(height).expect("a dock height"),
+            0,
         );
     }
 
@@ -892,11 +910,13 @@ impl Mapper {
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
             -1,
+            0,
         );
     }
 
     /// Maps a layer surface of `namespace` on `layer`, anchored to `anchor`, `height` pixels tall (0: as tall as the compositor
-    /// configures it) and as wide as it is configured, with the exclusive zone `zone`.
+    /// configures it) and as wide as it is configured, with the exclusive zone `zone` and `margin` on every edge it is
+    /// anchored to.
     fn map_layer(
         &mut self,
         namespace: &str,
@@ -904,6 +924,7 @@ impl Mapper {
         height: u32,
         anchor: zwlr_layer_surface_v1::Anchor,
         zone: i32,
+        margin: i32,
     ) {
         let shell: zwlr_layer_shell_v1::ZwlrLayerShellV1 = self
             .globals
@@ -914,6 +935,7 @@ impl Mapper {
         layer.set_size(0, height);
         layer.set_anchor(anchor);
         layer.set_exclusive_zone(zone);
+        layer.set_margin(margin, margin, margin, margin);
         surface.commit();
         self.app.layer_size = None;
         self.roundtrip();

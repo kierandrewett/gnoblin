@@ -17,7 +17,7 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Size;
-use smithay::wayland::shell::wlr_layer::{ExclusiveZone, KeyboardInteractivity, Layer, LayerSurface};
+use smithay::wayland::shell::wlr_layer::{ExclusiveZone, KeyboardInteractivity, Layer, LayerSurface, Margins};
 
 use crate::State;
 use crate::observation::ObservedLayer;
@@ -77,6 +77,7 @@ impl State {
             rect: Rect::new(0, 0, 0, 0),
             exclusive: ExclusiveZone::Neutral,
             edge: None,
+            margin: Margins::default(),
             keyboard: KeyboardInteractivity::None,
             mapped: false,
             entered: false,
@@ -121,8 +122,8 @@ impl State {
     }
 
     /// What the session derives from a layer surface's committed state and from what the plugin wrote on its node: its
-    /// layer, zone, edge and keyboard interactivity, and the plugin's rectangle and strip when the plugin places it. The
-    /// order the surfaces of an output are arranged in is read from it, so it is current before they are.
+    /// layer, zone, edge, margins and keyboard interactivity, and the plugin's rectangle and strip when the plugin places
+    /// it. The order the surfaces of an output are arranged in is read from it, so it is current before they are.
     fn layer_take(&mut self, index: usize) {
         let cached = self.layers.entries[index].surface.with_cached_state(|state| *state);
         let plugin = self.layer_override(index);
@@ -130,6 +131,7 @@ impl State {
         entry.layer = cached.layer;
         entry.exclusive = cached.exclusive_zone;
         entry.edge = reservation_edge(&cached);
+        entry.margin = cached.margin;
         entry.keyboard = cached.keyboard_interactivity;
         entry.placed = plugin;
         entry.reserve_override = plugin.and_then(|plugin| plugin.reserve);

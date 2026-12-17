@@ -59,6 +59,7 @@ export const NAV: NavSection[] = [
         label: "Screens and input",
         items: [
             { label: "Monitors", slug: "guides/monitors" },
+            { label: "Monitors in plugins", slug: "guides/monitors-in-plugins" },
             { label: "Input devices", slug: "guides/input-devices" },
             { label: "Appearance", slug: "guides/appearance" },
         ],
