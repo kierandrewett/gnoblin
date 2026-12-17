@@ -43,9 +43,6 @@ A value that is wrong is logged with its file and line, and that setting keeps i
 plugin is off: windows take no focus by policy, their requests are not answered, and the settings keep their defaults for
 the plugins that read them.
 
-These settings were keys of the `window-management` section before. There they are now removed keys: each one is logged as
-a warning that names its new place, and the line does nothing. Move them into the `window-state` block as they are.
-
 ## Focus
 
 | Setting                        | Accepted values                  | Default   |
@@ -136,14 +133,20 @@ size.
 - Fullscreen and snapping do not play the motion.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
 
-A window whose size would cover more than 80% of the work area, such as one that opened too big for the monitor, would
-still look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
+A window that would cover more than 80% of the work area, such as one that opened too big for the monitor, would still
+look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
 move it:
 
-- Wider than tall, it is 89% as wide as the work area. Otherwise it is 89% as tall.
+- Wider than tall, it is 89% as wide as the work area (89% of each side is 80% of the area). Otherwise it is 89% as
+  tall.
 - The other side keeps the window's shape, but neither side is longer than the work area's.
 - The window is never smaller than the app allows.
 - Its top-left corner stays where it was, moved into the work area if it would be outside.
+
+![Files restored from maximised: smaller than the work area and the same shape, with the top bar and the dock around it](../images/gnoblin-restore-too-big.png)
+
+_Files opened at 1236 by 690 pixels, more than 80% of the work area. After a maximise and a restore it is 1145 by 639,
+with its top-left corner where it was._
 
 ## Move and resize windows
 
@@ -185,6 +188,10 @@ window-frames {
 | Key            | Accepted values             | Default | Effect                                                        |
 | -------------- | --------------------------- | ------- | ------------------------------------------------------------- |
 | `resize-reach` | A whole number from 1 to 64 | `20`    | How far outside the window a press resizes, in logical pixels |
+
+![The diagonal resize cursor on the desktop just beyond the bottom-right corner of a terminal's frame](../images/gnoblin-resize-reach.png)
+
+_The pointer is 12 pixels beyond the corner, inside the default reach of 20._
 
 A value outside that range is reported in the log with its line, and the reach stays at 20. The handles belong to the
 frames the plugin draws, so a window that draws its own frame, such as a GTK app, decides where its edges are.
@@ -285,6 +292,9 @@ A `call` property is one string: the function's name, then its arguments, split 
 `window-state::sticky` also works on a window that a [window rule](/guides/window-rules) makes sticky: the key turns
 it off, and pressed again turns it back on. What you choose with the key wins over the rule until the window closes.
 
+`window-state::sticky-rule WINDOW true|false` is the call the `window-rules` plugin makes for a rule's `sticky`. It
+takes a window id, not the window that has the keyboard.
+
 The zones of `window-state::snap`:
 
 | Zone                          | Part of the work area                   |
@@ -294,6 +304,8 @@ The zones of `window-state::snap`:
 | `top-left`, `top-right`       | The top-left or top-right quarter       |
 | `bottom-left`, `bottom-right` | The bottom-left or bottom-right quarter |
 | `full`                        | The whole work area                     |
+
+![A terminal, Text Editor, Firefox and GTK Demo snapped into the four quarters of the work area, between the top bar and the dock](../images/gnoblin-snap-quarters.png)
 
 A snapped window gets its size back with `window-state::restore`, or when you drag it away. These keys give the number
 pad the grid of Wayfire's `grid` plugin:
