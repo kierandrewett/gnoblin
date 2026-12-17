@@ -129,6 +129,8 @@ How these settings combine:
       new window's, the new window moves 32 pixels down and right, and again until it is clear.
     - If a step would push it past the right or bottom edge of the work area, it starts again 32 pixels from the
       top-left corner.
+- A window whose app asks for it to open maximised or fullscreen opens that way. `size`, `position`, `centre` and
+  `cascade` leave it alone.
 - A workspace or output that doesn't exist is reported in the log, and the window opens where it otherwise would.
 
 Settings applied while the window matches:

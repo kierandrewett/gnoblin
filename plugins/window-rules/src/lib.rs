@@ -225,7 +225,9 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
     if let Some(floating) = on_open.floating {
         client.set_floating(floating)?;
     }
-    if on_open.places() {
+    // A window that opens maximised or fullscreen, as its client asked, fills its area: a size, a position or centring would move it off
+    // the area it fills.
+    if on_open.places() && !client.maximised()? && !client.fullscreen()? {
         place(g, client, on_open)?;
     }
     let window_state = WindowState::get(&std)?;
