@@ -143,6 +143,8 @@ size.
 - Fullscreen and snapping do not play the motion.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
 
+### Restore a window that opened too big
+
 A window that would cover more than 80% of the work area, such as one that opened too big for the monitor, would still
 look maximised when you restore it. It comes back smaller with its shape kept, so you can see it is restored and
 move it:
@@ -247,8 +249,8 @@ it, whatever size the app draws.
 
 ### Minimised windows
 
-A minimised window is hidden completely. With no taskbar, `Super+Shift+H` is the way back: each press brings back, and focuses, the
-last-opened window that is still minimised.
+A minimised window is hidden completely. With no taskbar, `Super+Shift+H` is the way back: each press brings back, and
+focuses, the last-opened window that is still minimised.
 
 ### Snap to a screen edge
 
@@ -265,8 +267,11 @@ With `edge-tiling true`, the default, a window you drag by its titlebar or with 
 - Minimum sizes still apply.
 - Fullscreen and fixed-size windows are not snapped.
 
-A snapped window is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a
-gap. It keeps its resize handles. Drag a snapped window away to get its size back.
+A snapped window:
+
+- is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a gap
+- keeps its resize handles
+- gets its size back when you drag it away
 
 ## Window keys
 
@@ -310,6 +315,13 @@ it off, and pressed again turns it back on. What you choose with the key wins ov
 `window-state::sticky-rule WINDOW true|false` is the call the `window-rules` plugin makes for a rule's `sticky`. It
 takes a window id, not the window that has the keyboard.
 
+Each function answers what it did, such as `maximised` or `restored`. With no window holding the keyboard it does
+nothing and answers `no window has the keyboard`.
+
+To try one from a terminal, run `gnoblinctl plugin call window-state::snap left`.
+
+### Snap zones
+
 The zones of `window-state::snap`:
 
 | Zone                          | Part of the work area                   |
@@ -322,8 +334,9 @@ The zones of `window-state::snap`:
 
 ![A terminal, Text Editor, Firefox and GTK Demo snapped into the four quarters of the work area, between the top bar and the dock](../images/gnoblin-snap-quarters.png)
 
-A snapped window gets its size back with `window-state::restore`, or when you drag it away. These keys give the number
-pad the grid of Wayfire's `grid` plugin:
+A snapped window gets its size back with `window-state::restore`.
+
+These keys give the number pad the grid of Wayfire's `grid` plugin:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -340,11 +353,6 @@ shortcuts {
     grid-0 binding="Control+Alt+KP_Insert" call="window-state::restore"
 }
 ```
-
-Each function answers what it did, such as `maximised` or `restored`. With no window holding the keyboard it does
-nothing and answers `no window has the keyboard`.
-
-To try one from a terminal, run `gnoblinctl plugin call window-state::snap left`.
 
 ## Unresponsive windows
 
