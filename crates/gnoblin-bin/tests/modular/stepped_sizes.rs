@@ -93,33 +93,57 @@ fn titlebar_width(session: &Gnoblin, app: &str) -> Option<f64> {
         .and_then(|node| value(&node, "width"))
 }
 
-/// Moves the pointer to `at`, lets the terminal answer what it is configured, and waits until the window of `app` has the size the
-/// terminal drew with its far corner at `far`. `drawn` is what it drew last, and becomes what it draws now. Returns the rectangle.
-fn step_to(
-    session: &mut Gnoblin,
-    client: &mut Mapper,
-    pointer: &mut Pointer,
-    at: (u32, u32),
+/// A drag of the terminal `cells` with `Super` and the right button from its top-left quarter, up and to the left: it moves the
+/// window's left and top sides and holds its far corner.
+struct CornerDrag {
+    pointer: Pointer,
+    press: (u32, u32),
+    /// The window's size at the press: the drag asks for that and as much again as the pointer has travelled each way.
+    size: (i32, i32),
+    /// Where the window's far corner is held.
     far: (f64, f64),
-    drawn: &mut (i32, i32),
-) -> Rect4 {
-    pointer.move_to(at.0, at.1);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(size) = client.answer_in_cells(0, CELL) {
-            *drawn = size;
+    /// The size the terminal drew last.
+    drawn: (i32, i32),
+}
+
+impl CornerDrag {
+    /// Moves the pointer `travel` pixels up and to the left of the press, lets the terminal answer every configure, and waits
+    /// until the last one names the size the drag asks for there and the window has the size the terminal drew with its far
+    /// corner held. The window as it was before the motion is no answer: the plugin hears the motion after the pointer's round
+    /// trip, and its configure comes later still. Returns the rectangle.
+    fn step(&mut self, session: &mut Gnoblin, client: &mut Mapper, travel: u32) -> Rect4 {
+        let at = (self.press.0 - travel, self.press.1 - travel);
+        let grown = i32::try_from(travel).expect("a travel of a few pixels");
+        let asks = (self.size.0 + grown, self.size.1 + grown);
+        self.pointer.move_to(at.0, at.1);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            // The round trip of an answer can bring the next configure, which the next pass answers.
+            let answered = client.answer_in_cells(0, CELL);
+            if let Some(size) = answered {
+                self.drawn = size;
+            }
+            let asked = client
+                .configure_log(0)
+                .last()
+                .map(|&(width, height, _)| (width, height));
+            let rect = rect_of(session, "cells").expect("the window");
+            if answered.is_none()
+                && asked == Some(asks)
+                && (rect.2, rect.3) == (f64::from(self.drawn.0), f64::from(self.drawn.1))
+                && (rect.0 + rect.2, rect.1 + rect.3) == self.far
+            {
+                return rect;
+            }
+            assert!(
+                Instant::now() < deadline && session.exited().is_none(),
+                "the window never had the size the terminal drew ({:?}) for {asks:?} with its far corner at {:?}, with the \
+                 pointer at {at:?}: it is at {rect:?}, configured {asked:?}",
+                self.drawn,
+                self.far
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
-        let rect = rect_of(session, "cells").expect("the window");
-        if (rect.2, rect.3) == (f64::from(drawn.0), f64::from(drawn.1)) && (rect.0 + rect.2, rect.1 + rect.3) == far {
-            return rect;
-        }
-        assert!(
-            Instant::now() < deadline && session.exited().is_none(),
-            "the window never had the size the terminal drew ({drawn:?}) with its far corner at {far:?}, with the pointer at \
-             {at:?}: it is at {rect:?}, configured {:?}",
-            client.configure_log(0).last()
-        );
-        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -133,39 +157,37 @@ fn a_terminal_resized_from_its_top_left_holds_its_far_corner_and_its_frame_on_wh
     wait_focused(&mut session, "cells");
     let (x, y, width, height) = rect_of(&session, "cells").expect("the window");
     let far = (x + width, y + height);
-    let mut drawn = (420, 260);
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut keys = Typist::connect(&session.wayland());
     let press = ((x + 30.0) as u32, (y + 30.0) as u32);
     pointer.move_to(press.0, press.1);
     keys.hold_super();
     pointer.button(BUTTON_RIGHT, true);
-    // Up and to the left a pixel at a time, into the next column: the window grows by a cell once the terminal draws one.
-    for travel in 1..=7 {
-        step_to(
-            &mut session,
-            &mut client,
-            &mut pointer,
-            (press.0 - travel, press.1 - travel),
-            far,
-            &mut drawn,
-        );
+    let mut drag = CornerDrag {
+        pointer,
+        press,
+        size: (420, 260),
+        far,
+        drawn: (420, 260),
+    };
+    // Up and to the left into the next column: the window grows by a cell once the terminal draws one. The first motion goes
+    // three pixels each way, past the drag's threshold (a motion short of it asks for nothing), then a pixel at a time.
+    for travel in 3..=7 {
+        drag.step(&mut session, &mut client, travel);
     }
-    assert_eq!(drawn, (426, 260), "seven pixels are one more column and no more rows");
+    assert_eq!(
+        drag.drawn,
+        (426, 260),
+        "seven pixels are one more column and no more rows"
+    );
     // Four more pixels stay within that column and row: the terminal draws the same size, and the window settles where it was.
     // Whether any frame drew it elsewhere meanwhile is what `held_edges_stay_put_in_every_frame` copies every frame for.
     for travel in 8..=11 {
-        step_to(
-            &mut session,
-            &mut client,
-            &mut pointer,
-            (press.0 - travel, press.1 - travel),
-            far,
-            &mut drawn,
-        );
+        drag.step(&mut session, &mut client, travel);
     }
-    pointer.button(BUTTON_RIGHT, false);
+    drag.pointer.button(BUTTON_RIGHT, false);
     keys.release_super();
+    let mut drawn = drag.drawn;
     session.wait_for("the titlebar is as wide as what the terminal drew", |session| {
         // The terminal answers whatever the release configures, as it would.
         if let Some(size) = client.answer_in_cells(0, CELL) {
