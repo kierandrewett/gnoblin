@@ -36,23 +36,38 @@ pub enum Landing {
     Nowhere,
 }
 
-/// A View node's rendered picture: the size it was drawn at, the image of its source
+/// What a View's picture is drawn from besides what its source subtree holds: the View's size in logical pixels, the
+/// scale the display picture is drawn at, the node its `source` names, the rig its camera makes ([`Composer::view_rig`])
+/// and whether it is `transparent`. A picture drawn from other ones is stale.
+///
+/// The camera counts as the rig it makes, which is all of it the picture sees: a camera that moved together with the View
+/// (both under one moving node) leaves the rig, and so the picture, as it was, and one that moved within the source's
+/// world changes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ViewFraming {
+    pub(super) size: Size,
+    pub(super) scale: Scale,
+    pub(super) source: Option<NodeId>,
+    pub(super) rig: ViewRig,
+    pub(super) transparent: bool,
+}
+
+/// A View node's rendered picture: what it was drawn from, the image of its source
 /// subtree (or `None` when it has no source or the source cannot be drawn), and the view
 /// clock's reading when it was drawn, which `fps` paces the next draw from.
 ///
-/// The image is what the display shows, drawn at `scale`: the largest scale of the outputs the View is on, so it is as
-/// sharp as the window it shows ([`Composer::canvas_scale`]), and 1 for a View on no output. A capture reads the View at
-/// its own size, at scale 1, whatever the display's scale: it reads `capture` when that differs from the image. At a
-/// scale other than 1 that picture is drawn only while a consumer reads the View ([`Composer::set_captured_views`]), as
-/// a GPU renderer draws a capture's texture only when a capture reads it. A capture never shows a `secure` node either: then `capture` is the same subtree drawn with each secure node replaced
+/// The image is what the display shows, drawn at the framing's `scale`: the largest scale of the outputs the View is on,
+/// so it is as sharp as the window it shows ([`Composer::canvas_scale`]), and 1 for a View on no output. A capture reads
+/// the View at its own size, at scale 1, whatever the display's scale: it reads `capture` when that differs from the
+/// image. At a scale other than 1 that picture is drawn only while a consumer reads the View
+/// ([`Composer::set_captured_views`]), as a GPU renderer draws a capture's texture only when a capture reads it. A
+/// capture never shows a `secure` node either: then `capture` is the same subtree drawn with each secure node replaced
 /// the way an output capture replaces a secure layer ([`SecureTreatment`]). `secure` names those nodes as they were
 /// when the picture was drawn, so a node that becomes secure, or stops being, draws the View again at once.
 #[derive(Debug)]
 pub(super) struct ViewPicture {
-    /// The View's size in logical pixels.
-    pub(super) size: Size,
-    /// The scale the display picture is drawn at.
-    pub(super) scale: Scale,
+    /// What the picture was drawn from, besides what the source subtree holds.
+    pub(super) framing: ViewFraming,
     /// The picture on the CPU, when the composer drew it there.
     pub(super) image: Option<Arc<Image>>,
     /// The picture a capture reads when it is not `image`: the View at scale 1 when the display's is another, with each
@@ -346,17 +361,18 @@ pub(super) fn straight_alpha(pixel: [u8; 4]) -> [u8; 4] {
 }
 
 impl Composer {
-    /// Re-renders the View nodes whose picture is stale and damages the pixels each one
-    /// redraws. A view is stale when it has no picture yet, changed size or scale, or when it, or a
-    /// node in its source or camera subtree, is in `dirty`, or when a node in its source became secure or stopped
-    /// being.
+    /// Re-renders the View nodes whose picture is stale and damages the pixels each one redraws. A View is stale when it
+    /// has no picture yet, when what it is drawn from changed ([`ViewFraming`]: its size, scale, source, camera rig or
+    /// `transparent`), when what its source shows changed by `own_changes` ([`Composer::shows_a_change`]), or when a
+    /// node in its source became secure or stopped being. A View, its camera or its source that only moved, or moved
+    /// with an ancestor, keeps its picture: the layer that shows it is placed where the View is now.
     ///
     /// A View with `fps` set is drawn at most `fps` times a second: a source that changes inside the slot waits,
     /// however often it changes, and the view is drawn at the slot's end from the state it is in then. A View with
     /// no picture or one of another size is drawn at once, so a picture of the wrong size is never kept, and `fps`
     /// zero draws on every change. A change in what is secure is drawn at once as well, whatever `fps` says: a
     /// capture must not wait out a slot with pixels the user has since marked secure.
-    pub(super) fn render_views(&mut self, dirty: &BTreeSet<NodeId>, reader: &mut ReadDmabuf<'_>) {
+    pub(super) fn render_views(&mut self, own_changes: &BTreeMap<NodeId, OwnChange>, reader: &mut ReadDmabuf<'_>) {
         let views = self.view_nodes();
         self.views.retain(|view, _| views.contains(view));
         self.paced_views.retain(|view| views.contains(view));
@@ -371,30 +387,32 @@ impl Composer {
             } else {
                 Scale::IDENTITY
             };
-            let inputs: Vec<NodeId> = self
-                .scene
-                .source(view)
-                .into_iter()
-                .chain(self.scene.camera(view))
-                .flat_map(|root| self.subtree(root))
-                .collect();
-            let secure = self.secure_nodes(self.scene.source(view).into_iter().flat_map(|root| self.subtree(root)));
+            let source = self.scene.source(view);
+            let framing = ViewFraming {
+                size,
+                scale,
+                source,
+                rig: self.view_rig(view, size),
+                transparent: self.scene.value(view, "transparent") == Some(&TreeValue::Bool(true)),
+            };
+            let shown: Vec<NodeId> = source.map(|root| self.subtree(root)).unwrap_or_default();
+            let secure = self.secure_nodes(shown.iter().copied());
             let picture = self
                 .views
                 .get(&view)
-                .filter(|picture| picture.size == size && picture.scale == scale);
+                .filter(|picture| picture.framing.size == size && picture.framing.scale == scale);
             let secure_changed = picture.is_some_and(|picture| picture.secure != secure);
             let captured = self.captured_views.contains(&view);
             // A consumer that starts to read a View drawn at another scale waits for the capture's picture: it is
             // drawn now, whatever `fps` says, as a change in what is secure is.
             let capture_wanted = captured
                 && !self.gpu_views
-                && picture.is_some_and(|picture| !picture.scale.is_identity() && picture.capture.is_none());
+                && picture.is_some_and(|picture| !picture.framing.scale.is_identity() && picture.capture.is_none());
             let urgent = secure_changed || capture_wanted;
             let stale = picture.is_none()
                 || urgent
-                || dirty.contains(&view)
-                || inputs.iter().any(|node| dirty.contains(node))
+                || picture.is_some_and(|picture| picture.framing != framing)
+                || self.shows_a_change(source, &shown, own_changes)
                 || self.paced_views.contains(&view);
             if !stale {
                 continue;
@@ -419,7 +437,7 @@ impl Composer {
                 );
             }
             self.view_revision = self.view_revision.saturating_add(1);
-            let drawn = self.draw_view(view, (size, scale), captured, &secure, self.view_revision, reader);
+            let drawn = self.draw_view(view, &framing, captured, &secure, self.view_revision, reader);
             let mut track = self
                 .views
                 .get(&view)
@@ -428,8 +446,7 @@ impl Composer {
             self.views.insert(
                 view,
                 ViewPicture {
-                    size,
-                    scale,
+                    framing,
                     image: drawn.image,
                     capture: drawn.capture,
                     scene: drawn.scene,
@@ -441,6 +458,38 @@ impl Composer {
             if let Some(bounds) = self.scene.absolute_bounds(view) {
                 self.scene.damage_rect(bounds);
             }
+        }
+    }
+
+    /// Whether what a View of `source` shows changed, by `own_changes`: a node below the source's root changed in any
+    /// way, or the root itself changed more than its placement. `shown` is the source's subtree. The picture is the
+    /// subtree seen from its root, whose own transform never reaches it, so a source that only moved draws the same
+    /// picture. A part of a window (a titlebar) is drawn rounded to the window's frame, which the window's rectangle and
+    /// its other parts make ([`Composer::node_look`]): for a source whose parent is a window, the window stands in for
+    /// the root.
+    fn shows_a_change(
+        &self,
+        source: Option<NodeId>,
+        shown: &[NodeId],
+        own_changes: &BTreeMap<NodeId, OwnChange>,
+    ) -> bool {
+        let Some(source) = source.filter(|_| !own_changes.is_empty()) else {
+            return false;
+        };
+        let changed = |root: NodeId, nodes: &[NodeId]| {
+            nodes.iter().any(|node| match own_changes.get(node) {
+                Some(OwnChange::Drawn) => true,
+                Some(OwnChange::Placed) => *node != root,
+                None => false,
+            })
+        };
+        match self
+            .scene
+            .parent(source)
+            .filter(|parent| self.scene.class(*parent) == Some("window"))
+        {
+            Some(window) => changed(window, &self.subtree(window)),
+            None => changed(source, shown),
         }
     }
 
@@ -462,11 +511,12 @@ impl Composer {
             .min()
     }
 
-    /// How a View's source subtree is drawn: the picture itself on the CPU, or the scene the renderer draws it from.
+    /// How a View's source subtree is drawn from `framing`: the picture itself on the CPU, or the scene the renderer draws
+    /// it from.
     ///
-    /// The first picture is the image of the View's source subtree through its camera, `size` logical pixels drawn at
-    /// `scale`. It, the scene and the second picture are all `None` when the view has no source, the source is missing,
-    /// the source contains the view itself, or the picture's size is not one a picture can have ([`size_fits`]).
+    /// The first picture is the image of the View's source subtree through its camera's rig, `size` logical pixels drawn
+    /// at `scale`. It, the scene and the second picture are all `None` when the view has no source, the source is
+    /// missing, the source contains the view itself, or the picture's size is not one a picture can have ([`size_fits`]).
     ///
     /// The second picture is the one a capture reads when it is not the first: the View at `size` and scale 1 when
     /// `scale` is another and a consumer reads the View (`captured`), and, when `secure` is not empty, whether or not
@@ -479,16 +529,23 @@ impl Composer {
     pub(super) fn draw_view(
         &self,
         view: NodeId,
-        (size, scale): (Size, Scale),
+        framing: &ViewFraming,
         captured: bool,
         secure: &BTreeSet<NodeId>,
         revision: u64,
         reader: &mut ReadDmabuf<'_>,
     ) -> DrawnView {
+        let ViewFraming {
+            size,
+            scale,
+            source,
+            rig,
+            transparent,
+        } = *framing;
         if !size_fits(pixel_size(size, scale)) {
             return DrawnView::default();
         }
-        let Some(source) = self.scene.source(view) else {
+        let Some(source) = source else {
             return DrawnView::default();
         };
         if self.scene.node(source).is_none() {
@@ -499,8 +556,6 @@ impl Composer {
             log::debug!(area = "render", %view, "a view inside its own source draws nothing");
             return DrawnView::default();
         }
-        let rig = self.view_rig(view, size);
-        let transparent = self.scene.value(view, "transparent") == Some(&TreeValue::Bool(true));
         if self.gpu_views {
             let scene = self
                 .view_scene(view, source, size, &rig, &nodes, secure, revision)
@@ -1012,8 +1067,8 @@ impl Composer {
                 Some(bounds) => Rect::new(
                     bounds.x - output.x,
                     bounds.y - output.y,
-                    picture.size.width,
-                    picture.size.height,
+                    picture.framing.size.width,
+                    picture.framing.size.height,
                 ),
                 None => return,
             },
@@ -1023,7 +1078,7 @@ impl Composer {
             frame.push_view_scene(Arc::clone(scene));
         }
         // The picture holds the View's logical size at its scale, all of which the layer stretches over `dst`.
-        let pixels = pixel_size(picture.size, picture.scale);
+        let pixels = pixel_size(picture.framing.size, picture.framing.scale);
         frame.push_layer(Layer::Surface(Surface {
             source,
             src: RectF {
@@ -1102,7 +1157,7 @@ impl Composer {
                 let capture = picture
                     .capture
                     .as_ref()
-                    .or_else(|| picture.image.as_ref().filter(|_| picture.scale.is_identity()))?;
+                    .or_else(|| picture.image.as_ref().filter(|_| picture.framing.scale.is_identity()))?;
                 Some((*view, Arc::clone(capture)))
             })
             .collect()
@@ -1119,9 +1174,9 @@ impl Composer {
     /// asks for it waits for the next frame, which draws one ([`Composer::set_captured_views`]).
     #[must_use]
     pub fn view_capture_pending(&self, view: NodeId) -> bool {
-        self.views
-            .get(&view)
-            .is_some_and(|picture| picture.scene.is_none() && !picture.scale.is_identity() && picture.capture.is_none())
+        self.views.get(&view).is_some_and(|picture| {
+            picture.scene.is_none() && !picture.framing.scale.is_identity() && picture.capture.is_none()
+        })
     }
 
     /// Whether `view` is a View the renderer draws on the GPU and the composer has a scene for: its picture is a

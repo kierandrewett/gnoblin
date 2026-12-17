@@ -537,7 +537,7 @@ window-rules {
 
 /// The shadow round the painted window in one frame: the window's scale, and how dark the shadow makes three points round
 /// its frame, each as a share of the brightness of a point past the shadow's reach on the same line. A share is `None`
-/// where what lies past the shadow is not one colour (the edge of a card), which says nothing of the shadow.
+/// where what lies under the line is not one colour (the edge of a card), which says nothing of the shadow.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Shade {
     scale: f64,
@@ -569,12 +569,21 @@ fn shade(shot: &Shot<'_>) -> Option<Shade> {
     let (first, last, lowest, highest) = (edge((-1, 0)).0, edge((1, 0)).0, edge((0, 1)).1, edge((0, -1)).1);
     let scale = f64::from(last - first + 1) / f64::from(SIZE.0);
     let at = |pixels: f64| (pixels * scale).round() as i32;
+    // A column right of the window past the shadow's reach (28 of blur), where the rows a share reads show what lies
+    // under the shadow without it.
+    let beside = last + 1 + at(64.0);
     // The share of the point `near` window pixels past `edge` in `direction`, against one past the shadow's reach (36
-    // below the frame, 20 above it), when that one is the colour of a point further still.
+    // below the frame, 20 above it), when what lies under all of them is one colour: the same beside the window on each
+    // of their rows, and the point past the reach the colour of one further still. A picture that flies over the edge of
+    // a card has the card's border or the backdrop under some of them, which says nothing of the shadow.
     let share = |edge: i32, direction: i32, near: f64| {
-        let point = |pixels: f64| brightness(shot, across, edge + direction * (1 + at(pixels)));
-        let (near, beyond, further) = (point(near)?, point(48.0)?, point(56.0)?);
-        ((beyond - further).abs() <= 4.0 && beyond > 0.0).then(|| near / beyond)
+        let row = |pixels: f64| edge + direction * (1 + at(pixels));
+        let point = |pixels: f64| brightness(shot, across, row(pixels));
+        let ground = |pixels: f64| brightness(shot, beside, row(pixels));
+        let (near_point, beyond, further) = (point(near)?, point(48.0)?, point(56.0)?);
+        let under = [ground(near)?, ground(48.0)?, ground(56.0)?];
+        let one_colour = under.iter().all(|value| (value - under[0]).abs() <= 4.0);
+        ((beyond - further).abs() <= 4.0 && beyond > 0.0 && one_colour).then(|| near_point / beyond)
     };
     let bar_top = highest - at(BAR_HEIGHT);
     Some(Shade {

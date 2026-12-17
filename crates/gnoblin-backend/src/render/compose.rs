@@ -101,8 +101,8 @@ use gnoblin_render::transaction::{
     land_at_once,
 };
 use gnoblin_render::{
-    Band, Damage, Effects, Mat4, Mesh, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason,
-    TrackSpec, TrackStart, TweenPlayer,
+    Band, Damage, Effects, Mat4, Mesh, NodeKind, NodeSpec, OwnChange, Pass, Projection, Scene, TrackEnd,
+    TrackEndReason, TrackSpec, TrackStart, TweenPlayer,
 };
 use gnoblin_types::{
     Color, Insets, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
@@ -1196,7 +1196,8 @@ impl Composer {
         if self.lock_node.is_some_and(|lock| dirty.contains(&lock)) {
             self.lock_ui_changed = true;
         }
-        self.render_views(&dirty, reader);
+        let own_changes = self.scene.take_own_changes();
+        self.render_views(&own_changes, reader);
         let mut damage = self.scene.take_damage();
         // What changed on an output nobody asked for a frame last time is still not on its screen.
         let carried = std::mem::take(&mut self.carried);

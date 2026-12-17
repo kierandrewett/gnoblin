@@ -403,6 +403,358 @@ fn a_view_of_a_window_redraws_when_the_window_node_is_marked_dirty() {
     );
 }
 
+/// How many times the composer has drawn a View's picture: each draw takes the next revision.
+fn view_draws(composer: &Composer) -> u64 {
+    composer.view_revision
+}
+
+const HELD_VIEW: NodeId = NodeId::new(1);
+const HELD_SOURCE: NodeId = NodeId::new(2);
+const HOLDER: NodeId = NodeId::new(3);
+const HELD_CAMERA: NodeId = NodeId::new(4);
+
+/// A View of a 40 by 30 buffer of red 1, under a holder that also holds the orthographic camera the View draws through,
+/// as a plugin holds the View of a window in an overview card; drawn once.
+fn held_view() -> (Composer, OutputId) {
+    let (mut composer, output) = screen();
+    add_canvas(
+        &mut composer,
+        HELD_SOURCE,
+        None,
+        Rect::new(0, 0, 40, 30),
+        Some(fill_list(40.0, 30.0, 1)),
+    );
+    composer.with_scene(|scene| {
+        scene
+            .insert(HOLDER, NodeSpec::new(Rect::new(0, 0, 0, 0)))
+            .expect("the holder");
+        let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
+        spec.parent = Some(HOLDER);
+        scene.insert(HELD_CAMERA, spec).expect("the camera");
+        scene
+            .set_class(HELD_CAMERA, Some("camera".to_owned()))
+            .expect("its class");
+        let mut transform = *scene.transform(HELD_CAMERA).expect("the camera's transform");
+        // The picture's centre is the buffer's.
+        transform.base.offset = Vec3 {
+            x: 20.0,
+            y: 15.0,
+            z: 100.0,
+        };
+        scene
+            .set_transform(HELD_CAMERA, transform)
+            .expect("the camera is placed");
+    });
+    add_view(&mut composer, HELD_VIEW, Some(HOLDER), Some(HELD_SOURCE));
+    composer.with_scene(|scene| {
+        scene
+            .set_camera(HELD_VIEW, Some(HELD_CAMERA))
+            .expect("the view's camera")
+    });
+    let _ = damage_of(&mut composer, output);
+    (composer, output)
+}
+
+/// Writes `value` to `property` of `node`, as a plugin's `set` does.
+fn put(scene: &mut Scene, node: NodeId, property: VisualProperty, value: f32) {
+    scene
+        .set_property(node, property, PropertyValue::Number(value))
+        .expect("the property is written");
+}
+
+/// What a View shows depends on its source and its camera, not on where it is: a View, its holder (with the camera
+/// in it) or its source that moves, turns, scales or fades keeps its picture, which the frame places anew.
+#[test]
+fn a_view_that_moves_alone_or_with_its_holder_and_camera_is_not_drawn_again() {
+    let (mut composer, output) = held_view();
+    let drawn = view_draws(&composer);
+    for (node, property, value) in [
+        (HELD_VIEW, VisualProperty::OffsetX, 60.0),
+        (HOLDER, VisualProperty::OffsetX, 100.0),
+        (HOLDER, VisualProperty::OffsetY, 50.0),
+        (HOLDER, VisualProperty::Scale, 0.5),
+        (HOLDER, VisualProperty::RotationY, 0.3),
+        (HOLDER, VisualProperty::Opacity, 0.5),
+        (HELD_SOURCE, VisualProperty::OffsetX, 300.0),
+        (HELD_SOURCE, VisualProperty::RotationZ, 0.2),
+    ] {
+        composer.with_scene(|scene| put(scene, node, property, value));
+        composer.begin_frame();
+        let mut frame = OutputFrame::new();
+        assert!(
+            composer.compose(output, &mut frame),
+            "{property:?} of {node} is drawn on the output"
+        );
+        composer.end_frame();
+        assert!(
+            shows_a_view(&frame),
+            "after {property:?} of {node} the frame shows the View's picture where the View is now"
+        );
+        assert_eq!(
+            view_draws(&composer),
+            drawn,
+            "{property:?} of {node} leaves the View's picture as it is"
+        );
+    }
+    assert_eq!(
+        captured_pixel(&composer, HELD_VIEW),
+        Some([1, 0, 0, 255]),
+        "the picture is still the buffer's"
+    );
+}
+
+/// Whether `frame` carries the layer of a View's picture.
+fn shows_a_view(frame: &OutputFrame) -> bool {
+    frame.layers().iter().any(|layer| match layer {
+        Layer::Surface(surface) => matches!(surface.source, SurfaceSource::Snapshot(_)),
+        _ => false,
+    })
+}
+
+/// Everything a View's picture is made of draws it again, once: what its source holds, the camera's place in the
+/// source's world and its projection, and the View's own size and `transparent`.
+#[test]
+fn a_view_is_drawn_again_once_when_what_it_shows_or_how_it_sees_it_changes() {
+    /// What changes, and the write that changes it.
+    type Change = (&'static str, fn(&mut Scene));
+    const BELOW: NodeId = NodeId::new(5);
+    let (mut composer, output) = held_view();
+    let changes: [Change; 9] = [
+        ("new pixels in the source", |scene| {
+            scene
+                .set_pixels(HELD_SOURCE, fill_list(40.0, 30.0, 9))
+                .expect("the buffer's picture");
+        }),
+        ("the source fading", |scene| {
+            put(scene, HELD_SOURCE, VisualProperty::Opacity, 0.5);
+        }),
+        ("a node added to the source", |scene| {
+            let mut spec = NodeSpec::new(Rect::new(0, 0, 10, 10));
+            spec.parent = Some(HELD_SOURCE);
+            scene.insert(BELOW, spec).expect("a node below the source");
+        }),
+        ("a node of the source moving within it", |scene| {
+            put(scene, BELOW, VisualProperty::OffsetX, 5.0);
+        }),
+        ("a node of the source going", |scene| {
+            scene.remove(BELOW).expect("the node goes");
+        }),
+        ("the camera moving in the source's world", |scene| {
+            put(scene, HELD_CAMERA, VisualProperty::OffsetX, 25.0);
+        }),
+        ("the camera's near plane", |scene| {
+            scene
+                .set_value(HELD_CAMERA, "near", TreeValue::Double(1.0))
+                .expect("the camera's near plane");
+        }),
+        ("the View's size", |scene| {
+            scene
+                .set_bounds(HELD_VIEW, Rect::new(10, 20, 30, 20))
+                .expect("the View resizes");
+        }),
+        ("the View turning transparent", |scene| {
+            scene
+                .set_value(HELD_VIEW, "transparent", TreeValue::Bool(true))
+                .expect("the View's transparent");
+        }),
+    ];
+    for (what, change) in changes {
+        let drawn = view_draws(&composer);
+        composer.with_scene(change);
+        let _ = damage_of(&mut composer, output);
+        assert_eq!(view_draws(&composer), drawn + 1, "{what} draws the View again");
+        let _ = damage_of(&mut composer, output);
+        assert_eq!(view_draws(&composer), drawn + 1, "{what} draws the View once");
+    }
+}
+
+/// A part of a window (a titlebar) is drawn rounded to the window's frame, so a View of the part follows the window's
+/// corners and rectangle, but not the window's place.
+#[test]
+fn a_view_of_a_part_of_a_window_follows_the_windows_frame_and_not_its_place() {
+    let (mut composer, output) = screen();
+    let (_, window) = window_to_show(&mut composer, 1);
+    let part = NodeId::new(20);
+    add_canvas(
+        &mut composer,
+        part,
+        Some(window),
+        Rect::new(0, 0, 40, 10),
+        Some(fill_list(40.0, 10.0, 1)),
+    );
+    add_view(&mut composer, HELD_VIEW, None, Some(part));
+    let _ = damage_of(&mut composer, output);
+    let drawn = view_draws(&composer);
+    composer.with_scene(|scene| put(scene, window, VisualProperty::OffsetX, 300.0));
+    let _ = damage_of(&mut composer, output);
+    assert_eq!(view_draws(&composer), drawn, "the window's place is not in the picture");
+    composer.with_scene(|scene| put(scene, window, VisualProperty::CornerRadius, 8.0));
+    let _ = damage_of(&mut composer, output);
+    assert_eq!(
+        view_draws(&composer),
+        drawn + 1,
+        "the window's corners round the part it shows"
+    );
+}
+
+/// A picture a View keeps is the one a draw would make now: through the steps an overview takes with a window (hiding it in
+/// its place, flying its holder) and every change of what the window draws round it (its frame part shown, hidden, faded
+/// or moved, its shadow and border, its corners, its draw extent), each frame either draws the View again or keeps a
+/// picture equal to a fresh one.
+#[test]
+fn a_kept_view_picture_is_the_one_a_draw_makes_now() {
+    /// What changes, and the write that changes it.
+    type Step = (&'static str, Box<dyn Fn(&mut Scene)>);
+    let (mut composer, output) = screen();
+    let (window, node) = window_to_show(&mut composer, 1);
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    let part = NodeId::new(20);
+    add_canvas(
+        &mut composer,
+        part,
+        Some(node),
+        Rect::new(0, -10, 40, 10),
+        Some(fill_list(40.0, 10.0, 7)),
+    );
+    composer.with_scene(|scene| {
+        scene
+            .set_effects(node, border_and_shadow())
+            .expect("the window's effects");
+        scene
+            .insert(HOLDER, NodeSpec::new(Rect::new(0, 0, 0, 0)))
+            .expect("the holder");
+        let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
+        spec.parent = Some(HOLDER);
+        scene.insert(HELD_CAMERA, spec).expect("the camera");
+        scene
+            .set_class(HELD_CAMERA, Some("camera".to_owned()))
+            .expect("its class");
+        let mut transform = *scene.transform(HELD_CAMERA).expect("the camera's transform");
+        transform.base.offset = Vec3 {
+            x: 20.0,
+            y: 20.0,
+            z: 100.0,
+        };
+        scene
+            .set_transform(HELD_CAMERA, transform)
+            .expect("the camera is placed");
+    });
+    add_view(&mut composer, HELD_VIEW, Some(HOLDER), Some(node));
+    composer.with_scene(|scene| {
+        scene
+            .set_bounds(HELD_VIEW, Rect::new(10, 20, 80, 100))
+            .expect("the View's size");
+        scene.set_camera(HELD_VIEW, Some(HELD_CAMERA)).expect("the camera");
+        scene
+            .set_value(HELD_VIEW, "transparent", TreeValue::Bool(true))
+            .expect("a clear picture");
+    });
+    let _ = damage_of(&mut composer, output);
+    let steps: Vec<Step> = vec![
+        (
+            "the window hidden in its place",
+            Box::new(move |scene| {
+                scene.set_visible(node, false).expect("hidden");
+            }),
+        ),
+        (
+            "the holder flying",
+            Box::new(|scene| {
+                put(scene, HOLDER, VisualProperty::OffsetX, 120.0);
+                put(scene, HOLDER, VisualProperty::Scale, 0.4);
+                put(scene, HOLDER, VisualProperty::Opacity, 0.6);
+            }),
+        ),
+        (
+            "the frame part hidden",
+            Box::new(move |scene| {
+                scene.set_visible(part, false).expect("hidden");
+            }),
+        ),
+        (
+            "the frame part shown",
+            Box::new(move |scene| {
+                scene.set_visible(part, true).expect("shown");
+            }),
+        ),
+        (
+            "the frame part faded out",
+            Box::new(move |scene| {
+                put(scene, part, VisualProperty::Opacity, 0.0);
+            }),
+        ),
+        (
+            "the frame part faded in",
+            Box::new(move |scene| {
+                put(scene, part, VisualProperty::Opacity, 1.0);
+            }),
+        ),
+        (
+            "the frame part moved",
+            Box::new(move |scene| {
+                put(scene, part, VisualProperty::OffsetY, -4.0);
+            }),
+        ),
+        (
+            "the shadow and border gone",
+            Box::new(move |scene| {
+                scene.set_effects(node, Effects::new()).expect("no effects");
+            }),
+        ),
+        (
+            "the shadow and border back",
+            Box::new(move |scene| {
+                scene.set_effects(node, border_and_shadow()).expect("the effects");
+            }),
+        ),
+        (
+            "the window's corners rounded",
+            Box::new(move |scene| {
+                put(scene, node, VisualProperty::CornerRadius, 6.0);
+            }),
+        ),
+        (
+            "the window's draw extent",
+            Box::new(move |scene| {
+                scene
+                    .set_draw_extent(node, Some(Rect::new(-2, -12, 44, 64)))
+                    .expect("an extent");
+            }),
+        ),
+        (
+            "the window moved",
+            Box::new(move |scene| {
+                put(scene, node, VisualProperty::OffsetX, 30.0);
+            }),
+        ),
+        (
+            "the holder flying home",
+            Box::new(|scene| {
+                put(scene, HOLDER, VisualProperty::OffsetX, 0.0);
+                put(scene, HOLDER, VisualProperty::Scale, 1.0);
+            }),
+        ),
+        (
+            "the window shown again",
+            Box::new(move |scene| {
+                scene.set_visible(node, true).expect("shown");
+            }),
+        ),
+    ];
+    for (what, step) in steps {
+        composer.with_scene(|scene| step(scene));
+        let _ = damage_of(&mut composer, output);
+        let kept = composer.views.get(&HELD_VIEW).expect("the View's picture");
+        let fresh = composer.draw_view(HELD_VIEW, &kept.framing, false, &kept.secure, 0, &mut |_| None);
+        let bytes = |image: Option<&Arc<Image>>| image.map(|image| image.data().to_vec());
+        assert!(kept.image.is_some(), "after {what} the View has a picture");
+        assert!(
+            bytes(kept.image.as_ref()) == bytes(fresh.image.as_ref()),
+            "after {what} the picture the View keeps is the one a draw makes now"
+        );
+    }
+}
+
 #[test]
 fn a_window_with_no_picture_to_keep_is_removed_at_once() {
     let (mut composer, _) = screen();
