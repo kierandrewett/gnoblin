@@ -366,6 +366,8 @@ and the `alerts` plugin shows the alert with Wait and Force quit; see
 
 With `check-alive-timeout 0`, Gnoblin sends no pings, so no app is marked as not responding.
 
+Saving `config.kdl` applies a new timeout at once.
+
 ## Next: the window menu
 
 [Window menu](/guides/window-menu) covers the menu a right click on a titlebar opens.
