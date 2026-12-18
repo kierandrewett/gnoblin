@@ -98,12 +98,6 @@ const ANSWER: Duration = Duration::from_secs(10);
 /// How long a stopped compositor has to exit before it is killed.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
-/// How long a kept log must stay the same size before the compositor is stopped, and the most the harness waits for that.
-///
-/// The compositor writes its log from a thread of its own and ends at once on SIGTERM, so the lines it had queued would be lost.
-const LOG_QUIET: Duration = Duration::from_millis(200);
-const LOG_DRAIN: Duration = Duration::from_secs(2);
-
 /// The EI interfaces the harness sends through, each of which some device of the session must have.
 const EI_INTERFACES: [&str; 5] = [
     "ei_pointer",
@@ -237,8 +231,8 @@ impl ConformanceSession {
     }
 
     /// Stops the compositor and waits for it, so nothing of it outlives the test. When [`LOGS_VARIABLE`] names a directory,
-    /// the session's log is copied there once the compositor has ended, and the compositor is stopped only once the log stops
-    /// growing.
+    /// the session's log is copied there once the compositor has ended: a compositor stopped by `SIGTERM` writes what its log
+    /// had queued before it exits.
     pub fn stop(&self) {
         let child = self.child.lock().unwrap_or_else(PoisonError::into_inner).take();
         let Some(mut child) = child else {
@@ -246,9 +240,6 @@ impl ConformanceSession {
         };
         let log = self.home.path().join("gnoblin.log");
         let keep = std::env::var_os(LOGS_VARIABLE);
-        if keep.is_some() {
-            wait_for_quiet(&log);
-        }
         let _ = rustix::process::kill_process(rustix::process::Pid::from_child(&child), rustix::process::Signal::TERM);
         let deadline = Instant::now() + EXIT_GRACE;
         while !matches!(child.try_wait(), Ok(Some(_))) {
@@ -411,20 +402,6 @@ fn log_tail(home: &Path) -> String {
     let text = fs::read_to_string(home.join("gnoblin.log")).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(40)..].join("\n")
-}
-
-/// Returns once `log` has kept its size for [`LOG_QUIET`], or after [`LOG_DRAIN`].
-fn wait_for_quiet(log: &Path) {
-    let size = || fs::metadata(log).map_or(0, |metadata| metadata.len());
-    let deadline = Instant::now() + LOG_DRAIN;
-    let (mut last, mut since) = (size(), Instant::now());
-    while Instant::now() < deadline && since.elapsed() < LOG_QUIET {
-        std::thread::sleep(Duration::from_millis(20));
-        let now = size();
-        if now != last {
-            (last, since) = (now, Instant::now());
-        }
-    }
 }
 
 /// The harness's own Wayland connection, bound to the harness's global.

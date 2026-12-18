@@ -935,6 +935,8 @@ pub struct Launch {
     pub plugins: Vec<PluginBlock>,
     /// The working directory, when it is not the test's (a relative `--config` is resolved against it).
     pub current_dir: Option<PathBuf>,
+    /// Whether a guardian runs with its shipped stop grace and restart ladders rather than the fast test numbers.
+    pub shipped_numbers: bool,
 }
 
 impl Launch {
@@ -978,6 +980,13 @@ impl Launch {
     #[must_use]
     pub fn with_current_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.current_dir = Some(dir.into());
+        self
+    }
+
+    /// Runs the guardian with its shipped numbers, for a test of how long a stop may take.
+    #[must_use]
+    pub fn with_shipped_numbers(mut self) -> Self {
+        self.shipped_numbers = true;
         self
     }
 
@@ -1089,9 +1098,10 @@ impl Gnoblin {
         let bus = launch.guardian.then(Bus::start);
         command.env("PATH", path).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(bus) = &bus {
-            command
-                .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
-                .env("GNOBLIN_TEST_FAST", "1");
+            command.env("DBUS_SESSION_BUS_ADDRESS", &bus.address);
+            if !launch.shipped_numbers {
+                command.env("GNOBLIN_TEST_FAST", "1");
+            }
         }
         for (key, value) in &launch.env {
             command.env(key, value);
