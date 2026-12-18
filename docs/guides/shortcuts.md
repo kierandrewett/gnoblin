@@ -28,19 +28,10 @@ shortcuts {
         binding "Super+Return"
         command "foot"
     }
-    // Super+D opens a launcher.
-    launcher {
-        binding "Super+d"
-        command "fuzzel"
-    }
-    // The brightness keys, which no bundled plugin binds.
+    // Each string of `command` is one argument, so the % needs no quoting.
     brighter {
         binding "XF86MonBrightnessUp"
         command "brightnessctl" "set" "5%+"
-    }
-    dimmer {
-        binding "XF86MonBrightnessDown"
-        command "brightnessctl" "set" "5%-"
     }
     // Runs when the keys are let go, not when they go down.
     lock {

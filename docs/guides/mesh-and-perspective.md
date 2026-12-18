@@ -140,12 +140,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-| Key          | Means                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| `projection` | `perspective` makes the camera a space; `orthographic` (the default) and `stereo` do not. |
-| `fov`        | The eye's vertical angle in degrees, above 0 and below 180. The default is 60.            |
-| `near`       | How near the eye a point is still drawn, in logical pixels. The default is 0.1.           |
-| `far`        | How far from the eye a point is still drawn, in logical pixels. The default is 1000.      |
+| Key          | Accepted values                           | Default        | Effect                                                    |
+| ------------ | ----------------------------------------- | -------------- | --------------------------------------------------------- |
+| `projection` | `perspective`, `orthographic` or `stereo` | `orthographic` | `perspective` makes the camera a space; the others do not |
+| `fov`        | Degrees, above `0` and below `180`        | `60`           | The eye's vertical angle                                  |
+| `near`       | Logical pixels, above `0` and below `far` | `0.1`          | How near the eye a point is still drawn                   |
+| `far`        | Logical pixels, above `near`              | `1000`         | How far from the eye a point is still drawn               |
 
 - A camera with no height, an `fov` outside the range, or a `near` that is not above 0 and below `far` draws its children
   flat.
@@ -157,11 +157,11 @@ A `view` draws its `source` node, and everything under it, into a picture. A win
 monitor: its titlebar, rounded corners, shadow and border are on the picture, in perspective too, and also while the
 window is hidden in its own place.
 
-| Key           | Means                                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------- |
-| `source`      | The node to draw, such as a window.                                                                           |
-| `camera`      | A `camera` node to look through. Without one, the view shows the source from its top-left corner, unscaled.   |
-| `transparent` | `true` leaves the picture clear where the source draws nothing. `false` (the default) starts it opaque black. |
+| Key           | Accepted values          | Default | Effect                                                                                                |
+| ------------- | ------------------------ | ------- | ----------------------------------------------------------------------------------------------------- |
+| `source`      | A node, such as a window | none    | The node to draw                                                                                      |
+| `camera`      | A `camera` node          | none    | The camera to look through; without one, the view shows the source from its top-left corner, unscaled |
+| `transparent` | `true` or `false`        | `false` | `true` leaves the picture clear where the source draws nothing; `false` starts it opaque black        |
 
 - To show a window's whole frame, size the view to the window's `extent`, the area its titlebar and shadow reach, and give
   it an orthographic camera centred on that area. The `cube` plugin does this for each window on a face.
@@ -169,7 +169,6 @@ window is hidden in its own place.
 - A capture of a transparent view reads alpha 0 where the source draws nothing.
 - On a monitor with a scale above 1, a view is drawn at that scale, as sharp as the window it shows. A capture of the
   view is still its `width` by `height` in pixels.
-
 
 ## Next: shaders and programs
 

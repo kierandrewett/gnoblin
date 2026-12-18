@@ -49,15 +49,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 Each option is `Option<T>`: `None` leaves the setting to the system, and a value outside its range is refused with an
 error that names the device and the property.
 
-| Option                         | Accepted values                    | Same as `config.kdl`                            |
-| ------------------------------ | ---------------------------------- | ----------------------------------------------- |
-| `KeyboardOptions.repeat_rate`  | `0.1` to `1000` keys a second      | The inverse of `input.keyboard.repeat-interval` |
-| `KeyboardOptions.repeat_delay` | Whole milliseconds, `1` to `10000` | `input.keyboard.delay`                          |
-| `MouseOptions.sensitivity`     | `-1` to `1`                        | `input.mouse.speed`                             |
-| `MouseOptions.acceleration`    | An `AccelerationProfile`           | `input.mouse.accel-profile`                     |
-| `MouseOptions.natural_scroll`  | `true` or `false`                  | `input.mouse.natural-scroll`                    |
-| `TouchpadOptions.sensitivity`  | `-1` to `1`                        | `input.touchpad.speed`                          |
-| `TouchpadOptions.tap_to_click` | `true` or `false`                  | `input.touchpad.tap-to-click`                   |
+| Option                         | Accepted values                    | Default | Same as `config.kdl`                            |
+| ------------------------------ | ---------------------------------- | ------- | ----------------------------------------------- |
+| `KeyboardOptions.repeat_rate`  | `0.1` to `1000` keys a second      | `None`  | The inverse of `input.keyboard.repeat-interval` |
+| `KeyboardOptions.repeat_delay` | Whole milliseconds, `1` to `10000` | `None`  | `input.keyboard.delay`                          |
+| `MouseOptions.sensitivity`     | `-1` to `1`                        | `None`  | `input.mouse.speed`                             |
+| `MouseOptions.acceleration`    | An `AccelerationProfile`           | `None`  | `input.mouse.accel-profile`                     |
+| `MouseOptions.natural_scroll`  | `true` or `false`                  | `None`  | `input.mouse.natural-scroll`                    |
+| `TouchpadOptions.sensitivity`  | `-1` to `1`                        | `None`  | `input.touchpad.speed`                          |
+| `TouchpadOptions.tap_to_click` | `true` or `false`                  | `None`  | `input.touchpad.tap-to-click`                   |
 
 `reset(name)` takes a setting back to the system's value, with the name in snake case, such as `"tap_to_click"`. The
 reference lists each device: [Keyboard](/reference/core/keyboard), [Mouse](/reference/core/mouse),
@@ -78,6 +78,7 @@ use gnoblin::std::prelude::*;
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
+    // A four-finger swipe: up maximises, left and right change workspace
     let swipe = SwipeActionBinding::new_with(
         &objects,
         SwipeActionBindingOptions {
@@ -90,6 +91,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     swipe.set_action(SwipeWay::Right, "workspace.previous")?;
     swipe.install()?;
 
+    // A three-finger pinch: in minimises, out logs how far the fingers spread
     let pinch = PinchActionBinding::new_with(
         &objects,
         PinchActionBindingOptions {
@@ -102,6 +104,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         println!("{}", event.scale);
         Ok(())
     })?;
+    // Nothing runs until the binding is installed
     pinch.install()?;
     Ok(())
 }
@@ -144,4 +147,3 @@ claim up. The [Keyboard](/reference/core/keyboard) page has an example.
 
 `clear_device_settings(device)` takes the settings back. When the plugin is unloaded or reloaded, the core takes back
 every entry it set, and the devices go back to the settings of their kind.
-
