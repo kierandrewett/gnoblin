@@ -153,7 +153,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 | `delay`    | Milliseconds, 0 or more | 0         | How long the start state is held first. None under reduced motion. |
 | `autoplay` | `true` or `false`       | `true`    | `false` holds the animation at the start until `play()`.           |
 
-Each `Easing` value is the CSS timing function of the same name:
+`easing` takes one of these five `Easing` values and no custom curve. Each is the
+[CSS cubic Bézier timing function](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions) of the same name:
 
 | Value       | Curve                              | Motion                      |
 | ----------- | ---------------------------------- | --------------------------- |
