@@ -19,6 +19,8 @@ A second workspace switch during a slide starts from where the windows are drawn
 eases it back to opaque. A client that reuses a GPU buffer for its next frame while a fade runs can show through the
 fade.
 
+![A terminal cut off by the left edge of the screen, partway through the slide that follows a switch to another workspace](../images/gnoblin-workspace-slide-midway.png)
+
 ## Turn animations off
 
 Each switch below takes effect when you save `config.kdl`, except `builtin_motion`, which a plugin writes.
