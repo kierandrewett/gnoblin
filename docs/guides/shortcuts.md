@@ -8,6 +8,7 @@ or the call. Write the settings of an entry on its line, as properties:
 // ~/.config/gnoblin/config.kdl
 shortcuts {
     terminal binding="Super+Return" command="foot"
+    launcher binding="Super+d" command="fuzzel"
     brighter binding="XF86MonBrightnessUp" command="brightnessctl set 5%+"
     lock binding="Super+Escape" command="swaylock" trigger="release"
     screenshot binding="Print" command="grim" enable=#false
@@ -15,10 +16,10 @@ shortcuts {
 ```
 
 A `command` property is one string, split into words the way a shell splits them: quotes keep a space inside one word, as
-in `command="foot -T 'my terminal'"`, but no shell runs, so `$HOME` and `~` are not expanded.
+in `command="foot -T 'my terminal'"`. No shell runs: see [Commands and shell syntax](#commands-and-shell-syntax).
 
 Or write each setting as a child of the entry. Then each string of `command` is one argument, exactly as written. One
-entry can mix the two forms, but a setting written twice is a mistake the log names with its line:
+entry can mix the two forms:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -48,7 +49,8 @@ shortcuts {
 }
 ```
 
-Replace `foot`, `fuzzel` and the other programs with ones you have installed. Saving the file applies the section at once.
+Replace `foot`, `fuzzel`, `brightnessctl`, `swaylock` and `grim` with programs you have installed. Saving the file applies
+the section at once. The `launcher` entry opens `fuzzel`:
 
 ![Fuzzel searching for Firefox on a clean Waybar desktop, with the pointer visible](../images/gnoblin-waybar-launcher.png)
 
@@ -64,10 +66,16 @@ The name of an entry is 1 to 64 letters, digits, underscores or dashes. It ident
 | `trigger` | `press` or `release`                                                                            | `press`  | `press` runs when the chord goes down, `release` when it is let go |
 | `enable`  | `true` or `false`                                                                               | `true`   | `false` keeps the entry in the file, unbound                       |
 
-An entry has exactly one of `command` and `call`. An entry can also be written `shortcut "name" { … }`.
+An entry has exactly one of `command` and `call`. `shortcut "terminal" binding="Super+Return" command="foot"` is another
+way to write the entry named `terminal`.
 
-The plugin checks its block when it loads, and logs each entry with a mistake with its file and line, such as an entry
-with neither `command` nor `call`, with both, or with an unknown key. That entry is left out, and the others are bound.
+The plugin checks its block when it loads. It leaves out an entry with a mistake and binds the others. The log names
+each mistake with its file and line, such as:
+
+- an entry with neither `command` nor `call`, or with both
+- an unknown key
+- a setting written twice
+
 `gnoblinctl config validate` does not check the entries: read the log after you save.
 
 `shortcuts false` turns the plugin off, and then no shortcut of the block is bound. The names `enabled` and `path`
@@ -211,6 +219,7 @@ A command runs directly. `$HOME`, `~`, pipes and redirection are not expanded. U
 or run a shell yourself:
 
 ```kdl
+// ~/.config/gnoblin/config.kdl
 shortcuts {
     log-time {
         binding "Super+Shift+t"
