@@ -1,38 +1,57 @@
 <script lang="ts">
-    // Home: a centred hero (mark, headline, supporting line, buttons, screenshot), three plain points, then a
-    // left-aligned 720 px document column that follows the reader: start, set up, get help, write plugins. Links in the
-    // accent colour.
+    // Home: what Gnoblin is in one line, then the two ways in (use it as a desktop, write a plugin), each with its first
+    // real step, then the docs readers come back for. Sections sit on the page grid of the docs and the header
+    // (tokens.css): the section heading in the navigation column, the content in the article column, so the page lines
+    // up with the header's links and with every docs article.
+    import { codeBlocks } from "#lib/actions/code-blocks.ts";
     import Screenshot from "#lib/components/content/Screenshot.svelte";
-    import Mark from "#lib/components/ui/Mark.svelte";
-    import { docsHref } from "#lib/nav.ts";
-    import { BINGUX_REPO, PROJECT_LINKS, REPO } from "#lib/site.ts";
+    import { docsHref, NAV, NAV_ORDER } from "#lib/nav.ts";
+    import { BINGUX_REPO } from "#lib/site.ts";
+    import type { PageProps } from "./$types";
 
-    const GUIDES = [
+    let { data }: PageProps = $props();
+
+    /** A docs page by its slug, labelled with its title from the sidebar, so a renamed page renames its link here. */
+    function page(slug: string): { label: string; href: string } {
+        const entry = NAV_ORDER.find((e) => e.slug === slug);
+        if (!entry) throw new Error(`The home page links to "${slug}", which is not in the sidebar`);
+        return { label: entry.label, href: docsHref(slug) };
+    }
+
+    /** Every system with an install guide, in sidebar order. */
+    const SYSTEMS = (NAV.find((s) => s.id === "install")?.items ?? [])
+        .filter((item) => item.slug.startsWith("install-"))
+        .map((item) => page(item.slug));
+
+    const install = page("installation");
+    const firstSession = page("first-session");
+    const writePlugin = page("write-a-plugin");
+    const scriptPlugin = page("write-a-plugin-in-python-or-javascript");
+    const bundled = page("plugins");
+
+    const DOCS = [
         {
-            title: "Configuration files",
-            href: docsHref("guides/configuration-files"),
-            text: "Write config.kdl, split it into files, and see when each change applies.",
+            title: "Set up your desktop",
+            links: [
+                "guides/configuration-files",
+                "guides/shortcuts",
+                "guides/workspaces",
+                "guides/monitors",
+                "guides/input-devices",
+                "guides/appearance",
+                "recipes/small-desktop",
+            ].map(page),
         },
         {
-            title: "Plugins",
-            href: docsHref("plugins"),
-            text: "The bundled plugins, how to turn one off and how to add your own.",
-        },
-        { title: "Shortcuts", href: docsHref("guides/shortcuts"), text: "Bind any command to a key." },
-        {
-            title: "Build a small desktop",
-            href: docsHref("recipes/small-desktop"),
-            text: "Start a bar, a wallpaper and notifications with the session.",
+            title: "Get help",
+            links: ["troubleshooting", "guides/logging", "gnoblinctl", "starting-gnoblin"].map(page),
         },
         {
-            title: "Monitors",
-            href: docsHref("guides/monitors"),
-            text: "Mode, scale and position of the screens you connect.",
-        },
-        {
-            title: "Input devices",
-            href: docsHref("guides/input-devices"),
-            text: "Keyboards, layouts, mice, touchpads and gestures.",
+            title: "Write plugins",
+            links: [
+                ...["guides/window-rules", "guides/animations", "services/overview"].map(page),
+                { label: "API reference", href: "/reference" },
+            ],
         },
     ];
 </script>
@@ -41,303 +60,379 @@
     <title>Gnoblin</title>
     <meta
         name="description"
-        content="Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop. Set it up in one file."
+        content="Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop. Install it, or write a plugin in Rust."
     />
 </svelte:head>
 
-<div class="doc">
-    <section class="hero">
-        <div class="mark"><Mark height={48} /></div>
-        <h1>Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop.</h1>
-        <p class="lede">
-            The bundled plugins give you workspaces, titlebars and a launcher. Add a bar from tools such as Waybar, use
-            <a href={BINGUX_REPO}>Bingux</a> for a complete desktop, or write plugins of your own.
-        </p>
-        <p class="cta">
-            <a class="btn primary" href={docsHref("installation")}>Install</a>
-            <a class="btn secondary" href={docsHref("")}>Docs</a>
-        </p>
-        <div class="hero-shot">
-            <Screenshot
-                name="gnoblin-bingux-desktop"
-                scheme
-                caption="Gnoblin with the Bingux desktop."
-                alt="A Gnoblin session running the Bingux desktop, with Files, Settings and a terminal open"
-            />
+<div class="home" use:codeBlocks={data}>
+    <section class="band intro" aria-labelledby="home-title">
+        <div class="main">
+            <h1 id="home-title">
+                Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop.
+            </h1>
+            <p class="lede">
+                The bundled plugins give you workspaces, titlebars, a launcher and the lock screen. Turn any of them
+                off, add your own, and set everything up in one file, <code class="inline">config.kdl</code>.
+            </p>
+            <p class="paths">
+                <a class="btn primary" href={install.href}>Install Gnoblin</a>
+                <a class="btn" href={writePlugin.href}>Write a plugin</a>
+            </p>
         </div>
     </section>
 
-    <ul class="points" aria-label="What Gnoblin does">
-        <li>
-            <p class="t">Runs your windows and your session</p>
-            <p>Windows, workspaces, login, portals, the keyring and the lock screen.</p>
-        </li>
-        <li>
-            <p class="t">Handles input and screens</p>
-            <p>Keyboards, mice, touchpads, tablets and pens, plus the screens you connect.</p>
-        </li>
-        <li>
-            <p class="t">One settings file, and plugins in Rust</p>
+    <section class="band" aria-labelledby="use">
+        <h2 id="use">Use it as your desktop</h2>
+        <div class="main">
+            <ol class="steps">
+                <li>
+                    <p>
+                        Add the Gnoblin package repository. The script adds the repository and its signing key, and
+                        installs no packages. <a href="https://repo.gnoblin.org/setup.sh">Read it</a> before you run it.
+                    </p>
+                    {@html data.setup}
+                </li>
+                <li>
+                    <p>
+                        Install the <code class="inline">gnoblin</code> package. The guide for your system has the command:
+                    </p>
+                    <ul class="system-links" role="list">
+                        {#each SYSTEMS as system (system.href)}<li><a href={system.href}>{system.label}</a></li>{/each}
+                    </ul>
+                </li>
+                <li>
+                    <p>
+                        Log out, and choose <strong>Gnoblin</strong> at the login screen.
+                        <a href={firstSession.href}>{firstSession.label}</a> shows what you get and the keys to know.
+                    </p>
+                </li>
+            </ol>
+            <figure class="desktop">
+                <Screenshot
+                    name="gnoblin-bingux-desktop"
+                    scheme
+                    sizes="(max-width: 860px) 100vw, 816px"
+                    alt="A Gnoblin session running the Bingux desktop, with Files, Settings and a terminal open"
+                />
+                <figcaption>
+                    Gnoblin running <a href={BINGUX_REPO}>Bingux</a>, a desktop built on Gnoblin. The setup script can
+                    add its repository too.
+                </figcaption>
+            </figure>
+        </div>
+    </section>
+
+    <section class="band" aria-labelledby="write">
+        <h2 id="write">Write a plugin</h2>
+        <div class="main">
             <p>
-                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply when you save it. Every
-                part of the desktop is a plugin, and a plugin of your own is a Rust library.
+                A plugin is a Rust library that Gnoblin loads into your session, beside the
+                <a href={bundled.href}>bundled plugins</a>. This is the <code class="inline">src/lib.rs</code> of one that
+                binds a key:
             </p>
-        </li>
-    </ul>
+            {@html data.plugin}
+            <ul class="next" role="list">
+                <li>
+                    <a href={writePlugin.href}>{writePlugin.label}</a>: build this one, run it, and reload it as you
+                    work.
+                </li>
+                <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
+                <li><a href={scriptPlugin.href}>{scriptPlugin.label}</a>, without Rust.</li>
+            </ul>
+        </div>
+    </section>
 
-    <h2>Start here</h2>
-    <ul>
-        <li><a href={docsHref("installation")}>Install Gnoblin</a>: from the package repository for your system.</li>
-        <li><a href={docsHref("first-session")}>Your first session</a>: what you get and the keys to know.</li>
-        <li><a href={docsHref("troubleshooting")}>Troubleshooting</a>: start from the symptom.</li>
-        <li><a href={docsHref("gnoblinctl")}>gnoblinctl</a>: control a running session from a terminal.</li>
-    </ul>
-
-    <h2>Set up your desktop</h2>
-    <div class="pairs">
-        {#each GUIDES as item (item.href)}
-            <div class="card">
-                <h3><a href={item.href}>{item.title}</a></h3>
-                <p>{item.text}</p>
-            </div>
-        {/each}
-    </div>
-
-    <h2>Write plugins</h2>
-    <ul>
-        <li><a href={docsHref("write-a-plugin")}>Write a plugin</a>: build one in Rust and run it.</li>
-        <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
-    </ul>
-
-    <h2>Useful links</h2>
-    <ul>
-        <li><a href={PROJECT_LINKS[0]!.href}>Source code</a></li>
-        {#each PROJECT_LINKS.slice(1) as link (link.label)}<li><a href={link.href}>{link.label}</a></li>{/each}
-        <li><a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contribute</a></li>
-        <li><a href={BINGUX_REPO}>Bingux</a></li>
-    </ul>
+    <section class="band" aria-labelledby="docs">
+        <h2 id="docs">Documentation</h2>
+        <div class="main groups">
+            {#each DOCS as group (group.title)}
+                <div>
+                    <h3>{group.title}</h3>
+                    <ul role="list">
+                        {#each group.links as link (link.href)}<li><a href={link.href}>{link.label}</a></li>{/each}
+                    </ul>
+                </div>
+            {/each}
+        </div>
+    </section>
 </div>
 
 <style>
-    .doc {
-        width: min(720px, 100% - 40px);
-        margin: 0 auto;
-        padding-top: var(--s-8);
-        font-size: 16px;
-        line-height: 1.6;
-        color: var(--ink);
+    /* The page grid of the docs and the header (tokens.css and TopBar.svelte): navigation, article and outline columns
+       from 1280 px, navigation and article from 1100 px, one column below. */
+    .home {
+        padding-bottom: var(--s-9);
     }
 
-    .doc a {
-        color: var(--accent);
-        font-weight: 600;
-    }
-
-    .doc a:hover {
-        text-decoration: underline;
-        text-underline-offset: 3px;
-    }
-
-    .hero {
-        text-align: center;
-    }
-
-    .mark {
-        display: flex;
+    .band {
+        display: grid;
+        grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--toc-w);
+        column-gap: var(--col-gap);
         justify-content: center;
-        margin-bottom: var(--s-4);
+        align-items: start;
+        padding-inline: var(--s-2);
+    }
+
+    .band > h2 {
+        grid-column: 1;
+    }
+
+    .main {
+        grid-column: 2;
+        min-width: 0;
+    }
+
+    .desktop {
+        margin-top: var(--s-7);
+    }
+
+    /* Each section opens with a rule across its heading and its content. */
+    .band + .band {
+        margin-top: var(--s-8);
+    }
+
+    .band + .band::before {
+        content: "";
+        grid-column: 1 / 3;
+        height: 1px;
+        margin-bottom: var(--s-6);
+        background: var(--line);
+    }
+
+    .intro {
+        padding-top: var(--s-8);
+    }
+
+    h1 {
+        max-width: 22em;
+        font-size: 38px;
+        line-height: 46px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
     }
 
     .lede {
-        max-width: 560px;
-        margin: var(--s-4) auto 0;
+        max-width: var(--measure);
+        margin-top: var(--s-4);
         font-size: var(--t-lead-size);
         line-height: var(--t-lead-lh);
         color: var(--ink-2);
         text-wrap: pretty;
     }
 
-    .points {
-        list-style: none;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: var(--s-5);
-        margin: var(--s-8) 0 0;
-        padding: 0;
+    .paths {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-3);
+        margin-top: var(--s-6);
     }
 
-    .points p {
-        margin: var(--s-1) 0 0;
-        font-size: 15px;
-        line-height: 23px;
-        color: var(--ink-2);
-        text-wrap: pretty;
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 var(--s-5);
+        border-radius: var(--r-pill);
+        box-shadow: inset 0 0 0 1px var(--line-strong);
+        font-weight: 600;
+        color: var(--ink);
+        transition:
+            background-color var(--dur-1) var(--ease),
+            box-shadow var(--dur-1) var(--ease);
     }
 
-    .points p.t {
-        margin: 0;
-        font-size: 16px;
-        line-height: 24px;
+    /* base.css rounds every focus ring to 8 px; a pill keeps its own shape. */
+    .btn:focus-visible {
+        border-radius: var(--r-pill);
+    }
+
+    .btn:hover {
+        background: var(--sunken);
+    }
+
+    .btn.primary {
+        background: var(--accent);
+        box-shadow: none;
+        color: var(--on-accent);
+    }
+
+    .btn.primary:hover {
+        background: var(--accent-strong);
+    }
+
+    h2 {
+        font-size: var(--t-h3-size);
+        line-height: var(--t-h3-lh);
+        font-weight: 600;
+        text-wrap: balance;
+    }
+
+    h3 {
+        font-size: var(--t-ui-size);
+        line-height: var(--t-ui-lh);
         font-weight: 600;
         color: var(--ink);
     }
 
-    .points :global(code.inline) {
-        white-space: normal;
-        overflow-wrap: anywhere;
+    .main p {
+        max-width: var(--measure);
+        text-wrap: pretty;
     }
 
-    h1 {
-        max-width: 640px;
-        margin: 0 auto;
-        font-size: var(--t-h1-size);
-        line-height: var(--t-h1-lh);
-        font-weight: 700;
-        text-wrap: balance;
+    .main a:not(.btn),
+    figcaption a {
+        color: var(--accent);
+        text-decoration: underline;
+        text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+        text-underline-offset: 3px;
     }
 
-    .hero-shot {
-        margin: var(--s-8) 0 0;
-        text-align: center;
+    .main a:not(.btn):hover,
+    figcaption a:hover {
+        text-decoration-color: currentColor;
     }
 
-    p {
-        margin: 0 0 var(--s-4);
+    .main :global(.code) {
+        margin-top: var(--s-4);
     }
 
-    h2 {
-        font-size: 1.25rem;
-        line-height: 1.25;
+    /* The steps: a hanging number in the margin of each, the text and its code beside it. */
+    .steps {
+        list-style: none;
+        counter-reset: step;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--s-5);
+    }
+
+    .steps > li {
+        counter-increment: step;
+        position: relative;
+        padding-left: var(--s-6);
+    }
+
+    .steps > li::before {
+        content: counter(step);
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: var(--s-5);
         font-weight: 600;
-        margin: var(--s-8) 0 var(--s-4);
+        font-variant-numeric: tabular-nums;
+        color: var(--ink-3);
     }
 
-    h3 {
-        font-size: 1.05rem;
-        font-weight: 600;
-        margin: 0 0 var(--s-2);
-    }
-
-    ul {
-        margin: 0 0 var(--s-4) 22px;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-    }
-
-    .cta {
+    .system-links {
         display: flex;
         flex-wrap: wrap;
-        justify-content: center;
-        gap: var(--s-3);
-        margin: var(--s-6) 0 0;
+        gap: var(--s-1) var(--s-5);
+        margin-top: var(--s-2);
     }
 
-    .doc a.btn {
-        display: inline-flex;
-        align-items: center;
-        height: 44px;
-        padding: 0 var(--s-5);
-        border-radius: var(--r-pill);
-        border: 1px solid var(--accent);
-        font-weight: 600;
-        text-decoration: none;
-        transition:
-            background-color var(--dur-1) var(--ease),
-            border-color var(--dur-1) var(--ease);
+    .system-links a {
+        display: inline-block;
+        padding-block: var(--s-1);
     }
 
-    .doc a.btn.primary {
-        background: var(--accent);
-        color: var(--on-accent);
-    }
-
-    .doc a.btn.primary:hover {
-        background: var(--accent-strong);
-        border-color: var(--accent-strong);
-        text-decoration: none;
-    }
-
-    .doc a.btn.secondary {
-        color: var(--accent);
-    }
-
-    .doc a.btn.secondary:hover {
-        background: var(--accent-soft);
-        text-decoration: none;
-    }
-
-    .pairs {
+    .next {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--s-4);
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--s-2);
+        margin-top: var(--s-5);
     }
 
-    .card {
-        position: relative;
-        padding: var(--s-4);
-        border: 1px solid var(--line);
-        border-radius: var(--r-md);
-        background: var(--surface);
-        transition:
-            transform 140ms var(--ease),
-            border-color 140ms var(--ease),
-            box-shadow 140ms var(--ease);
+    figcaption {
+        margin-top: var(--s-3);
+        font-size: var(--t-small-size);
+        line-height: var(--t-small-lh);
+        color: var(--ink-3);
     }
 
-    .card:hover,
-    .card:focus-within {
-        transform: translateY(-2px);
-        border-color: var(--accent);
-        box-shadow: 0 8px 24px -8px rgba(var(--shadow-rgb), 0.25);
+    .groups {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--s-5);
     }
 
-    .card h3 a::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border-radius: var(--r-md);
+    .groups ul {
+        display: grid;
+        gap: var(--s-1);
+        margin-top: var(--s-2);
     }
 
-    .card p {
-        margin: 0;
-        color: var(--ink-2);
+    .groups a {
+        display: inline-block;
+        padding-block: 2px;
+    }
+
+    /* A list of links reads without an underline on each; it shows on hover. */
+    .home :is(.groups, .system-links) a {
+        text-decoration-color: transparent;
+    }
+
+    .home :is(.groups, .system-links) a:hover {
+        text-decoration-color: currentColor;
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .card,
-        .doc a.btn {
+        .btn {
             transition: none;
         }
+    }
 
-        .card:hover,
-        .card:focus-within {
-            transform: none;
+    @media (max-width: 1279px) {
+        .band {
+            grid-template-columns: var(--nav-w) minmax(0, var(--main-w));
+            column-gap: var(--s-6);
+            padding-inline: var(--page-pad);
+        }
+    }
+
+    /* One column: each heading above its content. */
+    @media (max-width: 1099px) {
+        .band {
+            grid-template-columns: minmax(0, var(--main-w));
+        }
+
+        .band > h2,
+        .main,
+        .band + .band::before {
+            grid-column: 1;
+        }
+
+        .band > h2 {
+            margin-bottom: var(--s-4);
         }
     }
 
     @media (max-width: 733px) {
-        .doc {
-            width: min(720px, 100% - 44px);
+        .intro {
             padding-top: var(--s-6);
         }
 
-        .mark :global(svg) {
-            width: auto;
-            height: 40px;
+        h1 {
+            font-size: 28px;
+            line-height: 36px;
         }
 
-        .hero-shot {
+        .band + .band {
             margin-top: var(--s-7);
         }
 
-        .points {
-            grid-template-columns: 1fr;
-            margin-top: var(--s-7);
+        .steps > li {
+            padding-left: var(--s-5);
         }
 
-        .pairs {
-            grid-template-columns: 1fr;
+        .desktop {
+            margin-top: var(--s-6);
+        }
+        .groups {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .groups > div + div {
+            margin-top: var(--s-2);
         }
     }
 </style>
