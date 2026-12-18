@@ -1,0 +1,195 @@
+name: Publish the Rust SDK
+
+# Publishes the Rust plugin SDK crates to crates.io, then builds plugins from what crates.io serves. CONTRIBUTING.md
+# ("Release the Rust SDK") has the release steps and the one-off setup this workflow needs.
+#
+# It runs on a release tag (gnoblin-v<version>) or by hand with the version. The verify job checks the tree as `just
+# sdk-package` does, with no credential. The publish job runs in the `crates-io` environment, which waits for a
+# maintainer's approval, and gets a crates.io token through trusted publishing: no token is stored in the repository.
+# A crate whose version is already on crates.io is skipped, so a rerun after a partial failure publishes only what is
+# missing.
+
+on:
+  push:
+    tags:
+      - "gnoblin-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish, the workspace version of the chosen branch or tag (0.2.0-alpha.1)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One publication at a time: two runs could both find a version missing and race to upload it.
+concurrency:
+  group: publish-sdk
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CRATES_IO_USER_AGENT: gnoblin-publish-sdk (https://github.com/${{ github.repository }})
+
+jobs:
+  verify:
+    name: Check the SDK crates and dry-run their publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      crates: ${{ steps.crates.outputs.crates }}
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Install just
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just
+      - name: Install system libraries
+        run: scripts/ci-install-system-libraries.sh
+      - name: Install and show the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      # The version to publish is the tag's (gnoblin-v<version>) or the input's, and the tree must be at it. A stable
+      # version is published only from the release commit, which freezes the three ABIs (`released` in each abi.lock).
+      - name: Check the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              version=$INPUT_VERSION
+          else
+              version=${GITHUB_REF_NAME#gnoblin-v}
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "gnoblin-v$version" ]; then
+              echo "::error::the tag $GITHUB_REF_NAME is not gnoblin-v$version"
+              exit 1
+          fi
+          workspace=$(cargo metadata --format-version 1 --no-deps --locked |
+              jq -r '.packages[] | select(.name == "gnoblin") | .version')
+          if [ "$version" != "$workspace" ]; then
+              echo "::error::asked to publish $version, but the workspace version is $workspace"
+              exit 1
+          fi
+          if [[ $version != *-* ]]; then
+              for lock in crates/gnoblin-{core,std,services}-abi/abi.lock; do
+                  if grep -qx 'released none' "$lock"; then
+                      echo "::error::$version is a stable version, but $lock says the ABI is not released"
+                      exit 1
+                  fi
+              done
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      # `cargo xtask sdk-check`, then a dry-run publish of every SDK crate, which packages each one and builds it from
+      # its package, and the packages' check. The publish job uploads from the same commit without building again.
+      - name: Check the SDK crates and dry-run their publish
+        run: just sdk-package
+      - name: List the crates in release order
+        id: crates
+        run: echo "crates=$(cargo xtask sdk-check --list | xargs)" >>"$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish to crates.io
+    needs: verify
+    runs-on: ubuntu-latest
+    # A crates.io token from trusted publishing lasts 30 minutes, and the job asks for it only after its setup.
+    timeout-minutes: 45
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Install and show the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      # Download every dependency now, so the publish loop below spends the token's lifetime on uploads.
+      - name: Fetch the dependencies
+        run: cargo fetch --locked
+      - name: Get a crates.io token
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # In release order, each crate only once its version is missing from crates.io, then wait until the sparse index
+      # serves it: the next crate pins it exactly, and its upload resolves against the index.
+      - name: Publish the crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          CRATES: ${{ needs.verify.outputs.crates }}
+        run: |
+          if [ -z "$VERSION" ] || [ -z "$CRATES" ]; then
+              echo "::error::the verify job named no version or no crates"
+              exit 1
+          fi
+          published() {
+              local status
+              status=$(curl -sS -o /dev/null -w '%{http_code}' -A "$CRATES_IO_USER_AGENT" \
+                  "https://crates.io/api/v1/crates/$1/$VERSION")
+              case $status in
+                  200) return 0 ;;
+                  404) return 1 ;;
+                  *)
+                      echo "::error::crates.io answered $status for $1 $VERSION"
+                      exit 1
+                      ;;
+              esac
+          }
+          in_index() {
+              curl -fsS -A "$CRATES_IO_USER_AGENT" -H 'Cache-Control: no-cache' \
+                  "https://index.crates.io/${1:0:2}/${1:2:2}/$1" 2>/dev/null |
+                  jq -e --arg version "$VERSION" 'select(.vers == $version)' >/dev/null
+          }
+          for name in $CRATES; do
+              if published "$name"; then
+                  echo "$name $VERSION is on crates.io already; skipping it"
+              else
+                  echo "::group::cargo publish -p $name"
+                  cargo publish --locked --no-verify -p "$name"
+                  echo "::endgroup::"
+              fi
+              for _ in $(seq 60); do
+                  in_index "$name" && break
+                  sleep 10
+              done
+              if ! in_index "$name"; then
+                  echo "::error::$name $VERSION is not in the crates.io index after 10 minutes"
+                  exit 1
+              fi
+              echo "$name $VERSION is in the index"
+          done
+
+  # A plugin author's build from crates.io itself: new plugin crates in a folder outside the checkout, with a CARGO_HOME
+  # of their own and no patch, and what each links.
+  consumer:
+    name: Plugins built from crates.io
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      # The plugins are built outside the checkout, where rust-toolchain.toml does not reach, so the pinned toolchain is
+      # named for them.
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          echo "RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >>"$GITHUB_ENV"
+      - name: Build plugins from crates.io
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: scripts/ci/sdk-consumer.sh --published "$VERSION"
