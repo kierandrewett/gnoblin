@@ -147,6 +147,14 @@ check_elf() {
     echo "[sdk-consumer] $(basename -- "$file"): NEEDED ${needed:-no Gnoblin library}, no run path"
 }
 
+# gnoblin_crates NAME: the gnoblin crates in the plugin's normal and build dependencies, which must be `gnoblin` and its macros
+# alone: every other part of the SDK is inside `gnoblin`, and nothing generates code in the author's build.
+gnoblin_crates() {
+    local crates
+    crates=$(cd "$work/$1" && cargo tree --quiet --edges normal,build --prefix none | cut -d' ' -f1 | grep '^gnoblin' | sort -u | xargs)
+    [ "$crates" = "gnoblin gnoblin-macros" ] || fail "$1 depends on the gnoblin crates '$crates', expected 'gnoblin gnoblin-macros'"
+}
+
 # plugin NAME DEPENDENCY SOURCE EXPECTED_LIBRARY...
 plugin() {
     local name=$1 dependency=$2 source=$3
@@ -155,6 +163,7 @@ plugin() {
     printf '%s' "$source" >"$work/$name/src/lib.rs"
     echo "[sdk-consumer] cargo build: $name (gnoblin = $dependency)"
     (cd "$work/$name" && cargo build --quiet)
+    gnoblin_crates "$name"
     check_elf "$CARGO_TARGET_DIR/debug/lib${name//-/_}.so" yes "$@"
 }
 

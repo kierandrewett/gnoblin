@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use gnoblin::config::Block;
 use gnoblin::host::LogLevel;
-use gnoblin::{Fail, Gnoblin, IdleInhibitor, IdleWatch, Listener, LockState, Output, Res, SleepDelay, Val};
+use gnoblin::{Fail, Gnoblin, IdleInhibitor, IdleWatch, Listener, LockState, Output, SleepDelay, Val};
 
 use settings::Settings;
 
@@ -249,7 +249,7 @@ fn describe(seconds: Option<f64>) -> String {
 }
 
 #[gnoblin::export("idle::toggle")]
-fn toggle(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn toggle(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     if !args.is_empty() {
         return Err(Fail::err(format!(
             "idle::toggle takes no arguments; it was given {}",

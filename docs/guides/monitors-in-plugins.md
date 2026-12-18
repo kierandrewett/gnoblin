@@ -105,7 +105,7 @@ A monitor that is off keeps its place, its mode and its windows, and the pointer
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     for output in g.outputs()?.to_list()? {
         output.set_powered(false)?; // `true` lights it again
     }
@@ -158,7 +158,7 @@ clears every tint.
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     for output in g.outputs()?.to_list()? {
         output.set_frame_events(true)?;
         output

@@ -34,7 +34,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 `cargo build` writes `target/debug/libmyplugin.so`. Link it into `~/.config/gnoblin/plugins/` and turn it on with
 `myplugin true` in `~/.config/gnoblin/config.kdl`. Gnoblin loads it, and each later build reloads it.
-[Write a plugin](https://gnoblin.org/docs/write-a-plugin) goes through it step by step.
+[Write a plugin](https://gnoblin.org/docs/write-a-plugin) goes through it step by step. When `cargo build` writes no `.so`,
+the `crate-type = ["cdylib"]` line under `[lib]` is missing.
 
 ## What you need
 

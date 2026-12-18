@@ -17,6 +17,9 @@ crate-type = ["cdylib"]
 # on the CPU, and registers the provider through the provider ABI (`gnoblin-provider-wire`).
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
+# The core's function table typed as `gnoblin-provider-wire` takes it (`gnoblin-core-abi`'s declarations): the workspace's twin of
+# the core API, which links nothing more than `gnoblin` does.
+gnoblin-core = { path = "../../crates/gnoblin-core" }
 gnoblin-dialog-api = { path = "../../crates/gnoblin-dialog-api" }
 gnoblin-portal-core = { path = "../../crates/gnoblin-portal-core" }
 gnoblin-provider-wire = { path = "../../crates/gnoblin-provider-wire" }

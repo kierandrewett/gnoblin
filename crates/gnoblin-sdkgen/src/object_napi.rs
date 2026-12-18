@@ -285,7 +285,7 @@ fn closure(shape: &Shape, method: Option<&str>, names: &Names) -> String {
         None => ("()".to_owned(), "|_: ()| Ok(())".to_owned()),
     };
     format!(
-        "move |{}| -> ::gnoblin::Res<{returns}> {{ {call}, {answer}) }}",
+        "move |{}| -> ::gnoblin::Result<{returns}> {{ {call}, {answer}) }}",
         params.join(", ")
     )
 }

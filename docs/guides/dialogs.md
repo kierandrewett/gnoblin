@@ -82,7 +82,7 @@ request, answer for you, or see a passphrase.
 use gnoblin::{DialogListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {

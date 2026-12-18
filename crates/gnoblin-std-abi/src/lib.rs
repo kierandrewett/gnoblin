@@ -11,63 +11,47 @@
 //! The std table could have been a module of `gnoblin-core-abi`. It is a separate crate because the dependency arrow of the
 //! design points one way: std builds on core and core never names std. A core ABI crate that declared std's table would
 //! compile std's types into the core library and put std's churn into the core's `abi.lock`. This crate depends on
-//! `gnoblin-core-abi` for the handles, the string type, the error codes and the declaration macros, and it is the leaf both
-//! `gnoblin-std-impl` (the library) and `gnoblin-std` (the SDK) compile. Its `abi.lock` is `crates/gnoblin-std-abi/abi.lock`,
-//! checked by `cargo xtask abi-check` beside the core's, and `cargo xtask abi-header` renders `include/gnoblin/std.h`.
+//! `gnoblin-core-abi` for the handles, the string type, the error codes and the declaration macros, and it is the leaf
+//! `gnoblin-std-impl` (the library) compiles. Its `abi.lock` is `crates/gnoblin-std-abi/abi.lock`, checked by
+//! `cargo xtask abi-check` beside the core's, and `cargo xtask abi-header` renders `include/gnoblin/std.h`.
+//!
+//! ## One source, two crates
+//!
+//! A std plugin compiles the table's declarations as part of the published `gnoblin` crate (feature `std`), so [`types`] and the
+//! library's identity are files in `crates/gnoblin/src/__private/std_abi`, which this crate (`publish = false`) compiles too. The
+//! files name these declarations `crate::std_abi` and the core's `crate::abi`. The built-in layouts ([`layouts`]), the catalog of
+//! `gnoblin.std` (`schema/`) and `abi.lock` are this crate's alone: no plugin reads them.
 //!
 //! ## Versioning
 //!
 //! [`ABI_MAJOR`] is the SONAME major. Within a major the table only grows. The ABI is unstable until 0.2.0 ships, as the
-//! core's is. A change of [`ABI_MAJOR`] comes with a breaking version of the SDK crates, as the core's does (see
+//! core's is. A change of [`ABI_MAJOR`] comes with a breaking version of the `gnoblin` crate, as the core's does (see
 //! `gnoblin_core_abi`, "Versioning").
 
+/// What the shared source calls the core's declarations.
+use gnoblin_core_abi as abi;
+
+#[macro_use]
+#[path = "../../gnoblin/src/__private/abi/macros.rs"]
+mod macros;
+
 pub mod layouts;
+#[path = "../../gnoblin/src/__private/std_abi/library.rs"]
+mod library;
+#[path = "../../gnoblin/src/__private/std_abi/types.rs"]
 pub mod types;
 
 #[cfg(feature = "build-support")]
 pub mod build_support;
 
+pub use library::*;
 pub use types::*;
 
 use gnoblin_core_abi::reflect::Reflection;
 
-/// The std ABI major version: the number in the SONAME `libgnoblin-std.so.1`. With the test feature `next-major` it is 2 while the
-/// SONAME stays `.1` (see `gnoblin_core_abi::ABI_MAJOR`).
-pub const ABI_MAJOR: u32 = if cfg!(feature = "next-major") { 2 } else { 1 };
-
-/// The std ABI minor version: the count of additive revisions within the major. With the test feature `next-minor` it is 1 and the
-/// table carries one more function (`uptime_ms`).
-pub const ABI_MINOR: u32 = if cfg!(feature = "next-minor") { 1 } else { 0 };
-
-/// The library patch level: the `<patch>` of `libgnoblin-std.so.<major>.<minor>.<patch>`. A `next-minor` build is a patch ahead too.
-pub const ABI_PATCH: u32 = if cfg!(feature = "next-minor") { 1 } else { 0 };
-
-/// True when the crate was built with the test-only `next-minor` feature. `cargo xtask abi-check` refuses such a build.
-pub const NEXT_MINOR_FEATURE: bool = cfg!(feature = "next-minor");
-
-/// True when the crate was built with the test-only `next-major` feature. `cargo xtask abi-check` refuses such a build too.
-pub const NEXT_MAJOR_FEATURE: bool = cfg!(feature = "next-major");
-
-/// The SONAME of the std library, and so the name a std plugin records as NEEDED.
-pub const SONAME: &str = "libgnoblin-std.so.1";
-
-/// The name the linker is told to link (`-lgnoblin-std`).
-pub const LINK_NAME: &str = "gnoblin-std";
-
-/// The environment variable that points the link at an installed std library instead of a stub.
-pub const LIB_DIR_VAR: &str = "GNOBLIN_STD_LIB_DIR";
-
-/// The direct exports of the std library, one per line. The stub library, `dist-check` and the header read this.
-pub const EXPORTS_TEXT: &str = include_str!("../exports.txt");
-
-/// The absolute path of the `gnoblin.std` catalog (`schema/`) this crate was compiled from: in the workspace, or in cargo's registry
-/// cache when the crate came from crates.io. The SDK's build scripts render the typed API from it.
+/// The absolute path of the `gnoblin.std` catalog (`schema/`) this crate was compiled from. The generator renders the typed API and
+/// the library's static catalog from it.
 pub const SCHEMA_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/schema");
-
-/// The symbols in [`EXPORTS_TEXT`].
-pub fn export_names() -> impl Iterator<Item = &'static str> {
-    EXPORTS_TEXT.lines().map(str::trim).filter(|line| !line.is_empty())
-}
 
 /// The std ABI of this build of the crate, as data for the `abi.lock` check and the header generator.
 pub fn reflection() -> Reflection {

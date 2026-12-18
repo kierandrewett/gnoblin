@@ -19,7 +19,7 @@ use gnoblin::{Gnoblin, Val};
 const XML: &str = r#"<protocol name="fixture"><interface name="fixture_v1" version="1"><request name="ping"/></interface></protocol>"#;
 
 #[gnoblin::export("fixture::ping")]
-fn ping(_g: &Gnoblin, _args: &[Val]) -> gnoblin::Res<Val> {
+fn ping(_g: &Gnoblin, _args: &[Val]) -> gnoblin::Result<Val> {
     Ok(Val::Text("pong".to_owned()))
 }
 

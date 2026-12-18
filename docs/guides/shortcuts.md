@@ -229,7 +229,7 @@ use gnoblin::Gnoblin;
 use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     g.bind("Super+q", |g| -> gnoblin::Result<()> {
         if let Some(client) = g.clients()?.focused()? {
             client.close()?;
@@ -275,7 +275,7 @@ This opens a launcher when the pointer stays in the top-left corner for 150 ms:
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     g.host().bind_region("top-left", 150, |g, event| {
         if event.pressed() {
             g.spawn("fuzzel").ok();
@@ -313,8 +313,8 @@ maximised window first and minimise it on the second press:
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Down", |g| -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.bind("Super+Down", |g| -> gnoblin::Result<()> {
         let input = g.input()?;
         let primary = input.primary()?;
         let Some(client) = primary.focused_client()? else { return Ok(()) };

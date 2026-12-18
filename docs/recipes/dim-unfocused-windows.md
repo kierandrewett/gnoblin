@@ -7,7 +7,7 @@ Set the opacity of windows that do not have the keyboard. This is the `src/lib.r
 use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let clients = g.clients()?;
     let listener = ClientCollectionListenerHandlers {

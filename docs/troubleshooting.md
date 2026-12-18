@@ -123,6 +123,10 @@ Specific causes:
   block a `path`, or turn the plugin off with `NAME false`.
 - **Two files for one plugin in one place.** `libwindow_menu.so` and `window-menu.so` in one directory are the same
   plugin, and the error names both. Remove one.
+- **No `.so` after `cargo build`:** the crate's `Cargo.toml` lacks `crate-type = ["cdylib"]` under `[lib]`, so Cargo
+  writes a Rust library that Gnoblin cannot load. Add the line and build again.
+- **"not a gnoblin plugin":** the library exports no `gnoplugin_entry_v1`. Build it with the `gnoblin` crate and mark the
+  entry function with `#[gnoblin::main]`.
 
 If you wrote the plugin, [When a call fails](/write-a-plugin#when-a-call-fails) and
 [Read your plugin's log](/write-a-plugin#read-your-plugin-s-log) help you find the cause.

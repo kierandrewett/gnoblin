@@ -32,7 +32,7 @@ thread_local! {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let poster = g.host().poster();
     g.host()
         .serve_protocol(XML, "wlcs_harness_v1", 1, move |sender, message| {

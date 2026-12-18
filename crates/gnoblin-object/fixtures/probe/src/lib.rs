@@ -11,9 +11,13 @@ use gnoblin_core_abi::{self as abi, GnoblinObjectApi};
 use gnoblin_object::client::Api;
 use gnoblin_object::server::{Builder, Hooks, Library, Provider, api_table};
 use gnoblin_object::{Callable, Fail, Val};
-// The root names the generated API's signatures spell (`crate::Res`, `crate::Listener`, `crate::Timing`), as an SDK crate has them.
+// The root names the generated API spells (`crate::object`, `crate::Result`, `crate::Listener`, `crate::Timing`), as the SDK has them.
+pub use gnoblin_object::Timing;
 pub use gnoblin_object::typed::Listener;
-pub use gnoblin_object::{Res, Timing};
+use gnoblin_object as object;
+
+/// What a call of the generated API returns.
+pub type Result<T, E = Fail> = core::result::Result<T, E>;
 
 #[allow(dead_code, clippy::all)]
 mod catalog {

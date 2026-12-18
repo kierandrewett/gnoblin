@@ -15,7 +15,7 @@
 use gnoblin::{ClientQuery, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let model = Gnoblin::get(&objects)?;
     let clients = model.clients()?;

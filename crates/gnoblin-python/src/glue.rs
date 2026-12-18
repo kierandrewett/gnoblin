@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use gnoblin::{Fail, Res, Val};
+use gnoblin::{Fail, Result as Res, Val};
 use gnoblin_lang::FailKind;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
 use pyo3::inspect::PyStaticExpr;

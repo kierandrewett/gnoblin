@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gnoblin::host::Rect;
-use gnoblin::{Fail, Gnoblin, Res, SessionLock, Val};
+use gnoblin::{Fail, Gnoblin, SessionLock, Val};
 
 /// The time as the test reads it: milliseconds since the epoch.
 fn now_ms() -> u128 {
@@ -65,7 +65,7 @@ fn words(args: &[Val]) -> String {
 }
 
 #[gnoblin::export("fault::echo")]
-fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn echo(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     if args.iter().any(|arg| matches!(arg, Val::Text(text) if text == "fail")) {
         return Err(Fail::err("told to fail"));
     }

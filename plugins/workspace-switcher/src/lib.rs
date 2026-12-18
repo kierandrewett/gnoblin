@@ -31,7 +31,7 @@ use gnoblin::std::{
     DwindleLayout, FloatingLayout, Gaps, GridLayout, Layout, MasterStackLayout, MonocleLayout, Objects, ShowOptions,
     StripLayout, Workspace, WorkspaceOptions, Workspaces,
 };
-use gnoblin::{Client, Fail, Gnoblin, Res, Val};
+use gnoblin::{Client, Fail, Gnoblin, Result as Res, Val};
 
 use crate::config::{Declared, LayoutKind};
 

@@ -87,7 +87,7 @@ fn schema(spec: &SdkSpec) -> String {
     // `tree::tree` is the schema's own spelling: the `tree` class of the `tree` namespace.
     code.line("#![allow(clippy::module_inception)]");
     code.blank();
-    code.line("/// A fingerprint of the catalog this SDK was generated from. `gnoblin_core::catalog_hash()` is the installed core's: equal means the");
+    code.line("/// A fingerprint of the catalog this SDK was generated from. `gnoblin::catalog_hash()` is the installed core's: equal means the");
     code.line("/// core and this SDK describe the same classes, properties, methods and signals.");
     code.line(format!("pub const CATALOG_HASH: u64 = 0x{:016x};", spec.catalog_hash));
     for namespace in spec.catalog.namespaces() {
@@ -629,7 +629,7 @@ fn errors(core: &Library) -> Result<String, String> {
     let mut code = CodeWriter::new("    ");
     code.line("//! The error kinds: one per `E_*` code of the core ABI.");
     code.blank();
-    code.line("use gnoblin_core_abi as abi;");
+    code.line("use crate::abi;");
     code.blank();
     code.line("/// Why a call failed. Mirrors the `E_*` codes; a code a newer core adds that this SDK does not know is [`Failed`].");
     code.line("///");

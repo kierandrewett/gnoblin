@@ -283,7 +283,7 @@ example.rust = '''
 use gnoblin::{BindingEvent, Gnoblin, Process, ProcessListenerHandlers, SpawnOptions, StreamMode};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let listener = ProcessListenerHandlers {
         on_exited: Some(Box::new(|g, process: Process| {

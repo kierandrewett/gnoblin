@@ -135,12 +135,12 @@ const CLIENT_SIDE: &[&str] = &[
     "xdg-desktop-portal-gnoblin",
 ];
 
-/// The SDK tier: the crates compiled into a plugin. A plugin author depends on `gnoblin` alone, at the Gnoblin version it
-/// targets (the SDK crates are published together at the workspace version and pin each other exactly; see
-/// [`crate::sdk_check`]). It re-exports `gnoblin-core` at its root, `gnoblin-std` as `gnoblin::std` and `gnoblin-services` as
-/// `gnoblin::services`. They hold `extern` declarations and safe wrappers and are compiled into the plugin, so they may never
-/// carry a workspace crate along (see [`sdk_isolation`]). `gnoblin-bridge-client` is what a program plugin's SDK (feature
-/// `program`) serves the plugin API with instead of linking the core.
+/// The SDK tier: the code compiled into a plugin. A plugin author depends on `gnoblin` alone, which is published with its macro crate
+/// `gnoblin-macros` at the Gnoblin version (see [`crate::sdk_check`]). The other crates here are the workspace's twins of parts of
+/// `gnoblin`: they compile the same files (`crates/gnoblin/src`) for the libraries and tools, which must never depend on `gnoblin`
+/// itself ([`sdk_not_in_libraries`]). Each may be compiled into a plugin, so none may carry a workspace crate along (see
+/// [`sdk_isolation`]). `gnoblin-bridge-client` is what a program plugin (feature `program`) serves the plugin API with instead of
+/// linking the core.
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-macros",
@@ -148,14 +148,16 @@ const SDK: &[&str] = &[
     "gnoblin-bridge-client",
     "gnoblin-core",
     "gnoblin-std-abi",
-    "gnoblin-std",
     "gnoblin-services-abi",
-    "gnoblin-services",
     "gnoblin",
 ];
 
-/// The part of [`SDK`] that belongs to core. `gnoblin-std` sits above it, so it may name them; nothing
-/// below std may name `gnoblin-std` (see [`std_below_core`]).
+/// The crate a plugin depends on. Its build script links the stubs of `libgnoblin-core`, and of `libgnoblin-std` and
+/// `libgnoblin-services` by feature.
+const SDK_CRATE: &str = "gnoblin";
+
+/// The part of [`SDK`] that belongs to core. `gnoblin` holds std above it, so it may name them; nothing below std may name a std
+/// crate (see [`std_below_core`]).
 const SDK_CORE: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-macros",
@@ -170,19 +172,13 @@ const SDK_CORE: &[&str] = &[
 /// ([`impl_sealed`]).
 const IMPL: &[&str] = &["gnoblin-core-impl", "gnoblin-std-impl", "gnoblin-services-impl"];
 
-/// The services tier: the library of desktop services beside std (its ABI, its SDK and the library). It depends on the core only, and
-/// nothing of the core or of std names it (see [`services_beside_std`]).
-const SERVICES: &[&str] = &["gnoblin-services-abi", "gnoblin-services", "gnoblin-services-impl"];
+/// The services tier: the library of desktop services beside std (its ABI and the library; the SDK's part is `gnoblin::services`). It
+/// depends on the core only, and nothing of the core or of std names it (see [`services_beside_std`]).
+const SERVICES: &[&str] = &["gnoblin-services-abi", "gnoblin-services-impl"];
 
-/// The std tier: policy and the desktop API, linked above core. `gnoblin-a11y` is classified here
+/// The std tier: policy and the desktop API, linked above core (the SDK's part is `gnoblin::std`). `gnoblin-a11y` is classified here
 /// (accessibility settings are desktop policy); `gnoblin-wm-api` is not, it is core-side by design.
-const STD: &[&str] = &[
-    "gnoblin-a11y",
-    "gnoblin-std",
-    "gnoblin-std-abi",
-    "gnoblin-std-impl",
-    "gnoblin-std-wm",
-];
+const STD: &[&str] = &["gnoblin-a11y", "gnoblin-std-abi", "gnoblin-std-impl", "gnoblin-std-wm"];
 
 /// The pure fallback window manager. It may name the provider trait crate and the primitives only.
 const STD_WM: &str = "gnoblin-std-wm";
@@ -194,8 +190,8 @@ const CORE_ROOTS: &[&str] = &["gnoblin-compositor", "gnoblin-core-impl", "gnobli
 
 /// The crates that may omit `[lints] workspace = true` and restate the table with
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
-/// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin-core`, `gnoblin-macros`, `gnoblin-std` and
-/// `gnoblin-bridge-client` (the plugin API's table served over a socket) of the SDK, the
+/// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin`, `gnoblin-core`, `gnoblin-macros`,
+/// `gnoblin-object` and `gnoblin-bridge-client` (the plugin API's table served over a socket) of the SDK, the
 /// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
 /// `native` module is the one loader and is the only module that opens libraries, and whose `process::inherit` module hands a
 /// program plugin its socket), the developer viewer `gnoblin-devkit` (whose `host`
@@ -222,8 +218,7 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-render-frame",
     "gnoblin-render-gles",
     "gnoblin-render-vulkan",
-    "gnoblin-std",
-    "gnoblin-services",
+    "gnoblin",
     "gnoblin-wayland",
     "gnoblin-wlcs",
     "pam-gnoblin-keyring",
@@ -409,6 +404,10 @@ const RULES: &[Rule] = &[
     Rule {
         id: "sdk-isolation",
         check: sdk_isolation,
+    },
+    Rule {
+        id: "sdk-not-in-libraries",
+        check: sdk_not_in_libraries,
     },
     Rule {
         id: "sdkgen-isolation",
@@ -1343,15 +1342,40 @@ fn sdk_isolation(package: &Package, dep: &Dep) -> Option<String> {
     if package.name == "gnoblin-core-abi" && dep.name == "gnoblin-schema" && dep.kind == DepKind::Build {
         return None;
     }
-    // The generator renders the SDK's generated half in `build.rs`; it is a build dependency and never linked (`sdkgen_isolation`).
-    if dep.name == SDKGEN_CRATE && dep.kind == DepKind::Build {
-        return None;
-    }
     Some(format!(
         "an SDK crate names only SDK crates ({}) among workspace crates; `{}` would be compiled into every plugin",
         SDK.join(", "),
         dep.name
     ))
+}
+
+/// `gnoblin`'s build script links the stubs of the three libraries, and Cargo unifies its features within one build, so no library,
+/// tool or SDK twin may depend on it: `libgnoblin-core` would record itself as NEEDED and link empty functions named like its own
+/// exports, and a workspace build in which any plugin keeps the default features would make `libgnoblin-std` link the stub of
+/// itself. The libraries build on the SDK twins (`gnoblin-core`, the ABI crates, `gnoblin-object`) instead, which compile the same
+/// files and link no more than the core. Plugins, examples, fixtures and the language bindings depend on `gnoblin`; a development
+/// dependency is exempt.
+fn sdk_not_in_libraries(package: &Package, dep: &Dep) -> Option<String> {
+    if dep.name != SDK_CRATE || dep.kind == DepKind::Dev {
+        return None;
+    }
+    let name = package.name.as_str();
+    let library = (is_sdk(name) && name != SDK_CRATE)
+        || is_impl(name)
+        || is_std(name)
+        || SERVICES.contains(&name)
+        || CORE_ROOTS.contains(&name)
+        || is_foundation(name)
+        || is_engine(name)
+        || is_client_side(name)
+        || name == SESSION_BINARY
+        || name == SDKGEN_CRATE;
+    library.then(|| {
+        format!(
+            "`{name}` may not depend on `{SDK_CRATE}`, whose build script links the libraries' stubs; build on the SDK's workspace crates \
+             (`gnoblin-core`, the ABI crates, `gnoblin-object`) instead"
+        )
+    })
 }
 
 /// The generator of every language SDK. It reads the schema catalog and the two ABI crates and nothing else, so it can run in the
@@ -1400,22 +1424,20 @@ fn services_beside_std(package: &Package, dep: &Dep) -> Option<String> {
 /// automation that installs and checks it. The edge is a build dependency only (a development dependency for a test that reads the
 /// rendered files), so the generator is never part of a plugin, a library or the session.
 const SDKGEN_USERS: &[&str] = &[
-    "gnoblin-core",
-    "gnoblin-std",
     "gnoblin-fixture-object-probe",
     "gnoblin-core-impl",
     "gnoblin-std-impl",
-    "gnoblin-services",
     "gnoblin-services-impl",
     // The Python module and the Node addon, each a workspace of its own: their classes are rendered by their `build.rs`.
     "gnoblin-python",
     "gnoblin-node",
+    // `sdk-render`, which writes the committed files of `gnoblin`, and the checks.
     "xtask",
 ];
 
 /// The generator names only the catalog and the ABIs, and only the crates in [`SDKGEN_USERS`] name it, as a build dependency.
 ///
-/// `gnoblin-sdkgen` must not depend on `gnoblin-core`, `gnoblin-std` or the libraries: they consume its
+/// `gnoblin-sdkgen` must not depend on `gnoblin`, `gnoblin-core` or the libraries: they consume its
 /// output, so an edge back would make the build cyclic and let a generated file describe the crate that includes it.
 fn sdkgen_isolation(package: &Package, dep: &Dep) -> Option<String> {
     if package.name == SDKGEN_CRATE {
@@ -2425,7 +2447,7 @@ mod tests {
     #[test]
     fn an_sdk_crate_names_only_sdk_crates_among_the_workspace_crates() {
         assert_eq!(
-            edge_violations("gnoblin-std", "gnoblin-core", "normal"),
+            edge_violations("gnoblin", "gnoblin-macros", "normal"),
             Vec::<String>::new()
         );
         assert_eq!(
@@ -2463,8 +2485,35 @@ mod tests {
     }
 
     #[test]
+    fn no_library_tool_or_sdk_twin_depends_on_the_crate_that_links_the_stubs() {
+        for user in [
+            "gnoblin-core",
+            "gnoblin-core-impl",
+            "gnoblin-std-impl",
+            "gnoblin-services-impl",
+            "gnoblin-compositor",
+            "gnoblin-bin",
+        ] {
+            for kind in ["normal", "build"] {
+                let found = edge_violations(user, "gnoblin", kind);
+                assert!(
+                    found.iter().any(|line| line.contains("[sdk-not-in-libraries]")),
+                    "{user} {kind}: {found:?}"
+                );
+            }
+        }
+        for user in ["gnoblin-plugin-blur", "gnoblin-lang", "gnoblin-example-minimal"] {
+            assert_eq!(edge_violations(user, "gnoblin", "normal"), Vec::<String>::new(), "{user}");
+        }
+        assert_eq!(
+            edge_violations("gnoblin-std-impl", "gnoblin", "dev"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn the_generator_is_a_build_dependency_of_the_crates_that_embed_its_output() {
-        for user in ["gnoblin-core", "gnoblin-std", "gnoblin-services"] {
+        for user in ["gnoblin-core-impl", "gnoblin-std-impl", "gnoblin-services-impl"] {
             assert_eq!(
                 edge_violations(user, "gnoblin-sdkgen", "build"),
                 Vec::<String>::new(),
@@ -2479,7 +2528,8 @@ mod tests {
             edge_violations("xtask", "gnoblin-sdkgen", "normal"),
             Vec::<String>::new()
         );
-        for (user, kind) in [("gnoblin-core", "normal"), ("gnoblin-std", "normal")] {
+        // The SDK renders nothing in a build: its generated files are committed.
+        for (user, kind) in [("gnoblin", "build"), ("gnoblin-core", "build"), ("gnoblin-std-impl", "normal")] {
             let found = edge_violations(user, "gnoblin-sdkgen", kind);
             assert!(
                 found.iter().any(|line| line.contains("[sdkgen-isolation]")),
@@ -2502,7 +2552,7 @@ mod tests {
                 "{dep}"
             );
         }
-        for dep in ["gnoblin-core", "gnoblin-std", "gnoblin-services"] {
+        for dep in ["gnoblin", "gnoblin-core", "gnoblin-std-impl"] {
             let found = edge_violations("gnoblin-sdkgen", dep, "normal");
             assert!(
                 found.iter().any(|line| line.contains("[sdkgen-isolation]")),
@@ -2545,7 +2595,7 @@ mod tests {
             "gnoblin-core-impl",
             "gnoblin-provider-wire",
         ] {
-            for std in ["gnoblin-std", "gnoblin-std-wm", "gnoblin-std-impl", "gnoblin-a11y"] {
+            for std in ["gnoblin-std-abi", "gnoblin-std-wm", "gnoblin-std-impl", "gnoblin-a11y"] {
                 let found = edge_violations(package, std, "normal");
                 assert!(
                     found.iter().any(|line| line.contains("[std-below-core]")),

@@ -413,7 +413,7 @@ A plugin writes the same setting:
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     model.compositor()?.set_user_shaders(false)?;
     Ok(())

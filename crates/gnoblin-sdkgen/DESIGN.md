@@ -3,8 +3,11 @@
 `gnoblin-sdkgen` writes the Rust SDK, the object tables the libraries serve and the data of the API reference from the
 schema catalogs and the ABI crates, so the SDK cannot drift from the compositor.
 
-Nothing it writes is committed. A build renders what it embeds; a person who wants to read a generated file asks for a
-copy:
+`cargo xtask sdk-render` writes the typed API of the `gnoblin` crate (the `rust` and `object-api` targets) into
+`crates/gnoblin/src/generated`, and the repository commits those files: that crate is compiled into every plugin, and a plugin's
+build must run no generator. `sdk-render --check` (in `gen-sdks --check` and `sdk-check`) fails when they differ from a new
+render. The build that embeds any other target renders it, and nobody commits it; a person who wants to read a generated file
+asks for a copy:
 
 ```sh
 cargo xtask gen-sdks                       # a readable copy of every generated file, in target/sdk

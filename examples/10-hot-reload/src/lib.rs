@@ -55,7 +55,7 @@ fn windows_placed(g: &Host) -> Option<u32> {
 }
 
 #[gnoblin::main]
-fn main(root: &Gnoblin) -> gnoblin::Res<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<()> {
     // Kept state, adopted nodes and posters are the host layer's: the object model has no counterpart, so this example reaches it.
     // So are two registrations: the model's `on_client_created` also hears the windows that are open already, which habit 4 leaves
     // alone after a reload, and the model has no repeating timer. Their callbacks are handed the host layer, as the chords' are

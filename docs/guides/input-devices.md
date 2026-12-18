@@ -316,7 +316,7 @@ use gnoblin::{
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     // The compositor keeps one setting for each kind of device, so one handle of a kind sets every device of it.
     let _keyboard = Keyboard::new_with(

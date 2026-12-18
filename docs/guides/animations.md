@@ -43,7 +43,7 @@ plugin lets go of the tree:
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     model.input()?.primary()?.set_builtin_motion(false)?;
     Ok(())

@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin::{Fail, Res, Val};
+use gnoblin::{Fail, Result as Res, Val};
 use napi::bindgen_prelude::{
     Buffer, ClassInstance, FromNapiValue, Function, FunctionRef, JsValuesTupleIntoVec, Null, Object, ObjectRef,
     ToNapiValue, TypeName, Unknown, ValidateNapiValue,

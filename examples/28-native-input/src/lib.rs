@@ -17,7 +17,7 @@ use gnoblin::{BindingOptions, Gnoblin};
 const GENERATION: u32 = 1;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let model = Gnoblin::get(&objects)?;
     let input = model.input()?;

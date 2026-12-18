@@ -130,10 +130,11 @@ pub(super) fn declared_after(text: &str, prefixes: &[&str]) -> BTreeSet<String> 
         .collect()
 }
 
-/// The path of the crate module that holds the typed classes of a namespace, for a reference from another library's SDK.
+/// The path of the module that holds the typed classes of a namespace, for a reference from another library's typed API. The typed APIs
+/// are modules of one crate (`gnoblin`, or `gnoblin-core` for the core's alone), so the path starts at its root.
 pub(super) fn crate_path_of(namespace: &Namespace) -> Result<&'static str, String> {
     match namespace.as_str() {
-        "gnoblin.model" => Ok("::gnoblin_core::objects"),
+        "gnoblin.model" => Ok("crate::objects"),
         other => Err(format!(
             "no SDK crate is named for the namespace `{other}`: a library may name only the core's classes"
         )),
@@ -756,8 +757,8 @@ mod tests {
         let catalog = Catalog::load_dirs(&[root.path()], &[]).expect("a catalog");
         let ns = Namespace::parse("lib.n").expect("a namespace");
         let typed = object_api::render(&catalog, &ns).expect("the typed API renders");
-        assert!(typed.contains("pub fn as_node(&self) -> crate::Res<Node>"), "{typed}");
-        assert!(typed.contains("pub fn as_view(&self) -> crate::Res<View>"), "{typed}");
+        assert!(typed.contains("pub fn as_node(&self) -> crate::Result<Node>"), "{typed}");
+        assert!(typed.contains("pub fn as_view(&self) -> crate::Result<View>"), "{typed}");
         assert_eq!(
             typed.matches("pub fn as_node(").count(),
             2,
@@ -766,7 +767,7 @@ mod tests {
     }
 
     /// A signature of the generated API is read in the documentation of the crate that re-exports it, so it spells the names that crate
-    /// exports at its root (`crate::Res`, `crate::Listener`, `crate::Timing`) and not the path of the crate they are written in.
+    /// exports at its root (`crate::Result`, `crate::Listener`, `crate::Timing`) and not the path of the crate they are written in.
     #[test]
     fn the_generated_signatures_spell_the_public_paths() {
         let root = tempfile::tempdir().expect("a directory");
@@ -782,8 +783,8 @@ mod tests {
         let ns = Namespace::parse("lib.n").expect("a namespace");
         let typed = object_api::render(&catalog, &ns).expect("the typed API renders");
         for public in [
-            "-> crate::Res<",
-            "-> crate::Res<crate::Listener>",
+            "-> crate::Result<",
+            "-> crate::Result<crate::Listener>",
             "timing: &crate::Timing",
         ] {
             assert!(typed.contains(public), "{public}: {typed}");

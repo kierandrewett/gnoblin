@@ -20,6 +20,7 @@ mod no_ui;
 mod profiles;
 mod protocol_crates;
 mod sdk_check;
+mod sdk_render;
 mod set_version;
 mod stage;
 #[cfg(test)]
@@ -76,8 +77,11 @@ subcommands:
   sdk-check [--crates DIR | --list]
                      fail when the published Rust SDK crates are not one set crates.io takes: the workspace version, exact
                      pins between them, no path or git dependencies, the release order, crates.io metadata, licences, the
-                     docs.rs feature lists and the ABI major; --crates DIR also checks the .crate files there, and --list
-                     prints the crates in release order; see xtask/src/sdk_check.rs
+                     docs.rs feature lists, the ABI major and fresh generated files; --crates DIR also checks the .crate files
+                     there, and --list prints the crates in release order; see xtask/src/sdk_check.rs
+  sdk-render [--check]
+                     write the generated files of the gnoblin crate (crates/gnoblin/src/generated) from the schema and the ABI
+                     crates, or with --check fail when they are stale; see xtask/src/sdk_render.rs
   set-version VERSION
                      set the Gnoblin version, which the SDK crates carry: the workspace version, the exact pins of the
                      SDK crates, the separate workspaces that copy it and their lockfiles; see xtask/src/set_version.rs";
@@ -95,6 +99,7 @@ fn main() -> ExitCode {
         ("gen-sdks", _) => gen_sdks::run(&rest),
         ("protocol-crates", _) => protocol_crates::run(&rest),
         ("sdk-check", _) => sdk_check::run(&rest),
+        ("sdk-render", _) => sdk_render::run(&rest),
         ("set-version", _) => set_version::run(&rest),
         ("logging", []) => logging::run(),
         ("native-libs", []) => native_libs::run(),

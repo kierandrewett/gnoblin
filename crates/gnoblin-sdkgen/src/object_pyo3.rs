@@ -167,7 +167,7 @@ fn closure(shape: &Shape, method: Option<&str>) -> String {
         None => ("()".to_owned(), "|_, _| Ok(())".to_owned()),
     };
     format!(
-        "move |{}| -> ::gnoblin::Res<{returns}> {{ crate::glue::call({target}, |py| Ok({args}), {answer}) }}",
+        "move |{}| -> ::gnoblin::Result<{returns}> {{ crate::glue::call({target}, |py| Ok({args}), {answer}) }}",
         params.join(", ")
     )
 }

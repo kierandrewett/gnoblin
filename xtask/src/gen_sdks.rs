@@ -1,14 +1,14 @@
 //! `cargo xtask gen-sdks [--out DIR] [--check] [--update] [--target NAME]`: the generator of the Rust SDK, by hand.
 //!
-//! Nothing the generator writes is committed (`crates/gnoblin-sdkgen` is the library; its `build.rs` callers write the files a
-//! build embeds into `OUT_DIR`). This command is for a person and
-//! for CI:
+//! `crates/gnoblin-sdkgen` is the library. Its `build.rs` callers write the files a library or binding build embeds into `OUT_DIR`, and
+//! `cargo xtask sdk-render` writes the committed part of the `gnoblin` crate. This command is for a person and for CI:
 //!
 //! - with no flag, it writes a readable copy of every generated file (Rust formatted by the pinned `rustfmt`) to `target/sdk`,
 //!   or to `--out DIR`;
 //! - `--check` proves the generator is sound: every target renders, a second render is byte-identical, the public surface of
-//!   the catalog matches `crates/gnoblin-schema/schema/lock/*.lock` and the C ABI matches `abi.lock` and the golden plugins
-//!   (what `abi-check` proves). It writes nothing;
+//!   the catalog matches `crates/gnoblin-schema/schema/lock/*.lock`, the C ABI matches `abi.lock` and the golden plugins
+//!   (what `abi-check` proves), and the committed files of the `gnoblin` crate are what it renders (what `sdk-render --check`
+//!   proves). It writes nothing;
 //! - `--update` records an additive change of the catalog's surface in the lock files, as `abi-check --update` does for the ABI.
 
 use std::fs;
@@ -149,6 +149,17 @@ fn check(root: &Path, target: Option<&str>) -> Result<ExitCode, String> {
         }
         // The C ABI the generated bindings call, and the golden plugins that were built against it.
         ok &= crate::abi_check::check(root, false)?;
+        // The rendered part of the `gnoblin` crate, which is committed.
+        let stale = crate::sdk_render::check(root)?;
+        if stale.is_empty() {
+            println!("[gen-sdks] {} is what the generator renders", gnoblin_sdkgen::SDK_DIR);
+        } else {
+            ok = false;
+            for problem in &stale {
+                eprintln!("[gen-sdks] {problem}");
+            }
+            eprintln!("[gen-sdks] run `{}` and commit", gnoblin_sdkgen::RENDER_COMMAND);
+        }
     }
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

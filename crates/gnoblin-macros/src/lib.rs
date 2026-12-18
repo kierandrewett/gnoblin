@@ -31,13 +31,13 @@
 //!
 //! ```ignore
 //! #[gnoblin::export("osd::show")]
-//! fn show(g: &gnoblin::Gnoblin, args: &[gnoblin::Val]) -> gnoblin::Res<gnoblin::Val> {
+//! fn show(g: &gnoblin::Gnoblin, args: &[gnoblin::Val]) -> gnoblin::Result<gnoblin::Val> {
 //!     g.log(&format!("osd: {:?}", args));
 //!     Ok(gnoblin::Val::Bool(true))
 //! }
 //!
 //! #[gnoblin::main]
-//! fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
+//! fn main(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
 //!     g.export(show)?;
 //!     Ok(())
 //! }
