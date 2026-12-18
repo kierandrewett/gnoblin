@@ -217,7 +217,7 @@ The guides show one task each:
 
 - [Workspaces](/guides/workspaces#workspaces-in-a-plugin) and [Window rules](/guides/window-rules)
 - [Window effects](/guides/window-effects) and [Animations](/guides/animations#animate-a-window)
-- [Bind a key in a plugin](/guides/shortcuts#bind-a-key-in-a-plugin)
+- [Shortcuts in a plugin](/guides/shortcuts-in-plugins)
 
 ## Use services
 

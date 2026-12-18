@@ -46,6 +46,7 @@ export const NAV: NavSection[] = [
         label: "Windows and keys",
         items: [
             { label: "Shortcuts", slug: "guides/shortcuts" },
+            { label: "Shortcuts in a plugin", slug: "guides/shortcuts-in-plugins" },
             { label: "Workspaces", slug: "guides/workspaces" },
             { label: "Window management", slug: "guides/window-management" },
             { label: "Safe areas", slug: "guides/safe-areas" },
