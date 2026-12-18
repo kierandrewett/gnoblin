@@ -1,11 +1,15 @@
 # Input devices
 
-The `input` section of [config.kdl](/guides/configuration-files) sets up mice, touchpads, trackballs, pointing sticks and
-keyboards, and `input-sources` lists your keyboard layouts. Saving the file applies both at once. Touchpad swipes and
-pinches that run a command are the block of the bundled `touchpad-gestures` plugin.
+Input settings live in [config.kdl](/guides/configuration-files). Saving the file applies them at once to every device of
+a kind, when you plug a device in, and after every reload. A [nested session](/starting-gnoblin#in-a-window) leaves its
+host's devices alone and applies none of them.
 
-The hardware backend gives the settings to every device of a kind when the session starts, when you plug one in and after
-every reload. A [nested session](/starting-gnoblin#in-a-window) leaves its host's devices alone and applies none of them.
+| Section             | Sets up                                                 | Read more                                 |
+| ------------------- | ------------------------------------------------------- | ----------------------------------------- |
+| `input`             | Mice, touchpads, trackballs, pointing sticks, keyboards | [Mouse](#mouse) and the sections after it |
+| `input-sources`     | Keyboard layouts                                        | [Layouts](#keyboard-layouts)              |
+| `touchpad-gestures` | Touchpad swipes and pinches that run a command          | [Gestures](#touchpad-gestures)            |
+| `input-devices`     | Settings for one named device                           | [One device](#settings-for-one-device)    |
 
 ## Set up a mouse, touchpad and keyboard
 
