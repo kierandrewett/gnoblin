@@ -1,6 +1,6 @@
 # Input devices in a plugin
 
-A [plugin](/write-a-plugin) sets the same device settings in code, binds gestures to actions and binds keys to one
+A [plugin](/write-a-plugin) sets the same device settings in code, and binds keys to one
 device. Each example on this page is a whole `src/lib.rs`; [Write a plugin](/write-a-plugin) shows how to build and load
 it. For the settings in `config.kdl`, see [Input devices](/guides/input-devices).
 
@@ -82,94 +82,6 @@ The values of `AccelerationProfile`:
 reference lists each device: [Keyboard](/reference/core/keyboard), [Mouse](/reference/core/mouse),
 [Touchpad](/reference/core/touchpad) and [Device](/reference/core/device).
 
-## Gestures with actions
-
-A plugin can bind a swipe or a pinch to a named action or a closure. The action runs once when the fingers lift, for the
-direction the gesture went, and a cancelled gesture runs nothing:
-
-```rust
-use gnoblin::std::{
-    PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
-};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-
-    // A four-finger swipe: up maximises, left and right change workspace
-    let swipe = SwipeActionBinding::new_with(
-        &objects,
-        SwipeActionBindingOptions {
-            trigger: Some("Swipe4".to_owned()),
-            ..SwipeActionBindingOptions::default()
-        },
-    )?;
-    swipe.set_action(SwipeWay::Up, "window.toggle-maximise")?;
-    swipe.set_action(SwipeWay::Left, "workspace.next")?;
-    swipe.set_action(SwipeWay::Right, "workspace.previous")?;
-    swipe.install()?;
-
-    // A three-finger pinch: in minimises, out logs how far the fingers spread
-    let pinch = PinchActionBinding::new_with(
-        &objects,
-        PinchActionBindingOptions {
-            trigger: Some("Pinch3".to_owned()),
-            ..PinchActionBindingOptions::default()
-        },
-    )?;
-    pinch.set_action(PinchWay::In, "window.minimise")?;
-    pinch.set_function(PinchWay::Out, |_, event| {
-        println!("{}", event.scale);
-        Ok(())
-    })?;
-    // Nothing runs until the binding is installed
-    pinch.install()?;
-    Ok(())
-}
-```
-
-The options of `SwipeActionBindingOptions` and `PinchActionBindingOptions`, all optional:
-
-| Option      | Accepted values                                       | Default             | Effect                                       |
-| ----------- | ----------------------------------------------------- | ------------------- | -------------------------------------------- |
-| `trigger`   | `Swipe` or `Pinch`, then `2` to `5` fingers: `Swipe4` | `Swipe3` / `Pinch2` | The gesture that starts the binding          |
-| `threshold` | Swipe: touchpad units. Pinch: change of spread from 1 | `48` / `0.12`       | How far the gesture must go before it counts |
-| `priority`  | Any number; the higher is asked first                 | `0`                 | The order among bindings of one trigger      |
-
-The calls of a binding:
-
-| Call                         | Accepts                                        | Effect                                                                               |
-| ---------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `set_action(way, name)`      | A `SwipeWay` or `PinchWay`, and a named action | Gives a way a named action                                                           |
-| `set_function(way, closure)` | A `SwipeWay` or `PinchWay`, and a closure      | Gives a way a closure; the event carries `dx`, `dy`, `scale`, `rotation`, `progress` |
-| `clear(way)`                 | A `SwipeWay` or `PinchWay`                     | Takes the way away                                                                   |
-| `install()`                  | Nothing                                        | Starts the binding                                                                   |
-
-The ways and the named actions:
-
-| Kind          | Values                                                                                              |
-| ------------- | --------------------------------------------------------------------------------------------------- |
-| `SwipeWay`    | `Up`, `Down`, `Left`, `Right`                                                                       |
-| `PinchWay`    | `In`, `Out`                                                                                         |
-| Named actions | `workspace.next`, `workspace.previous`, `window.close`, `window.minimise`, `window.toggle-maximise` |
-
-`action_names` on `Gestures` lists the actions, and `run(name)` runs one now.
-
-The three-finger slide between workspaces is a [WorkspaceSlideBinding](/reference/std/workspace-slide-binding). It follows
-the fingers and commits when they lift past `commit`:
-
-| Option     | Accepted values                             | Default  | Effect                                                      |
-| ---------- | ------------------------------------------- | -------- | ----------------------------------------------------------- |
-| `trigger`  | `Swipe` or `Pinch`, then `2` to `5` fingers | `Swipe3` | The gesture that starts the slide                           |
-| `travel`   | Touchpad units                              | `400`    | How far the fingers move for a slide of one whole workspace |
-| `commit`   | `0` to `1`                                  | `0.25`   | The share of `travel` past which lifting finishes the slide |
-| `duration` | Milliseconds                                | `250`    | How long a whole slide takes                                |
-| `priority` | Any number; the higher is asked first       | `0`      | The order among bindings of one trigger                     |
-
-To follow a gesture as it runs, bind an object with `on_begin` (required), `on_update`, `on_end` and `on_cancel` through
-`bind_gesture`. See [GestureBinding](/reference/core/types/input#gesture_binding).
-
 ## Bind keys to one device
 
 A device's `bind_with` with `only: Some(true)` makes that device binding-only: its keys reach no client and fire only the
@@ -224,7 +136,16 @@ To claim or release a device without a binding:
 ## Settings for one device in a plugin
 
 `set_device_settings(device, &settings)` on the input manager gives the devices `device` names their own settings, as an
-entry of the `input-devices` block does. This slows one mouse and turns its natural scrolling on:
+entry of the `input-devices` block does. `device` is one of:
+
+- A device's exact name, as `device.name()` reads it and `libinput list-devices` prints it.
+- Its USB or Bluetooth vendor and product, four hexadecimal digits each: `046d:4082`.
+
+The compositor applies the settings at once to the devices there and to each one plugged in later. Calling it again for
+the same `device` replaces what the plugin gave before, and of two plugins the one that loaded later wins a setting both
+give. A `device` that names nothing, or a value out of range, is refused.
+
+This slows one mouse and turns its natural scrolling on:
 
 ```rust
 use gnoblin::{DeviceSettings, Gnoblin};
