@@ -26,6 +26,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 `on_focus_changed` runs each time a window gains or loses the keyboard. `opacity` is a number from `0` (transparent) to `1`
 (opaque); both examples use `0.7` for an unfocused window. The listener hears windows, not layer surfaces.
 
+![Two terminals over a patterned wallpaper: the one with the keyboard is opaque, and the other shows the wallpaper through it](../images/gnoblin-dim-unfocused-windows.png)
+
 To fade the change instead of cutting it, set the opacity inside a transition that lasts 180 ms:
 
 ```rust
