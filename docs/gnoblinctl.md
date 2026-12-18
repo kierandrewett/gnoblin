@@ -60,10 +60,15 @@ To diagnose it:
 3. If the compositor answers but a command exits 4, the compositor and the
    client speak different IPC versions. Upgrade the one that is older.
 
-These commands do not connect to a session, and work before Gnoblin is running:
+These commands do not need a session, and work before Gnoblin is running:
 
 - `gnoblinctl config validate [FILE]`
+- `gnoblinctl plugin check FILE`
+- `gnoblinctl plugin watch [DIR]`
+- `gnoblinctl log`
+- `gnoblinctl ipc dump [FILE]`
 - `gnoblinctl completions SHELL`
+- `gnoblinctl --version`
 
 ## Exit codes
 
@@ -140,9 +145,8 @@ gnoblinctl status --json
 
 ## Objects
 
-Each object the compositor exposes has a command named after its type, such as
-`output`, `window` or `workspace`. Every object type takes these verbs, except
-that a type with no methods has no `call`:
+Each object type the compositor exposes has a command named after it, such as `output`, `window` or `workspace`. These are
+the verbs:
 
 - `gnoblinctl OBJECT list` lists the live objects of that type.
 - `gnoblinctl OBJECT get ID [PROPERTY]` prints one object, or one property of it.
@@ -151,6 +155,8 @@ that a type with no methods has no `call`:
   nothing until it is stopped.
 - `gnoblinctl OBJECT call ID METHOD [NAME=VALUE]...` calls a declared method and
   waits for its operation to finish.
+
+Not every type takes every verb. [Object types](#object-types) lists what each one has.
 
 ```sh
 gnoblinctl output list
@@ -176,22 +182,29 @@ gnoblinctl output get 6 width
 853
 ```
 
-`gnoblinctl OBJECT call --help` lists the methods that one type declares, with
-their possible values, and `gnoblinctl OBJECT --help` names its signals. The
-methods that exist are:
+### Object types
 
-- `output`: `apply`
-- `window`: `focus`, `present`, `kill`, `close`, `set_minimized`,
-  `set_maximized`, `set_fullscreen`, `move`, `resize`, `set_opacity`,
-  `set_scale`, `set_offset`, `reset_visuals`, `set_workspace`, `set_output`,
-  `request_menu`
-- `session`: `logout`, `poweroff`, `reboot`, `suspend`, `hibernate`, and the members that carry logind's sleep and lock
-  requests to plugins: `relay_sleep`, `relay_lock`, `delay_sleep` and `release_sleep_delay`
+`gnoblinctl OBJECT --help` lists the verbs and signals of one type, and `gnoblinctl OBJECT call --help` its methods with
+their possible values.
 
-`workspace` declares no methods, so it has no `call` verb. The `session` signals
-are `ready`, `bell`, `reload_requested`, `lock_state_changed`, `before_sleep`,
-`after_sleep`, `lock_requested` and `unlock_requested`. The `window` signal
-`menu_requested` is declared in the same way.
+| Command          | Verbs                          | Methods                                                                                                                                                                                                             | Signals                                                                                                                        |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `config`         | `list`, `watch`                | none; [Config](#config) has its other verbs                                                                                                                                                                         | `reload_failed`, `reloaded`                                                                                                    |
+| `eis`            | `list`, `watch`, `call`        | `open`, `close`                                                                                                                                                                                                     | none                                                                                                                           |
+| `idle`           | `list`, `get`, `watch`, `call` | `inhibit`, `uninhibit`                                                                                                                                                                                              | none                                                                                                                           |
+| `input_devices`  | `list`, `get`, `watch`, `call` | `set`, `clear`                                                                                                                                                                                                      | none                                                                                                                           |
+| `operation`      | `list`, `watch`                | none                                                                                                                                                                                                                | `completed`                                                                                                                    |
+| `output`         | `list`, `get`, `watch`, `call` | `apply`                                                                                                                                                                                                             | `closed`, `added`, `changed`, `removed`                                                                                        |
+| `portal_ui`      | `list`, `watch`, `call`        | `file_chooser`, `app_chooser`, `print`, `account`, `wallpaper`, `background`, `dynamic_launcher`, `screen_cast`, `remote_desktop`, `input_capture`, `screenshot`, `pick_color`, `secret`, `cancel`                  | none                                                                                                                           |
+| `portal_outcome` | `list`, `watch`, `call`        | `handled`, `cancelled`, `declined`, `error`                                                                                                                                                                         | none                                                                                                                           |
+| `request`        | `list`, `watch`, `call`        | `claim`, `answer`, `decline`                                                                                                                                                                                        | `offered`, `finished`                                                                                                          |
+| `session`        | `list`, `get`, `watch`, `call` | `logout`, `poweroff`, `reboot`, `suspend`, `hibernate`, `relay_sleep`, `relay_lock`, `delay_sleep`, `release_sleep_delay`                                                                                           | `ready`, `bell`, `reload_requested`, `lock_state_changed`, `before_sleep`, `after_sleep`, `lock_requested`, `unlock_requested` |
+| `settings`       | `list`, `get`, `watch`         | none                                                                                                                                                                                                                | none                                                                                                                           |
+| `window`         | `list`, `get`, `watch`, `call` | `focus`, `present`, `kill`, `close`, `set_minimized`, `set_maximized`, `set_fullscreen`, `move`, `resize`, `set_opacity`, `set_scale`, `set_offset`, `reset_visuals`, `set_workspace`, `set_output`, `request_menu` | `closed`, `created`, `changed`, `menu_requested`                                                                               |
+| `workspace`      | `list`, `get`, `watch`         | none                                                                                                                                                                                                                | `created`, `removed`                                                                                                           |
+
+The `session` methods `relay_sleep`, `relay_lock`, `delay_sleep` and `release_sleep_delay` carry logind's sleep and lock
+requests to plugins.
 
 `gnoblinctl workspace list` shows the desktop's workspaces, in its order. Each one has:
 
@@ -224,7 +237,8 @@ gnoblinctl output call 6 apply supersample=2
 - `gnoblinctl config reload` asks the session to read `config.kdl` and its includes again, and to apply what changed,
   plugin blocks included.
 - `gnoblinctl config validate [FILE]` checks a `config.kdl`, and every file it includes, with the runtime's own reader. With
-  no `FILE` it checks the `config.kdl` in your config directory. It needs no session.
+  no `FILE` it checks the file the running session reads (`gnoblin --config FILE`, else its `config.kdl`), or the
+  `config.kdl` in your config directory when no session answers. It needs no session.
 
 ```sh
 gnoblinctl config validate                 # ~/.config/gnoblin/config.kdl
@@ -254,13 +268,14 @@ A valid file is followed by one line for each plugin it has a block for, in [loa
 plugin is on, whether it is bundled, and its `path`. With `--json`, the `plugins` member lists every plugin, bundled ones
 without a block included.
 
-A block that still has the removed key `watch` is valid, with a warning that names the line.
-
 ```text
 valid
 plugin launcher: off, bundled
 plugin osd: on, path ~/dev/osd/target/debug/libosd.so
 ```
+
+`watch` is not a key of a plugin block: Gnoblin watches the file of every plugin that is on. A block that sets it is valid,
+with a warning that names the line, and the line does nothing.
 
 A `config.kdl` that is not there is valid when you did not name it. It prints a `note:` that the session starts from the
 built-in configuration. A file you name must exist.
@@ -290,24 +305,26 @@ reloaded: revision 3
 session applies the edit when the file is saved. [Plugins](/plugins) covers the blocks. `gnoblinctl` reads the plugins,
 calls their exports and rebuilds a plugin you are writing.
 
-- `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, where its file came from
-  (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
+- `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, what its file is, where
+  its file came from (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
 - `gnoblinctl plugin call NAME [ARG...]` runs the function a plugin exports as `NAME` and prints its answer.
 - `gnoblinctl plugin check FILE [--json]` loads a plugin file in a dry run, with no session, and prints `ok`, or the
   loader's reason and exits 1. Use it before you turn a new plugin on.
-- `gnoblinctl plugin watch [DIR]` runs `cargo build` in a plugin's folder, then again on every save of a Rust file or a
-  `Cargo.toml` under it, until you stop it with `Ctrl+C`. See [Rebuild on save](#rebuild-on-save).
+- `gnoblinctl plugin watch [DIR]` rebuilds a plugin you are writing on every save. See [Rebuild on save](#rebuild-on-save).
 
 ```sh
 gnoblinctl plugin list
 ```
 
 ```text
-window-frames  running   bundled    /usr/lib64/gnoblin/plugins/libwindow_frames.so  generation 1
+window-frames  running   native      bundled    /usr/lib64/gnoblin/plugins/libwindow_frames.so  generation 1
     generation 1 is running
     0 reload(s) committed, 0 failed
 launcher       disabled
 ```
+
+What the file is reads `native` for a library the session loads, or `python`, `node` or `executable` for a program plugin.
+It is left out when no file was found.
 
 The state is one of `running`, `disabled`, `missing`, `failed`, `degraded` or `stopped`; [See what runs](/plugins#see-what-runs)
 says what each means. Indented under each loaded plugin are:
@@ -317,8 +334,8 @@ says what each means. Indented under each loaded plugin are:
 - `callback budget`, once one of its callbacks has run past the budget: its strikes in the last 30 seconds and its overruns
   in all. See [Slow plugins](/plugins#slow-plugins).
 
-With `--json`, `plugin list` prints one object per plugin with the members `name`, `state`, `source`, `path`,
-`generation`, `error` and `status`, and `plugin call` prints `{"name": ..., "answer": ...}`.
+With `--json`, `plugin list` prints one object per plugin with the members `name`, `state`, `kind` (what the file is),
+`source`, `path`, `generation`, `error` and `status`, and `plugin call` prints `{"name": ..., "answer": ...}`.
 
 ```sh
 gnoblinctl plugin call osd::show "Volume 40%"
@@ -332,37 +349,55 @@ host answers `no-plugin-host`.
 
 ### Rebuild on save
 
-`plugin watch` needs no session. The session that runs the plugin's library loads each new build, and a build that fails
-prints the compiler's errors and leaves the library as it was, so the running plugin stays.
+`gnoblinctl plugin watch` runs `cargo build` in a plugin's folder, then again each time you save a file under it, until
+you stop it with `Ctrl+C`. It needs no session, and Gnoblin itself never runs cargo:
+
+- A build that succeeds rewrites the library. A session that runs the plugin from that file loads it at once.
+- A build that fails prints the compiler's errors and leaves the library as it was, so the running plugin stays.
+- A save counts when the file is a `.rs` file, `Cargo.toml` or `Cargo.lock`. Files in `target` and in folders whose
+  name starts with `.` do not count.
 
 ```sh
-gnoblinctl plugin watch ~/dev/myplugin
+cd ~/dev/myplugin
+gnoblinctl plugin watch --debounce 300
 ```
 
-- `DIR` is the plugin's folder, or its `Cargo.toml`. Without it, the command uses the working directory.
-- `--release` builds with cargo's release profile.
-- `--once` builds once and exits with the build's status.
-- `--debounce MS` sets how long to wait after a save for the next one before building. The default is 100 ms.
-- Arguments after `--` go to `cargo build`, such as `-- --features x`.
+```text
+watching /home/user/dev/myplugin (Ctrl-C to stop)
+built /home/user/dev/myplugin/target/debug/libmyplugin.so in 3.9s; a session that runs it loads it
+changed /home/user/dev/myplugin/src/lib.rs
+built /home/user/dev/myplugin/target/debug/libmyplugin.so in 2.1s; a session that runs it loads it
+```
+
+| Argument        | Accepted values                                   | Default               | Effect                                                            |
+| --------------- | ------------------------------------------------- | --------------------- | ----------------------------------------------------------------- |
+| `DIR`           | A folder with a `Cargo.toml`, or the `Cargo.toml` | The working directory | The plugin project to build and watch                             |
+| `--release`     | A flag                                            | Off                   | Builds with cargo's release profile, into `target/release`        |
+| `--once`        | A flag                                            | Off                   | Builds once and exits: 0 when the build succeeds, 1 when it fails |
+| `--debounce MS` | A whole number of milliseconds                    | `100`                 | Quiet time after a save before the build, so a burst is one build |
+| `-- ARGS`       | Any `cargo build` arguments                       | None                  | Passed to `cargo build`, such as `-- --features x`                |
+
+A folder that does not exist exits 1. A session loads the new library only when its plugin block points at the file the
+build writes: `target/debug/lib<name>.so`, or `target/release/lib<name>.so` with `--release`.
 
 ## Logs
 
-`gnoblinctl log` prints the records in `gnoblin.jsonl`, oldest first. The file
-is read from `--dir`, which defaults to `$XDG_STATE_HOME/gnoblin/log`.
+`gnoblinctl log` prints the records in `gnoblin.jsonl`, oldest first. Each option narrows what it prints:
 
-- `--level LEVEL` keeps records at this level or above: `TRACE`, `DEBUG`,
-  `INFO`, `WARN` or `ERROR`.
-- `--role ROLE` keeps records written by one process role, such as `compositor`.
-- `--target TARGET` keeps records whose event target matches exactly.
-- `--plugin NAME` keeps records about one plugin: those whose `plugin` field is `NAME` exactly. `plugin list` shows the
-  names.
-- `--since TIME` and `--until TIME` bound the records by time. `TIME` is an
-  RFC 3339 timestamp such as `2026-11-06T09:00:00Z`, or an age such as `10m`,
-  `2h` or `1d`. Anything else exits 2.
-- `--limit N` prints the last N records that match, in the order they were written. The default is 100.
-- `--follow` keeps printing new records as they are written. It polls every
-  `--interval`, which is `500ms` or `2s` and defaults to `500ms`, until it is
-  interrupted.
+| Option                | Accepted values                                                                                | Default                       |
+| --------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- |
+| `--dir DIR`           | The log folder to read                                                                         | `$XDG_STATE_HOME/gnoblin/log` |
+| `--level LEVEL`       | `TRACE`, `DEBUG`, `INFO`, `WARN` or `ERROR`, in any case; keeps that level and above           | Every level                   |
+| `--role ROLE`         | A process role, as the records' `role` shows it, such as `compositor`                          | Every role                    |
+| `--target TARGET`     | An event target, matched exactly                                                               | Every target                  |
+| `--plugin NAME`       | A plugin name as `plugin list` shows it; keeps records whose `plugin` field is it              | Every record                  |
+| `--since TIME`        | An RFC 3339 time such as `2026-11-06T09:00:00Z`, or an age: a number with `s`, `m`, `h` or `d` | No bound                      |
+| `--until TIME`        | The same forms as `--since`                                                                    | No bound                      |
+| `--limit N`           | A whole number from 1; prints the last N records that match                                    | `100`                         |
+| `--follow`            | A flag; keeps printing new records until interrupted. Not with `--until`                       | Off                           |
+| `--interval DURATION` | A whole number with `ms` or `s`, above zero, such as `2s`. Needs `--follow`                    | `500ms`                       |
+
+A `TIME`, `N` or `DURATION` in another form exits 2.
 
 ```sh
 gnoblinctl log --level WARN --since 10m --limit 50
