@@ -497,7 +497,7 @@ mod tests {
         manifest["workspace"]["dependencies"]["gnoblin-macros"]["version"] = toml::Value::from(VERSION);
         let problems = check(&workspace(root.path()), &manifest, ABI_ONE);
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("`gnoblin-core`"), "{problems:?}");
+        assert!(problems[0].contains("`gnoblin-macros`"), "{problems:?}");
     }
 
     #[test]

@@ -316,12 +316,12 @@ mod tests {
         repository(root.path());
         let manifest = root.path().join("Cargo.toml");
         let text = fs::read_to_string(&manifest).unwrap().replace(
-            &format!("gnoblin-std = {{ path = \"crates/gnoblin-std\", version = \"={OLD}\" }}"),
-            "gnoblin-std = { path = \"crates/gnoblin-std\", version = \"=0.1.0\" }",
+            &format!("gnoblin-macros = {{ path = \"crates/gnoblin-macros\", version = \"={OLD}\" }}"),
+            "gnoblin-macros = { path = \"crates/gnoblin-macros\", version = \"=0.1.0\" }",
         );
         fs::write(&manifest, text).unwrap();
         let error = rewritten(root.path(), "0.2.0-alpha.1").unwrap_err();
-        assert!(error.contains("`gnoblin-std` in [workspace.dependencies]"), "{error}");
+        assert!(error.contains("`gnoblin-macros` in [workspace.dependencies]"), "{error}");
 
         repository(root.path());
         let devkit = root.path().join(SEPARATE_WORKSPACES[0]);
