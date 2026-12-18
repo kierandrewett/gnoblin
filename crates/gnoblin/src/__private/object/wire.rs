@@ -358,7 +358,10 @@ pub struct RawClosure {
 
 impl RawClosure {
     /// A closure the library will own once the call that carries it succeeds: until [`Callable::adopt`], dropping it frees nothing.
-    #[allow(dead_code, reason = "the server half of `gnoblin-object` calls it; the copy compiled into a plugin does not")]
+    #[allow(
+        dead_code,
+        reason = "the server half of `gnoblin-object` calls it; the copy compiled into a plugin does not"
+    )]
     pub(crate) fn pending(invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> RawClosure {
         RawClosure {
             invoke,
@@ -370,7 +373,10 @@ impl RawClosure {
     }
 
     /// A listener the plugin registered: the library owns `user` from the start and frees it when the closure is dropped.
-    #[allow(dead_code, reason = "the server half of `gnoblin-object` calls it; the copy compiled into a plugin does not")]
+    #[allow(
+        dead_code,
+        reason = "the server half of `gnoblin-object` calls it; the copy compiled into a plugin does not"
+    )]
     pub(crate) fn owned(invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> RawClosure {
         RawClosure {
             invoke,

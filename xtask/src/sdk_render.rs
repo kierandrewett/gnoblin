@@ -26,7 +26,9 @@ pub fn run(args: &[String]) -> ExitCode {
             for problem in &problems {
                 eprintln!("[sdk-render] {problem}");
             }
-            eprintln!("[sdk-render] the generated files of the gnoblin crate are stale; run `{RENDER_COMMAND}` and commit");
+            eprintln!(
+                "[sdk-render] the generated files of the gnoblin crate are stale; run `{RENDER_COMMAND}` and commit"
+            );
             false
         }),
         _ => {
@@ -60,7 +62,11 @@ fn write(root: &Path) -> Result<bool, String> {
     for name in &written {
         println!("[sdk-render] wrote {}", dir.join(name).display());
     }
-    println!("[sdk-render] {} of {} files changed in {SDK_DIR}", written.len(), files.len());
+    println!(
+        "[sdk-render] {} of {} files changed in {SDK_DIR}",
+        written.len(),
+        files.len()
+    );
     Ok(true)
 }
 

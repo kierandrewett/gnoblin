@@ -757,8 +757,14 @@ mod tests {
         let catalog = Catalog::load_dirs(&[root.path()], &[]).expect("a catalog");
         let ns = Namespace::parse("lib.n").expect("a namespace");
         let typed = object_api::render(&catalog, &ns).expect("the typed API renders");
-        assert!(typed.contains("pub fn as_node(&self) -> crate::Result<Node>"), "{typed}");
-        assert!(typed.contains("pub fn as_view(&self) -> crate::Result<View>"), "{typed}");
+        assert!(
+            typed.contains("pub fn as_node(&self) -> crate::Result<Node>"),
+            "{typed}"
+        );
+        assert!(
+            typed.contains("pub fn as_view(&self) -> crate::Result<View>"),
+            "{typed}"
+        );
         assert_eq!(
             typed.matches("pub fn as_node(").count(),
             2,

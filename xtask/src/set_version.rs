@@ -321,7 +321,10 @@ mod tests {
         );
         fs::write(&manifest, text).unwrap();
         let error = rewritten(root.path(), "0.2.0-alpha.1").unwrap_err();
-        assert!(error.contains("`gnoblin-macros` in [workspace.dependencies]"), "{error}");
+        assert!(
+            error.contains("`gnoblin-macros` in [workspace.dependencies]"),
+            "{error}"
+        );
 
         repository(root.path());
         let devkit = root.path().join(SEPARATE_WORKSPACES[0]);

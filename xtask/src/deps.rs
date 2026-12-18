@@ -2503,7 +2503,11 @@ mod tests {
             }
         }
         for user in ["gnoblin-plugin-blur", "gnoblin-lang", "gnoblin-example-minimal"] {
-            assert_eq!(edge_violations(user, "gnoblin", "normal"), Vec::<String>::new(), "{user}");
+            assert_eq!(
+                edge_violations(user, "gnoblin", "normal"),
+                Vec::<String>::new(),
+                "{user}"
+            );
         }
         assert_eq!(
             edge_violations("gnoblin-std-impl", "gnoblin", "dev"),
@@ -2529,7 +2533,11 @@ mod tests {
             Vec::<String>::new()
         );
         // The SDK renders nothing in a build: its generated files are committed.
-        for (user, kind) in [("gnoblin", "build"), ("gnoblin-core", "build"), ("gnoblin-std-impl", "normal")] {
+        for (user, kind) in [
+            ("gnoblin", "build"),
+            ("gnoblin-core", "build"),
+            ("gnoblin-std-impl", "normal"),
+        ] {
             let found = edge_violations(user, "gnoblin-sdkgen", kind);
             assert!(
                 found.iter().any(|line| line.contains("[sdkgen-isolation]")),

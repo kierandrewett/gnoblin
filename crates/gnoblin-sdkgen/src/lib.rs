@@ -94,10 +94,9 @@ pub fn sdk_files(spec: &SdkSpec, config: &Path) -> Result<Vec<(String, String)>,
     let files = files_of(&rendered);
     let mut out = Vec::new();
     for (logical, name) in SDK_FILES {
-        let (_, text) = files
-            .iter()
-            .find(|(path, _)| path == logical)
-            .ok_or_else(|| format!("the generator renders no {logical}, which the `gnoblin` crate includes as {name}"))?;
+        let (_, text) = files.iter().find(|(path, _)| path == logical).ok_or_else(|| {
+            format!("the generator renders no {logical}, which the `gnoblin` crate includes as {name}")
+        })?;
         let text = format_rust(text, config).map_err(|error| format!("{logical}: {error}"))?;
         out.push(((*name).to_owned(), text));
     }

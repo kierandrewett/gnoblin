@@ -93,7 +93,11 @@ fn report(crates: Option<&Path>) -> ExitCode {
     }
     // The generated files `gnoblin` ships are committed, so a package built from stale ones would describe another catalog.
     match crate::sdk_render::check(Path::new(".")) {
-        Ok(stale) => problems.extend(stale.into_iter().map(|line| format!("{line}; run `cargo xtask sdk-render` and commit"))),
+        Ok(stale) => problems.extend(
+            stale
+                .into_iter()
+                .map(|line| format!("{line}; run `cargo xtask sdk-render` and commit")),
+        ),
         Err(error) => problems.push(format!("the generator does not render: {error}")),
     }
     if problems.is_empty() {
@@ -503,9 +507,7 @@ mod tests {
     #[test]
     fn a_path_only_or_git_dependency_is_reported() {
         let problems = problems_with(|packages| {
-            let dependencies = package(packages, "gnoblin")["dependencies"]
-                .as_array_mut()
-                .unwrap();
+            let dependencies = package(packages, "gnoblin")["dependencies"].as_array_mut().unwrap();
             dependencies
                 .push(json!({"name": "gnoblin-secret", "req": "*", "kind": null, "source": null, "path": "/x"}));
             dependencies
