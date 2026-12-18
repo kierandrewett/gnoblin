@@ -162,27 +162,21 @@
         grid-row: 1;
         opacity: 0;
         align-self: center;
+        color: var(--accent);
     }
 
+    /* The selected row: a soft accent tint, as quiet as the rest of the site; the text keeps its colours. */
     .result[aria-selected="true"] {
-        background: var(--accent);
-        color: var(--on-accent);
+        background: var(--accent-soft);
     }
 
-    .result[aria-selected="true"] .rp,
-    .result[aria-selected="true"] .ex,
-    .result[aria-selected="true"] mark {
-        color: var(--on-accent);
-    }
-
-    .result[aria-selected="true"] mark {
-        text-decoration: underline;
-        text-underline-offset: 2px;
+    .result[aria-selected="true"] .rp {
+        color: var(--ink-2);
     }
 
     .result[aria-selected="true"] .ri {
-        background: color-mix(in srgb, var(--on-accent) 15%, transparent);
-        color: var(--on-accent);
+        background: var(--surface);
+        color: var(--accent);
     }
 
     .result[aria-selected="true"] .enter {
