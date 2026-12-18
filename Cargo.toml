@@ -168,10 +168,10 @@ exclude = [
 ]
 
 [workspace.package]
-# Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. A release sets the released
-# version; do not edit it by hand. The published SDK crates carry this version too, and their entries in
-# `[workspace.dependencies]` pin it exactly (`=`), so a release changes those 13 lines with it. `cargo xtask sdk-check`
-# fails when they differ.
+# Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. Do not edit it by hand:
+# `cargo xtask set-version VERSION` sets it. The published SDK crates carry this version too, and their entries in
+# `[workspace.dependencies]` pin it exactly (`=`), so the command changes those 13 lines with it, and the separate
+# workspaces that copy it. `cargo xtask sdk-check` fails when they differ.
 version = "0.2.0-alpha.0"
 edition = "2024"
 rust-version = "1.97.0"
