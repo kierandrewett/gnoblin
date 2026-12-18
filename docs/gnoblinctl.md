@@ -36,10 +36,15 @@ ipc VERSION
 
 ## Connection problems
 
-Session commands connect to the compositor's IPC socket. The socket is
-`$GNOBLIN_IPC_SOCKET` when that is set, and otherwise
-`$XDG_RUNTIME_DIR/gnoblin/ipc.sock`. There are no command-line flags for the
-socket path.
+Session commands connect to the compositor's IPC socket. Two environment variables say where it is, and there are no
+command-line flags for it:
+
+| Variable             | Accepted values                                    | When it is unset or empty                                |
+| -------------------- | -------------------------------------------------- | -------------------------------------------------------- |
+| `GNOBLIN_IPC_SOCKET` | The path of the session's socket                   | The socket is `$XDG_RUNTIME_DIR/gnoblin/ipc.sock`        |
+| `XDG_RUNTIME_DIR`    | Your login's runtime folder, which your login sets | With no `GNOBLIN_IPC_SOCKET` either, the command exits 3 |
+
+A session started from your login uses the default path, so you set `GNOBLIN_IPC_SOCKET` only to reach another session.
 
 When the socket cannot be reached, the client exits 3 and names the path it
 tried:
@@ -158,6 +163,14 @@ the verbs:
 
 Not every type takes every verb. [Object types](#object-types) lists what each one has.
 
+| Argument     | Accepted values                                             | When it is left out                      | Find a valid one                                     |
+| ------------ | ----------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| `ID`         | A whole number: the object's identity                       | `watch` follows every object of the type | The first column of `gnoblinctl OBJECT list`         |
+| `PROPERTY`   | One property the type declares                              | `get` prints every property              | `gnoblinctl OBJECT get --help` lists them with types |
+| `METHOD`     | One method the type declares                                | Required                                 | [Object types](#object-types)                        |
+| `NAME=VALUE` | A parameter of the method, with a value of its type (below) | Optional parameters keep their value     | A call without a required one names what it needs    |
+| `--count N`  | A whole number of observations                              | `watch` runs until it is stopped         | Any count                                            |
+
 ```sh
 gnoblinctl output list
 ```
@@ -225,6 +238,21 @@ Calling a method takes its parameters by name. Leaving out a parameter the metho
 requires is refused with an error that names the ones it needs. A parameter the schema
 marks optional may be left out, and the method keeps the value it has: `output apply`
 takes only the settings it changes.
+
+A value is written for its parameter's type:
+
+| Type          | Format                                              | Example            |
+| ------------- | --------------------------------------------------- | ------------------ |
+| `bool`        | `true` or `false`                                   | `value=true`       |
+| `int`         | A whole number, with `-` when it is negative        | `x=-40`            |
+| `uint`        | A whole number with no sign                         | `width=800`        |
+| `double`      | A decimal number                                    | `opacity=0.8`      |
+| `string`      | Any text; quote it for the shell when it has spaces | `name="Two words"` |
+| `bytes`       | Hexadecimal, two digits for each byte               | `data=00ff`        |
+| `object:TYPE` | The identity of an object of that type              | `workspace=9`      |
+| `list<TYPE>`  | A JSON array of values of that type                 | `ids=[1,2]`        |
+
+A value that does not fit its type, an unknown parameter and a parameter given twice exit 2 before anything is sent.
 
 ```sh
 gnoblinctl window call 6 set_opacity
