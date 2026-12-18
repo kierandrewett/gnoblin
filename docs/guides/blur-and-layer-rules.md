@@ -28,6 +28,10 @@ blur {
 }
 ```
 
+The capture shows `foot` with `alpha=0.7` under `[colors]` in its `foot.ini`, matched by a `rule` on `app-id-regex="^foot$"`.
+
+![A translucent terminal over rings in the wallpaper: behind the window the rings are blurred, and outside it they are sharp](../images/gnoblin-blur-translucent-terminal.png)
+
 The settings of the block are the defaults:
 
 | Key         | Accepted values                                                 | Default  | Effect                                        |
