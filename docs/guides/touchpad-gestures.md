@@ -56,7 +56,6 @@ Two plugins cannot have one gesture: the first to claim it keeps it, and the log
 bundled `workspace-slide` plugin starts before `touchpad-gestures` and takes the three-finger swipe, so give your own
 gestures four fingers, or a pinch.
 
-
 ## Next: input devices in a plugin
 
 [Input devices in a plugin](/guides/input-in-plugins) binds gestures to actions in code.
