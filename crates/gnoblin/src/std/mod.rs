@@ -59,8 +59,8 @@ pub mod prelude {
     pub use crate::core_api::*;
     #[cfg(feature = "program")]
     pub use crate::program;
-    pub use crate::{config, hooks, objects};
     pub use crate::std::objects::*;
+    pub use crate::{config, hooks, objects};
 
     pub use crate::Result;
     pub use crate::std::ErrorKind;

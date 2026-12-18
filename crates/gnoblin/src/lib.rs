@@ -110,10 +110,10 @@ pub use core_api::*;
 pub use gnoblin_macros::{export, main};
 
 // What the shared files call the parts of this crate that are separate crates in the workspace.
-use __private::{abi, object};
 #[cfg(feature = "program")]
 use __private::bridge;
 #[cfg(feature = "services")]
 use __private::services_abi;
 #[cfg(feature = "std")]
 use __private::std_abi;
+use __private::{abi, object};

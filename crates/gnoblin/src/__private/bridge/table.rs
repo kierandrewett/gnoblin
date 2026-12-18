@@ -324,7 +324,10 @@ fn interned_member(member: Member, class: u32) -> GnoblinMember {
 }
 
 /// Reads an out-parameter, or fails the call with `E_ERR` when the host's reply is short.
-fn read_out<'a, T>(reply: &'a Reply, read: impl FnOnce(&mut Reader<'a>) -> crate::bridge::wire::Res<T>) -> Result<T, i32> {
+fn read_out<'a, T>(
+    reply: &'a Reply,
+    read: impl FnOnce(&mut Reader<'a>) -> crate::bridge::wire::Res<T>,
+) -> Result<T, i32> {
     read(&mut reply.reader())
         .map_err(|error| refuse(abi::E_ERR, format!("the compositor's reply is malformed: {error}")))
 }

@@ -58,7 +58,9 @@ pub const fn table_has(table_size: u32, field_end: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abi::types::{self, GnoblinApi, GnoblinCtx, GnoblinDropFn, GnoblinNode, GnoblinPending, GnoblinProc, GnoblinReg};
+    use crate::abi::types::{
+        self, GnoblinApi, GnoblinCtx, GnoblinDropFn, GnoblinNode, GnoblinPending, GnoblinProc, GnoblinReg,
+    };
     use core::mem::offset_of;
 
     #[test]

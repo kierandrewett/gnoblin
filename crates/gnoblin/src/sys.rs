@@ -8,13 +8,13 @@
 //! over the socket the compositor gave the program.
 #![allow(unsafe_code)]
 
+#[cfg(not(feature = "program"))]
+use crate::abi::GnoblinApi;
+use crate::abi::{AbiVersionFn, CatalogHashFn, GetApiFn, LastErrorFn};
 #[cfg(feature = "program")]
 pub(crate) use crate::bridge::exports::{
     gnoblin_abi_version, gnoblin_catalog_hash, gnoblin_get_api, gnoblin_last_error,
 };
-#[cfg(not(feature = "program"))]
-use crate::abi::GnoblinApi;
-use crate::abi::{AbiVersionFn, CatalogHashFn, GetApiFn, LastErrorFn};
 
 // SAFETY: these are the exports of `libgnoblin-core`, with the signatures declared by the ABI (`crate::abi`; the constants
 // below make the compiler check that). The stub the build script links, and the real core at run time, both define them.

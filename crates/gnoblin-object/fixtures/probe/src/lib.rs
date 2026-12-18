@@ -12,9 +12,9 @@ use gnoblin_object::client::Api;
 use gnoblin_object::server::{Builder, Hooks, Library, Provider, api_table};
 use gnoblin_object::{Callable, Fail, Val};
 // The root names the generated API spells (`crate::object`, `crate::Result`, `crate::Listener`, `crate::Timing`), as the SDK has them.
+use gnoblin_object as object;
 pub use gnoblin_object::Timing;
 pub use gnoblin_object::typed::Listener;
-use gnoblin_object as object;
 
 /// What a call of the generated API returns.
 pub type Result<T, E = Fail> = core::result::Result<T, E>;
