@@ -85,6 +85,9 @@
 //!     `.resize` takes, with the press that holds the pointer and the edge the client named
 //!     ([`State::window_request_to_plugin`]). Covered by the tests in gnoblin-bin
 //!     `tests/modular/x11_move_requests.rs`.
+//! 11. **Two sessions of one process take the same display.** Smithay takes over a stale display lock in steps that two
+//!     starts at once can interleave, so the sessions of one process start their servers one at a time ([`STARTING`]).
+//!     The tests in `real_xwayland.rs` run many sessions at once in one process.
 //!
 //! # What this slice does not do
 //!
@@ -175,6 +178,16 @@ impl std::fmt::Debug for XwaylandSession {
 /// How often a starting server is looked at when its readiness pipe could not be watched, which is what the loop's old
 /// idle timeout did for every start.
 const READY_POLL: Duration = Duration::from_millis(100);
+
+/// Held by a session while it starts a server, so the sessions of one process start theirs one at a time.
+///
+/// [`XWayland::spawn`] takes the first display whose `/tmp/.X<n>-lock` it can create, and takes over a lock left by a
+/// process that is gone by reading it, deleting it and creating it again. Two sessions that start at once can both read
+/// the same stale lock, and the later one then deletes the lock the earlier one has just made: both take that display,
+/// its socket path leads to the server of the session that bound it last, and the other session's X11 clients reach a
+/// server whose windows it never hears of. Once a start has returned, the lock names this process, which is alive, so
+/// the next start passes over it.
+static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The loop's watch of a starting server's readiness pipe.
 ///
@@ -429,16 +442,19 @@ impl Running {
         let args = launch.args.clone();
         let env = launch.env.clone();
         let (stdout, stderr) = output_streams();
-        let result = XWayland::spawn(
-            &state.display_handle,
-            launch.display,
-            env,
-            args,
-            launch.open_abstract_socket,
-            stdout,
-            stderr,
-            |_| {},
-        );
+        let result = {
+            let _one_start = STARTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            XWayland::spawn(
+                &state.display_handle,
+                launch.display,
+                env,
+                args,
+                launch.open_abstract_socket,
+                stdout,
+                stderr,
+                |_| {},
+            )
+        };
         match result {
             Ok((process, client)) => {
                 // The client scale is what makes a scale mean "this many X11 pixels are one logical pixel" instead
