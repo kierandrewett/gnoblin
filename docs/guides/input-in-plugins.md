@@ -123,20 +123,20 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 The options of `SwipeActionBindingOptions` and `PinchActionBindingOptions`, all optional:
 
-| Option      | Accepted values                                   | Default             | Effect                                                  |
-| ----------- | ------------------------------------------------- | ------------------- | ------------------------------------------------------- |
-| `trigger`   | `Swipe` or `Pinch`, then 2 to 5 fingers: `Swipe4` | `Swipe3` / `Pinch2` | The gesture that starts the binding                     |
-| `threshold` | Swipe: touchpad units. Pinch: spread change       | `48` / `0.12`       | How far the gesture must go before it counts            |
-| `priority`  | A number                                          | `0`                 | The higher is asked first among bindings of one trigger |
+| Option      | Accepted values                                       | Default             | Effect                                       |
+| ----------- | ----------------------------------------------------- | ------------------- | -------------------------------------------- |
+| `trigger`   | `Swipe` or `Pinch`, then `2` to `5` fingers: `Swipe4` | `Swipe3` / `Pinch2` | The gesture that starts the binding          |
+| `threshold` | Swipe: touchpad units. Pinch: change of spread from 1 | `48` / `0.12`       | How far the gesture must go before it counts |
+| `priority`  | Any number; the higher is asked first                 | `0`                 | The order among bindings of one trigger      |
 
 The calls of a binding:
 
-| Call                         | Accepts                  | Effect                                                                               |
-| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------ |
-| `set_action(way, name)`      | A way and an action name | Gives a way a named action                                                           |
-| `set_function(way, closure)` | A way and a closure      | Gives a way a closure; the event carries `dx`, `dy`, `scale`, `rotation`, `progress` |
-| `clear(way)`                 | A way                    | Takes the way away                                                                   |
-| `install()`                  |                          | Starts the binding                                                                   |
+| Call                         | Accepts                                        | Effect                                                                               |
+| ---------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `set_action(way, name)`      | A `SwipeWay` or `PinchWay`, and a named action | Gives a way a named action                                                           |
+| `set_function(way, closure)` | A `SwipeWay` or `PinchWay`, and a closure      | Gives a way a closure; the event carries `dx`, `dy`, `scale`, `rotation`, `progress` |
+| `clear(way)`                 | A `SwipeWay` or `PinchWay`                     | Takes the way away                                                                   |
+| `install()`                  | Nothing                                        | Starts the binding                                                                   |
 
 The ways and the named actions:
 
@@ -151,13 +151,13 @@ The ways and the named actions:
 The three-finger slide between workspaces is a [WorkspaceSlideBinding](/reference/std/workspace-slide-binding). It follows
 the fingers and commits when they lift past `commit`:
 
-| Option     | Accepted values | Default  | Effect                                                      |
-| ---------- | --------------- | -------- | ----------------------------------------------------------- |
-| `trigger`  | As above        | `Swipe3` | The gesture that starts the slide                           |
-| `travel`   | Touchpad units  | `400`    | How far the fingers move for a slide of one whole workspace |
-| `commit`   | `0` to `1`      | `0.25`   | The share of `travel` past which lifting finishes the slide |
-| `duration` | Milliseconds    | `250`    | How long a whole slide takes                                |
-| `priority` | A number        | `0`      | As above                                                    |
+| Option     | Accepted values                             | Default  | Effect                                                      |
+| ---------- | ------------------------------------------- | -------- | ----------------------------------------------------------- |
+| `trigger`  | `Swipe` or `Pinch`, then `2` to `5` fingers | `Swipe3` | The gesture that starts the slide                           |
+| `travel`   | Touchpad units                              | `400`    | How far the fingers move for a slide of one whole workspace |
+| `commit`   | `0` to `1`                                  | `0.25`   | The share of `travel` past which lifting finishes the slide |
+| `duration` | Milliseconds                                | `250`    | How long a whole slide takes                                |
+| `priority` | Any number; the higher is asked first       | `0`      | The order among bindings of one trigger                     |
 
 To follow a gesture as it runs, bind an object with `on_begin` (required), `on_update`, `on_end` and `on_cancel` through
 `bind_gesture`. See [GestureBinding](/reference/core/types/input#gesture_binding).
