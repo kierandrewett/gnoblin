@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Build new plugins against the packaged Rust SDK, the way an author with no Gnoblin checkout does.
+# Build new plugins against the Rust SDK, the way an author with no Gnoblin checkout does.
 #
 # CRATE_DIR holds the .crate files `just sdk-package` leaves (the dry-run publish of the SDK crates). The script unpacks
 # them in a temporary folder outside any checkout, makes new crates there that depend on `gnoblin = "=<version>"` from
-# crates.io, and points `[patch.crates-io]` at the unpacked packages, so no file of the source tree takes part. Cargo
-# runs with a CARGO_HOME of its own, so no registry cache or configuration of the machine takes part either. Rust is
-# whatever toolchain rustup picks outside a project (set RUSTUP_TOOLCHAIN to choose one).
+# crates.io, and points `[patch.crates-io]` at the unpacked packages, so no file of the source tree takes part. With
+# `--published VERSION` there is nothing to unpack and no patch: the crates come from crates.io itself, as an author
+# gets them after a release. Cargo runs with a CARGO_HOME of its own, so no registry cache or configuration of the
+# machine takes part either. Rust is whatever toolchain rustup picks outside a project (set RUSTUP_TOOLCHAIN to choose
+# one).
 #
 # It builds four plugins: the default features (std), `default-features = false` (the core alone), `services` without
 # std, and a `program` binary in a crate of its own (Cargo unifies features within one build). Each library must record
@@ -13,24 +15,33 @@
 # entry. The program must link no Gnoblin library.
 #
 # Usage: scripts/ci/sdk-consumer.sh CRATE_DIR
+#        scripts/ci/sdk-consumer.sh --published VERSION
 set -euo pipefail
 
-if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
-    echo "usage: $0 CRATE_DIR" >&2
+usage() {
+    echo "usage: $0 CRATE_DIR | --published VERSION" >&2
     exit 2
-fi
-crate_dir=$(cd -- "$1" && pwd)
+}
 
 fail() {
     echo "[sdk-consumer] $*" >&2
     exit 1
 }
 
-shopt -s nullglob
-umbrella=("$crate_dir"/gnoblin-[0-9]*.crate)
-[ "${#umbrella[@]}" -eq 1 ] || fail "expected one gnoblin-<version>.crate in $crate_dir, found ${#umbrella[@]}"
-version=$(basename -- "${umbrella[0]}" .crate)
-version=${version#gnoblin-}
+crate_dir=""
+if [ "$#" -eq 2 ] && [ "$1" = --published ]; then
+    version=$2
+    [ -n "$version" ] || usage
+elif [ "$#" -eq 1 ] && [ -d "$1" ]; then
+    crate_dir=$(cd -- "$1" && pwd)
+    shopt -s nullglob
+    umbrella=("$crate_dir"/gnoblin-[0-9]*.crate)
+    [ "${#umbrella[@]}" -eq 1 ] || fail "expected one gnoblin-<version>.crate in $crate_dir, found ${#umbrella[@]}"
+    version=$(basename -- "${umbrella[0]}" .crate)
+    version=${version#gnoblin-}
+else
+    usage
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -41,20 +52,25 @@ unset RUSTFLAGS CARGO_BUILD_RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 
 # Unpack each package and check that it carries its README and both licence texts as files of its own.
 patch=""
-for crate in "$crate_dir"/gnoblin*-"$version".crate; do
-    tar -xzf "$crate" -C "$work/crates"
-    package=$(basename -- "$crate" .crate)
-    name=${package%-"$version"}
-    for file in README.md LICENSE-MIT LICENSE-APACHE; do
-        if [ ! -f "$work/crates/$package/$file" ] || [ -L "$work/crates/$package/$file" ]; then
-            fail "$package.crate has no $file of its own"
-        fi
+if [ -n "$crate_dir" ]; then
+    for crate in "$crate_dir"/gnoblin*-"$version".crate; do
+        tar -xzf "$crate" -C "$work/crates"
+        package=$(basename -- "$crate" .crate)
+        name=${package%-"$version"}
+        for file in README.md LICENSE-MIT LICENSE-APACHE; do
+            if [ ! -f "$work/crates/$package/$file" ] || [ -L "$work/crates/$package/$file" ]; then
+                fail "$package.crate has no $file of its own"
+            fi
+        done
+        patch+="$name = { path = \"$work/crates/$package\" }"$'\n'
     done
-    patch+="$name = { path = \"$work/crates/$package\" }"$'\n'
-done
-echo "[sdk-consumer] unpacked $(printf '%s' "$patch" | grep -c .) packages at $version into $work/crates"
+    echo "[sdk-consumer] unpacked $(printf '%s' "$patch" | grep -c .) packages at $version into $work/crates"
+else
+    echo "[sdk-consumer] building against the SDK at $version as published on crates.io"
+fi
 
-# new_crate NAME KIND DEPENDENCY: a crate in $work/NAME that depends on gnoblin from crates.io, patched to the packages.
+# new_crate NAME KIND DEPENDENCY: a crate in $work/NAME that depends on gnoblin from crates.io, patched to the packages
+# when there are any.
 new_crate() {
     local name=$1 kind=$2 dependency=$3
     mkdir -p "$work/$name/src"
@@ -64,7 +80,9 @@ new_crate() {
             printf '[lib]\ncrate-type = ["cdylib"]\n\n'
         fi
         printf '[dependencies]\ngnoblin = %s\n\n' "$dependency"
-        printf '[patch.crates-io]\n%s\n' "$patch"
+        if [ -n "$patch" ]; then
+            printf '[patch.crates-io]\n%s\n' "$patch"
+        fi
         printf '[workspace]\n'
     } >"$work/$name/Cargo.toml"
 }
@@ -151,4 +169,8 @@ echo "[sdk-consumer] cargo build: consumer-program (feature program)"
 (cd "$work/consumer-program" && cargo build --quiet)
 check_elf "$CARGO_TARGET_DIR/debug/consumer-program" no
 
-echo "[sdk-consumer] the packaged SDK at $version builds plugins outside the repository"
+if [ -n "$crate_dir" ]; then
+    echo "[sdk-consumer] the packaged SDK at $version builds plugins outside the repository"
+else
+    echo "[sdk-consumer] the SDK at $version from crates.io builds plugins outside the repository"
+fi
