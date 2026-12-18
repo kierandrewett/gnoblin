@@ -20,8 +20,7 @@
     .pager {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: var(--s-4);
-        margin-top: var(--s-6);
+        gap: var(--s-2) var(--s-5);
     }
 
     /* Plain links, no cards: a quiet label above the teal title. */
@@ -43,9 +42,11 @@
     }
 
     .ttl {
-        font-size: 16px;
+        font-size: var(--t-body-size);
+        line-height: 24px;
         font-weight: 600;
         color: var(--accent);
+        text-wrap: balance;
     }
 
     .next {
