@@ -6,8 +6,9 @@ name: Publish the Rust SDK
 # It runs on a release tag (gnoblin-v<version>) or by hand with the version. The verify job checks the tree as `just
 # sdk-package` does, with no credential. The publish job runs in the `crates-io` environment, which waits for a
 # maintainer's approval, and gets a crates.io token through trusted publishing: no token is stored in the repository.
-# A crate whose version is already on crates.io is skipped, so a rerun after a partial failure publishes only what is
-# missing.
+# A crate whose version is already on crates.io is skipped when crates.io has the same package (the sha256 of the
+# .crate the verify job made), so a rerun after a partial failure publishes only what is missing. A different package at
+# that version fails the run before anything is uploaded: the set would mix two commits.
 
 on:
   push:
@@ -43,6 +44,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       crates: ${{ steps.crates.outputs.crates }}
+      sums: ${{ steps.crates.outputs.sums }}
     steps:
       - name: Check out the tree without submodules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,9 +95,21 @@ jobs:
       # its package, and the packages' check. The publish job uploads from the same commit without building again.
       - name: Check the SDK crates and dry-run their publish
         run: just sdk-package
-      - name: List the crates in release order
+      # `cargo package` makes the same bytes from the same commit and toolchain, so these checksums are what crates.io
+      # must hold for each crate once the publish job is done.
+      - name: List the crates in release order with their checksums
         id: crates
-        run: echo "crates=$(cargo xtask sdk-check --list | xargs)" >>"$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          crates=$(cargo xtask sdk-check --list | xargs)
+          sums=""
+          for name in $crates; do
+              sums+="$name=$(sha256sum "target/package/$name-$VERSION.crate" | cut -d' ' -f1) "
+          done
+          echo "crates=$crates" >>"$GITHUB_OUTPUT"
+          echo "sums=$sums" >>"$GITHUB_OUTPUT"
+          tr ' ' '\n' <<<"$sums"
 
   publish:
     name: Publish to crates.io
@@ -122,18 +136,31 @@ jobs:
       - name: Get a crates.io token
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-      # In release order, each crate only once its version is missing from crates.io, then wait until the sparse index
-      # serves it: the next crate pins it exactly, and its upload resolves against the index.
+      # First every crate's version on crates.io: one that exists must hold the verified package, or nothing is
+      # uploaded. Then, in release order, each missing crate, waiting until the sparse index serves it (the next crate
+      # pins it exactly, and its upload resolves against the index) and holds the verified package.
       - name: Publish the crates
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           VERSION: ${{ needs.verify.outputs.version }}
           CRATES: ${{ needs.verify.outputs.crates }}
+          SUMS: ${{ needs.verify.outputs.sums }}
         run: |
-          if [ -z "$VERSION" ] || [ -z "$CRATES" ]; then
-              echo "::error::the verify job named no version or no crates"
+          if [ -z "$VERSION" ] || [ -z "$CRATES" ] || [ -z "$SUMS" ]; then
+              echo "::error::the verify job named no version, crates or checksums"
               exit 1
           fi
+          # The sha256 of the package the verify job made of crate $1.
+          expected_sum() {
+              local pair
+              for pair in $SUMS; do
+                  if [ "${pair%%=*}" = "$1" ]; then
+                      echo "${pair#*=}"
+                      return
+                  fi
+              done
+          }
+          # Whether crates.io has $VERSION of crate $1.
           published() {
               local status
               status=$(curl -sS -o /dev/null -w '%{http_code}' -A "$CRATES_IO_USER_AGENT" \
@@ -147,28 +174,60 @@ jobs:
                       ;;
               esac
           }
-          in_index() {
-              curl -fsS -A "$CRATES_IO_USER_AGENT" -H 'Cache-Control: no-cache' \
-                  "https://index.crates.io/${1:0:2}/${1:2:2}/$1" 2>/dev/null |
-                  jq -e --arg version "$VERSION" 'select(.vers == $version)' >/dev/null
-          }
-          for name in $CRATES; do
-              if published "$name"; then
-                  echo "$name $VERSION is on crates.io already; skipping it"
-              else
-                  echo "::group::cargo publish -p $name"
-                  cargo publish --locked --no-verify -p "$name"
-                  echo "::endgroup::"
-              fi
+          # The sha256 the sparse index records for $VERSION of crate $1, once it serves it, waiting up to 10 minutes.
+          index_sum() {
+              local sum
               for _ in $(seq 60); do
-                  in_index "$name" && break
+                  sum=$(curl -fsS -A "$CRATES_IO_USER_AGENT" -H 'Cache-Control: no-cache' \
+                      "https://index.crates.io/${1:0:2}/${1:2:2}/$1" 2>/dev/null |
+                      jq -r --arg version "$VERSION" 'select(.vers == $version) | .cksum') || true
+                  if [ -n "$sum" ]; then
+                      echo "$sum"
+                      return 0
+                  fi
                   sleep 10
               done
-              if ! in_index "$name"; then
-                  echo "::error::$name $VERSION is not in the crates.io index after 10 minutes"
+              echo "::error::$1 $VERSION is not in the crates.io index after 10 minutes" >&2
+              return 1
+          }
+
+          missing=()
+          mixed=0
+          for name in $CRATES; do
+              expected=$(expected_sum "$name")
+              if [ -z "$expected" ]; then
+                  echo "::error::the verify job recorded no package of $name"
                   exit 1
               fi
-              echo "$name $VERSION is in the index"
+              if ! published "$name"; then
+                  missing+=("$name")
+                  continue
+              fi
+              actual=$(index_sum "$name")
+              if [ "$actual" = "$expected" ]; then
+                  echo "$name $VERSION is on crates.io with the verified package; skipping it"
+              else
+                  echo "::error::$name $VERSION is on crates.io with sha256 $actual, but this commit packages it as" \
+                      "$expected. Publish the whole set at a new version; see CONTRIBUTING.md, Release the Rust SDK."
+                  mixed=1
+              fi
+          done
+          if [ "$mixed" -ne 0 ]; then
+              exit 1
+          fi
+
+          for name in "${missing[@]}"; do
+              echo "::group::cargo publish -p $name"
+              cargo publish --locked --no-verify -p "$name"
+              echo "::endgroup::"
+              actual=$(index_sum "$name")
+              expected=$(expected_sum "$name")
+              if [ "$actual" != "$expected" ]; then
+                  echo "::error::crates.io has $name $VERSION with sha256 $actual, but the verify job packaged" \
+                      "$expected: the upload is not the verified package"
+                  exit 1
+              fi
+              echo "$name $VERSION is in the index with the verified package"
           done
 
   # A plugin author's build from crates.io itself: new plugin crates in a folder outside the checkout, with a CARGO_HOME

@@ -308,9 +308,15 @@ pinned to each other exactly. `.github/workflows/publish-sdk.yml` uploads them. 
 
 2. After the merge, push the tag `gnoblin-v<version>` on the merged commit, or run the workflow from the Actions tab
    on `main` with the version.
-3. Approve the run in the `crates-io` environment. The workflow publishes the crates in release order, skips a version
-   crates.io already has, and waits until each crate is in the index. It then builds plugins from crates.io in a clean
-   folder. A rerun after a failure publishes only what is missing.
+3. Approve the run in the `crates-io` environment. The workflow publishes the crates in release order and waits until
+   each crate is in the index. It then builds plugins from crates.io in a clean folder. A rerun after a failure
+   publishes only what is missing: it skips a version that crates.io already has with the same package.
+
+When crates.io already has one of the versions with a different package, the run fails before it uploads anything and
+names the crate and both sha256 checksums. The published crate came from another commit, and the set must not mix two.
+
+- Release the whole set again at the next version, from step 1.
+- Never yank a version to reuse it: crates.io never takes a version number twice, yanked or not.
 
 ### The first publish and trusted publishing
 
