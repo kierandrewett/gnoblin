@@ -1334,6 +1334,7 @@ dependencies = [
  "gnoblin-tree-client",
  "gnoblin-wm-api",
  "rustix 1.1.6",
+ "signal-hook",
 ]
 
 [[package]]

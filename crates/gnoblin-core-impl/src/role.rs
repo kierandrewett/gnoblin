@@ -4,7 +4,8 @@
 //! `--role compositor` or `--role check` to the core, which links the compositor, the compat adapters and the plugin host. The
 //! compositor role reads the logging configuration and installs the log of the compositor process (the log is a per-library
 //! singleton, so the copy that logs the compositor's records must be installed by the library that holds them), builds the
-//! [`SessionConfig`] from the environment and the documents, adds the plugin host thread, and runs the session until it ends. The
+//! [`SessionConfig`] from the environment and the documents, adds the plugin host thread, and runs the session until it ends. A
+//! `SIGTERM`, `SIGINT` or `SIGHUP` ends it through the same stop ([`stop_on_signals`]). The
 //! plugin host loads the plugins the session's configuration enables ([`crate::native_plugin`]): the file the guardian was given
 //! (`gnoblin --config FILE`, inherited as `GNOBLIN_CONFIG`), else `config.kdl`.
 //!
@@ -15,7 +16,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use gnoblin_compositor::{
-    Compositor, LOGOUT_EXIT_CODE, LogConsole, Logging, Privileged, SessionConfig, SessionEnd,
+    Compositor, LOGOUT_EXIT_CODE, LogConsole, Logging, Privileged, SessionConfig, SessionEnd, StopHandle,
     guardian_from_environment, logging_from_environment, open_log_file,
 };
 use gnoblin_log::ProcessRole;
@@ -160,6 +161,12 @@ fn log_options(logging: &Logging) -> LogOptions {
 
 /// Runs the compositor in the foreground, with the plugin host in its process.
 fn serve() -> i32 {
+    // A termination signal is a stop like any other, so it is watched before anything the stop has to take down exists.
+    let stop = StopHandle::new();
+    if let Err(error) = stop_on_signals(stop.clone()) {
+        log::error!("the termination signals cannot be watched: {error}");
+        return EXIT_FAILED;
+    }
     // The guardian keeps one control socket open to this process and sends each privileged child's connection down it,
     // tagged with the role it was made for. A control socket that cannot be adopted is a refusal rather than a session
     // without privileged children: every child the guardian starts after it would talk into a socket nobody reads.
@@ -174,6 +181,7 @@ fn serve() -> i32 {
         privileged: Privileged::declared(),
         guardian,
         power: Some(gnoblin_services_role::power::system_power_backend()),
+        stop: Some(stop),
         ..SessionConfig::default()
     };
     // The compat adapters are served with the session's default mode until a configuration key selects one. An adapter whose
@@ -206,6 +214,32 @@ fn serve() -> i32 {
             EXIT_FAILED
         }
     }
+}
+
+/// Turns the first `SIGTERM`, `SIGINT` or `SIGHUP` into a request to stop the session.
+///
+/// The guardian stops the compositor with `SIGTERM`, and so do a service manager, a parent that dies (the guardian's tie) and a
+/// test; a terminal sends `SIGINT` or `SIGHUP`. Each ends the session the way the end of the loop does: the plugins are stopped,
+/// and the Wayland, IPC and EIS sockets and the X display's lock and socket are removed. With the default action the process
+/// ended where it stood and left all of them behind, and the next session had to take the display's stale lock over.
+///
+/// The handler only writes to a pipe. The request is made from a thread of its own, through the [`StopHandle`] the session
+/// resolves into the loop's own stop, so nothing but the loop's thread takes the session apart. One signal is enough: later
+/// ones are taken by the same handler and change nothing, and a stop that hangs is the guardian's to kill.
+fn stop_on_signals(stop: StopHandle) -> std::io::Result<()> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+
+    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP])?;
+    std::thread::Builder::new()
+        .name("gnoblin-signals".to_owned())
+        .spawn(move || {
+            if let Some(signal) = signals.forever().next() {
+                let name = signal_hook::low_level::signal_name(signal).unwrap_or("a signal");
+                log::info!(signal = name, "stopping on a termination signal");
+                stop.request();
+            }
+        })?;
+    Ok(())
 }
 
 #[cfg(test)]

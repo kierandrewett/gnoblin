@@ -70,6 +70,9 @@ gnoblin-bridge-client = { path = "../gnoblin-bridge-client" }
 # The wake descriptor (an epoll set over an eventfd, a timerfd and the link's descriptor) and the verbs thread's wake-up; the
 # bridge's socket pair.
 rustix = { workspace = true, features = ["event", "net", "time"] }
+# The compositor role's SIGTERM, SIGINT and SIGHUP, as an iterator of signals rather than a handler of its own: the handler
+# `signal-hook` registers only writes to a pipe, and the stop is requested from a thread (`role`).
+signal-hook = "0.3.18"
 # Test only (`test-driver`): the fake compositor the scenario driver gives the plugins it loads, so one process can load a plugin
 # `.so` and drive it with windows and keys. A shipped core has no use for
 # it, and `cargo xtask dist-check` rejects the driver's export.
