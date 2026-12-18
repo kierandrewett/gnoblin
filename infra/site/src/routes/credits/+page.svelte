@@ -28,14 +28,14 @@
         <pre class="licence" tabindex="0">{iconsCopying.trim()}</pre>
         <p>The same text is at <a href="/icons.COPYING">/icons.COPYING</a>, next to the icons.</p>
 
-    <h2>System and GitHub marks</h2>
-    <p>
-        The marks of Fedora, openSUSE, Debian, Arch Linux, Alpine Linux, NixOS and GitHub are drawn from
-        <a class="link" href="https://simpleicons.org">Simple Icons</a>, released under
-        <a class="link" href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. The logos themselves are
-        trademarks of their owners. They are shown only to link to the install guide for each system and do not mean
-        that the owners endorse Gnoblin.
-    </p>
+        <h2>System and GitHub marks</h2>
+        <p>
+            The marks of Fedora, openSUSE, Debian, Arch Linux, Alpine Linux, NixOS and GitHub are drawn from
+            <a href="https://simpleicons.org">Simple Icons</a>, released under
+            <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. The logos themselves are
+            trademarks of their owners. They are shown only to link to the install guide for each system and do not mean
+            that the owners endorse Gnoblin.
+        </p>
 
         <h2>Screenshots</h2>
         <p>
