@@ -85,6 +85,9 @@
 //!     `.resize` takes, with the press that holds the pointer and the edge the client named
 //!     ([`State::window_request_to_plugin`]). Covered by the tests in gnoblin-bin
 //!     `tests/modular/x11_move_requests.rs`.
+//! 11. **Two sessions take the same display.** Smithay takes over a stale display lock in steps that two starts at once
+//!     can interleave, in one process or in two, so a session starts its server only while it holds the turn to choose
+//!     a display ([`take_start_turn`]). The tests in `real_xwayland.rs` run many sessions at once in one process.
 //!
 //! # What this slice does not do
 //!
@@ -175,6 +178,50 @@ impl std::fmt::Debug for XwaylandSession {
 /// How often a starting server is looked at when its readiness pipe could not be watched, which is what the loop's old
 /// idle timeout did for every start.
 const READY_POLL: Duration = Duration::from_millis(100);
+
+/// The directory X servers listen in. Its lock is the turn to choose a display ([`take_start_turn`]).
+const X11_SOCKETS: &str = "/tmp/.X11-unix";
+
+/// How soon a session looks again for the turn to start a server while another session has it. A start holds the turn
+/// for the few milliseconds Smithay takes to choose a display and start the process.
+const TURN_POLL: Duration = Duration::from_millis(20);
+
+/// Another session holds the turn to start an X server ([`take_start_turn`]).
+struct TurnTaken;
+
+/// Takes the turn to start an X server: an exclusive `flock` on [`X11_SOCKETS`], held until the returned file is dropped.
+///
+/// [`XWayland::spawn`] takes the first display whose `/tmp/.X<n>-lock` it can create. A lock whose process is gone it
+/// takes over by reading the process id, deleting the file and creating it again; it then deletes the display's socket
+/// and binds a new one, and it deletes both by name when the server is dropped. Two sessions that start at once, in one
+/// process or in two, can both read the same stale lock: the later one deletes the lock the earlier one has just made,
+/// both take the display, its socket leads to the server of the session that bound it last, and the other session's X11
+/// clients open their windows on a server it never hears from. Smithay stays at its pinned revision, so every session
+/// holds this turn around the call instead: it chooses its display alone, and when it lets the turn go the lock file
+/// names its process, which is alive, so the next start passes over that display. An X server that is not a Gnoblin
+/// session does not take the turn.
+///
+/// The turn is taken without waiting: [`Err`] means another session has it, and this one looks again on a later loop
+/// turn, so a process that keeps the turn (stopped in a debugger, say) keeps X11 from starting but never stalls the
+/// compositor. `Ok(None)` means the directory could not be locked, and the server starts without the turn, as it would
+/// with Smithay alone.
+fn take_start_turn() -> Result<Option<std::fs::File>, TurnTaken> {
+    let directory = match std::fs::File::open(X11_SOCKETS) {
+        Ok(directory) => directory,
+        Err(error) => {
+            log::debug!(area = "xwayland", %error, "the X socket directory could not be opened; the server starts without the turn");
+            return Ok(None);
+        }
+    };
+    match directory.try_lock() {
+        Ok(()) => Ok(Some(directory)),
+        Err(std::fs::TryLockError::WouldBlock) => Err(TurnTaken),
+        Err(std::fs::TryLockError::Error(error)) => {
+            log::warn!(area = "xwayland", %error, "the X socket directory could not be locked; the server starts without the turn");
+            Ok(None)
+        }
+    }
+}
 
 /// The loop's watch of a starting server's readiness pipe.
 ///
@@ -409,6 +456,15 @@ impl Running {
         if self.next_start.is_some_and(|at| now < at) {
             return;
         }
+        // Held until the start below has returned.
+        let Ok(_turn) = take_start_turn() else {
+            log::debug!(
+                area = "xwayland",
+                "another session is choosing an X display; this one looks again shortly"
+            );
+            self.next_start = Some(now + TURN_POLL);
+            return;
+        };
         match self.session.start(now) {
             Start::Disabled(reason) => {
                 // Disabled is not a temporary condition: the configuration or the
