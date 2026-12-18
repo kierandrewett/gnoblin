@@ -1,12 +1,13 @@
 # Input devices in a plugin
 
-A [plugin](/write-a-plugin) sets the same device settings in code, binds gestures to actions and binds keys to one device. For the settings in `config.kdl`, see [Input devices](/guides/input-devices).
+A [plugin](/write-a-plugin) sets the same device settings in code, binds gestures to actions and binds keys to one
+device. Each example on this page is a whole `src/lib.rs`; [Write a plugin](/write-a-plugin) shows how to build and load
+it. For the settings in `config.kdl`, see [Input devices](/guides/input-devices).
 
 ## Set a kind of device
 
-A [plugin](/write-a-plugin) can set the same kinds of settings in code. The compositor
-keeps one value for each kind of device, so a handle made with `new_with` sets every device of its kind, and a device you
-plug in later reads the same value:
+The compositor keeps one value for each kind of device, so a handle made with `new_with` sets every device of its kind,
+and a device you plug in later reads the same value:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -46,21 +47,28 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Each option is `Option<T>`: `None` leaves the setting to the system, and a value outside its range is refused with an
-error that names the device and the property.
+Every field is an `Option`. A field left as `None` is not set, so the device keeps the system's value. A value outside
+the range is refused with an error that names the device and the field.
 
-| Option                             | Accepted values                    | Default | Same as `config.kdl`                                   |
-| ---------------------------------- | ---------------------------------- | ------- | ------------------------------------------------------ |
-| `KeyboardOptions.repeat_rate`      | `0.1` to `1000` keys a second      | `None`  | The inverse of `input.keyboard.repeat-interval`        |
-| `KeyboardOptions.repeat_delay`     | Whole milliseconds, `1` to `10000` | `None`  | `input.keyboard.delay`                                 |
-| `MouseOptions.sensitivity`         | `-1` to `1`                        | `None`  | `input.mouse.speed`                                    |
-| `MouseOptions.acceleration`        | An `AccelerationProfile`           | `None`  | `input.mouse.accel-profile`                            |
-| `MouseOptions.natural_scroll`      | `true` or `false`                  | `None`  | `input.mouse.natural-scroll`                           |
-| `TouchpadOptions.sensitivity`      | `-1` to `1`                        | `None`  | `input.touchpad.speed`                                 |
-| `TouchpadOptions.acceleration`     | An `AccelerationProfile`           | `None`  | `input.touchpad.accel-profile`                         |
-| `TouchpadOptions.natural_scroll`   | `true` or `false`                  | `None`  | `input.touchpad.natural-scroll`                        |
-| `TouchpadOptions.tap_to_click`     | `true` or `false`                  | `None`  | `input.touchpad.tap-to-click`                          |
-| Every `...Options`: `binding_only` | `true` or `false`                  | `None`  | None; `true` keeps the device's keys from every client |
+| Type              | Field            | Accepted values                 | Default | Effect                                                    |
+| ----------------- | ---------------- | ------------------------------- | ------- | --------------------------------------------------------- |
+| `KeyboardOptions` | `repeat_rate`    | `0.1` to `1000` keys a second   | `None`  | Repeats a second; `config.kdl` holds the interval         |
+| `KeyboardOptions` | `repeat_delay`   | Whole number, `1` to `10000` ms | `None`  | Wait before a held key repeats, as `input.keyboard.delay` |
+| `MouseOptions`    | `sensitivity`    | `-1` (slowest) to `1`           | `None`  | Pointer speed, as `input.mouse.speed`                     |
+| `MouseOptions`    | `acceleration`   | An `AccelerationProfile`        | `None`  | The curve, as `input.mouse.accel-profile`                 |
+| `MouseOptions`    | `natural_scroll` | `true`, `false`                 | `None`  | `true` reverses scrolling                                 |
+| `TouchpadOptions` | `sensitivity`    | `-1` (slowest) to `1`           | `None`  | Pointer speed, as `input.touchpad.speed`                  |
+| `TouchpadOptions` | `acceleration`   | An `AccelerationProfile`        | `None`  | The curve, as `input.touchpad.accel-profile`              |
+| `TouchpadOptions` | `natural_scroll` | `true`, `false`                 | `None`  | `true` reverses scrolling                                 |
+| `TouchpadOptions` | `tap_to_click`   | `true`, `false`                 | `None`  | `true` makes a tap a click                                |
+
+Every options type also has these fields:
+
+| Field          | Accepted values                    | Default | Effect                                            |
+| -------------- | ---------------------------------- | ------- | ------------------------------------------------- |
+| `binding_only` | `true`, `false`                    | `None`  | `true` keeps the device's keys from every client  |
+| `enabled`      | `true`; `false` is refused         | `None`  | A device is always on, so `true` changes nothing  |
+| `context`      | An `InputContext` of the same seat | `None`  | Moves the device and its bindings to that context |
 
 The values of `AccelerationProfile`:
 
@@ -164,9 +172,54 @@ To follow a gesture as it runs, bind an object with `on_begin` (required), `on_u
 
 ## Bind keys to one device
 
-A binding made with a device's `bind` and its `only` option makes the device binding-only: its keys reach no client and
-fire only the bindings made for it or for every device. That suits a macro pad. Setting `binding_only` to `false` gives the
-claim up. The [Keyboard](/reference/core/keyboard) page has an example.
+A device's `bind_with` with `only: Some(true)` makes that device binding-only: its keys reach no client and fire only the
+bindings made for it or for every device. That suits a macro pad. This plugin runs a terminal when F13 on the pad is
+pressed, and no application sees the pad's keys:
+
+```rust
+use gnoblin::{BindingOptions, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let options = BindingOptions {
+        only: Some(true),
+        ..BindingOptions::default()
+    };
+    for device in g.input()?.devices()? {
+        // A device name from `libinput list-devices`
+        if device.name()? == "Example Macro Pad" {
+            device.bind_with(
+                "F13",
+                Some(|g: &Gnoblin, _event| {
+                    g.spawn(["foot"])?;
+                    // true: the press is handled
+                    Ok(true)
+                }),
+                Some(&options),
+            )?;
+        }
+    }
+    Ok(())
+}
+```
+
+The fields of `BindingOptions`, all optional:
+
+| Field       | Accepted values                 | Default                   | Effect                                                     |
+| ----------- | ------------------------------- | ------------------------- | ---------------------------------------------------------- |
+| `only`      | `true`; `false` is refused      | Left out                  | Makes the device binding-only before the binding           |
+| `id`        | Text, unique among the bindings | `bind-N:` and the trigger | Names the binding                                          |
+| `priority`  | Any number                      | `0`                       | Of two bindings of one trigger, the higher runs first      |
+| `enabled`   | `true` or `false`               | `true`                    | `false` keeps the binding but never matches it             |
+| `threshold` | Logical pixels                  | `4`                       | For a drag only: how far the pointer goes before it starts |
+
+An action that returns `Ok(false)` declines the press.
+
+To claim or release a device without a binding:
+
+- `make_binding_only(name)` on `g.input()?` claims every device with that name, even before it is plugged in.
+- `release_binding_only(name)` gives that claim up.
+- Setting a device's `binding_only` to `false` gives up the claim on that device.
 
 ## Settings for one device in a plugin
 
@@ -191,17 +244,21 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Every field of `DeviceSettings` is optional and defaults to `None`, which keeps the setting of the device's kind. A device
-reads only the fields its kind has:
+Every field of `DeviceSettings` is optional. `None` keeps the setting of the device's kind. A device reads only the
+fields its kind has:
 
-| Field                                                                       | Accepted values          | Read by                         |
-| --------------------------------------------------------------------------- | ------------------------ | ------------------------------- |
-| `speed`                                                                     | `-1` to `1`              | Mouse, pointing stick, touchpad |
-| `acceleration`                                                              | An `AccelerationProfile` | Every pointer                   |
-| `natural_scroll`, `left_handed`                                             | `true` or `false`        | Mouse, touchpad                 |
-| `middle_click_emulation`                                                    | `true` or `false`        | Mouse, trackball, touchpad      |
-| `scroll_speed`                                                              | `0` to `2`               | Touchpad                        |
-| `tap_to_click`, `tap_and_drag`, `tap_and_drag_lock`, `disable_while_typing` | `true` or `false`        | Touchpad                        |
+| Field                    | Accepted values          | Default | Read by                         | Effect                                     |
+| ------------------------ | ------------------------ | ------- | ------------------------------- | ------------------------------------------ |
+| `speed`                  | `-1` (slowest) to `1`    | `None`  | Mouse, pointing stick, touchpad | Pointer speed                              |
+| `acceleration`           | An `AccelerationProfile` | `None`  | Every pointer                   | The acceleration curve                     |
+| `natural_scroll`         | `true`, `false`          | `None`  | Mouse, touchpad                 | `true` reverses scrolling                  |
+| `left_handed`            | `true`, `false`          | `None`  | Mouse, touchpad                 | `true` swaps the primary buttons           |
+| `middle_click_emulation` | `true`, `false`          | `None`  | Mouse, trackball, touchpad      | Both buttons together make a middle click  |
+| `scroll_speed`           | `0` to `2`               | `None`  | Touchpad                        | What scrolling is multiplied by            |
+| `tap_to_click`           | `true`, `false`          | `None`  | Touchpad                        | A tap is a click                           |
+| `tap_and_drag`           | `true`, `false`          | `None`  | Touchpad                        | Tap, then touch and move, to drag          |
+| `tap_and_drag_lock`      | `true`, `false`          | `None`  | Touchpad                        | The drag goes on until the next tap        |
+| `disable_while_typing`   | `true`, `false`          | `None`  | Touchpad                        | The touchpad ignores the hand while typing |
 
 `clear_device_settings(device)` takes the settings back. When the plugin is unloaded or reloaded, the core takes back
 every entry it set, and the devices go back to the settings of their kind. The full type is
