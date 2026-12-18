@@ -1,5 +1,5 @@
-//! `gnoblinctl plugin list`, `plugin call` and `plugin check`: the session's plugins, the functions they export, and the dry run
-//! of a plugin file.
+//! `gnoblinctl plugin list`, `plugin call`, `plugin check` and `plugin watch`: the session's plugins, the functions they export,
+//! the dry run of a plugin file, and the rebuild of a plugin project on every save.
 //!
 //! `config.kdl` is the only control: a plugin is switched on or off, or pointed at another file, by editing its block, and the
 //! session applies the edit live. `list` reads what the plugin host last wrote (`plugin.list`): each plugin in load order with
@@ -7,7 +7,10 @@
 //! generation chain (reloads committed and failed, retired libraries kept mapped, the last reload and the last failed build)
 //! and the names it exports. `call` runs one of those exports (`plugin.call`) and prints what it answered. `check` needs no
 //! session: it runs the launcher's check role (`gnoblin --role check --check-plugin PATH`), which loads the file over an empty
-//! desktop and answers `ok` or the loader's error.
+//! desktop and answers `ok` or the loader's error. `watch` needs no session either: it runs cargo, and the session sees the
+//! library change ([`watch`]).
+
+pub(crate) mod watch;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
