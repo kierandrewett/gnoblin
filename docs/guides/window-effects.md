@@ -42,17 +42,26 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 Each property has a getter and a `set_` method, such as `set_corner_radius(..)`. A colour is `#rgb`, `#rgba`, `#rrggbb` or
 `#rrggbbaa`.
 
-- **Shadow:** `x` and `y` offset it (default 0), `blur` softens the edge from 0 to 100 (default 12), `spread` grows it from
-  -100 to 100 (default 0), and `color` defaults to `#00000080`. An `inset` shadow lies inside the window's edge. The first
-  shadow of the list is on top.
-- **Border:** `width` (at least 0, default 1), `color` (default `#ffffff`), `offset` from the edge in pixels (default 0)
-  and `inset` (default false). Borders with different offsets make concentric rings. A border is drawn over the
-  window's content and titlebar, and under its popups.
-- **Corner radius:** a `CornerRadius` with `all`, or with all four of `top_left`, `top_right`, `bottom_right` and
-  `bottom_left`.
-- **Filters:** `BlurFilter` has a `radius` from 0 to 100 (default 12). `SaturateFilter`, `BrightnessFilter` and
-  `ContrastFilter` have an `amount` from 0 to 2 (default 1, no change). `ShaderFilter` runs a [shader of your
-  own](#write-your-own-shader).
+The entries of the list properties have their own fields:
+
+| Type                                                   | Field                                                  | Accepted values                | Default     | Effect                                              |
+| ------------------------------------------------------ | ------------------------------------------------------ | ------------------------------ | ----------- | --------------------------------------------------- |
+| `Shadow`                                               | `x`, `y`                                               | Pixels                         | `0`         | Offsets the shadow                                  |
+| `Shadow`                                               | `blur`                                                 | `0` to `100`                   | `12`        | Softens the edge                                    |
+| `Shadow`                                               | `spread`                                               | `-100` to `100`                | `0`         | Grows or shrinks the shadow                         |
+| `Shadow`                                               | `color`                                                | A colour                       | `#00000080` | The shadow's colour                                 |
+| `Shadow`                                               | `inset`                                                | `true`, `false`                | `false`     | `true` lays it inside the window's edge             |
+| `Border`                                               | `width`                                                | Pixels, at least `0`           | `1`         | The stroke's thickness                              |
+| `Border`                                               | `color`                                                | A colour                       | `#ffffff`   | The stroke's colour                                 |
+| `Border`                                               | `offset`                                               | Pixels from the edge           | `0`         | Different offsets make concentric rings             |
+| `Border`                                               | `inset`                                                | `true`, `false`                | `false`     | `true` draws it inside the edge                     |
+| `CornerRadius`                                         | `all`                                                  | Pixels, at least `0`           | `0`         | One radius for every corner                         |
+| `CornerRadius`                                         | `top_left`, `top_right`, `bottom_right`, `bottom_left` | Pixels, at least `0`           | `0`         | One radius for each corner; give all four           |
+| `BlurFilter`                                           | `radius`                                               | `0` to `100`                   | `12`        | How far the blur spreads                            |
+| `SaturateFilter`, `BrightnessFilter`, `ContrastFilter` | `amount`                                               | `0` to `2`                     | `1`         | `1` is no change                                    |
+| `ShaderFilter`                                         | `source`, `params`                                     | WGSL text, and up to 8 numbers | required    | Runs a [shader of your own](#write-your-own-shader) |
+
+The first shadow of the list is on top. A border is drawn over the window's content and titlebar, and under its popups.
 
 The reference lists every field: [Style](/reference/std/style), [Shadow](/reference/std/types/style#shadow),
 [Border](/reference/std/types/style#border), [CornerRadius](/reference/std/types/style#corner_radius) and [Filter](/reference/std/types/style#filter).
@@ -106,7 +115,7 @@ The compositor has no blur of its own behind a window.
 
 GLES and Vulkan draw every effect. The software renderer draws every effect but your own shader, which needs a GPU, and a
 window with a shader is drawn without it. A property that no renderer draws is still stored and reported in the window's
-`computed_style`, so a plugin that sets it keeps working when the renderer learns to draw it.
+`computed_style`.
 
 - A shadow follows the window's frame, the titlebar included. An inset shadow follows the window's own shape.
 - A filter's grades and blur apply to everything the window's layer paints: shadows, background, content and borders.
@@ -451,12 +460,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-A `ProgramFilter` has its passes and a `pad` (0 by default). Each `ProgramPass` has:
-
-- `source`: the WGSL of the pass.
-- `first` and `second`: its inputs, `second` empty for none.
-- `downscale`: 1 (the default) for full resolution, or 2, 4 or 8 for a half, a quarter or an eighth.
-- `params`: the numbers the pass reads as `p`.
+| Type            | Field       | Accepted values                   | Default  | Effect                                          |
+| --------------- | ----------- | --------------------------------- | -------- | ----------------------------------------------- |
+| `ProgramFilter` | `passes`    | 1 to 20 `ProgramPass` values      | required | Drawn in order                                  |
+| `ProgramFilter` | `pad`       | `0` to `2048` logical pixels      | `0`      | Grows the picture beyond the window's rectangle |
+| `ProgramPass`   | `source`    | WGSL text with `fn draw`          | required | The pass's code                                 |
+| `ProgramPass`   | `first`     | `backdrop`, `content` or `pass:N` | required | The pass's first input                          |
+| `ProgramPass`   | `second`    | The same inputs, or empty text    | empty    | An optional second input                        |
+| `ProgramPass`   | `downscale` | `1`, `2`, `4` or `8`              | `1`      | Draws at full, half, quarter or eighth size     |
+| `ProgramPass`   | `params`    | Up to 8 numbers                   | none     | Read by the pass as `p`                         |
 
 Each pass draws a picture of the window's rectangle grown by the `pad`, in logical pixels. The last pass draws the
 window's glass: the layer under its background and content, faded with the window and cut to its corners.
@@ -494,8 +506,7 @@ How a window's program is checked:
 - While `user-shaders` is off, the window is drawn without the program and its `style_warnings` say so.
 
 GLES and Vulkan draw programs. The software renderer does not, and names the effect `program: unsupported-by-renderer`
-in the window node's `skipped`. The slow-shader cut-off counts a program as one shader, the time of all its passes in a
-frame, and names one it switched off `program: over-budget`.
+in the window node's `skipped`. A program that takes too long is switched off, and its warning is `program: over-budget`.
 
 ## Blur behind windows
 
@@ -506,12 +517,15 @@ hides it.
 
 ```kdl
 blur {
+    // Defaults for every rule below
     radius 12
     tint red=1.0 green=1.0 blue=1.0 alpha=0.1
+    // Blur terminal windows a little less than the default
     rule "terminals" {
-        window app-id-regex="^(foot|org\\.gnome\\.Console)$" type="normal"
+        window app-id-regex="^(foot|kitty)$" type="normal"
         radius 8
     }
+    // Blur the launcher's window with the defaults
     rule "menus" {
         window {
             app-id "wofi"
