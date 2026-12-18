@@ -46,26 +46,26 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 `OutputMatch` picks the monitor. Give at least one field, and enough of them to pick one monitor; each one you give
 must equal what the monitor reports, capital letters included.
 
-| Field       | Type | Accepted values                                                        |
-| ----------- | ---- | ---------------------------------------------------------------------- |
-| `connector` | text | a name from `gnoblinctl output list`, such as `DP-1`                   |
-| `make`      | text | the output's `make`, from `gnoblinctl output get ID make`              |
-| `model`     | text | the output's `model`, from `gnoblinctl output get ID model`            |
-| `serial`    | text | the part after the second colon of `gnoblinctl output get ID identity` |
+| Field       | Type | Accepted values                                                        | Default     |
+| ----------- | ---- | ---------------------------------------------------------------------- | ----------- |
+| `connector` | text | a name from `gnoblinctl output list`, such as `DP-1`                   | `None`: any |
+| `make`      | text | the output's `make`, from `gnoblinctl output get ID make`              | `None`: any |
+| `model`     | text | the output's `model`, from `gnoblinctl output get ID model`            | `None`: any |
+| `serial`    | text | the part after the second colon of `gnoblinctl output get ID identity` | `None`: any |
 
 `OutputProfileOptions` takes `id`, the profile's name: any text that is not empty. Left out, it is the match written
 out, such as `DP-1`.
 
 `ProfileSettings` holds what to set. Every field is optional, and adding the profile applies it at once:
 
-| Field         | Type   | Accepted values                                                                                          | Effect                                                                       |
-| ------------- | ------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `mode`        | text   | `preferred` or `WIDTHxHEIGHT@HERTZ`, such as `3440x1440@144`                                             | the pixels and refresh rate; `preferred` is the monitor's best               |
-| `scale`       | number | 0.5 to 4                                                                                                 | how much bigger everything is drawn                                          |
-| `supersample` | number | 1 to 16; 1, 2 and 4 are recommended                                                                      | draws at this multiple of the mode and scales down                           |
-| `transform`   | enum   | `normal`, `rotate-90`, `rotate-180`, `rotate-270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270` | turns or mirrors the picture, as [Rotation](/guides/monitors#rotation) shows |
-| `enabled`     | bool   | `true` or `false`                                                                                        | `false` switches the monitor off                                             |
-| `position`    | record | an `OutputPosition`, below                                                                               | where the monitor sits in the layout                                         |
+| Field         | Type   | Accepted values                                                                                          | Default               | Effect                                                                       |
+| ------------- | ------ | -------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------- |
+| `mode`        | text   | `preferred` or `WIDTHxHEIGHT@HERTZ`, such as `3440x1440@144`                                             | `None`: the monitor's | the pixels and refresh rate; `preferred` is the monitor's best               |
+| `scale`       | number | 0.5 to 4                                                                                                 | `None`: the monitor's | how much bigger everything is drawn                                          |
+| `supersample` | number | 1 to 16; 1, 2 and 4 are recommended                                                                      | `None`: the monitor's | draws at this multiple of the mode and scales down                           |
+| `transform`   | enum   | `normal`, `rotate-90`, `rotate-180`, `rotate-270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270` | `None`: the monitor's | turns or mirrors the picture, as [Rotation](/guides/monitors#rotation) shows |
+| `enabled`     | bool   | `true` or `false`                                                                                        | `None`: the monitor's | `false` switches the monitor off                                             |
+| `position`    | record | an `OutputPosition`, below                                                                               | `None`: the monitor's | where the monitor sits in the layout                                         |
 
 A field left out keeps the monitor's value. A value outside its range, such as a scale of 5, is refused with an error
 that names the field. Logical pixels are the mode divided by the scale, as
