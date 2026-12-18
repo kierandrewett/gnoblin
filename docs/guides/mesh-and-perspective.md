@@ -101,13 +101,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 A `camera` node whose `projection` is `perspective` is a space: the nodes under it are drawn with depth, as an eye in
 front of it sees them. The bundled `cube` plugin is built this way.
 
-- The eye stands where the camera's rectangle fills its view exactly, so a child at depth 0 is drawn at its own size.
-- A child with a larger `z` is nearer the eye, and one with a smaller `z` is further away.
-- A child turned about its vertical axis draws its far edge smaller.
-- A `buffer` whose pixels are all opaque, at full opacity and with square corners, hides what is behind it. The other
-  nodes are drawn from the back to the front by their middles, so put a node at least a pixel in front of an opaque
-  buffer to show it on that buffer.
-
 This plugin shows the focused window again on a card in the middle of the first monitor, turned 30 degrees away:
 
 ```rust
@@ -142,16 +135,40 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-| Key          | Accepted values                           | Default        | Effect                                                    |
-| ------------ | ----------------------------------------- | -------------- | --------------------------------------------------------- |
-| `projection` | `perspective`, `orthographic` or `stereo` | `orthographic` | `perspective` makes the camera a space; the others do not |
-| `fov`        | Degrees, above `0` and below `180`        | `60`           | The eye's vertical angle                                  |
-| `near`       | Logical pixels, above `0` and below `far` | `0.1`          | How near the eye a point is still drawn                   |
-| `far`        | Logical pixels, above `near`              | `1000`         | How far from the eye a point is still drawn               |
+| Key          | Accepted values                                      | Default        | Effect                                                                                                                                  |
+| ------------ | ---------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `band`       | `background`, `bottom`, `normal`, `top` or `overlay` | `normal`       | The layer-shell layer the space is drawn just over; `normal` is with the windows                                                        |
+| `width`      | Whole logical pixels, `0` or more                    | `0`            | The space's width; the eye stands in front of its middle                                                                                |
+| `height`     | Whole logical pixels, above `0` for `perspective`    | `0`            | The space's height; the eye stands where a child at depth 0 is drawn at its own size                                                    |
+| `projection` | `perspective`, `orthographic` or `stereo`            | `orthographic` | `perspective` makes the camera a space; `orthographic` draws flat; `stereo` draws two eyes side by side in a view that names the camera |
+| `fov`        | Degrees, above `0` and below `180`                   | `60`           | The eye's vertical angle                                                                                                                |
+| `near`       | Logical pixels, above `0` and below `far`            | `0.1`          | How near the eye a point is still drawn                                                                                                 |
+| `far`        | Logical pixels, above `near`                         | `1000`         | How far from the eye a point is still drawn                                                                                             |
 
 - A camera with no height, an `fov` outside the range, or a `near` that is not above 0 and below `far` draws its children
   flat.
+- The camera's band reaches every node under it, so the card is drawn at `overlay` too. Only a node your plugin made
+  takes a band: a write on a window is refused with `not-owner`.
+- A size with a fraction, or below 0, is refused with `bad-value`.
 - Everything in the space is redrawn when anything in it changes.
+
+### Place a node in the space
+
+Each node under the camera, such as the card, is placed with these keys:
+
+| Key        | Accepted values                      | Default     | Effect                                                                       |
+| ---------- | ------------------------------------ | ----------- | ---------------------------------------------------------------------------- |
+| `x`        | Logical pixels                       | `0`         | The left edge, from the camera's left edge                                   |
+| `y`        | Logical pixels                       | `0`         | The top edge, from the camera's top edge                                     |
+| `z`        | Logical pixels                       | `0`         | The depth: a larger `z` is nearer the eye, a smaller one further away        |
+| `width`    | Whole logical pixels, `0` or more    | `0`         | The node's width; a view's picture is this wide                              |
+| `height`   | Whole logical pixels, `0` or more    | `0`         | The node's height; a view's picture is this high                             |
+| `rotation` | Three angles in radians, `[x, y, z]` | `[0, 0, 0]` | Turns the node about its middle; a turn about `y` draws the far edge smaller |
+
+- A `rotation` that is not three numbers is refused with `bad-value`.
+- A `buffer` hides what is behind it when its pixels are all opaque, its opacity is 1 and its corners are square. Other
+  nodes are sorted by the depth of their middles and painted furthest first, so set a node's `z` at least 1 above an
+  opaque buffer to show it on that buffer.
 
 ### Show a window on a view
 
