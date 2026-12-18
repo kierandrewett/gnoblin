@@ -135,11 +135,12 @@ const CLIENT_SIDE: &[&str] = &[
     "xdg-desktop-portal-gnoblin",
 ];
 
-/// The SDK tier: the crates compiled into a plugin. A plugin author depends on `gnoblin` alone (`gnoblin = "0.2"`), which re-exports
-/// `gnoblin-core` at its root, `gnoblin-std` as `gnoblin::std` and `gnoblin-services` as `gnoblin::services`. They hold `extern`
-/// declarations and safe wrappers and are compiled into the plugin, so they may never carry a workspace crate along (see
-/// [`sdk_isolation`]). `gnoblin-bridge-client` is what a program plugin's SDK (feature `program`) serves the plugin API with
-/// instead of linking the core.
+/// The SDK tier: the crates compiled into a plugin. A plugin author depends on `gnoblin` alone, at the Gnoblin version it
+/// targets (the SDK crates are published together at the workspace version and pin each other exactly; see
+/// [`crate::sdk_check`]). It re-exports `gnoblin-core` at its root, `gnoblin-std` as `gnoblin::std` and `gnoblin-services` as
+/// `gnoblin::services`. They hold `extern` declarations and safe wrappers and are compiled into the plugin, so they may never
+/// carry a workspace crate along (see [`sdk_isolation`]). `gnoblin-bridge-client` is what a program plugin's SDK (feature
+/// `program`) serves the plugin API with instead of linking the core.
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-macros",

@@ -72,6 +72,7 @@ Start narrow, then widen when the change crosses crates:
 | Any crate                                         | `cargo xtask stage`, then `cargo test -p CRATE`          |
 | The plugin host, a library, the SDK or an example | `just modular`                                           |
 | The C ABI or the schema                           | `just abi-check` and `just gen-sdks-check`               |
+| What a published SDK crate ships or depends on    | `just sdk-consumer`                                      |
 | Drawing, effects or a renderer                    | `just renderer-test software`, `gles` and `vulkan`       |
 | A Wayland protocol                                | its crate's tests, `cargo xtask protocol-crates --check` |
 | Wayland conformance                               | `scripts/wlcs.sh`                                        |
@@ -227,7 +228,7 @@ failed. A nested session is not a login: see [Verify on real hardware](#verify-o
 
 | Command                            | What it checks                                                      |
 | ---------------------------------- | ------------------------------------------------------------------- |
-| `just ci`                          | Everything CI runs: every workspace and the core-only build         |
+| `just ci`                          | Everything CI runs: every workspace, the core-only build, the SDK   |
 | `just workspace-ci`                | The root gate: format, build, clippy, tests, xtask rules, ABI locks |
 | `just test`                        | Every crate's unit and integration tests                            |
 | `just modular`                     | The shipped binary with the example plugins, reload and ABI upgrade |
@@ -236,9 +237,11 @@ failed. A nested session is not a login: see [Verify on real hardware](#verify-o
 | `just pipewire-test`               | The PipeWire export and capture; needs `pipewire` on `PATH`         |
 | `just abi-check`                   | The C ABI lock files and the golden plugins of `tests/modular`      |
 | `just dist-check`                  | How the session links and what it installs, in three prefixes       |
+| `just sdk-check`                   | The published SDK crates: one version, exact pins, metadata         |
+| `just sdk-consumer`                | The SDK crates packaged, and plugins built from the packages        |
 | `just script-tests`                | The scripts' syntax and their tests; no build needed                |
 | `scripts/wlcs.sh`                  | The Wayland Conformance Suite against `tests/wlcs/expected.toml`    |
-| `scripts/real-host-conformance.sh` | Nested backend under real Sway or Weston; devkit window under Sway   |
+| `scripts/real-host-conformance.sh` | Nested backend under real Sway or Weston; devkit window under Sway  |
 | `tests/x11-clients-e2e.sh OUT_DIR` | Real X11 clients under Xwayland in a real session                   |
 
 Unit tests sit beside their code. Tests that start a real compositor are in `crates/gnoblin-bin/tests`.
@@ -261,7 +264,7 @@ Each workflow runs a recipe or a script, so you reproduce a red job with its com
 
 | Job                   | What it proves                                  | Run it yourself                       |
 | --------------------- | ----------------------------------------------- | ------------------------------------- |
-| `rust.yml`            | Every workspace gate, MSRV, core-only, ABI      | `just ci`, `just msrv`                |
+| `rust.yml`            | Every workspace gate, MSRV, core-only, ABI, SDK | `just ci`, `just msrv`                |
 | `matrix.yml` distro   | `just test` and `just modular` per distribution | `scripts/ci/distro-test.sh IMAGE`     |
 | `matrix.yml` renderer | Each renderer on llvmpipe or lavapipe           | `just renderer-test gles`             |
 | `matrix.yml` drm-vm   | Each distribution's kernel, with real input     | `scripts/ci/vm/run.sh`                |

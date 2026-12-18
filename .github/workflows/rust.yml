@@ -336,3 +336,61 @@ jobs:
           rustup show active-toolchain
       - name: Check the generated SDKs
         run: just gen-sdks-check
+
+  # The Rust plugin SDK as crates.io would take it: `cargo xtask sdk-check` (one version, exact pins between the crates, no
+  # path or git dependencies, metadata and licences), then a dry-run publish of all the SDK crates, which packages each one
+  # and builds it from its package. The packages are kept for the consumer job.
+  sdk-package:
+    name: SDK crates package and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: Install system libraries
+        run: scripts/ci-install-system-libraries.sh
+      - name: Install and show the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - name: Check the SDK crates and dry-run their publish
+        run: just sdk-package
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdk-crates
+          path: target/package/*.crate
+          if-no-files-found: error
+
+  # A plugin author's build, from the packages alone: new plugin crates in a folder outside the checkout, with a CARGO_HOME
+  # of their own, depend on `gnoblin` from crates.io patched to the unpacked packages. Four builds (default features, the
+  # core alone, services, a program) and what each links: NEEDED, no run path, the plugin entry.
+  sdk-consumer:
+    name: Plugins built from the SDK packages
+    needs: sdk-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+      - name: Fetch the packages
+        uses: actions/download-artifact@v8
+        with:
+          name: sdk-crates
+          path: ${{ runner.temp }}/sdk-crates
+      # The plugins are built outside the checkout, where rust-toolchain.toml does not reach, so the pinned toolchain is
+      # named for them.
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          echo "RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >>"$GITHUB_ENV"
+      - name: Build plugins from the packages
+        run: scripts/ci/sdk-consumer.sh "$RUNNER_TEMP/sdk-crates"

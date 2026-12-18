@@ -86,6 +86,12 @@ impl DepKind {
 /// renamed checkout with a shared `target/` would otherwise be checked against
 /// the wrong metadata and pass a rule it breaks.
 pub fn load(directory: &Path) -> Result<Graph, String> {
+    from_json(&json(directory)?)
+}
+
+/// The `cargo metadata --format-version 1 --no-deps` document of the workspace that contains `directory`, for a check
+/// that reads more of it than [`Graph`] keeps.
+pub fn json(directory: &Path) -> Result<String, String> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let output = Command::new(cargo)
         .args(["metadata", "--format-version", "1", "--no-deps"])
@@ -96,9 +102,7 @@ pub fn load(directory: &Path) -> Result<Graph, String> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("`cargo metadata` failed: {}", stderr.trim()));
     }
-    let stdout = String::from_utf8(output.stdout)
-        .map_err(|error| format!("`cargo metadata` wrote non-UTF-8 output: {error}"))?;
-    from_json(&stdout)
+    String::from_utf8(output.stdout).map_err(|error| format!("`cargo metadata` wrote non-UTF-8 output: {error}"))
 }
 
 /// Parse the part of `cargo metadata --format-version 1` output the rules read.

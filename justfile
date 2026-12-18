@@ -67,6 +67,26 @@ core-only:
 deps:
     cargo xtask deps
 
+# The published Rust SDK crates are one set crates.io takes (xtask/src/sdk_check.rs): the workspace version, exact pins
+# between them, no path or git dependencies, the release order, crates.io metadata, licences and the ABI major.
+sdk-check:
+    cargo xtask sdk-check
+
+# Package every SDK crate and build it from its package, as `cargo publish` does, without uploading: one dry-run publish of
+# the whole set, in release order, with the unpublished crates served to each other from their packages. The dry run
+# deletes its packages, so `cargo package` writes the same packages again, unverified, to target/package (or
+# $CARGO_TARGET_DIR/package), where the check wants one per crate within the crates.io upload limit.
+sdk-package: sdk-check
+    packages=$(cargo xtask sdk-check --list | sed 's/^/-p /') && \
+        cargo publish --dry-run --locked $packages && \
+        cargo package --no-verify --locked $packages
+    cargo xtask sdk-check --crates "${CARGO_TARGET_DIR:-target}/package"
+
+# Build new plugins outside the repository from the packages of `sdk-package`, with a CARGO_HOME of their own, and check
+# what each links (scripts/ci/sdk-consumer.sh).
+sdk-consumer: sdk-package
+    scripts/ci/sdk-consumer.sh "${CARGO_TARGET_DIR:-target}/package"
+
 # Forbid stock logging: no logging crate named outside gnoblin-log and its sinks, and no
 # `println!`-style or `tracing::` macro in library sources. `xtask/logging-allow.toml` lists the exceptions.
 logging:
@@ -441,7 +461,8 @@ script-tests:
     tests/check-fast.sh
 
 # The root workspace's whole gate, in the order that fails fastest.
-workspace-ci: fmt-check build clippy test deps logging no-ui docs-coverage-fail abi-check native-libs gen-sdks-check deny
+workspace-ci: fmt-check build clippy test deps sdk-check logging no-ui docs-coverage-fail abi-check native-libs gen-sdks-check deny
 
-# Everything CI runs: the root workspace, the devkit workspace and the core build with no std providers.
-ci: workspace-ci devkit-ci core-only
+# Everything CI runs: the root workspace, the devkit workspace, the core build with no std providers, and the published SDK
+# built from its packages outside the repository.
+ci: workspace-ci devkit-ci core-only sdk-consumer
