@@ -24,9 +24,11 @@
 //!    does not hold, so a configure or title event that arrives after the destroy does
 //!    not open a window: `an_event_for_an_unknown_window_changes_nothing`.
 //! 4. **A client resize is dropped.** A configure request is answered with the
-//!    rectangle it asked for, the fields it left alone filled in from the last known
-//!    one, so the compositor's placement answers it and the client hears the geometry
-//!    it will actually get: `a_configure_request_keeps_the_fields_the_client_left_alone`.
+//!    rectangle it asked for, so the compositor's placement answers it and the client
+//!    hears the geometry it will actually get. The fields the client left alone arrive
+//!    as the compositor last asked for them, and are not filled in again from the
+//!    server's report, which lags while a configure is on its way back:
+//!    `a_configure_request_is_placed_as_it_arrives`.
 //! 5. **A dialog is placed away from its parent.** A transient window names its parent
 //!    when the table holds that parent, and the compositor keeps the two together:
 //!    `a_transient_window_names_its_managed_parent`.
@@ -40,6 +42,12 @@
 //!    exactly as an `xdg_toplevel` request is, and one from a window the table does not
 //!    manage (a menu) is nothing: `a_state_ask_reaches_the_node_of_a_managed_window`,
 //!    `a_state_ask_from_an_unmanaged_window_changes_nothing`.
+//! 9. **A window cycles between old rectangles.** The server's report of a managed
+//!    window's rectangle is a configure the compositor sent coming back, and with two
+//!    in flight a late report is older than the last configure. Handed on as a geometry,
+//!    it would ask the window back to where it was, the report of that would ask it
+//!    forward again, and the window would never settle. A report is recorded and moves
+//!    nothing: `the_report_of_a_configure_never_moves_a_window`.
 
 use std::collections::BTreeMap;
 
@@ -236,56 +244,40 @@ impl Windows for Xwm {
             WindowEvent::MapRequested(meta) => self.map_requested(&meta),
             WindowEvent::Mapped(x11) => EventOutcome::of(self.managed(x11)),
             WindowEvent::Unmapped(x11) | WindowEvent::Destroyed(x11) => self.closed(x11),
-            WindowEvent::ConfigureRequested {
-                x11,
-                geometry,
-                position,
-                size,
-            } => {
-                let Some(entry) = self.windows.get(&x11) else {
-                    return EventOutcome::nothing();
-                };
-                let current = entry.geometry;
-                let candidate = Rect::new(
-                    if position { geometry.x } else { current.x },
-                    if position { geometry.y } else { current.y },
-                    if size { geometry.width } else { current.width },
-                    if size { geometry.height } else { current.height },
-                );
-                let Some(window) = entry.managed else {
-                    // An unmanaged window configures itself. The request is recorded so
-                    // the next comparison starts from the truth, and no request is sent
-                    // back: an override-redirect menu is positioned by its client.
-                    if let Some(entry) = self.windows.get_mut(&x11) {
-                        entry.geometry = candidate;
-                    }
-                    return EventOutcome::nothing();
-                };
-                EventOutcome {
-                    window: Some(window),
-                    changes: vec![NodeChange::Geometry {
-                        window,
-                        geometry: candidate,
-                    }],
-                    commands: Vec::new(),
-                }
-            }
-            WindowEvent::Configured { x11, geometry } => {
+            WindowEvent::ConfigureRequested { x11, geometry } => {
                 let Some(entry) = self.windows.get_mut(&x11) else {
                     return EventOutcome::nothing();
                 };
-                entry.geometry = geometry;
                 let Some(window) = entry.managed else {
+                    // An unmanaged window configures itself. The request is recorded and
+                    // no request is sent back: an override-redirect menu is positioned by
+                    // its client.
+                    entry.geometry = geometry;
                     return EventOutcome::nothing();
                 };
-                // A client that moved itself is honoured: the compositor clamps the
-                // rectangle and the client hears the answer, which is what makes an
-                // X11 application's own positioning work on a floating desktop.
+                // A client that moves or resizes itself is honoured: the compositor
+                // clamps the rectangle and the client hears the answer, which is what
+                // makes an X11 application's own positioning work on a floating desktop.
+                // The rectangle is taken as it is: the fields the client left alone are
+                // already the ones the compositor last asked for, and the recorded
+                // report may be older than that.
                 EventOutcome {
                     window: Some(window),
                     changes: vec![NodeChange::Geometry { window, geometry }],
                     commands: Vec::new(),
                 }
+            }
+            WindowEvent::Configured { x11, geometry } => {
+                // Only the compositor configures a managed window: it sits in a frame
+                // that the window manager made, and a client's own wish arrives as a
+                // configure request. So the report is one of the compositor's configures
+                // coming back, possibly an older one than it last sent, and it moves
+                // nothing (failure mode 9). An override-redirect window's report moves
+                // nothing either: a menu places itself.
+                if let Some(entry) = self.windows.get_mut(&x11) {
+                    entry.geometry = geometry;
+                }
+                EventOutcome::nothing()
             }
             WindowEvent::TitleChanged { x11, title } => {
                 let Some(entry) = self.windows.get_mut(&x11) else {
@@ -540,8 +532,6 @@ mod tests {
             WindowEvent::ConfigureRequested {
                 x11: 77,
                 geometry: Rect::new(1, 1, 10, 10),
-                position: true,
-                size: true,
             },
         ] {
             assert_eq!(xwm.handle(event), EventOutcome::nothing());
@@ -549,67 +539,66 @@ mod tests {
         assert!(!xwm.knows(77));
     }
 
-    /// A configure request that changes one half of the rectangle keeps the other half
-    /// as the table last had it, so the compositor places the whole rectangle.
+    /// A configure request is placed as it arrives: the fields the client left alone are
+    /// already the ones the compositor last asked for, so the report of an older
+    /// configure that the server sent meanwhile does not fill them in again.
     #[test]
-    fn a_configure_request_keeps_the_fields_the_client_left_alone() {
+    fn a_configure_request_is_placed_as_it_arrives() {
         let mut xwm = Xwm::new(false, Vec::new());
         xwm.handle(WindowEvent::MapRequested(meta(5, "XTerm", "t")));
         let window = window_id(5);
-
-        let moved = xwm.handle(WindowEvent::ConfigureRequested {
+        // The report of the configure the window opened with comes back after the
+        // compositor has already moved the window to 120,90.
+        xwm.handle(WindowEvent::Configured {
             x11: 5,
-            geometry: Rect::new(40, 50, 999, 999),
-            position: true,
-            size: false,
+            geometry: Rect::new(32, 32, 300, 200),
         });
-        assert_eq!(
-            moved.changes,
-            vec![NodeChange::Geometry {
-                window,
-                geometry: Rect::new(40, 50, 300, 200),
-            }]
-        );
 
         let resized = xwm.handle(WindowEvent::ConfigureRequested {
             x11: 5,
-            geometry: Rect::new(9_000, 9_000, 600, 400),
-            position: false,
-            size: true,
+            geometry: Rect::new(120, 90, 500, 350),
         });
+
         assert_eq!(
             resized.changes,
             vec![NodeChange::Geometry {
                 window,
-                geometry: Rect::new(0, 0, 600, 400),
+                geometry: Rect::new(120, 90, 500, 350),
             }],
-            "the position is the one the server last reported, not the request's"
+            "the position the request kept is not the one the late report names"
         );
     }
 
-    /// A configure the server reports is recorded and handed on as the window's
-    /// geometry; an override-redirect window's own configure is recorded and answered
-    /// with nothing.
+    /// The server's report of a configure moves no window: for a managed window it is the
+    /// compositor's own configure coming back, and with two configures in flight the late
+    /// report of the first would ask the window back to it. An override-redirect window's
+    /// report moves nothing either: a menu places itself.
     #[test]
-    fn a_configured_window_reports_its_geometry() {
+    fn the_report_of_a_configure_never_moves_a_window() {
         let mut xwm = Xwm::new(false, Vec::new());
         xwm.handle(WindowEvent::MapRequested(meta(5, "XTerm", "t")));
         let mut popup = meta(6, "Gimp", "menu");
         popup.override_redirect = true;
         xwm.handle(WindowEvent::Created(popup));
 
-        let geometry = Rect::new(10, 20, 30, 40);
+        // The compositor sent 400x300 and then 500x350; the reports come back in that order.
+        for reported in [Rect::new(120, 90, 400, 300), Rect::new(120, 90, 500, 350)] {
+            assert_eq!(
+                xwm.handle(WindowEvent::Configured {
+                    x11: 5,
+                    geometry: reported,
+                }),
+                EventOutcome::nothing()
+            );
+        }
         assert_eq!(
-            xwm.handle(WindowEvent::Configured { x11: 5, geometry }).changes,
-            vec![NodeChange::Geometry {
-                window: window_id(5),
-                geometry,
-            }]
-        );
-        assert_eq!(
-            xwm.handle(WindowEvent::Configured { x11: 6, geometry }),
+            xwm.handle(WindowEvent::Configured {
+                x11: 6,
+                geometry: Rect::new(10, 20, 30, 40),
+            }),
             EventOutcome::nothing()
         );
+        assert_eq!(xwm.managed(5), Some(window_id(5)), "the window stays managed");
     }
 
     /// A dialog names the window it is transient for when the table holds it, which is

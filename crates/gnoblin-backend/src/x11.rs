@@ -166,19 +166,17 @@ pub enum WindowEvent<'a> {
     Unmapped(u32),
     /// A window was destroyed, which is also how a killed client's windows go.
     Destroyed(u32),
-    /// A window asked for the given rectangle. A field is `None` when the client did
-    /// not ask to change it.
+    /// A window asked for a rectangle: a `ConfigureRequest` or `_NET_MOVERESIZE_WINDOW`.
     ConfigureRequested {
         /// The X11 window id.
         x11: u32,
-        /// The rectangle the client asked for, with the fields it changed.
+        /// The rectangle the client asked for. Each field it did not set is the one the compositor last asked the
+        /// window for, never the server's report of an older configure that is still on its way back.
         geometry: Rect,
-        /// Whether the client asked to change its position.
-        position: bool,
-        /// Whether the client asked to change its size.
-        size: bool,
     },
-    /// The window's rectangle changed without the manager asking.
+    /// The server reports the window's rectangle (`ConfigureNotify`). For a managed window it is a configure the
+    /// compositor sent taking effect, possibly an older one than the compositor last sent; an override-redirect window
+    /// moves itself.
     Configured {
         /// The X11 window id.
         x11: u32,
