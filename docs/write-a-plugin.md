@@ -111,13 +111,14 @@ Change the text of `g.log` and run `cargo build` again. The running session load
 has the new line. Windows stay open, and the new build replaces the old one only if it started cleanly. A build that does
 not compile leaves the running plugin as it was.
 
-To rebuild on every save of a source file, run this from the Gnoblin source:
+To rebuild on every save of a source file, run this in the plugin's folder:
 
 ```sh
-cargo xtask watch-plugin ~/dev/myplugin
+cd ~/dev/myplugin
+gnoblinctl plugin watch
 ```
 
-Gnoblin never runs `cargo` itself. A failed build prints its errors in the terminal that runs `watch-plugin`.
+Gnoblin never runs `cargo` itself. A failed build prints its errors in the terminal that runs `plugin watch`.
 
 ### Try it in a nested session
 

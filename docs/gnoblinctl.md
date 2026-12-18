@@ -287,14 +287,16 @@ reloaded: revision 3
 ## Plugins
 
 `config.kdl` is the only control for plugins: edit a plugin's block to turn it on or off or point it at another file, and the
-session applies the edit when the file is saved. [Plugins](/plugins) covers the blocks. `gnoblinctl` reads the plugins and
-calls their exports.
+session applies the edit when the file is saved. [Plugins](/plugins) covers the blocks. `gnoblinctl` reads the plugins,
+calls their exports and rebuilds a plugin you are writing.
 
 - `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, where its file came from
   (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
 - `gnoblinctl plugin call NAME [ARG...]` runs the function a plugin exports as `NAME` and prints its answer.
 - `gnoblinctl plugin check FILE [--json]` loads a plugin file in a dry run, with no session, and prints `ok`, or the
   loader's reason and exits 1. Use it before you turn a new plugin on.
+- `gnoblinctl plugin watch [DIR]` runs `cargo build` in a plugin's folder, then again on every save of a Rust file or a
+  `Cargo.toml` under it, until you stop it with `Ctrl+C`. See [Rebuild on save](#rebuild-on-save).
 
 ```sh
 gnoblinctl plugin list
@@ -327,6 +329,21 @@ before an argument that starts with a dash. A name no plugin exports, or an expo
 
 `plugin list` and `plugin call` need the session owner's connection, as `config reload` does. A session that runs no plugin
 host answers `no-plugin-host`.
+
+### Rebuild on save
+
+`plugin watch` needs no session. The session that runs the plugin's library loads each new build, and a build that fails
+prints the compiler's errors and leaves the library as it was, so the running plugin stays.
+
+```sh
+gnoblinctl plugin watch ~/dev/myplugin
+```
+
+- `DIR` is the plugin's folder, or its `Cargo.toml`. Without it, the command uses the working directory.
+- `--release` builds with cargo's release profile.
+- `--once` builds once and exits with the build's status.
+- `--debounce MS` sets how long to wait after a save for the next one before building. The default is 100 ms.
+- Arguments after `--` go to `cargo build`, such as `-- --features x`.
 
 ## Logs
 

@@ -134,6 +134,7 @@ pub fn run(
         cli::Invocation::IpcDump { source } => dump::run(&source, out, err),
         cli::Invocation::Completions { shell, output } => completions(shell, output, out, err),
         cli::Invocation::Log { request } => logs::run(&request, out, err),
+        cli::Invocation::PluginWatch { request } => plugin::watch::run(&request, out, err),
         cli::Invocation::Verb {
             verb: verbs::Verb::ConfigValidate { path },
             json,
