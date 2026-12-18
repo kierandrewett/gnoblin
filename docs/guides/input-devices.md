@@ -36,19 +36,33 @@ input {
 }
 ```
 
-A setting you leave out keeps the device's own value, or the stock value the tables below give. Most settings also take the
-word `"inherit"`, which does the same as leaving the setting out. Deleting a setting from the file later does not reset
-it: the device keeps the value it has until you write another.
+Every setting in the `input` section also takes the word `"inherit"`. A mouse, touchpad, trackball or pointing-stick
+setting you leave out, or set to `"inherit"`, is not applied, so the device keeps its own value. Deleting a setting you
+had applied puts the device's own value back.
 
 ## Mouse
 
-| Setting                  | Accepted values                     | Default   | Meaning                                          |
-| ------------------------ | ----------------------------------- | --------- | ------------------------------------------------ |
-| `speed`                  | A number from `-1` (slowest) to `1` | `0`       | Pointer speed                                    |
-| `accel-profile`          | `default`, `flat`, `adaptive`       | `default` | How pointer travel follows hand speed; see below |
-| `left-handed`            | `true`, `false`                     | `false`   | Swaps the primary buttons                        |
-| `natural-scroll`         | `true`, `false`                     | `false`   | Reverses the scroll direction                    |
-| `middle-click-emulation` | `true`, `false`                     | `false`   | Both buttons together make a middle click        |
+The `mouse` block inside `input` sets every mouse. This one slows the pointer and turns off acceleration:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+input {
+    mouse {
+        speed -0.2
+        accel-profile "flat"
+    }
+}
+```
+
+A setting you leave out keeps the value the mouse has.
+
+| Setting                  | Accepted values                     | Default      | Meaning                                          |
+| ------------------------ | ----------------------------------- | ------------ | ------------------------------------------------ |
+| `speed`                  | A number from `-1` (slowest) to `1` | Device's own | Pointer speed                                    |
+| `accel-profile`          | `default`, `flat`, `adaptive`       | Device's own | How pointer travel follows hand speed; see below |
+| `left-handed`            | `true`, `false`                     | Device's own | Swaps the primary buttons                        |
+| `natural-scroll`         | `true`, `false`                     | Device's own | Reverses the scroll direction                    |
+| `middle-click-emulation` | `true`, `false`                     | Device's own | Both buttons together make a middle click        |
 
 The `accel-profile` values:
 
@@ -60,7 +74,25 @@ The `accel-profile` values:
 
 ## Touchpad
 
-A setting you leave out keeps the touchpad's own value.
+The `touchpad` block inside `input` sets every touchpad. This one taps to click, scrolls with two fingers in the natural
+direction and picks the right button with a two-finger press:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+input {
+    touchpad {
+        tap-to-click true
+        natural-scroll true
+        two-finger-scrolling-enabled true
+        click-method "fingers"
+        // Ignore the pad for a moment after each key press
+        disable-while-typing true
+    }
+}
+```
+
+A setting you leave out keeps the value the touchpad has, which `libinput list-devices` shows for each touchpad.
+`speed` runs from `-1` (slowest) to `1` (fastest). `scroll-speed` runs from `0` to `2`.
 
 | Setting                        | Accepted values                                     | Default      | Meaning                                                           |
 | ------------------------------ | --------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
@@ -77,7 +109,7 @@ A setting you leave out keeps the touchpad's own value.
 | `disable-while-typing`         | `true`, `false`                                     | Device's own | Ignores the touchpad for a moment after each key press            |
 | `edge-scrolling-enabled`       | `true`, `false`                                     | Device's own | Scroll along the edge of the pad                                  |
 | `two-finger-scrolling-enabled` | `true`, `false`                                     | Device's own | Scroll with two fingers                                           |
-| `click-method`                 | `default`, `areas`, `fingers`                       | Device's own | How a press of the whole pad picks a button                       |
+| `click-method`                 | `default`, `none`, `areas`, `fingers`               | Device's own | How a press of the whole pad picks a button                       |
 
 Every value of the settings that take a choice:
 
@@ -92,34 +124,53 @@ Every value of the settings that take a choice:
 | `click-method`   | `default`           | The touchpad's own method                                       |
 | `click-method`   | `areas`             | Where you press picks the button; bottom right is a right click |
 | `click-method`   | `fingers`           | How many fingers are down picks it; two is a right click        |
-| `scroll-method`  | `default`           | The pointing stick's own method                                 |
-| `scroll-method`  | `none`              | The stick never scrolls                                         |
-| `scroll-method`  | `on-button-down`    | The stick scrolls while the middle button is held               |
+| `click-method`   | `none`              | Every press of the pad is a left click                          |
 
-## Trackball and pointing stick
+## Trackball
 
-A setting you leave out keeps the device's own value.
-
-| Device           | Setting                              | Accepted values                     | Default      | Meaning                                                                        |
-| ---------------- | ------------------------------------ | ----------------------------------- | ------------ | ------------------------------------------------------------------------------ |
-| `trackball`      | `accel-profile`                      | `default`, `flat`, `adaptive`       | Device's own | As for the mouse                                                               |
-| `trackball`      | `middle-click-emulation`             | `true`, `false`                     | Device's own | Both buttons together make a middle click                                      |
-| `trackball`      | `scroll-wheel-emulation-button`      | A button number from `0` to `24`    | Device's own | Moving the ball scrolls while that button is held                              |
-| `trackball`      | `scroll-wheel-emulation-button-lock` | `true`, `false`                     | Device's own | One click of that button turns scrolling on, the next off                      |
-| `pointing-stick` | `speed`                              | A number from `-1` to `1`           | Device's own | Pointer speed                                                                  |
-| `pointing-stick` | `accel-profile`                      | `default`, `flat`, `adaptive`       | Device's own | As for the mouse                                                               |
-| `pointing-stick` | `scroll-method`                      | `default`, `none`, `on-button-down` | Device's own | `on-button-down` scrolls while the middle button is held; `none` never scrolls |
-
-Find a button number with `libinput debug-events` while you press the button. This scrolls with the ball while button 8
-is held, and scrolls the pointing stick while the middle button is held:
+The `trackball` block inside `input` sets every trackball. This one scrolls with the ball after one click of the back
+button, until the next click:
 
 ```kdl
+// ~/.config/gnoblin/config.kdl
 input {
     trackball {
-        // Hold the side button to scroll with the ball
         scroll-wheel-emulation-button 8
         scroll-wheel-emulation-button-lock true
     }
+}
+```
+
+A setting you leave out keeps the value the trackball has.
+
+| Setting                              | Accepted values               | Default      | Meaning                                               |
+| ------------------------------------ | ----------------------------- | ------------ | ----------------------------------------------------- |
+| `accel-profile`                      | `default`, `flat`, `adaptive` | Device's own | As for the mouse                                      |
+| `middle-click-emulation`             | `true`, `false`               | Device's own | Both buttons together make a middle click             |
+| `scroll-wheel-emulation-button`      | `0`, `1`, `2`, `3`, `8`, `9`  | Device's own | Moving the ball scrolls while this button is held     |
+| `scroll-wheel-emulation-button-lock` | `true`, `false`               | Device's own | `true`: one click starts scrolling, the next stops it |
+
+The button numbers:
+
+| Number | Button                       |
+| ------ | ---------------------------- |
+| `0`    | None: the ball never scrolls |
+| `1`    | Left                         |
+| `2`    | Middle                       |
+| `3`    | Right                        |
+| `8`    | Back                         |
+| `9`    | Forward                      |
+
+`4` to `7` and `10` to `24` name no button: the trackball refuses them and keeps the button it has.
+
+## Pointing stick
+
+The `pointing-stick` block inside `input` sets every pointing stick. This one moves faster and scrolls while the middle
+button is held:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+input {
     pointing-stick {
         speed 0.3
         scroll-method "on-button-down"
@@ -127,77 +178,54 @@ input {
 }
 ```
 
+A setting you leave out keeps the value the stick has.
+
+| Setting         | Accepted values                     | Default      | Meaning                                |
+| --------------- | ----------------------------------- | ------------ | -------------------------------------- |
+| `speed`         | A number from `-1` to `1`           | Device's own | Pointer speed, from slowest to fastest |
+| `accel-profile` | `default`, `flat`, `adaptive`       | Device's own | As for the mouse                       |
+| `scroll-method` | `default`, `none`, `on-button-down` | Device's own | How the stick scrolls                  |
+
+| `scroll-method` value | Effect                                            |
+| --------------------- | ------------------------------------------------- |
+| `default`             | The stick's own method                            |
+| `none`                | The stick never scrolls                           |
+| `on-button-down`      | The stick scrolls while the middle button is held |
+
 ## Keyboard
 
-| Setting                  | Accepted values              | Default          | Meaning                                           |
-| ------------------------ | ---------------------------- | ---------------- | ------------------------------------------------- |
-| `repeat`                 | `true`, `false`              | `true`           | Repeat a held key                                 |
-| `delay`                  | `1` to `10000` milliseconds  | `200`            | How long a held key waits before it repeats       |
-| `repeat-interval`        | `1` to `10000` milliseconds  | `40`             | Time between repeats; `25` is 40 repeats a second |
-| `xkb-options`            | A list of XKB option strings | the layout's own | Replaces the active option list                   |
-| `remember-numlock-state` | `true`, `false`              | the system's     | Keeps Num Lock from one login to the next         |
-| `numlock-state`          | `true`, `false`              | the system's     | Turns Num Lock on or off                          |
-
-Each `xkb-options` string is an XKB option such as `caps:escape` (Caps Lock is another Escape) or `compose:ralt` (the right
-Alt is the Compose key). `man 7 xkeyboard-config` lists them all.
-
-### Keyboard accessibility
-
-`accessibility` inside `keyboard` holds the keyboard accessibility features. Each is off until you turn it on:
+The `keyboard` block inside `input` sets key repeat and XKB options:
 
 ```kdl
+// ~/.config/gnoblin/config.kdl
 input {
     keyboard {
-        accessibility {
-            shortcuts-enabled true
-            sticky-keys {
-                enabled true
-                two-key-off true
-            }
-            slow-keys {
-                enabled true
-                delay-ms 300
-            }
-            bounce-keys {
-                enabled true
-                delay-ms 300
-            }
-        }
+        // Repeat sooner and faster than the defaults
+        delay 300
+        repeat-interval 25
+        // Caps Lock is another Escape, and the right Alt is Compose
+        xkb-options "caps:escape" "compose:ralt"
     }
 }
 ```
 
-Each feature is a block with an `enabled` setting, off by default, and the settings below:
+| Setting           | Accepted values                 | Default | Meaning                                           |
+| ----------------- | ------------------------------- | ------- | ------------------------------------------------- |
+| `repeat`          | `true`, `false`                 | `true`  | Repeat a held key                                 |
+| `delay`           | Whole number, `1` to `10000` ms | `200`   | How long a held key waits before it repeats       |
+| `repeat-interval` | Whole number, `1` to `10000` ms | `40`    | Time between repeats; `25` is 40 repeats a second |
+| `xkb-options`     | One or more XKB option strings  | None    | The XKB options added to every layout             |
 
-| Block         | Setting                | Accepted values                | Default   | Meaning                                                   |
-| ------------- | ---------------------- | ------------------------------ | --------- | --------------------------------------------------------- |
-| `sticky-keys` | `enabled`              | `true`, `false`                | `false`   | A modifier applies to the next key, so no chord is held   |
-| `sticky-keys` | `two-key-off`          | `true`, `false`                | Unchanged | Turns Sticky Keys off when two keys are pressed together  |
-| `sticky-keys` | `beep-on-modifier`     | `true`, `false`                | Unchanged | Beeps when a modifier is pressed                          |
-| `slow-keys`   | `enabled`              | `true`, `false`                | `false`   | A press counts only after the key is held a while         |
-| `slow-keys`   | `delay-ms`             | `0` to `10000` milliseconds    | Unchanged | How long a key is held before the press counts            |
-| `slow-keys`   | `beep-on-press`        | `true`, `false`                | Unchanged | Beeps when a key is first pressed                         |
-| `slow-keys`   | `beep-on-accept`       | `true`, `false`                | Unchanged | Beeps when a held press is accepted                       |
-| `slow-keys`   | `beep-on-reject`       | `true`, `false`                | Unchanged | Beeps when a press is rejected                            |
-| `bounce-keys` | `enabled`              | `true`, `false`                | `false`   | A second press of one key that comes too early is ignored |
-| `bounce-keys` | `delay-ms`             | `0` to `10000` milliseconds    | Unchanged | The shortest time between two accepted presses of a key   |
-| `bounce-keys` | `beep-on-reject`       | `true`, `false`                | Unchanged | Beeps when a repeated press is ignored                    |
-| `mouse-keys`  | `enabled`              | `true`, `false`                | `false`   | The number pad moves the pointer                          |
-| `mouse-keys`  | `max-speed`            | `1` to `10000` pixels a second | Unchanged | The fastest the pointer moves                             |
-| `mouse-keys`  | `acceleration-time-ms` | `1` to `10000` milliseconds    | Unchanged | Time from rest to that speed                              |
-| `mouse-keys`  | `initial-delay-ms`     | `0` to `10000` milliseconds    | Unchanged | The wait before the pointer moves                         |
-| `toggle-keys` | `enabled`              | `true`, `false`                | `false`   | Beeps when Caps Lock or Num Lock changes                  |
+A keyboard setting you leave out, or set to `"inherit"`, takes the default in the table. Clients see a new repeat rate
+and keymap when the file is saved.
 
-Two settings sit beside the blocks, in `accessibility`:
-
-| Setting                        | Accepted values | Default   | Meaning                                              |
-| ------------------------------ | --------------- | --------- | ---------------------------------------------------- |
-| `shortcuts-enabled`            | `true`, `false` | Unchanged | Lets keyboard shortcuts turn the features on and off |
-| `beep-on-feature-state-change` | `true`, `false` | Unchanged | Beeps when a feature turns on or off                 |
+Each `xkb-options` value is one XKB option, such as `caps:escape` or `compose:ralt`. `localectl list-x11-keymap-options`
+lists the options your system has.
 
 ## Keyboard layouts
 
-`input-sources` lists the layouts to switch between, in order. The first is used at login:
+`input-sources` lists the layouts to switch between, in order. The first is used at login. This one switches between US
+English, German and British Dvorak, and remembers the layout of each window:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -211,20 +239,24 @@ input-sources {
     source "gb+dvorak" {
         type "xkb"
     }
-    per-window false
+    per-window true
 }
 ```
 
-| Setting      | Accepted values                                                                 | Default |
-| ------------ | ------------------------------------------------------------------------------- | ------- |
-| `source`     | A layout id, with `type "xkb"` for an XKB layout or `"ibus"` for an IBus engine | none    |
-| `per-window` | `true` remembers the layout of each window, `false` uses one for all            | `false` |
+| Setting             | Accepted values        | Default  | Meaning                                    |
+| ------------------- | ---------------------- | -------- | ------------------------------------------ |
+| `source` (its name) | A layout id; not empty | Required | The layout                                 |
+| `type`              | `xkb`, `ibus`          | Required | `xkb` for a keyboard layout                |
+| `per-window`        | `true`, `false`        | `false`  | `true` remembers the layout of each window |
 
-- An XKB layout id is the layout, or the layout and a variant joined by `+`, such as `gb+dvorak`.
-  `localectl list-x11-keymap-layouts` and `localectl list-x11-keymap-variants LAYOUT` list them.
-- Gnoblin builds the keyboard from the `xkb` sources. An `ibus` source names an input method engine for IBus to run, and
-  needs IBus and the engine installed (see [Optional packages](/optional-packages)).
-- With no `input-sources` section, or no `xkb` source in it, the keyboard keeps the layout it has.
+A layout id is an XKB layout, or a layout and a variant joined by `+`, such as `gb+dvorak`. To find one:
+
+- `localectl list-x11-keymap-layouts` lists the layouts.
+- `localectl list-x11-keymap-variants gb` lists the variants of one layout.
+
+The compositor builds the keyboard from the `xkb` sources only and skips `ibus` sources. With no `input-sources`
+section, or no `xkb` source in it, the keyboard keeps the layout it has. Saving the file applies a new list at once and
+starts again from its first layout.
 
 ## Settings for one device
 
@@ -251,22 +283,44 @@ input-devices {
 Here the Example Mouse moves faster than the other mice and scrolls the other way. The device with vendor `1234` and
 product `abcd` keeps the slower speed and gets the flat curve.
 
-| Entry setting                                                               | Accepted values                                     | Default                     |
-| --------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------- |
-| `device` (the entry's name)                                                 | The device's whole name, or `vendor:product` in hex | Required                    |
-| `speed`, `scroll-speed`                                                     | As in the mouse and touchpad tables                 | The `input` section's value |
-| `accel-profile`                                                             | `default`, `flat`, `adaptive`                       | The `input` section's value |
-| `natural-scroll`, `left-handed`, `middle-click-emulation`                   | `true` or `false`                                   | The `input` section's value |
-| `tap-to-click`, `tap-and-drag`, `tap-and-drag-lock`, `disable-while-typing` | `true` or `false`                                   | The `input` section's value |
+| Entry setting               | Accepted values                                     | Default                     |
+| --------------------------- | --------------------------------------------------- | --------------------------- |
+| `device` (the entry's name) | The device's whole name, or `vendor:product` in hex | Required                    |
+| `speed`                     | A number from `-1` to `1`                           | The `input` section's value |
+| `scroll-speed`              | A number from `0` to `2`                            | The `input` section's value |
+| `accel-profile`             | `default`, `flat`, `adaptive`                       | The `input` section's value |
+| `natural-scroll`            | `true`, `false`                                     | The `input` section's value |
+| `left-handed`               | `true`, `false`                                     | The `input` section's value |
+| `middle-click-emulation`    | `true`, `false`                                     | The `input` section's value |
+| `tap-to-click`              | `true`, `false`                                     | The `input` section's value |
+| `tap-and-drag`              | `true`, `false`                                     | The `input` section's value |
+| `tap-and-drag-lock`         | `true`, `false`                                     | The `input` section's value |
+| `disable-while-typing`      | `true`, `false`                                     | The `input` section's value |
 
-- Find the whole name with `libinput list-devices`. `/proc/bus/input/devices` lists the vendor and product
-  (`Vendor=1234 Product=abcd`).
+Each setting means what it means in the [Mouse](#mouse) and [Touchpad](#touchpad) tables. Here `left-handed` is
+`true` or `false` for a touchpad too.
+
+To find the name for `device`, run `libinput list-devices` and copy the `Device:` line, or read `Vendor=` and
+`Product=` for the device in `/proc/bus/input/devices`.
+
+How entries apply:
+
 - An entry takes its settings as a block or as properties on one line.
 - A device reads only the settings its kind has, so `tap-to-click` does nothing for a mouse.
 - A device you plug in later gets its entry when it arrives.
-- Saving the file applies the block at once, and an entry you delete gives the device back the `input` section's settings.
-  So does `input-devices false`.
+- Saving the file applies the block at once. Deleting an entry, or writing `input-devices false`, gives the device back
+  the `input` section's settings.
 - A mistake is logged with its file and line, and leaves only its own entry out.
+
+## More information
+
+The device settings are libinput's, and the keyboard options are xkeyboard-config's:
+
+- [libinput pointer acceleration](https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html): what `flat` and `adaptive` do.
+- [libinput tapping](https://wayland.freedesktop.org/libinput/doc/latest/tapping.html): `tap-to-click`, `tap-button-map` and tap-and-drag.
+- [libinput clickpad buttons](https://wayland.freedesktop.org/libinput/doc/latest/clickpad-softbuttons.html): the `click-method` values.
+- [libinput scrolling](https://wayland.freedesktop.org/libinput/doc/latest/scrolling.html): natural scrolling, edge and two-finger scrolling, and button scrolling.
+- [xkeyboard-config(7)](https://man.archlinux.org/man/xkeyboard-config.7): every layout, variant and `xkb-options` value.
 
 ## Next: touchpad gestures
 
