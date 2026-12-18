@@ -59,15 +59,18 @@
     <title>Gnoblin</title>
     <meta
         name="description"
-        content="Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop. Install it, or write a plugin in Rust."
+        content="Gnoblin is a Wayland compositor for Linux. The titlebars, workspaces and launcher are plugins, and a line in config.kdl turns each one off."
     />
 </svelte:head>
 
 <div class="home" use:codeBlocks={data}>
     <section class="band intro" aria-labelledby="home-title">
         <div class="main">
-            <h1 id="home-title">A Linux desktop made of plugins</h1>
-            <p class="lede">Gnoblin is a Wayland compositor and session for Linux.</p>
+            <h1 id="home-title">A Wayland compositor for Linux</h1>
+            <p class="lede">
+                The titlebars, workspaces and launcher are plugins, and a line in
+                <code class="inline">config.kdl</code> turns each one off.
+            </p>
             <p class="paths">
                 <a class="btn primary" href={install.href}>Install Gnoblin</a>
                 <a class="btn" href={writePlugin.href}>Write a plugin</a>
