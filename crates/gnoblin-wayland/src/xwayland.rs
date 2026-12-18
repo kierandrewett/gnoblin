@@ -44,6 +44,9 @@
 //!    messages Smithay's window manager does not decode (`_NET_CLOSE_WINDOW`,
 //!    `_NET_MOVERESIZE_WINDOW`, `_NET_REQUEST_FRAME_EXTENTS`) are read from a second connection
 //!    ([`crate::x11_root`]): `an_x11_client_can_move_and_resize_itself_and_ask_for_its_frame`.
+//!    A field a request leaves alone, there or in a `ConfigureRequest`, is the one the compositor last asked the window
+//!    for, and the server's report of a configure moves no window, so two configures in flight cannot send a window back
+//!    to where it was (the window table's failure modes 4 and 9 in `gnoblin-xwayland`).
 //! 6. **A menu takes the keyboard.** The keyboard grab handler asks the policy before it
 //!    installs a grab, so an override-redirect window's grab is refused when the
 //!    configuration does not allow grabs.
@@ -944,24 +947,15 @@ impl State {
                 width,
                 height,
             } => {
-                // The fields the client left alone are the window's own, which only the surface knows.
-                let current = self
+                let last_asked = self
                     .x11
                     .as_ref()
                     .and_then(|running| running.window_for_x11(window).and_then(|id| running.surface(id)))
-                    .map_or(Rect::EMPTY, |surface| rect_of(surface.geometry()));
-                let geometry = Rect::new(
-                    x.unwrap_or(current.x),
-                    y.unwrap_or(current.y),
-                    width.unwrap_or(current.width).max(1),
-                    height.unwrap_or(current.height).max(1),
-                );
+                    .map_or(Rect::EMPTY, |surface| rect_of(surface.last_configure()));
                 self.x11_event(
                     WindowEvent::ConfigureRequested {
                         x11: window,
-                        geometry,
-                        position: x.is_some() || y.is_some(),
-                        size: width.is_some() || height.is_some(),
+                        geometry: asked_rect(last_asked, x, y, width, height),
                     },
                     None,
                 );
@@ -1238,6 +1232,19 @@ impl Meta {
             geometry: self.geometry,
         }
     }
+}
+
+/// The rectangle an X11 client asks for (a `ConfigureRequest` or `_NET_MOVERESIZE_WINDOW`), each field it left alone
+/// being the one in `last_asked`: what the compositor last asked the window for, which Smithay records as each configure
+/// is sent. The server's `ConfigureNotify` and the committed buffer both lag while a configure is on its way, so a field
+/// taken from them would ask the window back to a rectangle it already left.
+fn asked_rect(last_asked: Rect, x: Option<i32>, y: Option<i32>, width: Option<u32>, height: Option<u32>) -> Rect {
+    Rect::new(
+        x.unwrap_or(last_asked.x),
+        y.unwrap_or(last_asked.y),
+        width.unwrap_or(last_asked.width).max(1),
+        height.unwrap_or(last_asked.height).max(1),
+    )
 }
 
 /// An X11 rectangle in the policy's coordinates.
@@ -1740,20 +1747,12 @@ impl XwmHandler for State {
         _reorder: Option<Reorder>,
     ) {
         ignore_stale_xwm!(self, xwm);
-        let current = rect_of(window.geometry());
-        let geometry = Rect::new(
-            x.unwrap_or(current.x),
-            y.unwrap_or(current.y),
-            w.unwrap_or(current.width).max(1),
-            h.unwrap_or(current.height).max(1),
-        );
+        let geometry = asked_rect(rect_of(window.last_configure()), x, y, w, h);
         let size_asked = w.is_some() || h.is_some();
         self.x11_event(
             WindowEvent::ConfigureRequested {
                 x11: window.window_id(),
                 geometry,
-                position: x.is_some() || y.is_some(),
-                size: size_asked,
             },
             Some(&window),
         );
@@ -2176,6 +2175,34 @@ mod tests {
         assert_eq!(
             child.output,
             fallback.window(id(6)).expect("the parent is managed").output
+        );
+    }
+}
+
+/// What an X11 client's request asks for.
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    /// Each field the client left alone is the one the compositor last asked for, field by field: a request that sets
+    /// only x keeps the last y, and one that sets only the size keeps the last position.
+    #[test]
+    fn a_field_left_alone_is_the_one_last_asked_for() {
+        let last = Rect::new(120, 90, 400, 300);
+
+        assert_eq!(
+            asked_rect(last, Some(10), None, None, None),
+            Rect::new(10, 90, 400, 300)
+        );
+        assert_eq!(
+            asked_rect(last, None, None, Some(500), Some(350)),
+            Rect::new(120, 90, 500, 350)
+        );
+        assert_eq!(asked_rect(last, None, None, None, None), last);
+        assert_eq!(
+            asked_rect(last, None, None, Some(0), None).width,
+            1,
+            "a size is never zero"
         );
     }
 }
