@@ -32,6 +32,8 @@ With these numbers the shader moves every pixel a quarter of the way towards ora
 black `(0.25, 0.1375, 0.05)`. The window's shape, corners, shadow and border do not change. The same shader is in
 `examples/19-shader-tint/` of the source tree.
 
+![Two terminals whose dark backgrounds are brown, tinted a quarter of the way to orange, over a pale gradient](../images/gnoblin-shader-tint.png)
+
 The source is WGSL. It defines one function and may add constants, structs and helper functions:
 
 ```wgsl
@@ -211,7 +213,6 @@ How a window's program is checked:
 
 GLES and Vulkan draw programs. The software renderer does not, and names the effect `program: unsupported-by-renderer`
 in the window node's `skipped`. A program that takes too long is switched off, and its warning is `program: over-budget`.
-
 
 ## Next: blur and layer rules
 
