@@ -19,6 +19,7 @@ mod native_libs;
 mod no_ui;
 mod profiles;
 mod protocol_crates;
+mod sdk_check;
 mod stage;
 #[cfg(test)]
 mod test_fixtures;
@@ -70,7 +71,12 @@ subcommands:
                      deterministically and the public surface and the C ABI match their locks; --update
                      records an additive change in crates/gnoblin-schema/schema/lock; see xtask/src/gen_sdks.rs
   protocol-crates [--check]  write the manifests of the Wayland protocol crates (crates/protocols) and their aggregate from
-                     xtask/protocols.toml, or with --check fail when a generated file is stale or the table and the tree differ";
+                     xtask/protocols.toml, or with --check fail when a generated file is stale or the table and the tree differ
+  sdk-check [--crates DIR | --list]
+                     fail when the published Rust SDK crates are not one set crates.io takes: the workspace version, exact
+                     pins between them, no path or git dependencies, the release order, crates.io metadata, licences, the
+                     docs.rs feature lists and the ABI major; --crates DIR also checks the .crate files there, and --list
+                     prints the crates in release order; see xtask/src/sdk_check.rs";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -84,6 +90,7 @@ fn main() -> ExitCode {
         ("gen-proto", []) => gen_proto::run(),
         ("gen-sdks", _) => gen_sdks::run(&rest),
         ("protocol-crates", _) => protocol_crates::run(&rest),
+        ("sdk-check", _) => sdk_check::run(&rest),
         ("logging", []) => logging::run(),
         ("native-libs", []) => native_libs::run(),
         ("stage", _) => stage::run(&rest),

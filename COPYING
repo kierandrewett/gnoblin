@@ -2,6 +2,10 @@ Copyright © 2026 Working Directory Ltd.
 
 Gnoblin's source files are licensed under GPL-2.0-or-later unless a file states otherwise.
 
+The crates of the Rust plugin SDK, the folders in crates/ whose Cargo.toml sets `publish = true`, are licensed under
+MIT OR Apache-2.0 instead, so that a plugin may use any licence. Each of them carries the two texts as LICENSE-MIT and
+LICENSE-APACHE.
+
 A few third-party files keep their own notices and licences, which are stated in those files. The D-Bus interface
 descriptions in crates/compat/*/interfaces/ are copied from Mutter and GNOME Shell (GPL-2.0-or-later) and are
 Copyright © their respective GNOME authors and contributors.

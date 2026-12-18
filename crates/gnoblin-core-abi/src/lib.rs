@@ -15,10 +15,13 @@
 //!
 //! ## Versioning
 //!
-//! [`ABI_MAJOR`] is the SONAME major and the SDK crates' semver major. Within a major the ABI only grows: fields are
-//! appended to `GnoblinApi`, new constants and exports are added, nothing is moved, retyped or removed. `abi.lock`
-//! enforces that in CI. The ABI is unstable until 0.2.0 ships; the lock's `released` line records
-//! where the freeze starts.
+//! [`ABI_MAJOR`] is the SONAME major. Within a major the ABI only grows: fields are appended to `GnoblinApi`, new constants
+//! and exports are added, nothing is moved, retyped or removed. `abi.lock` enforces that in CI. The ABI is unstable until
+//! 0.2.0 ships; the lock's `released` line records where the freeze starts.
+//!
+//! The SDK crates carry the Gnoblin version, not the ABI version, and are released together. A change of [`ABI_MAJOR`]
+//! comes with a breaking version of the crates (the minor while Gnoblin is 0.x), which `cargo xtask sdk-check` holds; a
+//! breaking change to the Rust API alone leaves the ABI major as it is.
 
 #[macro_use]
 mod macros;

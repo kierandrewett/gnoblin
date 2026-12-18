@@ -4,10 +4,21 @@ description = "The C ABI of libgnoblin-core: repr(C) types, error codes, the ver
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
+# Gnoblin is GPL-2.0-or-later.
+license = "MIT OR Apache-2.0"
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/gnoblin-core-abi"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 # Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
+
+# docs.rs documents every feature except the test-only ones.
+[package.metadata.docs.rs]
+features = ["build-support"]
 
 [features]
 # The link-stub helpers a `build.rs` calls (`build_support`). A crate that links the core turns this on for its

@@ -169,16 +169,22 @@ exclude = [
 
 [workspace.package]
 # Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. A release sets the released
-# version; do not edit it by hand. The entries of the published SDK crates in `[workspace.dependencies]` carry the same
-# version and change with it.
+# version; do not edit it by hand. The published SDK crates carry this version too, and their entries in
+# `[workspace.dependencies]` pin it exactly (`=`), so a release changes those 13 lines with it. `cargo xtask sdk-check`
+# fails when they differ.
 version = "0.2.0-alpha.0"
 edition = "2024"
 rust-version = "1.97.0"
+# The SDK crates set their own licence, MIT OR Apache-2.0, so a plugin may use any licence.
 license = "GPL-2.0-or-later"
 repository = "https://github.com/kierandrewett/gnoblin"
+# The crates.io page of each SDK crate. Only the SDK crates inherit these.
+homepage = "https://gnoblin.org"
+keywords = ["gnoblin", "wayland", "compositor", "plugin", "desktop"]
+categories = ["api-bindings", "os::linux-apis"]
 # Workspace crates are built from the tree and packaged by the distribution
 # packaging, never uploaded to crates.io. The Rust plugin SDK is the exception: its
-# crates (listed in `[workspace.dependencies]`) set `publish = true`.
+# crates (listed in `[workspace.dependencies]` and in `xtask/src/sdk_check.rs`) set `publish = true`.
 publish = false
 # `rust-version` is the measured MSRV: the newest `rust-version` among the exact
 # pinned dependencies (`cranelift-*` 0.137.1 needs 1.97.0; 1.96.0 fails). `just msrv`
@@ -265,7 +271,8 @@ glow = "0.16"
 png = "0.18.1"
 # Private temporary files and directories for tests.
 tempfile = "3.23.0"
-serde = { version = "1.0.229", features = ["derive"] }
+# 1.0.229 is yanked on crates.io, so the floor is the release after it.
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.140"
 # The `*-regex` matches of the bundled `window-rules` plugin (already in the lock through other crates).
 regex = "1.13.1"
@@ -358,31 +365,32 @@ libloading = "0.8.9"
 # need `unsafe`, which the workspace forbids.
 rustix = { version = "1.1.6", features = ["process"] }
 
-# The shared primitives: geometry, transform, scale, identities, ticks and error
-# codes. Every crate that names a rectangle or an output uses this crate instead
-# of declaring its own.
-gnoblin-types = { path = "crates/gnoblin-types", version = "0.2.0-alpha.0" }
 # Text that must not leak: a redacted `Debug` and bytes wiped on drop (the password of a `call`).
 gnoblin-secret = { path = "crates/gnoblin-secret" }
 # The client side of the tree protocol: the mirror, its transaction builder and the socket link. Runtimes build on it.
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
-# The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. Each entry carries the
-# workspace version, which a published crate needs for its dependencies on the others. In release order (each
-# depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,
-# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-bridge-client, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the
-# crate a plugin depends on).
-gnoblin-schema = { path = "crates/gnoblin-schema", version = "0.2.0-alpha.0" }
-gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "0.2.0-alpha.0" }
-gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "0.2.0-alpha.0" }
-gnoblin-services-abi = { path = "crates/gnoblin-services-abi", version = "0.2.0-alpha.0" }
-gnoblin-object = { path = "crates/gnoblin-object", version = "0.2.0-alpha.0" }
-gnoblin-macros = { path = "crates/gnoblin-macros", version = "0.2.0-alpha.0" }
-gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "0.2.0-alpha.0" }
-gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client", version = "0.2.0-alpha.0" }
-gnoblin-core = { path = "crates/gnoblin-core", version = "0.2.0-alpha.0" }
-gnoblin-std = { path = "crates/gnoblin-std", version = "0.2.0-alpha.0" }
-gnoblin-services = { path = "crates/gnoblin-services", version = "0.2.0-alpha.0" }
-gnoblin = { path = "crates/gnoblin", version = "0.2.0-alpha.0" }
+# The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. The 13 crates are released
+# together at the workspace version and pin each other exactly (`=`), so Cargo always resolves them as one set: the
+# macro's expansion names `::gnoblin::__private`, and the generated code must match the schema it was rendered from.
+# `cargo xtask sdk-check` holds the list and checks the pins. In release order (each depends only on crates above it):
+#
+# The shared primitives: geometry, transform, scale, identities, ticks and error
+# codes. Every crate that names a rectangle or an output uses this crate instead
+# of declaring its own.
+gnoblin-types = { path = "crates/gnoblin-types", version = "=0.2.0-alpha.0" }
+gnoblin-schema = { path = "crates/gnoblin-schema", version = "=0.2.0-alpha.0" }
+gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "=0.2.0-alpha.0" }
+gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "=0.2.0-alpha.0" }
+gnoblin-services-abi = { path = "crates/gnoblin-services-abi", version = "=0.2.0-alpha.0" }
+gnoblin-object = { path = "crates/gnoblin-object", version = "=0.2.0-alpha.0" }
+gnoblin-macros = { path = "crates/gnoblin-macros", version = "=0.2.0-alpha.0" }
+gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "=0.2.0-alpha.0" }
+gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client", version = "=0.2.0-alpha.0" }
+gnoblin-core = { path = "crates/gnoblin-core", version = "=0.2.0-alpha.0" }
+gnoblin-std = { path = "crates/gnoblin-std", version = "=0.2.0-alpha.0" }
+gnoblin-services = { path = "crates/gnoblin-services", version = "=0.2.0-alpha.0" }
+# The crate a plugin depends on.
+gnoblin = { path = "crates/gnoblin", version = "=0.2.0-alpha.0" }
 # The portal dialog models, the payload and result types the compositor negotiates with.
 gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 # The dialog provider seam, the frame, the rules every dialog keeps and the clamped style, with no UI library.
