@@ -42,9 +42,11 @@ appearance {
 }
 ```
 
-To keep one animation and drop the other, switch off one plugin:
+To keep one animation and drop the other, switch off its plugin at the top level of `config.kdl`, outside any section.
+This keeps the workspace slide and turns off the window fades:
 
 ```kdl
+// ~/.config/gnoblin/config.kdl
 // Windows open and close at once; workspaces still slide
 window-fades false
 ```
@@ -65,6 +67,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 ```
 
 ## Animate a window
+
+Each Rust example on this page is the whole `src/lib.rs` of a plugin crate. [Write a plugin](/write-a-plugin) creates
+the crate, links the built library into `~/.config/gnoblin/plugins/` and turns it on in `config.kdl`. After that, each
+`cargo build` reloads it in the running session.
 
 `request_transition_with(work, options, finished)` runs `work` once and moves what it changed to the new values over
 `duration` milliseconds. This fades each `foot` terminal window in when it opens:
@@ -133,7 +139,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 Ok(())
             },
             Some(&TransitionOptions {
-                duration: 250.0,
+                // 0 under reduced motion, so the change lands at once
+                duration: g.motion(250.0)?,
                 easing: Easing::EaseOut,
                 ..TransitionOptions::default()
             }),
