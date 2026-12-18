@@ -2,81 +2,86 @@
 
 The bundled `system-dialogs` [plugin](/plugins) draws the dialogs that ask you something:
 
-- The consent dialog that an app's screenshot, screen cast, input or secret request raises.
-- The passphrase prompt that unlocks the keyring.
-- The polkit password prompt, which can ask more than once in one request and offers a choice of accounts.
+| Dialog                 | When it opens                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Consent                | An app asks to capture the screen, take a screenshot, control input or read a secret |
+| Passphrase prompt      | The keyring needs its passphrase to unlock                                           |
+| Polkit password prompt | An action needs authentication; it can ask again and offers a choice of accounts     |
 
-The portal backend asks for consent before an app can capture the screen, control input, read a secret or use the accessibility
-dialog. The plugin draws the question, and the compositor shows it over everything. While it is open, the compositor:
-
-- leaves it out of screen captures;
-- sends it every key and click, so no window or shortcut hears them;
-- focuses Deny.
-
-The compositor keeps the rules: it queues and checks each request, runs PAM and polkit's helper and checks the password
-itself, and refuses a request the plugin does not answer in time.
+While a dialog is open, it stays out of screen captures, receives every key and click, and has Deny focused.
 
 With the plugin off (`system-dialogs false`), failed or hung, nothing can ask you: every consent request is refused, the
 keyring stays locked and polkit stays unauthenticated.
 
-You have three ways to change what happens, and the built-in dialog (the plugin's) stays as the fallback in each, so a
-request is never left without a way to ask you:
+You can change what happens in three ways:
 
-- `config.kdl` changes how the dialogs look.
-- A [plugin](/write-a-plugin) can look at each request and refuse it.
-- A program of your own can replace the consent and passphrase dialogs.
-
-A plugin that only watches requests may refuse a polkit request but cannot answer it. See
-[Authentication](/reference/core/authentication).
+- [Change how the dialogs look](#change-how-the-dialogs-look) in `config.kdl`.
+- [Refuse a request from a plugin](#refuse-a-request-from-a-plugin) that decides which apps may ask.
+- [Replace the dialogs with your own program](#replace-the-dialogs-with-your-own-program) that draws the consent and
+  passphrase dialogs.
 
 ## Change how the dialogs look
 
-The `dialogs` section of [config.kdl](/guides/configuration-files) styles the consent dialog, the passphrase prompt and the
-polkit prompt. Saving the file applies it at once:
+The `dialogs` section of [config.kdl](/guides/configuration-files) styles all three dialogs. Saving the file applies it at
+once. Every setting is optional and goes in `dialogs { style { ... } }`:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 dialogs {
     style {
+        // Rounder corners and a purple primary button
         radius 12
         accent "purple"
+        // Larger monospace text
         font {
             family "monospace"
             size 14
         }
+        // Deny and Allow at the end of the row, and the dialog 25% larger
         button-layout "end"
         scale 1.25
     }
 }
 ```
 
-| Setting         | Accepted values                      | Used as                        |
-| --------------- | ------------------------------------ | ------------------------------ |
-| `radius`        | `0` to `1000` points                 | `0` to `24`                    |
-| `accent`        | A named accent, `#rgb` or `#rrggbb`  | as given, or lighter or darker |
-| `font.family`   | A family name of up to 64 characters | `monospace`, or proportional   |
-| `font.size`     | `1` to `1000` points                 | `12` to `32`                   |
-| `button-layout` | `start`, `end`, `stretch`, `stacked` | as given                       |
-| `scale`         | `0.1` to `100`                       | `1` to `3`                     |
+| Setting         | Accepted values                      | Default           | Drawn as                       |
+| --------------- | ------------------------------------ | ----------------- | ------------------------------ |
+| `radius`        | Whole number, `0` to `1000` points   | The stock radius  | `0` to `24`                    |
+| `accent`        | A named accent, `#rgb` or `#rrggbb`  | The stock accent  | As given, or lighter or darker |
+| `font.family`   | A family name of up to 64 characters | Proportional face | `monospace`, or proportional   |
+| `font.size`     | Whole number, `1` to `1000` points   | The stock size    | `12` to `32`                   |
+| `button-layout` | `start`, `end`, `stretch`, `stacked` | The stock layout  | As given                       |
+| `scale`         | Number, `0.1` to `100`               | `1`               | `1` to `3`                     |
 
-A setting you leave out keeps the stock look. A dialog stays safe whatever the file asks for, so the **Used as** column is
-the range it draws: a value outside it is moved to the nearest end.
+A dialog stays safe whatever the file asks for. The **Drawn as** column is the range it draws, and a value outside it is
+moved to the nearest end. `scale` never draws smaller than stock unless the screen is too small to show the whole dialog.
 
-- `radius` rounds the corners. `scale` sizes the whole dialog; it is never drawn smaller than stock unless the screen is too
-  small to show all of it.
-- `accent` colours the primary button and a selection. The named accents are `blue`, `teal`, `green`, `yellow`, `orange`,
-  `red`, `pink`, `purple` and `slate`. An accent too close to the dialog's own colour is moved toward white or black until
-  it stands out, and the text on it is black or white, whichever reads better.
-- `font.family`: `monospace` (or `mono`) selects the monospace face, Hack, and any other name draws in the proportional
-  face, Fira Sans. The plugin carries both faces, so the dialogs look the same whatever fonts are installed.
-- `button-layout` places Deny and Allow: `start` side by side at the start of the row, `end` at the end, `stretch` each
-  taking half the row, and `stacked` one above the other. Deny is first in every layout, holds the initial focus, and is
-  never smaller than Allow.
+The named accents are `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple` and `slate`.
+
+An accent too close to the dialog's own colour is moved toward white or black until it stands out, and the text on it is
+black or white, whichever reads better.
+
+`font.family` accepts these values:
+
+| Value                 | Face                                                                       |
+| --------------------- | -------------------------------------------------------------------------- |
+| `monospace` or `mono` | Hack                                                                       |
+| Any other name        | Fira Sans; the plugin carries both faces, so installed fonts do not matter |
+
+`button-layout` accepts these values. Deny is first in every layout, holds the initial focus, and is never smaller than
+Allow:
+
+| Value     | Placement                            |
+| --------- | ------------------------------------ |
+| `start`   | Side by side at the start of the row |
+| `end`     | Side by side at the end of the row   |
+| `stretch` | Each button takes half the row       |
+| `stacked` | One above the other                  |
 
 ## Refuse a request from a plugin
 
-A plugin can look at each request before its dialog opens and refuse it. This is policy only: a plugin cannot allow a
-request, answer for you, or see a passphrase.
+A plugin author can look at each request before its dialog opens and refuse it. This is policy only: a plugin cannot
+allow a request, answer for you, or see a passphrase. This plugin refuses every screenshot request except Flameshot's:
 
 ```rust
 use gnoblin::{DialogListenerHandlers, Gnoblin};
@@ -86,8 +91,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {
+        // Runs for each consent request, before the dialog opens
         on_consent_request: Some(Box::new(|_, request| {
+            // The portal interface asked for, and the app that asked
             if request.subject()? == "Screenshot" && request.app_id()? != "org.flameshot.Flameshot" {
+                // The requester is told the request was cancelled
                 request.decline_with("screenshots are off")?;
             }
             Ok(())
@@ -95,6 +103,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         ..Default::default()
     }
     .implement(&objects)?;
+    // Start hearing requests
     dialogs.add_listener(&listener)?;
     Ok(())
 }
