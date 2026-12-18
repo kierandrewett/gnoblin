@@ -109,21 +109,27 @@ layer-rules {
 `match` takes its tests as properties or as children, and a surface matches when every test holds. A rule with no
 `match` matches every layer surface.
 
-| Test              | Value                                       |
-| ----------------- | ------------------------------------------- |
-| `namespace`       | The namespace the app gave the surface      |
-| `namespace-regex` | A regular expression the namespace contains |
-| `layer`           | `background`, `bottom`, `top` or `overlay`  |
+| Test              | Accepted values                          | Matches when                                    |
+| ----------------- | ---------------------------------------- | ----------------------------------------------- |
+| `namespace`       | Text                                     | The namespace the app gave the surface is equal |
+| `namespace-regex` | A regular expression                     | The namespace contains a match                  |
+| `layer`           | `background`, `bottom`, `top`, `overlay` | The surface asked for that layer                |
+
+The layers, from the bottom up: `background` is under the windows, `bottom` just above the background, `top` above the
+windows, and `overlay` above everything, full-screen windows included. An app's own documentation names the namespace
+it uses, such as `waybar` for waybar.
 
 What a rule gives a surface while it matches:
 
-| Key             | Value                                                                     | Default |
-| --------------- | ------------------------------------------------------------------------- | ------- |
-| `blur`          | `true`: the [blur](#blur-behind-windows) plugin's blur behind the surface | `false` |
-| `ignore-alpha`  | 0 to 1: blur only where the surface is more opaque than this              | none    |
-| `opacity`       | 0 to 1                                                                    | 1       |
-| `corner-radius` | Logical pixels, at least 0                                                | 0       |
-| `no-input`      | `true`: the pointer passes through the surface to what is under it        | `false` |
+| Key             | Accepted values             | Default | Effect                                                           |
+| --------------- | --------------------------- | ------- | ---------------------------------------------------------------- |
+| `blur`          | `true`, `false`             | `false` | `true` draws the [blur](#blur-behind-windows) behind the surface |
+| `ignore-alpha`  | `0` to `1`                  | Not set | Blur only where the surface is more opaque than this             |
+| `opacity`       | `0` to `1`                  | `1`     | How opaque the surface is drawn                                  |
+| `corner-radius` | Logical pixels, `0` or more | `0`     | Rounds the surface's corners                                     |
+| `no-input`      | `true`, `false`             | `false` | `true` lets the pointer through to what is under the surface     |
+
+Without `ignore-alpha` the blur covers the whole surface. `ignore-alpha` does nothing unless `blur` is `true`.
 
 - The blur has the look of the `blur` block's settings, and needs the `blur` plugin on.
 - `ignore-alpha` keeps a bar with transparent gaps from being blurred in the gaps.
