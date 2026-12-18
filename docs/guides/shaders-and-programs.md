@@ -1,6 +1,8 @@
 # Shaders and programs
 
-Draw your own pixels on a window with a WGSL shader, or draw a multi-pass effect behind it with a program. Plugin code only.
+Draw your own pixels on a window with a WGSL shader, or draw a multi-pass effect behind it with a program. Plugin code
+only: each Rust example below is a whole `src/lib.rs` of a plugin, and [Write a plugin](/write-a-plugin) shows how to
+build it and load it into your session.
 
 ## Write your own shader
 
@@ -54,8 +56,8 @@ The numbers do not change on their own: animate a shader through `t`, or by writ
 ### Read what is behind the window
 
 The shader may call `backdrop(uv)`, which returns the premultiplied colour of what is behind the window at `uv`. A `uv`
-outside 0 to 1 reads the nearest edge pixel. This one draws the window over a sideways smear of the backdrop. Set it with
-`params: [0.01]`:
+outside 0 to 1 reads the nearest edge pixel. This one draws the window over a sideways smear of the backdrop. To try it,
+put it in place of `TINT` in the first example and set `tint.params = vec![0.01];`:
 
 ```wgsl
 fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
@@ -99,19 +101,19 @@ The names `shade`, `backdrop` and `GnoblinEffectOut`, and any name that starts w
 
 ### When a shader is not drawn
 
-A window without its shader says why in its `style_warnings`:
+A window without its shader says why in its `style_warnings`. These are the reasons:
 
-- **Custom shaders are switched off.** They are on by default. `user-shaders` in the `compositor` section of
-  [config.kdl](/starting-gnoblin#the-compositor-section) takes `true` or `false` and is read when the compositor starts, so a
-  change applies from the next login.
-- **The source does not validate.** The compositor refuses the window's whole effect list, so a shadow written beside the
-  shader is not applied either, and the window keeps the effects it had. The compositor's log says `an effect was
-refused` and gives the line and column.
-- **The renderer does not draw shaders.** The software renderer has no shader compiler. A GPU renderer lists `shader` in
-  the seat's `effect_kinds`.
-- **The shader is too slow.** A source that takes more than 50 ms in three frames in a row is switched off for ten
-  seconds, and the log names its hash. A source switched off three times, or in flight when the graphics device was lost
-  three times, is refused for the rest of the session. Make the shader cheaper and write it again.
+- Custom shaders are switched off. They are on by default. `user-shaders` in the `compositor` section of
+  [config.kdl](/starting-gnoblin#the-compositor-section) takes `true` or `false` and is read when the compositor starts, so
+  a change applies from the next login.
+- The source does not validate. The compositor refuses the window's whole effect list, so a shadow written beside the
+  shader is not applied either, and the window keeps the effects it had. The compositor's log says
+  `an effect was refused` and gives the line and column.
+- The renderer does not draw shaders. The software renderer draws none. A renderer that draws them lists `shader` in the
+  seat's `effect_kinds`.
+- The shader is too slow. A source that takes more than 50 ms in three frames in a row is switched off for ten seconds,
+  and the log names its hash. A source switched off three times, or in flight when the graphics device was lost three
+  times, is refused for the rest of the session. Make the shader cheaper and write it again.
 
 To switch custom shaders off, set `user-shaders` in `config.kdl`:
 
@@ -193,13 +195,8 @@ from (0, 0) at its top-left to (1, 1) at its bottom-right, whatever the size of 
 An input is `backdrop` (what is behind the window, every secure window black), `content` (the window's own pixels) or
 `pass:N` (the picture of an earlier pass, counted from 0). A pass reads `second` only when it names a second input.
 
-The limits of a shader apply to each pass. A program also has these limits:
-
-- At most 20 passes, and one program on a window.
-- `pad` from 0 to 2048.
-- A pass reads only a pass before it.
-- The names `first`, `second`, `first_texel`, `second_texel`, `target_texel`, `logical_pixel` and `node_rect` belong to the
-  compositor.
+Each pass has the limits of a shader. The names `first`, `second`, `first_texel`, `second_texel`, `target_texel`,
+`logical_pixel` and `node_rect` belong to the compositor, and a pass reads only a pass before it.
 
 How a window's program is checked:
 
@@ -211,8 +208,8 @@ How a window's program is checked:
   it was, and its log names the pass, the line and the column.
 - While `user-shaders` is off, the window is drawn without the program and its `style_warnings` say so.
 
-GLES and Vulkan draw programs. The software renderer does not, and names the effect `program: unsupported-by-renderer`
-in the window node's `skipped`. A program that takes too long is switched off, and its warning is `program: over-budget`.
+The software renderer does not draw programs, and names the effect `program: unsupported-by-renderer` in the window
+node's `skipped`. The compositor switches off a program that takes too long, and the warning is `program: over-budget`.
 
 ## Next: blur and layer rules
 
