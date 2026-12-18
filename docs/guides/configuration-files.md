@@ -310,7 +310,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `workspace-switcher`  | The workspaces, their names, layouts and gaps                           | At once    | [Workspaces](/guides/workspaces)                                             |
 | `window-state`        | Focus, raising, titlebar clicks and dragging                            | At once    | [Window management](/guides/window-management)                               |
 | `safe-areas`          | Which part of a monitor windows use                                     | At once    | [Safe areas](/guides/safe-areas)                                             |
-| `layer-rules`         | Blur, opacity and input of bars and docks                               | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
+| `layer-rules`         | Blur, opacity and input of bars and docks                               | At once    | [Blur and layer rules](/guides/blur-and-layer-rules#bars-docks-and-launchers)            |
 | `output-profiles`     | Settings for sets of monitors, as kanshi has them                       | At once    | [Monitors](/guides/monitors#profiles-for-sets-of-monitors)                   |
 | `input-devices`       | Settings for one mouse or touchpad                                      | At once    | [Input devices](/guides/input-devices#settings-for-one-device)               |
 | `window-management`   | How long an app may leave a ping unanswered                             | At once    | [Window management](/guides/window-management#unresponsive-windows)          |
@@ -319,7 +319,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `accessibility`       | The magnifier and a colour filter                                       | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter)                 |
 | `input`               | Mouse, touchpad, trackball, pointing stick, keyboard                    | At once    | [Input devices](/guides/input-devices)                                       |
 | `input-sources`       | Keyboard layouts and input methods                                      | At once    | [Input devices](/guides/input-devices#keyboard-layouts)                      |
-| `touchpad-gestures`   | Touchpad swipes and pinches that run a command                          | At once    | [Input devices](/guides/input-devices#touchpad-gestures)                     |
+| `touchpad-gestures`   | Touchpad swipes and pinches that run a command                          | At once    | [Touchpad gestures](/guides/touchpad-gestures)                     |
 | `monitors`, `output`  | Monitor modes, scale, position and mirroring                            | At once    | [Monitors](/guides/monitors)                                                 |
 | `compositor`          | Backend, renderer, memory limits                                        | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)                    |
 | `xwayland`            | What X11 apps may do                                                    | At once    | [X11 apps](/guides/x11-apps)                                                 |

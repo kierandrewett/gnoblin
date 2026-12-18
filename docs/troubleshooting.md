@@ -295,7 +295,7 @@ Use the display name from the session, shown by `ls $XDG_RUNTIME_DIR | rg waylan
 ## Blur is invisible
 
 The application or panel must draw a translucent background. A window's opacity fades its text too; it does not replace a
-transparent background drawn by the app. See [Blur behind a panel or popup](/guides/window-effects#blur-behind-a-panel-or-popup).
+transparent background drawn by the app. See [Blur behind a panel or popup](/guides/blur-and-layer-rules#blur-behind-a-panel-or-popup).
 
 ## A Wayland client cannot bind a Gnoblin interface
 

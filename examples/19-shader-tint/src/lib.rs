@@ -10,7 +10,7 @@
 //! and the compositor's log says where the source is wrong.
 //!
 //! Build it with `cargo build -p gnoblin-example-shader-tint` and turn it on with a `shader-tint` block in `config.kdl`;
-//! `examples/README.md` shows how. See `docs/guides/window-effects.md`.
+//! `examples/README.md` shows how. See `docs/guides/shaders-and-programs.md`.
 
 use gnoblin::std::prelude::*;
 

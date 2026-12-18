@@ -426,7 +426,7 @@ resize drag keeps the edges you are not dragging in place, also when the applica
 
 Both classes are in the reference: [MoveBinding](/reference/std/move-binding) and [ResizeBinding](/reference/std/resize-binding).
 
-For touchpad swipes and pinches that run a command, see [Input devices](/guides/input-devices#touchpad-gestures).
+For touchpad swipes and pinches that run a command, see [Touchpad gestures](/guides/touchpad-gestures).
 
 ## Next: workspaces
 

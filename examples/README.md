@@ -118,7 +118,7 @@ These use `gnoblin::std`: workspaces, layouts, styles, the scene and the window 
 `32-native-policy` does the jobs of `window-state`, `pointer-drags` and `workspace-slide`: turn those three off.
 
 `19-shader-tint` draws only on a renderer that draws shaders, while custom shaders are on; see
-[Window effects](../docs/guides/window-effects.md).
+[Shaders and programs](../docs/guides/shaders-and-programs.md).
 
 ## The services library
 
