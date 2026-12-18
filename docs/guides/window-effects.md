@@ -159,16 +159,30 @@ To find the values on your system:
 - `scheme` is the session's, so it selects every window at once: see
   [Style windows by the scheme](/guides/appearance#style-windows-by-the-scheme).
 
-To take the shadow off one application, add these lines to `main` in the first example, and add `StyleQuery` to its `use`
-line:
+This plugin gives every window the shadow of the first example and takes it off `foot` windows:
 
 ```rust
-// foot windows get no shadow, whatever the lower scopes say.
-let foot = StyleQuery {
-    app_id: Some("foot".into()),
-    ..StyleQuery::default()
-};
-style.where_with(&foot, 10.0)?.set_shadows(&[])?;
+use gnoblin::std::prelude::*;
+use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let objects = g.objects()?.std()?;
+    let style = ClientStyle::of_clients(&objects)?;
+    style.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#00000066".into(),
+        ..Shadow::default()
+    }])?;
+    // foot windows get no shadow, whatever the lower scopes say.
+    let foot = StyleQuery {
+        app_id: Some("foot".into()),
+        ..StyleQuery::default()
+    };
+    style.where_with(&foot, 10.0)?.set_shadows(&[])?;
+    Ok(())
+}
 ```
 
 ### Inspect and undo a scope
