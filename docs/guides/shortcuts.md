@@ -65,13 +65,13 @@ Replace `foot`, `fuzzel` and the other programs with ones you have installed. Sa
 
 The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the shortcut in the log.
 
-| Setting   | Accepted values                                                                                 | Default |
-| --------- | ----------------------------------------------------------------------------------------------- | ------- |
-| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)                                | none    |
-| `command` | The program, then each argument as a separate string                                            | none    |
-| `call`    | An export's name, then each argument; see [Call a plugin's function](#call-a-plugin-s-function) | none    |
-| `trigger` | `press` runs the command when the chord goes down, `release` when it is let go                  | `press` |
-| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound                             | `true`  |
+| Setting   | Accepted values                                                                                 | Default  | Effect                                                             |
+| --------- | ----------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| `binding` | One key chord, as under [Chord syntax](#chord-syntax)                                           | required | The keys that run the entry                                        |
+| `command` | The program, then each argument as a separate string                                            | none     | What runs; one of `command` and `call` is required                 |
+| `call`    | An export's name, then each argument; see [Call a plugin's function](#call-a-plugin-s-function) | none     | The plugin function that runs                                      |
+| `trigger` | `press` or `release`                                                                            | `press`  | `press` runs when the chord goes down, `release` when it is let go |
+| `enable`  | `true` or `false`                                                                               | `true`   | `false` keeps the entry in the file, unbound                       |
 
 An entry has exactly one of `command` and `call`. An entry can also be written `shortcut "name" { … }`.
 
@@ -116,7 +116,7 @@ The bundled plugins bind no keys for these; bind the ones you want:
 - `idle::toggle` holds the session awake, or lets it idle again: see
   [Keep the session awake from a key](/guides/lock-screen#keep-the-session-awake-from-a-key).
 
-A block with the keys of Wayfire's defaults:
+A block of window, workspace and idle keys:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -149,12 +149,23 @@ A chord is modifiers and one key, joined by `+`:
 
 - The key is an XKB keysym name, such as `Return`, `F9`, `q` or `XF86AudioMute`. A letter can be written in either case:
   `Super+Shift+e` and `Super+Shift+E` are the same chord.
-- The modifiers are `Shift`, `Control` (or `Ctrl`), `Alt`, `Meta`, `Super` and `Hyper`. Super is usually the Windows-logo
-  key; write it as `Super`, because `Mod4` and `Logo` are refused with a message.
+- Write Super as `Super`, because `Mod4` and `Logo` are refused with a message. Super is usually the Windows-logo key.
 - A key never depends on the layout, so `Super+1` and `Super+Shift+1` are two chords, and `Super+!` is refused. Write
   `Super+Shift+1` or `Super+exclam`. A minus or plus key is `minus` or `plus`.
 - The order of the modifiers does not matter, and the `<Super>Return` spelling works too.
-- `gnoblinctl config validate` names the line of a chord that does not parse.
+
+These are the modifiers:
+
+| Modifier  | Key                  |
+| --------- | -------------------- |
+| `Shift`   | Shift                |
+| `Control` | Control; `Ctrl` too  |
+| `Alt`     | Alt                  |
+| `Meta`    | Meta                 |
+| `Super`   | The Windows-logo key |
+| `Hyper`   | Hyper                |
+
+`gnoblinctl config validate` names the line of a chord that does not parse.
 
 The [XKB keysym list](https://xkbcommon.org/doc/current/keysyms.html) has every key name. To find the name of a key you
 press, run `wev` or `xev` and read the `sym` it prints.
@@ -230,12 +241,14 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Super+Q closes the window that has the keyboard
     g.bind("Super+q", |g| -> gnoblin::Result<()> {
         if let Some(client) = g.clients()?.focused()? {
             client.close()?;
         }
         Ok(())
     })?;
+    // Super+M runs a program with its arguments
     g.bind("Super+m", |g| g.spawn(["notify-send", "Gnoblin", "hello"]))?;
     Ok(())
 }
@@ -255,19 +268,25 @@ A plugin's triggers also name pointer buttons, the scroll wheel and touchpad ges
 
 Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
 
-- A pointer trigger is a button (`MouseLeft`, `MouseMiddle` or `MouseRight`) and `Click` or `Drag`.
-- A wheel trigger is `WheelUp`, `WheelDown`, `WheelLeft` or `WheelRight` with at least one modifier. The binding runs once
-  for each notch, and the window under the pointer does not scroll. A notch the other way still scrolls the window.
-- A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
-  `Hold` and 2 to 5 fingers (`Hold3`) is fingers resting on the touchpad without moving: the binding runs when they
-  lift, and not if they start to move.
+| Trigger form   | Accepted values                                                                  | Runs                                    |
+| -------------- | -------------------------------------------------------------------------------- | --------------------------------------- |
+| Pointer        | `MouseLeft`, `MouseMiddle` or `MouseRight`, then `Click` or `Drag`               | On the click, or through the drag       |
+| Wheel          | `WheelUp`, `WheelDown`, `WheelLeft` or `WheelRight`, with at least one modifier  | Once for each notch                     |
+| Swipe or pinch | `Swipe` or `Pinch`, 2 to 5 fingers, optional direction: `Swipe3Left`, `Pinch4In` | As the gesture runs                     |
+| Hold           | `Hold` and 2 to 5 fingers: `Hold3`                                               | When the fingers lift, not if they move |
+
+A wheel binding stops the window under the pointer from scrolling for that direction; a notch the other way still scrolls
+it.
 
 ### Hot corners and screen edges
 
-`bind_region` runs a closure when the pointer rests in a corner or against an edge of a monitor.
+`bind_region(region, dwell_ms, closure)` runs a closure when the pointer rests in a corner or against an edge of a
+monitor:
 
-- The region is one of `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right`.
-- The number is how many milliseconds the pointer must rest there first.
+| Argument   | Accepted values                                                                            | Meaning                                    |
+| ---------- | ------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| `region`   | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right` | The corner or edge                         |
+| `dwell_ms` | `0` to `10000`                                                                             | How long the pointer must rest there first |
 
 This opens a launcher when the pointer stays in the top-left corner for 150 ms:
 
@@ -276,6 +295,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Rest the pointer in the corner for 150 ms
     g.host().bind_region("top-left", 150, |g, event| {
         if event.pressed() {
             g.spawn("fuzzel").ok();
@@ -294,9 +314,29 @@ only after the pointer leaves and comes back.
 
 ### Touchscreen gestures
 
-`bind_touch_gesture` runs a closure for each step of a swipe or pinch made with two to five fingers on a touchscreen.
-Give it an edge to take only a swipe that starts within 48 pixels of that border of the monitor, such as a two-finger
-swipe in from the left edge.
+`bind_touch_gesture(kind, fingers, edge, closure)` runs a closure for each step of a swipe or pinch on a touchscreen:
+
+| Argument  | Accepted values                                                         | Meaning                                                       |
+| --------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `kind`    | `GestureKind::Swipe` or `GestureKind::Pinch`; a touchscreen has no hold | The movement to take                                          |
+| `fingers` | `2` to `5`                                                              | How many fingers touch the screen                             |
+| `edge`    | `None`, or `Some(ScreenEdge::Left)`, `Right`, `Top` or `Bottom`         | With an edge, only a swipe that starts within 48 pixels of it |
+
+This takes a two-finger swipe in from the left edge:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::host::{GestureKind, ScreenEdge};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Called for each step of the gesture
+    g.host().bind_touch_gesture(GestureKind::Swipe, 2, Some(ScreenEdge::Left), |_, step| {
+        println!("{:?} {}", step.phase, step.dx);
+    })?;
+    Ok(())
+}
+```
 
 The fingers reach the app under them as usual until the gesture is recognised. From then on the gesture is the plugin's:
 the app's touches are cancelled, and it hears nothing more until every finger has lifted.
@@ -314,9 +354,11 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Super+Down: restore a maximised window, otherwise minimise it
     g.bind("Super+Down", |g| -> gnoblin::Result<()> {
         let input = g.input()?;
         let primary = input.primary()?;
+        // Nothing to do when no window has the keyboard
         let Some(client) = primary.focused_client()? else { return Ok(()) };
         if client.maximised()? {
             client.set_maximised(false)?;
@@ -347,14 +389,17 @@ use gnoblin::std::prelude::*;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
+    // Window moving and resizing need a floating workspace
     let layout = FloatingLayout::new(&objects)?.as_layout()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions { name: None, gaps: None, layout: Some(layout) })?;
     Workspaces::get(&objects)?.add(&workspace)?;
+    // Move with Alt and the left button instead of Super
     MoveBinding::new_with(
         &objects,
         MoveBindingOptions { priority: None, trigger: Some("Alt+MouseLeft+Drag".into()), snap: None, snap_margin: None },
     )?
     .install()?;
+    // Resize with Alt and the right button
     ResizeBinding::new_with(
         &objects,
         ResizeBindingOptions { priority: None, trigger: Some("Alt+MouseRight+Drag".into()), grip: None },
@@ -367,16 +412,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 A window dropped at a screen edge snaps to it while `edge-tiling` is on, which is the default; see
 [Snap to a screen edge](/guides/window-management#snap-to-a-screen-edge).
 
-`MoveBinding` takes two options:
+| Binding         | Option        | Accepted values                                                               | Default    | Effect                                         |
+| --------------- | ------------- | ----------------------------------------------------------------------------- | ---------- | ---------------------------------------------- |
+| `MoveBinding`   | `snap`        | `true`, `false`                                                               | `true`     | `false` turns edge tiling off for that binding |
+| `MoveBinding`   | `snap_margin` | Pixels from the edge                                                          | `4`        | How close to an edge a drop snaps              |
+| `ResizeBinding` | `grip`        | `quadrant`, `nearest`, `top_left`, `top_right`, `bottom_left`, `bottom_right` | `quadrant` | What a press holds                             |
 
-- `snap`: `true` (the default) tiles on a drop at an edge, and `false` turns edge tiling off for that binding.
-- `snap_margin`: the distance from the edge in pixels. The default is 4.
-
-`ResizeBinding` takes `grip`, which picks what a press holds:
-
-- `quadrant` (the default): the corner of the quarter of the window you pressed in.
-- `nearest`: the nearest edge.
-- `top_left`, `top_right`, `bottom_left` or `bottom_right`: always that corner.
+The `grip` values: `quadrant` holds the corner of the quarter of the window you pressed in, `nearest` the nearest edge,
+and the four corner names always that corner.
 
 A move drag on a maximised window restores the window to the size it had before, under the pointer, and then moves it. A
 resize drag keeps the edges you are not dragging in place, also when the application rounds its size, as a terminal does.
