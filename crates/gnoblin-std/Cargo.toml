@@ -4,11 +4,22 @@ description = "The Rust SDK for the optional Gnoblin desktop library: Client, Co
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
+# Gnoblin is GPL-2.0-or-later.
+license = "MIT OR Apache-2.0"
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/gnoblin-std"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 # Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 build = "build.rs"
+
+# docs.rs documents every feature except the test-only ones.
+[package.metadata.docs.rs]
+features = ["program"]
 
 [features]
 # Part of a program plugin (`gnoblin`'s feature `program`): std's classes are served over the bridge, and nothing links

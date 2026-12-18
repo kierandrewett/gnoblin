@@ -17,8 +17,9 @@
 //!
 //! ## Versioning
 //!
-//! [`ABI_MAJOR`] is the SONAME major and the std SDK crate's semver major. Within a major the table only grows. The ABI is
-//! unstable until 0.2.0 ships, as the core's is.
+//! [`ABI_MAJOR`] is the SONAME major. Within a major the table only grows. The ABI is unstable until 0.2.0 ships, as the
+//! core's is. A change of [`ABI_MAJOR`] comes with a breaking version of the SDK crates, as the core's does (see
+//! `gnoblin_core_abi`, "Versioning").
 
 pub mod layouts;
 pub mod types;

@@ -2,11 +2,11 @@
 //!
 //! A plugin is an ordinary Rust crate built as a `cdylib`, which Gnoblin loads into the session. New to plugins? Start with
 //! [Write a plugin](https://gnoblin.org/docs/write-a-plugin): it goes from an empty folder to a plugin that runs and reloads each
-//! time you rebuild it. The examples (`examples/README.md` in the Gnoblin source) then show one part of the API each.
+//! time you rebuild it. The [examples](https://github.com/kierandrewett/gnoblin/tree/main/examples) then show one part of the
+//! API each.
 //!
 //! ```no_run
-//! // Cargo.toml: [lib] crate-type = ["cdylib"]
-//! //             [dependencies] gnoblin = { path = "/path/to/gnoblin/crates/gnoblin" }
+//! // Cargo.toml: [lib] crate-type = ["cdylib"], and `cargo add gnoblin`
 //! use gnoblin::std::prelude::*;
 //!
 //! #[gnoblin::main]
