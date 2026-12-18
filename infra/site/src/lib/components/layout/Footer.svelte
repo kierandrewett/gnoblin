@@ -1,6 +1,6 @@
 <script lang="ts">
-    // The footer of every page, centred under a rule: the project links, then the licence and the date and commit of
-    // this build.
+    // The footer of every page, centred and quiet: the project links, then the licence and the date and commit of this
+    // build. No rule above it: the page's own end (the docs pager, the home page's last section) separates it.
     import { BUILD, LICENCE, PROJECT_LINKS, REPO } from "#lib/site.ts";
 
     // The build's date in UTC, so the prerendered page and the browser write the same text.
@@ -33,8 +33,7 @@
     .inner {
         max-width: var(--page-max);
         margin: 0 auto;
-        padding: var(--s-6) 0 var(--s-7);
-        border-top: 1px solid var(--line);
+        padding: var(--s-4) 0 var(--s-7);
         display: flex;
         flex-direction: column;
         align-items: center;
