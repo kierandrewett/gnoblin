@@ -73,6 +73,7 @@ export const NAV: NavSection[] = [
             { label: "Autostart", slug: "guides/autostart" },
             { label: "Lock screen", slug: "guides/lock-screen" },
             { label: "Dialogs", slug: "guides/dialogs" },
+            { label: "Replace the dialogs with your own program", slug: "guides/dialog-programs" },
             { label: "Desktop services", slug: "guides/desktop-services" },
         ],
     },
