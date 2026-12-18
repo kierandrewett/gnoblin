@@ -16,8 +16,9 @@
 //! the test thread and the X11 client choreography runs on a worker, which is also how the
 //! real arrangement looks: one process composes, the other is an X11 application.
 
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -74,12 +75,15 @@ fn wait_ready(handle: &Handle) -> u32 {
     }
 }
 
-/// The `Xwayland` process serving a display number, found by its command line.
+/// The `Xwayland` process a session started, found by the runtime directory the session starts it with.
 ///
-/// The test kills the *server it started*, not every Xwayland on the machine, so the
-/// display number is part of the match.
-fn xwayland_pid(display: u32) -> Option<u32> {
-    let argument = format!(":{display}");
+/// A test kills or waits for the *server its session started*, and a display number does not name that server: Smithay
+/// frees the number when the session lets its server go, before the process has exited, and another session of this
+/// binary can take the number at once. Each session has its own runtime directory, which its server has as
+/// `XDG_RUNTIME_DIR`.
+fn xwayland_pid(runtime: &Path) -> Option<u32> {
+    let mut wanted = b"XDG_RUNTIME_DIR=".to_vec();
+    wanted.extend_from_slice(runtime.as_os_str().as_bytes());
     for entry in std::fs::read_dir("/proc").ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name();
@@ -89,15 +93,19 @@ fn xwayland_pid(display: u32) -> Option<u32> {
         let Ok(command) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
             continue;
         };
-        let text = String::from_utf8_lossy(&command);
-        let mut fields = text.split('\0');
-        let Some(program) = fields.next() else {
+        let Some(program) = command.split(|&byte| byte == 0).next() else {
             continue;
         };
-        if !program.ends_with("Xwayland") {
+        if !program.ends_with(b"Xwayland") {
             continue;
         }
-        if fields.any(|field| field == argument) {
+        let Ok(environment) = std::fs::read(format!("/proc/{pid}/environ")) else {
+            continue;
+        };
+        if environment
+            .split(|&byte| byte == 0)
+            .any(|variable| variable == wanted.as_slice())
+        {
             return Some(pid);
         }
     }
@@ -112,6 +120,8 @@ struct SessionHandle {
     xwayland: Handle,
     /// The session's Wayland socket, for a Wayland client beside the X11 ones.
     socket: PathBuf,
+    /// The runtime directory the session starts its `Xwayland` with, which names that process ([`xwayland_pid`]).
+    runtime: PathBuf,
 }
 
 impl SessionHandle {
@@ -245,7 +255,7 @@ impl Session {
         let runtime = directory.path().join("xdg-runtime");
         std::fs::create_dir(&runtime).expect("a runtime directory");
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).expect("runtime directory mode");
-        settings.runtime_dir = Some(runtime);
+        settings.runtime_dir = Some(runtime.clone());
         let socket = directory.path().join("wayland-0.sock");
         let config = Config {
             socket_path: Some(socket.clone()),
@@ -274,6 +284,7 @@ impl Session {
             observation: server.observation(),
             xwayland: handle,
             socket,
+            runtime,
         };
         Self {
             directory,
@@ -642,7 +653,7 @@ fn killing_xwayland_restarts_it_and_a_fresh_client_works() {
         let before = XClient::connect(first);
         assert!(before.round_trip(), "the first display answers");
 
-        let pid = xwayland_pid(first).expect("the Xwayland process is in /proc");
+        let pid = xwayland_pid(&handle.runtime).expect("the Xwayland process is in /proc");
         let killed = std::process::Command::new("kill")
             .arg("-9")
             .arg(pid.to_string())
@@ -673,7 +684,10 @@ fn killing_xwayland_restarts_it_and_a_fresh_client_works() {
             );
             thread::sleep(Duration::from_millis(20));
         };
-        assert!(xwayland_pid(second).is_some(), "a live Xwayland serves the new display");
+        assert!(
+            xwayland_pid(&handle.runtime).is_some_and(|restarted| restarted != pid),
+            "a live Xwayland serves the new display"
+        );
 
         let client = XClient::connect(second);
         assert!(client.round_trip(), "the new display answers");
@@ -788,7 +802,7 @@ fn an_x11_event_that_arrives_after_its_session_was_stopped_is_ignored() {
             "the old server's window was not opened"
         );
         let deadline = Instant::now() + TIMEOUT;
-        while xwayland_pid(display).is_some() {
+        while xwayland_pid(&handle.runtime).is_some() {
             assert!(Instant::now() < deadline, "the stopped server is still running");
             thread::sleep(Duration::from_millis(20));
         }
