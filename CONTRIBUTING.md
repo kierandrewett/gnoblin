@@ -271,6 +271,7 @@ Each workflow runs a recipe or a script, so you reproduce a red job with its com
 | `matrix.yml` gpu-vm   | The same on a real GPU through virgl            | `CI_VM_MODE=gpu scripts/ci/vm/run.sh` |
 | `wlcs.yml`            | Wayland conformance                             | `scripts/wlcs.sh --gate`              |
 | `infra.yml`           | The website builds and its examples compile     | `yarn build` in `infra/site`          |
+| `publish-sdk.yml`     | The SDK crates published to crates.io           | `just sdk-consumer` (no upload)       |
 
 `scripts/ci/distro-test.sh IMAGE` runs the recipes in a container with Docker or Podman, so a failure on one
 distribution reproduces on your machine.
@@ -285,6 +286,59 @@ until you remove the entry.
 `gpu-vm` needs a machine with KVM, a GPU render node and QEMU built with virglrenderer. Register it as a self-hosted
 runner with the label `gnoblin-gpu`, then set the repository variable `GNOBLIN_GPU_RUNNER` to `true`. The job never runs
 for a pull request, because a self-hosted runner must not run a fork's code.
+
+## Release the Rust SDK
+
+The 13 crates of the Rust plugin SDK (`cargo xtask sdk-check --list`) go to crates.io together, at the Gnoblin version,
+pinned to each other exactly. `.github/workflows/publish-sdk.yml` uploads them. To release a version:
+
+1. On a branch, set the version and check the set:
+
+    ```sh
+    cargo xtask set-version 0.2.0-alpha.1   # the workspace version, the 13 pins, the separate workspaces, the lockfiles
+    just sdk-consumer                       # sdk-check, a dry-run publish, plugins built from the packages
+    ```
+
+    Then run `just workspace-ci` and open the pull request. Two kinds of version need more:
+
+    - A stable version (no pre-release part) needs the release commit that freezes the ABIs: `released` set in the
+      three `abi.lock` files. The workflow refuses it otherwise.
+    - A version for a new `ABI_MAJOR` must be a breaking version, with a new line in `ABI_MAJORS`
+      (`xtask/src/sdk_check.rs`).
+
+2. After the merge, push the tag `gnoblin-v<version>` on the merged commit, or run the workflow from the Actions tab
+   on `main` with the version.
+3. Approve the run in the `crates-io` environment. The workflow publishes the crates in release order, skips a version
+   crates.io already has, and waits until each crate is in the index. It then builds plugins from crates.io in a clean
+   folder. A rerun after a failure publishes only what is missing.
+
+### The first publish and trusted publishing
+
+The workflow has no token: crates.io gives it one for 30 minutes through trusted publishing, which you can turn on only
+for a crate that exists. Publish the first version by hand, once:
+
+1. Sign in to crates.io with the GitHub account that owns the repository. Create an API token with the scopes
+   `publish-new` and `publish-update`, the crate pattern `gnoblin*` and a short expiry.
+2. Set the version as in step 1 above and merge it. Then, in a clean clone of the merged commit:
+
+    ```sh
+    cargo login   # paste the token
+    from=gnoblin-types   # the first crate to publish
+    for crate in $(cargo xtask sdk-check --list | sed -n "/^$from\$/,\$p"); do
+        cargo publish --locked -p "$crate" || break
+    done
+    ```
+
+    crates.io limits how many new crates an account creates in a short time. When it refuses a crate, wait for the
+    time it names, set `from` to that crate and run the loop again.
+
+3. On crates.io, in each of the 13 crates' settings under Trusted Publishing, add a GitHub publisher: the owner and
+   repository of `[workspace.package] repository`, the workflow `publish-sdk.yml` and the environment `crates-io`.
+4. On GitHub, under Settings, Environments, create the environment `crates-io`. Make the maintainers its required
+   reviewers, and allow only the branch `main` and the tags `gnoblin-v*` to deploy to it.
+5. Revoke the token on crates.io.
+
+Later releases need only the steps above.
 
 ## Verify on real hardware
 
