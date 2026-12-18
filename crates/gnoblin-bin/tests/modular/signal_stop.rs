@@ -66,35 +66,73 @@ fn logged_pid(session: &mut Gnoblin, mark: &str) -> i32 {
         .unwrap_or_else(|| panic!("no pid in {:?}", line.text))
 }
 
-/// The X display whose lock names `pid` as its owner, waiting for it. The owner of a display's lock is the compositor that
-/// serves it.
-#[track_caller]
-fn display_of(session: &mut Gnoblin, pid: i32) -> u32 {
-    let locked = || -> Option<u32> {
-        std::fs::read_dir("/tmp")
-            .ok()?
-            .filter_map(Result::ok)
-            .find_map(|entry| {
-                let name = entry.file_name().into_string().ok()?;
-                let number = name.strip_prefix(".X")?.strip_suffix("-lock")?.parse().ok()?;
-                let owner: i32 = std::fs::read_to_string(entry.path()).ok()?.trim().parse().ok()?;
-                (owner == pid).then_some(number)
-            })
-    };
-    session.wait_for("the compositor holds an X display's lock", |_| locked().is_some());
-    locked().expect("the lock was there")
+/// An X display a session serves: its number, and the compositor its lock names as the owner.
+#[derive(Clone, Copy)]
+struct XDisplay {
+    number: u32,
+    owner: i32,
 }
 
-/// The files a running session made: its Wayland, IPC and EIS sockets in the runtime directory, and the lock and the socket
-/// of its X display `number`.
-fn session_files(session: &Gnoblin, number: u32) -> Vec<PathBuf> {
-    vec![
-        session.wayland(),
-        session.ipc(),
-        session.home().root().join("eis.sock"),
-        PathBuf::from(format!("/tmp/.X{number}-lock")),
-        PathBuf::from(format!("/tmp/.X11-unix/X{number}")),
-    ]
+impl XDisplay {
+    /// The display whose lock names `owner`, waiting for it.
+    #[track_caller]
+    fn of(session: &mut Gnoblin, owner: i32) -> Self {
+        let locked = || -> Option<u32> {
+            std::fs::read_dir("/tmp")
+                .ok()?
+                .filter_map(Result::ok)
+                .find_map(|entry| {
+                    let name = entry.file_name().into_string().ok()?;
+                    let number = name.strip_prefix(".X")?.strip_suffix("-lock")?.parse().ok()?;
+                    (lock_owner(number) == Some(owner)).then_some(number)
+                })
+        };
+        session.wait_for("the compositor holds an X display's lock", |_| locked().is_some());
+        let number = locked().expect("the lock was there");
+        Self { number, owner }
+    }
+
+    fn lock(self) -> PathBuf {
+        PathBuf::from(format!("/tmp/.X{}-lock", self.number))
+    }
+
+    fn socket(self) -> PathBuf {
+        PathBuf::from(format!("/tmp/.X11-unix/X{}", self.number))
+    }
+
+    /// Checks that the session let the display go. The tests run side by side, so another session may take the number over
+    /// as soon as it is free: the display is left behind when its lock still names its owner, or when it has a socket and no
+    /// lock.
+    #[track_caller]
+    fn assert_released(self, session: &Gnoblin) {
+        assert_ne!(
+            lock_owner(self.number),
+            Some(self.owner),
+            "{} outlived the session:\n{}",
+            self.lock().display(),
+            session.log_text()
+        );
+        assert!(
+            !self.socket().exists() || self.lock().exists(),
+            "{} outlived the session:\n{}",
+            self.socket().display(),
+            session.log_text()
+        );
+    }
+}
+
+/// The pid in the lock of X display `number`, while it has a lock.
+fn lock_owner(number: u32) -> Option<i32> {
+    std::fs::read_to_string(format!("/tmp/.X{number}-lock"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The sockets a running session serves in its runtime directory: Wayland, IPC and EIS.
+fn runtime_sockets(session: &Gnoblin) -> Vec<PathBuf> {
+    vec![session.wayland(), session.ipc(), session.home().root().join("eis.sock")]
 }
 
 /// The processes named `name` whose parent is `parent`.
@@ -149,9 +187,11 @@ fn assert_exits_cleanly(session: &mut Gnoblin, what: &str, sent: Instant, within
     );
 }
 
-/// Checks that none of `files` is left and that none of `pids` still runs, waiting for the processes.
+/// Checks that none of `files` is left, that `display` was let go, and that none of `pids` still runs, waiting for the
+/// processes.
 #[track_caller]
-fn assert_nothing_left(session: &Gnoblin, files: &[PathBuf], pids: &[(&str, i32)]) {
+fn assert_nothing_left(session: &Gnoblin, files: &[PathBuf], display: XDisplay, pids: &[(&str, i32)]) {
+    display.assert_released(session);
     for file in files {
         assert!(
             std::fs::symlink_metadata(file).is_err(),
@@ -183,11 +223,11 @@ fn a_compositor_stopped_by(signal: Signal) {
     };
     let compositor = i32::try_from(session.pid()).expect("a pid");
     let sleeper = logged_pid(&mut session, "autostart: started sleeper (");
-    let display = display_of(&mut session, compositor);
+    let display = XDisplay::of(&mut session, compositor);
     let xwayland = children_named(compositor, "Xwayland");
     assert_eq!(xwayland.len(), 1, "one Xwayland serves the session: {xwayland:?}");
-    let files = session_files(&session, display);
-    for file in &files {
+    let files = runtime_sockets(&session);
+    for file in files.iter().chain(&[display.socket()]) {
         assert!(file.exists(), "{} is there while the session runs", file.display());
     }
     let sent = Instant::now();
@@ -198,7 +238,12 @@ fn a_compositor_stopped_by(signal: Signal) {
         "the plugins were not stopped:\n{}",
         session.log_text()
     );
-    assert_nothing_left(&session, &files, &[("sleeper", sleeper), ("Xwayland", xwayland[0])]);
+    assert_nothing_left(
+        &session,
+        &files,
+        display,
+        &[("sleeper", sleeper), ("Xwayland", xwayland[0])],
+    );
 }
 
 #[test]
@@ -225,8 +270,8 @@ fn a_session_the_guardian_stops_leaves_no_x_display_behind() {
     };
     let compositor = logged_pid(&mut session, "started compositor (");
     let sleeper = logged_pid(&mut session, "autostart: started sleeper (");
-    let display = display_of(&mut session, compositor);
-    let files = session_files(&session, display);
+    let display = XDisplay::of(&mut session, compositor);
+    let files = runtime_sockets(&session);
     let guardian = i32::try_from(session.pid()).expect("a pid");
     let sent = Instant::now();
     send(guardian, Signal::TERM);
@@ -236,5 +281,10 @@ fn a_session_the_guardian_stops_leaves_no_x_display_behind() {
         !log.contains("compositor did not stop within"),
         "the guardian had to kill the compositor:\n{log}"
     );
-    assert_nothing_left(&session, &files, &[("compositor", compositor), ("sleeper", sleeper)]);
+    assert_nothing_left(
+        &session,
+        &files,
+        display,
+        &[("compositor", compositor), ("sleeper", sleeper)],
+    );
 }
