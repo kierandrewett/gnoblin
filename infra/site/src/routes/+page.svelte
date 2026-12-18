@@ -27,7 +27,6 @@
     const firstSession = page("first-session");
     const writePlugin = page("write-a-plugin");
     const scriptPlugin = page("write-a-plugin-in-python-or-javascript");
-    const bundled = page("plugins");
 
     const DOCS = [
         {
@@ -67,13 +66,8 @@
 <div class="home" use:codeBlocks={data}>
     <section class="band intro" aria-labelledby="home-title">
         <div class="main">
-            <h1 id="home-title">
-                Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop.
-            </h1>
-            <p class="lede">
-                The bundled plugins give you workspaces, titlebars, a launcher and the lock screen. Turn any of them
-                off, add your own, and set everything up in one file, <code class="inline">config.kdl</code>.
-            </p>
+            <h1 id="home-title">A Linux desktop made of plugins</h1>
+            <p class="lede">Gnoblin is a Wayland compositor and session for Linux.</p>
             <p class="paths">
                 <a class="btn primary" href={install.href}>Install Gnoblin</a>
                 <a class="btn" href={writePlugin.href}>Write a plugin</a>
@@ -86,24 +80,19 @@
         <div class="main">
             <ol class="steps">
                 <li>
-                    <p>
-                        Add the Gnoblin package repository. The script adds the repository and its signing key, and
-                        installs no packages. <a href="https://repo.gnoblin.org/setup.sh">Read it</a> before you run it.
-                    </p>
+                    <p>Add the repository (<a href="https://repo.gnoblin.org/setup.sh">read the script</a>):</p>
                     {@html data.setup}
                 </li>
                 <li>
-                    <p>
-                        Install the <code class="inline">gnoblin</code> package. The guide for your system has the command:
-                    </p>
-                    <ul class="system-links" role="list">
+                    <p>Install <code class="inline">gnoblin</code> with the guide for your system:</p>
+                    <ul class="link-row" role="list">
                         {#each SYSTEMS as system (system.href)}<li><a href={system.href}>{system.label}</a></li>{/each}
                     </ul>
                 </li>
                 <li>
                     <p>
-                        Log out, and choose <strong>Gnoblin</strong> at the login screen.
-                        <a href={firstSession.href}>{firstSession.label}</a> shows what you get and the keys to know.
+                        Log in to <strong>Gnoblin</strong>, then see
+                        <a href={firstSession.href}>{firstSession.label}</a>.
                     </p>
                 </li>
             </ol>
@@ -114,10 +103,7 @@
                     sizes="(max-width: 860px) 100vw, 816px"
                     alt="A Gnoblin session running the Bingux desktop, with Files, Settings and a terminal open"
                 />
-                <figcaption>
-                    Gnoblin running <a href={BINGUX_REPO}>Bingux</a>, a desktop built on Gnoblin. The setup script can
-                    add its repository too.
-                </figcaption>
+                <figcaption>Gnoblin running <a href={BINGUX_REPO}>Bingux</a>, a desktop built on it.</figcaption>
             </figure>
         </div>
     </section>
@@ -125,19 +111,12 @@
     <section class="band" aria-labelledby="write">
         <h2 id="write">Write a plugin</h2>
         <div class="main">
-            <p>
-                A plugin is a Rust library that Gnoblin loads into your session, beside the
-                <a href={bundled.href}>bundled plugins</a>. This is the <code class="inline">src/lib.rs</code> of one that
-                binds a key:
-            </p>
+            <p>A plugin is a Rust library. This one binds a key:</p>
             {@html data.plugin}
-            <ul class="next" role="list">
-                <li>
-                    <a href={writePlugin.href}>{writePlugin.label}</a>: build this one, run it, and reload it as you
-                    work.
-                </li>
-                <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
-                <li><a href={scriptPlugin.href}>{scriptPlugin.label}</a>, without Rust.</li>
+            <ul class="link-row next" role="list">
+                <li><a href={writePlugin.href}>{writePlugin.label}</a></li>
+                <li><a href="/reference">API reference</a></li>
+                <li><a href={scriptPlugin.href}>{scriptPlugin.label}</a></li>
             </ul>
         </div>
     </section>
@@ -323,23 +302,20 @@
         color: var(--ink-3);
     }
 
-    .system-links {
+    .link-row {
         display: flex;
         flex-wrap: wrap;
         gap: var(--s-1) var(--s-5);
         margin-top: var(--s-2);
     }
 
-    .system-links a {
+    .link-row a {
         display: inline-block;
         padding-block: var(--s-1);
     }
 
-    .next {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--s-2);
-        margin-top: var(--s-5);
+    .link-row.next {
+        margin-top: var(--s-4);
     }
 
     figcaption {
@@ -367,11 +343,11 @@
     }
 
     /* A list of links reads without an underline on each; it shows on hover. */
-    .home :is(.groups, .system-links) a {
+    .home :is(.groups, .link-row) a {
         text-decoration-color: transparent;
     }
 
-    .home :is(.groups, .system-links) a:hover {
+    .home :is(.groups, .link-row) a:hover {
         text-decoration-color: currentColor;
     }
 
