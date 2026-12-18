@@ -8,7 +8,8 @@ The bundled plugins draw windows with the stock style, and `config.kdl` has no s
 
 ## Set an effect
 
-This puts a shadow on every window:
+This plugin puts a shadow on every window, current and future. It is a whole `src/lib.rs`; [Write a plugin](/write-a-plugin)
+shows how to build it and load it into your session:
 
 ```rust
 use gnoblin::std::{ClientStyle, Shadow};
@@ -84,8 +85,19 @@ A workspace that sets only `corner_radius` leaves the shadows to the global styl
 inherited list whole. Of two `where_with` selections the higher `priority` wins, and of equal ones the one whose style was
 set later. A window that stops matching a selection loses its values at once.
 
-A query selects windows by fields such as `app_id`. Its `scheme` field selects on the session's colour scheme instead of
-the window: see [Style windows by the scheme](/guides/appearance#style-windows-by-the-scheme).
+A `StyleQuery` selects the windows for which every field you give holds. Every field is optional:
+
+| Field                                             | Accepted values | Holds when                              |
+| ------------------------------------------------- | --------------- | --------------------------------------- |
+| `id`, `app_id`, `title`                           | Text            | The window's id, app id or title equals |
+| `any_id`, `any_app_id`, `any_title`               | A list of text  | It equals one of them                   |
+| `workspace`                                       | A workspace id  | The window is on that workspace         |
+| `focused`, `fullscreen`, `maximised`, `minimised` | `true`, `false` | The window's state equals               |
+| `x`, `y`, `width`, `height`                       | Logical pixels  | The window's edge or size equals        |
+| `scheme`                                          | `dark`, `light` | The session's colour scheme equals      |
+
+`scheme` is the session's, so it selects every window at once: see
+[Style windows by the scheme](/guides/appearance#style-windows-by-the-scheme).
 
 To inspect a scope:
 
