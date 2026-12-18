@@ -1,6 +1,8 @@
 # Mesh and perspective
 
-Bend a window with a mesh, and draw windows in 3D with a camera. Plugin code only: `config.kdl` has no settings for these.
+Bend a window with a mesh, and draw windows in 3D with a camera. Plugin code only: `config.kdl` has no settings for
+these. Each example below is a whole `src/lib.rs` of a plugin; [Write a plugin](/write-a-plugin) shows how to build it
+and load it into your session.
 
 ## Bend a window with a mesh
 
