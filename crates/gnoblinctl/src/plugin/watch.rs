@@ -278,7 +278,11 @@ mod tests {
             "two",
             "a failed build leaves the library, so the running plugin stays"
         );
-        assert!(err.text().contains("broken source"), "the compiler's output is printed: {}", err.text());
+        assert!(
+            err.text().contains("broken source"),
+            "the compiler's output is printed: {}",
+            err.text()
+        );
 
         fs::write(project.join("code/plugin.rs"), "three").expect("write");
         wait_for("the fixed build", &|| content() == "three");
