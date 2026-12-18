@@ -44,6 +44,8 @@ dialogs {
 }
 ```
 
+![A consent dialog in monospace type with a purple Allow button, Deny and Allow at the end of the row, over a pale gradient](../images/gnoblin-dialog-consent-style.png)
+
 | Setting         | Accepted values                      | Default           | Drawn as                       |
 | --------------- | ------------------------------------ | ----------------- | ------------------------------ |
 | `radius`        | Whole number, `0` to `1000` points   | The stock radius  | `0` to `24`                    |
