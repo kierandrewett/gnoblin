@@ -36,9 +36,13 @@ input {
 }
 ```
 
-Every setting in the `input` section also takes the word `"inherit"`. A mouse, touchpad, trackball or pointing-stick
-setting you leave out, or set to `"inherit"`, is not applied, so the device keeps its own value. Deleting a setting you
-had applied puts the device's own value back.
+How the pointer settings apply:
+
+- A mouse, touchpad, trackball or pointing-stick setting you leave out, or set to `"inherit"`, is not applied. The device
+  keeps its own value, which the tables call _Device's own_ and `libinput list-devices` shows.
+- Deleting a setting you had applied puts the device's own value back.
+- A value outside its range, or a word a setting does not take, is a mistake: the section keeps the values it had, and
+  the log names the file and line.
 
 ## Mouse
 
@@ -97,7 +101,7 @@ A setting you leave out keeps the value the touchpad has, which `libinput list-d
 | Setting                        | Accepted values                                     | Default      | Meaning                                                           |
 | ------------------------------ | --------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
 | `speed`                        | A number from `-1` to `1`                           | Device's own | Pointer speed                                                     |
-| `scroll-speed`                 | A number from `0` to `2`                            | Device's own | Scroll speed                                                      |
+| `scroll-speed`                 | A number from `0` to `2`                            | `1`          | Gnoblin multiplies each scroll by it; `1` leaves it as it is      |
 | `accel-profile`                | `default`, `flat`, `adaptive`                       | Device's own | As for the mouse                                                  |
 | `left-handed`                  | `right`, `left`, `follow-mouse`                     | Device's own | The hand the touchpad is set for; `follow-mouse` copies the mouse |
 | `natural-scroll`               | `true`, `false`                                     | Device's own | Reverses the scroll direction                                     |
@@ -124,7 +128,7 @@ Every value of the settings that take a choice:
 | `click-method`   | `default`           | The touchpad's own method                                       |
 | `click-method`   | `areas`             | Where you press picks the button; bottom right is a right click |
 | `click-method`   | `fingers`           | How many fingers are down picks it; two is a right click        |
-| `click-method`   | `none`              | Every press of the pad is a left click                          |
+| `click-method`   | `none`              | Not applied: the touchpad keeps its method and the log says so  |
 
 ## Trackball
 
@@ -200,7 +204,7 @@ The `keyboard` block inside `input` sets key repeat and XKB options:
 // ~/.config/gnoblin/config.kdl
 input {
     keyboard {
-        // Repeat sooner and faster than the defaults
+        // Wait a little longer than the default before repeating, then repeat faster
         delay 300
         repeat-interval 25
         // Caps Lock is another Escape, and the right Alt is Compose
@@ -243,11 +247,11 @@ input-sources {
 }
 ```
 
-| Setting             | Accepted values        | Default  | Meaning                                    |
-| ------------------- | ---------------------- | -------- | ------------------------------------------ |
-| `source` (its name) | A layout id; not empty | Required | The layout                                 |
-| `type`              | `xkb`, `ibus`          | Required | `xkb` for a keyboard layout                |
-| `per-window`        | `true`, `false`        | `false`  | `true` remembers the layout of each window |
+| Setting             | Accepted values        | Default  | Meaning                                                                          |
+| ------------------- | ---------------------- | -------- | -------------------------------------------------------------------------------- |
+| `source` (its name) | A layout id; not empty | Required | The layout                                                                       |
+| `type`              | `xkb`, `ibus`          | Required | `xkb`: a keyboard layout. `ibus`: an IBus input method, which the keyboard skips |
+| `per-window`        | `true`, `false`        | `false`  | `true` remembers the layout of each window                                       |
 
 A layout id is an XKB layout, or a layout and a variant joined by `+`, such as `gb+dvorak`. To find one:
 
@@ -283,22 +287,21 @@ input-devices {
 Here the Example Mouse moves faster than the other mice and scrolls the other way. The device with vendor `1234` and
 product `abcd` keeps the slower speed and gets the flat curve.
 
-| Entry setting               | Accepted values                                     | Default                     |
-| --------------------------- | --------------------------------------------------- | --------------------------- |
-| `device` (the entry's name) | The device's whole name, or `vendor:product` in hex | Required                    |
-| `speed`                     | A number from `-1` to `1`                           | The `input` section's value |
-| `scroll-speed`              | A number from `0` to `2`                            | The `input` section's value |
-| `accel-profile`             | `default`, `flat`, `adaptive`                       | The `input` section's value |
-| `natural-scroll`            | `true`, `false`                                     | The `input` section's value |
-| `left-handed`               | `true`, `false`                                     | The `input` section's value |
-| `middle-click-emulation`    | `true`, `false`                                     | The `input` section's value |
-| `tap-to-click`              | `true`, `false`                                     | The `input` section's value |
-| `tap-and-drag`              | `true`, `false`                                     | The `input` section's value |
-| `tap-and-drag-lock`         | `true`, `false`                                     | The `input` section's value |
-| `disable-while-typing`      | `true`, `false`                                     | The `input` section's value |
+Every setting except `device` is optional and defaults to the `input` section's value for the device's kind.
 
-Each setting means what it means in the [Mouse](#mouse) and [Touchpad](#touchpad) tables. Here `left-handed` is
-`true` or `false` for a touchpad too.
+| Entry setting               | Accepted values                                     | Read by         | Meaning                                   |
+| --------------------------- | --------------------------------------------------- | --------------- | ----------------------------------------- |
+| `device` (the entry's name) | The device's whole name, or `vendor:product` in hex | Required        | The device the entry sets                 |
+| `speed`                     | A number from `-1` (slowest) to `1`                 | Mouse, touchpad | Pointer speed                             |
+| `scroll-speed`              | A number from `0` to `2`                            | Touchpad        | Multiplies the scroll distance            |
+| `accel-profile`             | `default`, `flat`, `adaptive`                       | Mouse, touchpad | As in the [Mouse](#mouse) table           |
+| `natural-scroll`            | `true`, `false`                                     | Mouse, touchpad | Reverses the scroll direction             |
+| `left-handed`               | `true`, `false`                                     | Mouse, touchpad | `true` sets the device for a left hand    |
+| `middle-click-emulation`    | `true`, `false`                                     | Mouse, touchpad | Both buttons together make a middle click |
+| `tap-to-click`              | `true`, `false`                                     | Touchpad        | A tap is a click                          |
+| `tap-and-drag`              | `true`, `false`                                     | Touchpad        | Tap, then touch again and move, to drag   |
+| `tap-and-drag-lock`         | `true`, `false`                                     | Touchpad        | The drag goes on after you lift           |
+| `disable-while-typing`      | `true`, `false`                                     | Touchpad        | Ignores the pad for a moment after a key  |
 
 To find the name for `device`, run `libinput list-devices` and copy the `Device:` line, or read `Vendor=` and
 `Product=` for the device in `/proc/bus/input/devices`.
