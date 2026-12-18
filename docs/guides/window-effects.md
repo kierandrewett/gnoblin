@@ -29,6 +29,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
+![Two terminals, each with a soft shadow below and around it, over a pale gradient](../images/gnoblin-window-shadows.png)
+
 | Property          | Accepts                                   | Default | Effect                                         |
 | ----------------- | ----------------------------------------- | ------- | ---------------------------------------------- |
 | `opacity`         | A number from 0 to 1                      | 1       | How see-through the window is.                 |
