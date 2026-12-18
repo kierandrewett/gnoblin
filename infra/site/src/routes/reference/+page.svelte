@@ -1,6 +1,6 @@
 <script lang="ts">
-    // The index: every area of each package with its classes, records, enums and the rest, as links. The header search filters it in place
-    // on this page (the index has no filter row of its own).
+    // The index: every area of each package with its classes, records, enums and the rest, as links. An area with
+    // nothing in it has no entry.
     import ImportLine from "#lib/components/reference/ImportLine.svelte";
     import type { PageProps } from "./$types";
 
@@ -26,7 +26,7 @@
         <h2 id="{pkg.id}-h">{pkg.name}</h2>
         <p class="ref-note">{pkg.blurb}</p>
         <ImportLine text={pkg.importText} code={pkg.importCode} />
-        {#each pkg.areas as area (area.id)}
+        {#each pkg.areas.filter((area) => area.groups.length) as area (area.id)}
             <section class="ref-area" id="{pkg.id}-{area.id}" aria-labelledby="{pkg.id}-{area.id}-h">
                 <h3 id="{pkg.id}-{area.id}-h">{area.title}<span class="cnt">{area.count}</span></h3>
                 <dl class="ref-kinds">
