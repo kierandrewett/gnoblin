@@ -46,7 +46,6 @@
             </nav>
         </div>
         <article>
-            {@render children()}
             {#if outline.length}
                 <div class="ref-mtoc">
                     <Details summary="On this page">
@@ -56,6 +55,7 @@
                     </Details>
                 </div>
             {/if}
+            {@render children()}
         </article>
     </div>
     <div class="ref-toccol">

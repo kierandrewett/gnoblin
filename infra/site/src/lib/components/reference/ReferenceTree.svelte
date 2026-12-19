@@ -30,14 +30,16 @@
                       id: pkg.id,
                       label: pkg.name,
                       mono: true,
-                      items: pkg.areas.map((area) => ({
-                          id: area.id,
-                          label: area.title,
-                          links: [
-                              ...area.classes.map((c) => ({ href: c.href, label: c.href, html: c.html })),
-                              ...(area.types ? [{ href: area.types, label: "Types" }] : []),
-                          ],
-                      })),
+                      items: pkg.areas
+                          .filter((area) => area.classes.length || area.types)
+                          .map((area) => ({
+                              id: area.id,
+                              label: area.title,
+                              links: [
+                                  ...area.classes.map((c) => ({ href: c.href, label: c.href, html: c.html })),
+                                  ...(area.types ? [{ href: area.types, label: "Types" }] : []),
+                              ],
+                          })),
                   })),
               ],
     );
