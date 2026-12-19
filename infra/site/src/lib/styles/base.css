@@ -25,6 +25,20 @@ body {
     /* clip, not hidden: hidden would make body a scroll container once html gets an overflow, and every sticky
        element would stop sticking. */
     overflow-x: clip;
+    /* A short page (404, credits) still ends with the footer at the bottom of the window. */
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    accent-color: var(--accent);
+}
+
+body > div > main {
+    flex: 1 0 auto;
+}
+
+::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
 }
 
 img,

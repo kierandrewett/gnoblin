@@ -27,9 +27,9 @@
                     <td data-label="Raised when">{@html row.meaning}</td>
                     {#if by}
                         <td data-label="Raised by" class="by">
-                            {#each row.by as member, i (i)}{#if i > 0},
-                                {/if}<span>{@html member}</span>{/each}{#if row.more > 0}
-                                <span class="mute">and {row.more} more</span>{/if}
+                            {#each row.by as member, i (i)}<span>{@html member}</span>{/each}{#if row.more > 0}<span
+                                    class="mute">and {row.more} more</span
+                                >{/if}
                         </td>
                     {/if}
                 </tr>

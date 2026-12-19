@@ -1,6 +1,6 @@
-/* The API reference (src/routes/reference). Global, because most of the markup is written by the loader (src/lib/server/reference-pages.ts) and
-   handed to the page as HTML. The design is RefDesign (the Doop canvas "Gnoblin website", Docs page): the docs tokens, a quiet page, a table
-   for every list of members. */
+/* The API reference (src/routes/reference). Global, because most of the markup is written by the loader
+   (src/lib/server/reference-pages.ts) and handed to the page as HTML. It uses the docs tokens: a quiet page, with a
+   table or a list of rows for every list of members. */
 
 /* The page grid (tokens.css): the same columns as the docs and the header, so nothing moves between the two areas. */
 .ref {
@@ -9,8 +9,8 @@
     column-gap: var(--col-gap);
     justify-content: center;
     align-items: start;
-    /* Room for the sidebar's 4 px focus-ring margin when the grid is as wide as the window. */
-    padding-inline: var(--s-2);
+    /* The same side padding as the header and the docs grid. */
+    padding-inline: var(--page-pad);
 }
 
 .ref-navcol,
@@ -300,7 +300,7 @@ a.ty:hover {
 }
 
 .ref-tbl th.c-code {
-    width: 130px;
+    width: 168px;
 }
 
 .ref-tbl th.c-kind {
@@ -320,6 +320,16 @@ a.ty:hover {
     border-top: 0;
 }
 
+/* A row the address names stops below the sticky header and bar. */
+.ref-tbl tbody tr[id] {
+    scroll-margin-top: calc(var(--topbar-h) + 72px);
+}
+
+.ref-pkg,
+.ref-art section[id] {
+    scroll-margin-top: calc(var(--topbar-h) + 72px);
+}
+
 .ref-tbl .nm,
 .ref-tbl th[scope="row"] a.anchor {
     font-family: var(--font-mono);
@@ -329,7 +339,6 @@ a.ty:hover {
     overflow-wrap: anywhere;
 }
 
-.ref-tbl td.t,
 .ref-tbl td .ty,
 .ref-tbl td code {
     font-family: var(--font-mono);
@@ -347,9 +356,27 @@ a.ty:hover {
     font-size: 12px;
 }
 
-.ref-tbl td,
-.ref-tbl th[scope="row"] {
+/* The docs table keeps its cells on one line and scrolls; a reference table has fixed columns and wraps inside them. */
+.ref-tbl th,
+.ref-tbl td {
+    white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.ref-tbl td.flags {
+    white-space: nowrap;
+}
+
+/* The members that raise an error: each is one unit, so a name never breaks inside itself. */
+.ref-tbl td.by span {
+    display: inline-block;
+    margin: 0 var(--s-3) 0 0;
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+.ref-tbl td.by span.mute {
+    white-space: normal;
 }
 
 .ref-tbl td.by a {
@@ -395,6 +422,67 @@ a.ty:hover {
     margin-top: 6px;
 }
 
+/* The properties and the events of a class: a row has room for a whole declaration, so it is not a column. The declaration
+   and the flags share the first line, and the description takes the full width under them. */
+.ref-rows,
+.ref-rows tbody {
+    display: block;
+}
+
+.ref-rows thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.ref-rows tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s-5);
+    row-gap: 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+}
+
+.ref-rows tbody tr:first-child {
+    border-top: 0;
+}
+
+.ref-rows th[scope="row"] {
+    grid-column: 1;
+    display: block;
+    padding: 0;
+    border: 0;
+}
+
+.ref-rows td {
+    display: block;
+    padding: 0;
+    border: 0;
+}
+
+.ref-rows td.flags {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+    font-size: 13px;
+}
+
+.ref-rows td:last-child {
+    grid-column: 1 / -1;
+    max-width: 72ch;
+}
+
+.ref-tbl.ref-rows td[data-label]:not(:first-child)::before {
+    display: none;
+}
+
+.ref-rows td .df {
+    margin-top: 4px;
+}
+
 /* An anchored row: a tinted fill. The rest of a long description opens with it. */
 .ref-tbl tr:target > * {
     background: var(--accent-soft);
@@ -422,6 +510,23 @@ a.ty:hover {
     background: var(--bg);
 }
 
+/* A row of properties or events is its own surface: the tint is on the row, not on its cells. */
+.ref-tbl.ref-rows tbody tr:target {
+    padding-inline: 10px;
+    border-top-color: transparent;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    --ink-3: light-dark(#58585d, #a1a1a6);
+}
+
+.ref-tbl.ref-rows tr:target > *,
+.ref-tbl.ref-rows tr:target > :first-child,
+.ref-tbl.ref-rows tr:target > :last-child {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+}
+
 /* Methods: a row that opens. The anchored one is open, with a full ring. */
 .ref-methods {
     border-top: 1px solid var(--line);
@@ -434,7 +539,7 @@ a.ty:hover {
 
 .ref-methods summary {
     display: block;
-    padding: 12px 0 12px 22px;
+    padding: 12px 36px 12px 22px;
     cursor: pointer;
     list-style: none;
     position: relative;
@@ -493,9 +598,13 @@ a.ty:hover {
 .ref-methods .permalink {
     position: absolute;
     right: 0;
-    top: 12px;
+    top: 11px;
     display: inline-flex;
-    padding: 2px 4px;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-xs);
     color: var(--ink-3);
     font-size: 13px;
 }
@@ -519,7 +628,7 @@ a.ty:hover {
 
 .ref-methods details:target > summary {
     padding-left: 42px;
-    padding-right: 20px;
+    padding-right: 56px;
 }
 
 .ref-methods details:target > summary::before {
@@ -604,7 +713,7 @@ a.ty:hover {
 
 .ref-area {
     margin-top: var(--s-6);
-    scroll-margin-top: calc(var(--topbar-h) + var(--s-6));
+    scroll-margin-top: calc(var(--topbar-h) + 72px);
 }
 
 .ref-area h3 {
@@ -660,11 +769,7 @@ a.ty:hover {
 .ref-kinds code {
     padding: 0;
     background: none;
-}
-
-/* In-place filtering of the index (the header search on a reference page). */
-.ref-hidden {
-    display: none;
+    font-size: inherit;
 }
 
 /* The outline. */
@@ -704,7 +809,7 @@ a.ty:hover {
 
 .ref-mtoc {
     display: none;
-    margin: 0 0 var(--s-5);
+    margin: 0 0 var(--s-2);
 }
 
 /* Below 1280 px the outline moves into the article, and below 1024 the tree into the menu sheet. */
@@ -789,8 +894,8 @@ a.ty:hover {
         border-top: 0;
     }
 
-    /* A property is a name, then its type and flags on one line, then what it is. */
-    .ref-tbl tbody tr:has(> td.t) {
+    /* A field or a parameter is a name, then its type and flags on one line, then what it is. */
+    .ref-tbl tbody tr:has(> td[data-label="Type"]) {
         display: flex;
         flex-wrap: wrap;
         align-items: baseline;
@@ -801,12 +906,13 @@ a.ty:hover {
         flex: 0 0 100%;
     }
 
-    .ref-tbl tbody tr > td.t[data-label]:not(:first-child)::before,
-    .ref-tbl tbody tr > td.flags[data-label]:not(:first-child)::before {
+    .ref-tbl tbody tr > td[data-label="Type"]:not(:first-child)::before,
+    .ref-tbl tbody tr > td[data-label="Flags"]:not(:first-child)::before,
+    .ref-tbl tbody tr > td[data-label="Description"]:not(:first-child)::before {
         display: none;
     }
 
-    .ref-tbl tr > td.flags {
+    .ref-tbl tr > td[data-label="Flags"] {
         display: flex;
         gap: var(--s-2);
         margin: 0;
@@ -820,13 +926,30 @@ a.ty:hover {
         flex: 0 0 100%;
     }
 
+    .ref-rows tbody tr {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ref-rows td.flags {
+        grid-column: 1;
+        grid-row: auto;
+        justify-content: flex-start;
+        text-align: left;
+    }
+
     .ref-tbl tr:target > * {
         background: none;
     }
 
     .ref-tbl tr:target {
+        padding-inline: 10px;
         background: var(--accent-soft);
         border-radius: var(--r-sm);
+    }
+
+    .ref-tbl tr:target > th,
+    .ref-tbl tr:target > td {
+        padding-inline: 0;
     }
 
     .ref-methods details:target .body {

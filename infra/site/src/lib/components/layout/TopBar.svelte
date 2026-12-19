@@ -178,7 +178,7 @@
             grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--toc-w);
             justify-content: center;
             column-gap: var(--col-gap);
-            padding: 0 var(--s-2);
+            padding: 0 var(--page-pad);
         }
 
         .brand {
