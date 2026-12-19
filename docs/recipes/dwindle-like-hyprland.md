@@ -13,10 +13,10 @@ option names where Hyprland has one: `force_split`, `preserve_split` and so on.
 use std::rc::Rc;
 
 use gnoblin::{BindingEvent, InputContext, Gnoblin};
-use gnoblin::std::{
+use gnoblin::stdlib::{
     DwindleDirection, DwindleLayout, DwindleLayoutOptions, DwindlePointer, Workspace, WorkspaceOptions, Workspaces,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 fn bind_action<E>(
     input: &InputContext,

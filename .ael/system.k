@@ -348,7 +348,7 @@ ael.Component("std_sdk") {
     parent = ref.component("std_library")
     runtime = "in_process_rust_crate"
     title = "Std SDK"
-    statement = "gnoblin-std: the safe std wrappers a plugin reaches as gnoblin::std."
+    statement = "gnoblin-std: the safe std wrappers a plugin reaches as gnoblin::stdlib."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Names core ABI handles." }
         ael.Use(ref.component("core_sdk")) { purpose = "Builds on the core SDK." }
@@ -505,7 +505,7 @@ ael.Component("sdk_facade") {
     uses = [
         ael.Use(ref.component("core_sdk")) { purpose = "Re-exports the core SDK at the crate root." }
         ael.Use(ref.component("services_sdk")) { purpose = "Re-exports the services SDK as gnoblin::services." }
-        ael.Use(ref.component("std_sdk")) { purpose = "Re-exports the std SDK as gnoblin::std." }
+        ael.Use(ref.component("std_sdk")) { purpose = "Re-exports the std SDK as gnoblin::stdlib." }
     ]
     forbids = [
         ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }

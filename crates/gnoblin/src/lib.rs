@@ -7,7 +7,7 @@
 //!
 //! ```no_run
 //! // Cargo.toml: [lib] crate-type = ["cdylib"], and `cargo add gnoblin`
-//! use gnoblin::std::prelude::*;
+//! use gnoblin::stdlib::prelude::*;
 //!
 //! #[gnoblin::main]
 //! fn plugin(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
@@ -45,9 +45,9 @@
 //!   into [`Fail`] with `?`; [`Fail::code`] says why and [`Fail::target`] names the call.
 //! - [`main`]: the attribute that marks the entry function. [`export`]: the attribute that makes a function an [`Export`], which
 //!   the plugin registers with [`Gnoblin::export`] and a `call` shortcut in `config.kdl` or `gnoblinctl plugin call` runs by name.
-//! - [`std`] (the default feature `std`): the desktop above the core: workspaces, layouts, styles, the scene and the policies.
-//!   `use gnoblin::std::prelude::*;` brings the root's classes, the std library's classes and the members the std library adds
-//!   to the core's classes into scope. Never write `use gnoblin::std;`: it shadows Rust's own `std`.
+//! - [`stdlib`] (the default feature `stdlib`): the std library, the desktop above the core: workspaces, layouts, styles, the
+//!   scene and the policies. `use gnoblin::stdlib::prelude::*;` brings the root's classes, the std library's classes and the
+//!   members the std library adds to the core's classes into scope.
 //! - [`services`] (the feature `services`): the desktop services, one module per service: the battery as
 //!   [`services::power::Power`], audio as [`services::audio::Audio`], the privacy indicator as [`services::privacy::Privacy`],
 //!   media players as [`services::media::Media`] and notifications as [`services::notifications::Notifications`].
@@ -111,8 +111,8 @@ mod verbs;
 
 #[cfg(feature = "services")]
 pub mod services;
-#[cfg(feature = "std")]
-pub mod std;
+#[cfg(feature = "stdlib")]
+pub mod stdlib;
 
 #[doc(hidden)]
 pub mod __private;
@@ -125,6 +125,6 @@ pub use gnoblin_macros::{export, main};
 use __private::bridge;
 #[cfg(feature = "services")]
 use __private::services_abi;
-#[cfg(feature = "std")]
+#[cfg(feature = "stdlib")]
 use __private::std_abi;
 use __private::{abi, object};

@@ -25,8 +25,8 @@ mod config;
 use std::sync::{Mutex, PoisonError};
 
 use gnoblin::config::Block;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     DwindleLayout, FloatingLayout, Gaps, GridLayout, Layout, MasterStackLayout, MonocleLayout, Objects, ShowOptions,
     StripLayout, Workspace, WorkspaceOptions, Workspaces,
 };

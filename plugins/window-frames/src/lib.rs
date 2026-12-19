@@ -35,8 +35,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
 use gnoblin::tree::{Node, NodeEvent, NodeId, Window};
 use gnoblin::{Gnoblin, Host, Subscription};
 use iced_core::alignment::{Horizontal, Vertical};
@@ -277,7 +277,7 @@ const _: () = assert!(Button::ALL.len() == BUTTONS, "look::BUTTONS counts the wi
 /// Every frame of the plugin, by window.
 struct Frames {
     g: Gnoblin,
-    std: gnoblin::std::Objects,
+    std: gnoblin::stdlib::Objects,
     painter: Painter,
     frames: HashMap<NodeId, WindowFrame>,
     /// What the `appearance` object said when it last changed.
@@ -1049,7 +1049,7 @@ fn close(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
 }
 
 /// The root of the model and the std library's classes.
-fn handles(shared: &Shared) -> (Gnoblin, gnoblin::std::Objects) {
+fn handles(shared: &Shared) -> (Gnoblin, gnoblin::stdlib::Objects) {
     let frames = shared.borrow();
     (frames.g.clone(), frames.std.clone())
 }

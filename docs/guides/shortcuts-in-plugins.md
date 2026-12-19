@@ -16,7 +16,7 @@ refuses the trigger.
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -220,11 +220,11 @@ plugin of your own installs the same bindings, and a `trigger` picks other butto
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::{
+use gnoblin::stdlib::{
     FloatingLayout, MoveBinding, MoveBindingOptions, ResizeBinding, ResizeBindingOptions, Workspace, WorkspaceOptions,
     Workspaces,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

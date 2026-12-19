@@ -9,7 +9,7 @@
 //! `GnoblinStdExt`, for the root's `workspaces`, `displays`, `scene`, `gestures` and `request_transition`, `OutputCollectionStdExt`,
 //! for `profiles`, `InputContextStdExt`, for `active_display`, `ClientCollectionStdExt`, for `style`, `ClientStdExt`, for a window's
 //! `workspace`, `move_to_workspace`, `style`, `computed_style`, `style_warnings`, `move_with_keys` and `resize_with_keys`, and
-//! `OutputStdExt`, for an output's `workspace` and `show`. `gnoblin::std::prelude` brings them in; a plugin that does not use it has none
+//! `OutputStdExt`, for an output's `workspace` and `show`. `gnoblin::stdlib::prelude` brings them in; a plugin that does not use it has none
 //! of them, and a call of one does not compile:
 //!
 //! ```compile_fail,E0599
@@ -88,7 +88,7 @@ pub(crate) fn std_objects(core: crate::object::client::Api) -> crate::Result<Obj
 
 /// The typed classes of `gnoblin.std` from the core's: a plugin that has `g.objects()?` and makes classes of both libraries reaches the
 /// second from the first, and keeps one binding for the two (`let core = g.objects()?; let std = core.std()?;`).
-/// `use gnoblin::std::prelude::*` brings it in.
+/// `use gnoblin::stdlib::prelude::*` brings it in.
 pub trait ObjectsStdExt {
     /// The typed classes of `gnoblin.std` for the generation these core classes are for: what [`Std::objects`] gives for it.
     ///

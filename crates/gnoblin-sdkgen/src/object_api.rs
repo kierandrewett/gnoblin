@@ -1,7 +1,7 @@
 //! Target `object-api`: the typed Rust API of each namespace a library serves, over the object protocol's client.
 //!
 //! For `gnoblin.model`, `gnoblin.std` and `gnoblin.services` this writes `rust-objects/{model,std,services}_api.rs`, which the SDK crate
-//! of the library includes (`gnoblin::objects`, `gnoblin::std::objects`, `gnoblin::services::objects`). What it renders, by the kind a
+//! of the library includes (`gnoblin::objects`, `gnoblin::stdlib::objects`, `gnoblin::services::objects`). What it renders, by the kind a
 //! catalog gives a class:
 //!
 //! - an enum is a Rust enum whose discriminants are the ids the protocol numbers its values with;
@@ -1703,7 +1703,7 @@ pub struct @Options@ {
             );
         }
         Ok(format!(
-            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
+            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
             ns = self.namespace,
             name = class_name(target),
         ))

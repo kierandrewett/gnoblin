@@ -1,8 +1,8 @@
-//! The desktop library above the core: [`Workspace`]s, [`Layout`]s, [`Transition`]s, styles, the scene, the window frame and the
-//! policies that share workspaces between outputs, as classes with typed properties, methods and signals (the default feature
-//! `std`). A plugin brings what it uses into scope with `use gnoblin::std::prelude::*;` or by name,
-//! `use gnoblin::std::{Workspace, Workspaces};`. A plugin built without the feature links the core alone and never loads the std
-//! library.
+//! The std library, the desktop above the core: [`Workspace`]s, [`Layout`]s, [`Transition`]s, styles, the scene, the window frame
+//! and the policies that share workspaces between outputs, as classes with typed properties, methods and signals (the default
+//! feature `stdlib`). A plugin brings what it uses into scope with `use gnoblin::stdlib::prelude::*;` or by name,
+//! `use gnoblin::stdlib::{Workspace, Workspaces};`. A plugin built without the feature links the core alone and never loads the
+//! std library.
 //!
 //! The module holds `extern` declarations of the installed `libgnoblin-std` and the typed classes of its object model, and never a
 //! copy of the library: the link is to the library the user has installed, so a compatible update changes what a plugin runs on without
@@ -44,7 +44,7 @@ pub fn installed_abi() -> (u32, u32, u32) {
     api::Std::installed_abi()
 }
 
-/// The names a desktop plugin wants in scope: `use gnoblin::std::prelude::*;`.
+/// The names a desktop plugin wants in scope: `use gnoblin::stdlib::prelude::*;`.
 ///
 /// It brings this crate under the name `gnoblin`, so `#[gnoblin::main]` and `gnoblin::Result` work with nothing else
 /// imported, the classes of the core (`Gnoblin`, `Client`, `Output`, ...), the classes of the std library, [`Result`](crate::Result),
@@ -52,16 +52,16 @@ pub fn installed_abi() -> (u32, u32, u32) {
 /// `outputs.profiles()?`, `context.active_display()?`, `clients.style()?`, `client.workspace()?`, `output.show(..)`.
 ///
 /// Both libraries have a class named `Objects` (the handle the classes are made from) and a few more; the prelude brings both
-/// and a use of such a name needs its path (`gnoblin::Objects`, `gnoblin::std::Objects`).
+/// and a use of such a name needs its path (`gnoblin::Objects`, `gnoblin::stdlib::Objects`).
 #[allow(ambiguous_glob_reexports)] // both libraries name a few classes alike; a use of one names its path
 pub mod prelude {
     pub use crate as gnoblin;
     pub use crate::core_api::*;
     #[cfg(feature = "program")]
     pub use crate::program;
-    pub use crate::std::objects::*;
+    pub use crate::stdlib::objects::*;
     pub use crate::{config, hooks, objects};
 
     pub use crate::Result;
-    pub use crate::std::ErrorKind;
+    pub use crate::stdlib::ErrorKind;
 }

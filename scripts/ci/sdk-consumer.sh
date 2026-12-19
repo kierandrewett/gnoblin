@@ -9,8 +9,8 @@
 # machine takes part either. Rust is whatever toolchain rustup picks outside a project (set RUSTUP_TOOLCHAIN to choose
 # one).
 #
-# It builds four plugins: the default features (std), `default-features = false` (the core alone), `services` without
-# std, and a `program` binary in a crate of its own (Cargo unifies features within one build). Each library must record
+# It builds four plugins: the default features (stdlib), `default-features = false` (the core alone), `services` without
+# stdlib, and a `program` binary in a crate of its own (Cargo unifies features within one build). Each library must record
 # NEEDED for exactly the Gnoblin libraries it uses, carry no RPATH or RUNPATH, name no build folder and export the plugin
 # entry. The program must link no Gnoblin library.
 #
@@ -98,8 +98,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 '
 
 std_source='use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{Desks, WorkspacePolicy, WorkspacePolicyMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

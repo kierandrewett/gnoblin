@@ -85,7 +85,7 @@ without the std files. This keeps the core independent of the optional libraries
 - The catalog refuses a target the core lacks, a member name the target already has (own or inherited), and two augments
   declaring one member.
 - The surface lock records the augment, not the lowered class, in the augmenting library's lock.
-- The Rust API is an extension trait per target (`ClientStdExt`, ...), brought in by `gnoblin::std::prelude`. Each
+- The Rust API is an extension trait per target (`ClientStdExt`, ...), brought in by `gnoblin::stdlib::prelude`. Each
   member reads through the service of the running generation, so it never binds to a library of another generation.
 
 ## The typed Rust API

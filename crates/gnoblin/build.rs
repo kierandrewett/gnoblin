@@ -1,6 +1,6 @@
 //! Links the installed libraries without building them.
 //!
-//! A plugin records `NEEDED libgnoblin-core.so.1`, and `libgnoblin-std.so.1` with the feature `std` or `libgnoblin-services.so.1`
+//! A plugin records `NEEDED libgnoblin-core.so.1`, and `libgnoblin-std.so.1` with the feature `stdlib` or `libgnoblin-services.so.1`
 //! with `services`, and no copy of any of them: the link is to a stub named like each library (see `src/__private/build_support.rs`),
 //! or to the real library when `GNOBLIN_CORE_LIB_DIR`, `GNOBLIN_STD_LIB_DIR` or `GNOBLIN_SERVICES_LIB_DIR` names its directory. A
 //! program plugin (feature `program`) reaches the compositor over its bridge and links none of them. The `panic = "abort"` refusal is
@@ -30,7 +30,7 @@ fn main() {
         return;
     }
     build_support::link_core(&[]);
-    if feature("STD") {
+    if feature("STDLIB") {
         link_library(&StubSpec {
             link_name: std_abi::LINK_NAME,
             soname: std_abi::SONAME,

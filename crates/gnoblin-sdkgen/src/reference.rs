@@ -202,7 +202,7 @@ fn rust_crate(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
         "model" => "gnoblin",
         "services" => "gnoblin::services",
-        _ => "gnoblin::std",
+        _ => "gnoblin::stdlib",
     })
 }
 

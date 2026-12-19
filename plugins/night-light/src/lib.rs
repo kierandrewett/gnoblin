@@ -30,8 +30,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::std::TimeFormat;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::TimeFormat;
+use gnoblin::stdlib::prelude::*;
 use gnoblin::{Gnoblin, Host, LogLevel};
 
 use config::Settings;

@@ -47,11 +47,11 @@ the `crate-type = ["cdylib"]` line under `[lib]` is missing.
 
 ## Features
 
-| Feature    | Default | What it adds                                                                        |
-| ---------- | ------- | ----------------------------------------------------------------------------------- |
-| `std`      | yes     | `gnoblin::std`: workspaces, layouts, window styles, transitions and window policies |
-| `services` | no      | `gnoblin::services`: power, audio, media players, notifications, privacy indicator  |
-| `program`  | no      | A program plugin: the API comes over a socket, and no Gnoblin library is linked     |
+| Feature    | Default | What it adds                                                                           |
+| ---------- | ------- | -------------------------------------------------------------------------------------- |
+| `stdlib`   | yes     | `gnoblin::stdlib`: workspaces, layouts, window styles, transitions and window policies |
+| `services` | no      | `gnoblin::services`: power, audio, media players, notifications, privacy indicator     |
+| `program`  | no      | A program plugin: the API comes over a socket, and no Gnoblin library is linked        |
 
 With `default-features = false` a plugin links `libgnoblin-core.so.1` alone. Build a `program` plugin in a crate of its
 own, apart from native plugins, because Cargo unifies features within one build.

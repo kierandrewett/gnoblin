@@ -36,8 +36,8 @@ const INTERNAL_PATHS: &[&str] = &[
     "gnoblin::host",
     "gnoblin::__private",
     "gnoblin::objects",
-    "gnoblin::std::objects",
-    "gnoblin::std::Std",
+    "gnoblin::stdlib::objects",
+    "gnoblin::stdlib::Std",
 ];
 
 /// Whether `line` names `path` as a whole path: `gnoblin_std::Std` is named by `gnoblin_std::Std::open` and not by
@@ -444,8 +444,8 @@ mod tests {
         for line in [
             "use gnoblin::__private::entry;",
             "use gnoblin::objects::Client;",
-            "use gnoblin::std::objects::Workspace;",
-            "let std = gnoblin::std::Std::open(host)?;",
+            "use gnoblin::stdlib::objects::Workspace;",
+            "let std = gnoblin::stdlib::Std::open(host)?;",
             "use gnoblin_core::Gnoblin;",
             "use gnoblin_core as gnoblin;",
             "use gnoblin_std::prelude::*;",
@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn the_root_paths_are_not_refused() {
         // The root paths, prose that merely says `host`, and a longer name that starts like an internal one, are fine.
-        let rust = "use gnoblin::{Client, Gnoblin};\n// the host of the session\nuse gnoblin::std::StdError;\nuse gnoblin::std::prelude::*;\nuse gnoblin_core_abi::ABI_MAJOR;";
+        let rust = "use gnoblin::{Client, Gnoblin};\n// the host of the session\nuse gnoblin::stdlib::StdError;\nuse gnoblin::stdlib::prelude::*;\nuse gnoblin_core_abi::ABI_MAJOR;";
         assert!(internal_lines("a.rs", rust).is_empty());
     }
 

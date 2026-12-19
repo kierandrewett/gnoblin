@@ -16,8 +16,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, LayoutRect, SnapZone, WindowState, Workspace, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientState, LayoutRect, SnapZone, WindowState, Workspace, Workspaces};
 use gnoblin::{Client, Fail, Gnoblin, LogLevel, Result as Res, Val};
 
 /// The answer of an export with no window holding the keyboard.

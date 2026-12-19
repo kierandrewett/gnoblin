@@ -140,7 +140,7 @@ fn rust_gives_the_core_root_an_extension_trait_in_the_std_api_only() {
     assert!(std.contains("ClientCollectionAugment::get(&super::std_objects(self.handle().api())?)?.style(self)"));
     let core = generated("object-api", "rust-objects/model_api.rs");
     assert!(!core.contains("StdExt"), "the core's API names a std trait");
-    assert!(!core.contains("crate::std"), "the core's API names the std module");
+    assert!(!core.contains("crate::stdlib"), "the core's API names the std module");
 }
 
 /// The surface lock records the augment, with the members keyed by the core class they extend, and not the class the catalog lowered it to.

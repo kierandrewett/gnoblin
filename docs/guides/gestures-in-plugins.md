@@ -10,10 +10,10 @@ The action runs once when the fingers lift, for the way the gesture went. A canc
 runs until the binding is installed:
 
 ```rust
-use gnoblin::std::{
+use gnoblin::stdlib::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

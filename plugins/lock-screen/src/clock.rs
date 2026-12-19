@@ -2,8 +2,8 @@
 //! the rest of the session does (`TZ`, else `/etc/localtime`).
 
 use gnoblin::Gnoblin;
-use gnoblin::std::TimeFormat;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::TimeFormat;
+use gnoblin::stdlib::prelude::*;
 
 /// The local time now as `HH:MM`, or `--:--` when the std library cannot say.
 pub(crate) fn now_hours_minutes(g: &Gnoblin) -> String {

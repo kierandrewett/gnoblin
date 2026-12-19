@@ -11,7 +11,7 @@ is plugged in. This gives `DP-1` a scale of 1.25 and puts its top-left corner at
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::{
+use gnoblin::stdlib::{
     DisplayManager, GnoblinStdExt, ObjectsStdExt, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions,
     PositionKind, ProfileSettings,
 };

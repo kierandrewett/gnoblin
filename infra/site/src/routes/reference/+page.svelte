@@ -11,13 +11,13 @@
     <title>API reference · Gnoblin</title>
     <meta
         name="description"
-        content="Every class, record and enum of gnoblin, gnoblin::std and gnoblin::services, with its properties, methods and events as the Rust SDK declares them."
+        content="Every class, record and enum of gnoblin, gnoblin::stdlib and gnoblin::services, with its properties, methods and events as the Rust SDK declares them."
     />
 </svelte:head>
 
 <h1>API reference</h1>
 <p class="ref-lede">
-    Every class, record and enum of <code>gnoblin</code>, <code>gnoblin::std</code> and <code>gnoblin::services</code>,
+    Every class, record and enum of <code>gnoblin</code>, <code>gnoblin::stdlib</code> and <code>gnoblin::services</code>,
     with its properties, methods and events as the Rust SDK declares them.
 </p>
 

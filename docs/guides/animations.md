@@ -77,8 +77,8 @@ the crate, links the built library into `~/.config/gnoblin/plugins/` and turns i
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::{Easing, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -110,8 +110,8 @@ transition is for changes that belong together, and it can change several window
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -255,8 +255,8 @@ fades each window as it closes:
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::{Easing, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

@@ -24,8 +24,8 @@ mod picture;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, Repositioning, WindowState};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientState, Repositioning, WindowState};
 use gnoblin::tree::{Node, NodeEvent, NodeId, Window, WindowRequest};
 use gnoblin::{Gnoblin, Host, Subscription};
 use iced_core::alignment::Vertical;
@@ -211,7 +211,7 @@ struct OpenMenu {
 /// The plugin's state.
 struct Menu {
     g: Gnoblin,
-    std: gnoblin::std::Objects,
+    std: gnoblin::stdlib::Objects,
     painter: Painter,
     open: Option<OpenMenu>,
     /// The hint of the running keyboard mode.

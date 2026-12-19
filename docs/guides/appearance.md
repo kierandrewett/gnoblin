@@ -152,8 +152,8 @@ A [window style](/guides/window-effects) can select on the colour scheme, so it 
 changes and no code of yours runs. This gives windows a light shadow, and a deeper one while the session prefers dark:
 
 ```rust
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Shadow, StyleQuery};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

@@ -35,8 +35,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{LayoutRect, WindowState};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{LayoutRect, WindowState};
 use gnoblin::tree::Window;
 use gnoblin::{Client, Gnoblin, Host, LogLevel};
 

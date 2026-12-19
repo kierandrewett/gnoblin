@@ -39,7 +39,7 @@ A plugin binds the key in code:
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

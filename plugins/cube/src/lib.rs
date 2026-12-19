@@ -31,8 +31,8 @@ use std::rc::Rc;
 
 use gnoblin::config::Block;
 use gnoblin::input::{DragPhase, PointerDrag};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ShowOptions, Workspace, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ShowOptions, Workspace, Workspaces};
 use gnoblin::tree::{Node, NodeId, Pixels, Timing, Value as NodeValue, Window};
 use gnoblin::{Gnoblin, Host, LogLevel};
 

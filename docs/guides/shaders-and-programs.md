@@ -10,8 +10,8 @@ A shader is a small GPU program that decides the colour of each pixel of a windo
 or `backdrop_filter` list gives a window one. The shaders of `backdrop_filter` come first, then those of `filter`.
 
 ```rust
-use gnoblin::std::{ClientStyle, Filter, ShaderFilter};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Filter, ShaderFilter};
+use gnoblin::stdlib::prelude::*;
 
 const TINT: &str = r#"
 fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
@@ -146,8 +146,8 @@ A `ProgramFilter` in a style's `backdrop_filter` gives the windows of that scope
 scopes as other filters do. This one inverts what is behind every window, at half resolution and then at full:
 
 ```rust
-use gnoblin::std::{ClientStyle, ProgramFilter, ProgramPass};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{ClientStyle, ProgramFilter, ProgramPass};
+use gnoblin::stdlib::prelude::*;
 
 const INVERT: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
     let c = first(uv);

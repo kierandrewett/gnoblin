@@ -1,4 +1,4 @@
-//! The root items of the core API: what `gnoblin` has at its root besides `std`, `services`, the modules and the attributes, and
+//! The root items of the core API: what `gnoblin` has at its root besides `stdlib`, `services`, the modules and the attributes, and
 //! what each prelude brings in. The crate root re-exports this module (`pub use core_api::*`), so the paths are `gnoblin::Fail`,
 //! `gnoblin::Host`, `gnoblin::Client`.
 //!

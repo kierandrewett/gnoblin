@@ -28,7 +28,7 @@ lacks returns `Unsupported` (`None` for a getter), so the plugin chooses how to 
 The loader compares the major the plugin was built for with the installed library's. When they differ, the load fails
 with `incompatible ABI: this plugin was built for gnoblin ABI 1.0; the installed core is 2.0` (std and services name
 their own library). The compositor logs it and goes on without the plugin. In Rust, `gnoblin::installed_abi()`,
-`gnoblin::std::installed_abi()` and `gnoblin::services::installed_abi()` return what the plugin found, and
+`gnoblin::stdlib::installed_abi()` and `gnoblin::services::installed_abi()` return what the plugin found, and
 `gnoblin::ABI_MINOR` is the minor it was built against.
 
 ## Compatible changes

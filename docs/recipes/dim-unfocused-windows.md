@@ -32,8 +32,8 @@ To fade the change instead of cutting it, set the opacity inside a transition th
 
 ```rust
 use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
-use gnoblin::std::{Easing, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

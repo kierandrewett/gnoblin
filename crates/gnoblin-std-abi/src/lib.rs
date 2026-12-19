@@ -17,7 +17,7 @@
 //!
 //! ## One source, two crates
 //!
-//! A std plugin compiles the table's declarations as part of the published `gnoblin` crate (feature `std`), so [`types`] and the
+//! A std plugin compiles the table's declarations as part of the published `gnoblin` crate (feature `stdlib`), so [`types`] and the
 //! library's identity are files in `crates/gnoblin/src/__private/std_abi`, which this crate (`publish = false`) compiles too. The
 //! files name these declarations `crate::std_abi` and the core's `crate::abi`. The built-in layouts ([`layouts`]), the catalog of
 //! `gnoblin.std` (`schema/`) and `abi.lock` are this crate's alone: no plugin reads them.

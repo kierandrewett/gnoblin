@@ -6,8 +6,8 @@
 //! Turn it off with `workspace-slide false` in `config.kdl`.
 
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{WorkspaceSlideBinding, WorkspaceSlideBindingOptions};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{WorkspaceSlideBinding, WorkspaceSlideBindingOptions};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

@@ -3,8 +3,8 @@
 //! `libgnoblin-std` and `libgnoblin-services` run inside a plugin's process and reach the installed core the way a plugin does,
 //! through the safe core API and its handle on the generation (`private::gnoblin_for`). They cannot depend on `gnoblin` itself:
 //! Cargo unifies features within one build, so any workspace member that uses `gnoblin` with its default features would turn on
-//! `std` for it, and `libgnoblin-std` would link the stub of itself. This crate (`publish = false`) compiles the same files as the
-//! root of `gnoblin` (`crates/gnoblin/src`) without `std` and `services`, so it links the core's stub and nothing else.
+//! `stdlib` for it, and `libgnoblin-std` would link the stub of itself. This crate (`publish = false`) compiles the same files as the
+//! root of `gnoblin` (`crates/gnoblin/src`) without `stdlib` and `services`, so it links the core's stub and nothing else.
 //!
 //! The files name the declarations of the ABI `crate::abi`, the client of the object protocol `crate::object` and the program
 //! bridge `crate::bridge`. Here they are the workspace crates `gnoblin-core-abi`, `gnoblin-object` and `gnoblin-bridge-client`, so

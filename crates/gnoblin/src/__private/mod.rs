@@ -18,5 +18,5 @@ pub mod bridge;
 pub mod object;
 #[cfg(feature = "services")]
 pub mod services_abi;
-#[cfg(feature = "std")]
+#[cfg(feature = "stdlib")]
 pub mod std_abi;

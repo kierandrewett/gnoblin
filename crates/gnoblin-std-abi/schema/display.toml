@@ -251,9 +251,9 @@ retained = true
 ctor = ["match"]
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     DisplayManager, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings,
 };
 
@@ -415,9 +415,9 @@ retained = true
 ctor = ["selectors"]
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     Camera2D, Display, DisplayManager, DisplayOptions, DisplaySelector, OutputMatch, OutputProfile, PresentMode,
     Viewport, ViewportOptions, Workspace, Workspaces,
 };
@@ -798,10 +798,10 @@ since = "0.2.0"
 kind = "service"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{
+use gnoblin::stdlib::{
     OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

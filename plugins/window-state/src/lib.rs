@@ -26,8 +26,8 @@ mod exports;
 mod settings;
 
 use gnoblin::config::Block;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{FocusPolicy, WindowState};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{FocusPolicy, WindowState};
 use gnoblin::{Gnoblin, LogLevel};
 
 /// The key that brings a minimised window back.

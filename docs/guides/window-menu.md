@@ -74,8 +74,8 @@ The `window-menu` plugin starts the keyboard modes with the menu. A plugin of yo
 `Repositioning`, or gives the service closures of its own through its `move_with_keys` and `resize_with_keys` members:
 
 ```rust
-use gnoblin::std::Repositioning;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::Repositioning;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

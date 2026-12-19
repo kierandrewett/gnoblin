@@ -96,7 +96,7 @@ plugin.
 
 ## The std library
 
-These use `gnoblin::std`: workspaces, layouts, styles, the scene and the window policy.
+These use `gnoblin::stdlib`: workspaces, layouts, styles, the scene and the window policy.
 
 | Example                                                   | What it shows                                               | Try it                                                        |
 | --------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |

@@ -21,8 +21,8 @@ The `src/lib.rs`:
 use std::rc::Rc;
 
 use gnoblin::{Client, Gnoblin};
-use gnoblin::std::{FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, WorkspaceOptions, Workspaces};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, WorkspaceOptions, Workspaces};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

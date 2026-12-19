@@ -176,7 +176,7 @@ const IMPL: &[&str] = &["gnoblin-core-impl", "gnoblin-std-impl", "gnoblin-servic
 /// depends on the core only, and nothing of the core or of std names it (see [`services_beside_std`]).
 const SERVICES: &[&str] = &["gnoblin-services-abi", "gnoblin-services-impl"];
 
-/// The std tier: policy and the desktop API, linked above core (the SDK's part is `gnoblin::std`). `gnoblin-a11y` is classified here
+/// The std tier: policy and the desktop API, linked above core (the SDK's part is `gnoblin::stdlib`). `gnoblin-a11y` is classified here
 /// (accessibility settings are desktop policy); `gnoblin-wm-api` is not, it is core-side by design.
 const STD: &[&str] = &["gnoblin-a11y", "gnoblin-std-abi", "gnoblin-std-impl", "gnoblin-std-wm"];
 

@@ -1032,7 +1032,7 @@ mod tests {
         );
         let std = &files[1].text;
         assert!(
-            std.contains("pub struct Workspace {\n    pub(crate) inner: ::gnoblin::std::objects::Workspace,"),
+            std.contains("pub struct Workspace {\n    pub(crate) inner: ::gnoblin::stdlib::objects::Workspace,"),
             "{std}"
         );
         assert!(

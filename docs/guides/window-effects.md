@@ -12,8 +12,8 @@ This plugin puts a shadow on every window, current and future, when it loads. It
 [Write a plugin](/write-a-plugin) shows how to build it and load it into your session:
 
 ```rust
-use gnoblin::std::{ClientStyle, Shadow};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Shadow};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -162,8 +162,8 @@ To find the values on your system:
 This plugin gives every window the shadow of the first example and takes it off `foot` windows:
 
 ```rust
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Shadow, StyleQuery};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

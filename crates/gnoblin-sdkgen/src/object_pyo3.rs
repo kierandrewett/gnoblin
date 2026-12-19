@@ -971,7 +971,7 @@ mod tests {
         );
         let std = &files[1].text;
         assert!(
-            std.contains("pub struct Workspace(pub ::gnoblin::std::objects::Workspace);"),
+            std.contains("pub struct Workspace(pub ::gnoblin::stdlib::objects::Workspace);"),
             "{std}"
         );
         assert!(

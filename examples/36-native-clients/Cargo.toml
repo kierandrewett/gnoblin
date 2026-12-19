@@ -12,7 +12,7 @@ name = "native_clients"
 crate-type = ["cdylib"]
 
 # The plugin depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (at the root of `gnoblin` and in
-# `gnoblin::std`) are written at build time from the libraries' catalogs and call the libraries through their object tables.
+# `gnoblin::stdlib`) are written at build time from the libraries' catalogs and call the libraries through their object tables.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
 

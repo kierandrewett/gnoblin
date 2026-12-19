@@ -12,7 +12,7 @@
 //! Build it with `cargo build -p gnoblin-example-shader-tint` and turn it on with a `shader-tint` block in `config.kdl`;
 //! `examples/README.md` shows how. See `docs/guides/shaders-and-programs.md`.
 
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 /// The tint: `p[0]` to `p[2]` is the colour, `p[3]` the strength from 0 to 1. The window's colour is premultiplied, so the tint is
 /// scaled by its alpha and a transparent corner stays transparent.

@@ -748,9 +748,9 @@ returns = "list<object:layout_placement>"
 required = true
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
 };
 
@@ -877,9 +877,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::{Client, Gnoblin};
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
 };
@@ -1160,7 +1160,7 @@ raises = ["read_only", "invalid_argument", "not_found"]
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
+use gnoblin::stdlib::GnoblinStdExt;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1300,9 +1300,9 @@ since = "0.2.0"
 returns = "bool"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{ClientState, SnapZone};
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{ClientState, SnapZone};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1591,9 +1591,9 @@ since = "0.2.0"
 kind = "service"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     GridLayout, InputContextStdExt, MasterStackLayout, Workspace, WorkspaceOptions,
 };
 
@@ -1649,8 +1649,8 @@ since = "0.2.0"
 raises = ["already_exists"]
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{Workspace, WorkspaceOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Workspace, WorkspaceOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1676,7 +1676,7 @@ since = "0.2.0"
 returns = "bool"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1761,9 +1761,9 @@ since = "0.2.0"
 raises = ["invalid_state", "not_found", "unavailable"]
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{ShowOptions, Workspace};
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{ShowOptions, Workspace};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

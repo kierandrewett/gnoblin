@@ -1,4 +1,4 @@
-//! The C ABI between a plugin and `libgnoblin-std` (feature `std`). `gnoblin-std-abi` compiles the same files and documents the
+//! The C ABI between a plugin and `libgnoblin-std` (feature `stdlib`). `gnoblin-std-abi` compiles the same files and documents the
 //! contract.
 
 mod library;

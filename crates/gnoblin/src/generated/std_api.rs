@@ -2175,9 +2175,9 @@ impl ArcLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -2358,9 +2358,9 @@ impl ArcLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -4576,8 +4576,8 @@ impl Camera2D {
     /// # Examples
     ///
     /// ```rust,ignore
-    /// use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -6189,8 +6189,8 @@ impl Camera3D {
     /// # Examples
     ///
     /// ```rust,ignore
-    /// use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -6860,9 +6860,9 @@ impl Carousel3dLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -7043,9 +7043,9 @@ impl Carousel3dLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -7617,9 +7617,9 @@ impl CarouselLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -7800,9 +7800,9 @@ impl CarouselLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -9025,7 +9025,7 @@ impl ClientCollection {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
+    /// use gnoblin::stdlib::GnoblinStdExt;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -10261,9 +10261,9 @@ impl ClientState {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{ClientState, SnapZone};
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{ClientState, SnapZone};
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -10329,9 +10329,9 @@ impl ClientState {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{ClientState, SnapZone};
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{ClientState, SnapZone};
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -12460,9 +12460,9 @@ impl DwindleLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -12643,9 +12643,9 @@ impl DwindleLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -14893,9 +14893,9 @@ impl FloatingLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -15076,9 +15076,9 @@ impl FloatingLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -17659,9 +17659,9 @@ impl GridLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -17842,9 +17842,9 @@ impl GridLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -18465,9 +18465,9 @@ impl KioskLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -18648,9 +18648,9 @@ impl KioskLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -18962,9 +18962,9 @@ pub struct LayoutHandlers {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -19063,9 +19063,9 @@ pub struct LayoutHandlers {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -19805,9 +19805,9 @@ impl MasterStackLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -19988,9 +19988,9 @@ impl MasterStackLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -20544,9 +20544,9 @@ impl MonocleLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -20727,9 +20727,9 @@ impl MonocleLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -26951,8 +26951,8 @@ impl SceneNode {
     /// # Examples
     ///
     /// ```rust,ignore
-    /// use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -28526,9 +28526,9 @@ impl StripLayout {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
     /// };
     ///
@@ -28709,9 +28709,9 @@ impl StripLayout {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::{Client, Gnoblin};
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{
     ///     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     ///     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
     /// };
@@ -29173,8 +29173,8 @@ pub struct ClientStyleOptions {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Border, CornerRadius, Shadow};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Border, CornerRadius, Shadow};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29211,8 +29211,8 @@ pub struct ClientStyleOptions {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::Shadow;
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::Shadow;
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29238,8 +29238,8 @@ pub struct ClientStyleOptions {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{BlurFilter, Filter, SaturateFilter};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{BlurFilter, Filter, SaturateFilter};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29522,8 +29522,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Border, CornerRadius, Shadow};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Border, CornerRadius, Shadow};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29571,8 +29571,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Border, CornerRadius, Shadow};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Border, CornerRadius, Shadow};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29753,8 +29753,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::Shadow;
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::Shadow;
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29793,8 +29793,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::Shadow;
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::Shadow;
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29905,8 +29905,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{BlurFilter, Filter, SaturateFilter};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{BlurFilter, Filter, SaturateFilter};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -29941,8 +29941,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{BlurFilter, Filter, SaturateFilter};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{BlurFilter, Filter, SaturateFilter};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -30027,8 +30027,8 @@ impl ClientStyle {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::StyleProperty;
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::StyleProperty;
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -30795,8 +30795,8 @@ pub struct StyleQuery {
     /// # Examples
     ///
     /// ```rust,ignore
-    /// use gnoblin::std::prelude::*;
-    /// use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+    /// use gnoblin::stdlib::prelude::*;
+    /// use gnoblin::stdlib::{ClientStyle, Shadow, StyleQuery};
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -32551,8 +32551,8 @@ impl Transition {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Easing, TransitionOptions};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Easing, TransitionOptions};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -32688,8 +32688,8 @@ impl Transition {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -32759,8 +32759,8 @@ impl Transition {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -32898,8 +32898,8 @@ impl Transition {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::TransitionOptions;
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::TransitionOptions;
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -34491,8 +34491,8 @@ impl View {
     /// # Examples
     ///
     /// ```rust,ignore
-    /// use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -35102,8 +35102,8 @@ impl View {
     /// use std::rc::Rc;
     ///
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -38337,8 +38337,8 @@ impl Workspaces {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::{Workspace, WorkspaceOptions};
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::{Workspace, WorkspaceOptions};
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -38375,7 +38375,7 @@ impl Workspaces {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::prelude::*;
+    /// use gnoblin::stdlib::prelude::*;
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -38502,9 +38502,9 @@ impl Workspaces {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{ShowOptions, Workspace};
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{ShowOptions, Workspace};
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -38546,9 +38546,9 @@ impl Workspaces {
     ///
     /// ```rust,ignore
     /// use gnoblin::Gnoblin;
-    /// use gnoblin::std::GnoblinStdExt;
-    /// use gnoblin::std::ObjectsStdExt;
-    /// use gnoblin::std::{ShowOptions, Workspace};
+    /// use gnoblin::stdlib::GnoblinStdExt;
+    /// use gnoblin::stdlib::ObjectsStdExt;
+    /// use gnoblin::stdlib::{ShowOptions, Workspace};
     ///
     /// #[gnoblin::main]
     /// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -38728,7 +38728,7 @@ impl go::typed::FromVal<Objects> for Workspaces {
     }
 }
 
-/// The members `gnoblin.std` adds to the core's `Client`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.
+/// The members `gnoblin.std` adds to the core's `Client`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.
 ///
 /// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another
 /// generation.
@@ -38953,7 +38953,7 @@ impl ClientStdExt for crate::objects::Client {
     }
 }
 
-/// The members `gnoblin.std` adds to the core's `ClientCollection`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.
+/// The members `gnoblin.std` adds to the core's `ClientCollection`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.
 ///
 /// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another
 /// generation.
@@ -38972,7 +38972,7 @@ impl ClientCollectionStdExt for crate::objects::ClientCollection {
     }
 }
 
-/// The members `gnoblin.std` adds to the core's `Gnoblin`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.
+/// The members `gnoblin.std` adds to the core's `Gnoblin`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.
 ///
 /// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another
 /// generation.
@@ -39161,7 +39161,7 @@ impl crate::objects::Finds<crate::objects::Gnoblin> for Workspace {
     }
 }
 
-/// The members `gnoblin.std` adds to the core's `InputContext`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.
+/// The members `gnoblin.std` adds to the core's `InputContext`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.
 ///
 /// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another
 /// generation.
@@ -39180,7 +39180,7 @@ impl InputContextStdExt for crate::objects::InputContext {
     }
 }
 
-/// The members `gnoblin.std` adds to the core's `Output`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.
+/// The members `gnoblin.std` adds to the core's `Output`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.
 ///
 /// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another
 /// generation.
@@ -39246,7 +39246,7 @@ impl OutputStdExt for crate::objects::Output {
     }
 }
 
-/// The members `gnoblin.std` adds to the core's `OutputCollection`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.
+/// The members `gnoblin.std` adds to the core's `OutputCollection`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.
 ///
 /// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another
 /// generation.

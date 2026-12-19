@@ -43,8 +43,8 @@ use std::time::Instant;
 
 use gnoblin::hooks::Verdict;
 use gnoblin::input::{GestureKind, GrabScope};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ShowOptions, Workspace, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ShowOptions, Workspace, Workspaces};
 use gnoblin::tree::{Node, NodeEvent, NodeId, Timing, Value};
 use gnoblin::{Client, Gnoblin, Host, LogLevel, Subscription, Val};
 use iced_core::alignment::{Horizontal, Vertical};

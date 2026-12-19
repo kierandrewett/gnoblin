@@ -27,8 +27,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ShowOptions, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ShowOptions, Workspaces};
 use gnoblin::tree::{Node, NodeId};
 use gnoblin::{Client, FocusFilter, Gnoblin, Host, LogLevel};
 use iced_core::alignment::Horizontal;
