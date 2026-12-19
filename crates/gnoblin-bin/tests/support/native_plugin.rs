@@ -1272,6 +1272,39 @@ impl Gnoblin {
         );
     }
 
+    /// Waits until the `shortcuts` plugin has bound its block and the compositor holds those chords: the plugin's line `shortcuts: N
+    /// bound`, then the seat claims applied for them. The plugin's line comes first, so a chord pressed after it alone can reach the
+    /// client instead.
+    #[track_caller]
+    pub fn wait_shortcuts_bound(&mut self) {
+        let line = self.wait_log("the shortcuts are bound", |line| {
+            line.contains("shortcuts: ") && line.contains(" bound")
+        });
+        let bound: usize = line
+            .text
+            .split_once("shortcuts: ")
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .and_then(|count| count.parse().ok())
+            .unwrap_or_else(|| panic!("a count of bound shortcuts in {:?}", line.text));
+        self.wait_for(
+            &format!("the compositor applies the {bound} seat claims of the shortcuts"),
+            |session| {
+                let log = session.log();
+                let Some(at) = log.iter().position(|other| other.text == line.text) else {
+                    return false;
+                };
+                let applied: usize = log[at + 1..]
+                    .iter()
+                    .filter_map(|other| {
+                        let (_, counts) = other.text.split_once("the plugin's seat claims were applied: ")?;
+                        counts.split_whitespace().next()?.parse::<usize>().ok()
+                    })
+                    .sum();
+                applied >= bound
+            },
+        );
+    }
+
     /// Waits until the tree's socket accepts a connection, which is when the compositor serves.
     #[track_caller]
     pub fn wait_serving(&mut self) {
