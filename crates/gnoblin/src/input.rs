@@ -4,6 +4,10 @@
 //! client and tells the plugin instead; a claim lasts until its [`Subscription`] is removed or the generation retires, and a
 //! reload hands a chord from the old generation to the new one without the compositor ever seeing it claimed twice.
 //!
+//! The claims are calls of [`Host`] (`bind_pointer`, `bind_gesture`, `bind_touch_gesture`, `bind_region`, `grab_input`). This module
+//! holds what they take ([`GestureKind`], [`ScreenEdge`], [`GrabScope`]) and what their callbacks are handed ([`ChordEvent`],
+//! [`PointerDrag`], [`GestureEvent`], [`PointerButton`]).
+//!
 //! These functions claim a chord and call back for each event: the compositor's claims, one for each call. A plugin that wants the input
 //! matcher (a context for each seat, tiers, priority and decline, claims shared between bindings) uses `Gnoblin::input` of the object model.
 //!
@@ -293,12 +297,12 @@ impl Host {
     ///
     /// `chord` is written either way: `Super+Return`, `Ctrl+Alt+Delete` (the spelling of the spec and of most plugin authors) or the
     /// compositor's own `<Super>Return`, `<Control><Alt>Delete`. It is claimed as it is written: the compositor's parser reads both
-    /// spellings as one chord. `f` returns `()` or a `Result` (an `Err` is logged, see [`CallbackResult`](crate::host::CallbackResult)), so
+    /// spellings as one chord. `f` returns `()` or a `Result` (an `Err` is logged, see [`CallbackResult`](crate::CallbackResult)), so
     /// `|g| g.spawn("foot")` is a whole callback. A scroll direction with a modifier, `Super+ScrollDown`, is a chord too: it is pressed
     /// once for each notch the wheel turns that way, and that notch reaches no client.
     ///
     /// ```no_run
-    /// # fn plugin(g: &gnoblin::host::Host) -> gnoblin::host::Result<()> {
+    /// # fn plugin(g: &gnoblin::Host) -> gnoblin::Result<()> {
     /// g.bind("Super+Return", |g| g.spawn("foot"))?;
     /// # Ok(())
     /// # }
@@ -397,8 +401,8 @@ impl Host {
     /// The clients that had the touch points lose them when the gesture begins; its movement is in logical pixels.
     ///
     /// ```no_run
-    /// # fn plugin(g: &gnoblin::host::Host) -> gnoblin::host::Result<()> {
-    /// use gnoblin::host::{GestureKind, ScreenEdge};
+    /// # fn plugin(g: &gnoblin::Host) -> gnoblin::Result<()> {
+    /// use gnoblin::input::{GestureKind, ScreenEdge};
     /// g.bind_touch_gesture(GestureKind::Swipe, 2, Some(ScreenEdge::Left), |_, step| {
     ///     println!("{:?} {}", step.phase, step.dx);
     /// })?;
@@ -472,8 +476,8 @@ impl Host {
     /// keeps moving and clients still hear it: a region takes nothing from them.
     ///
     /// ```no_run
-    /// # fn plugin(g: &gnoblin::host::Host) -> gnoblin::host::Result<()> {
-    /// use gnoblin::host::ChordState;
+    /// # fn plugin(g: &gnoblin::Host) -> gnoblin::Result<()> {
+    /// use gnoblin::input::ChordState;
     /// g.bind_region("top-left", 150, |g, event| {
     ///     if event.state == ChordState::Press {
     ///         g.spawn("fuzzel").ok();

@@ -18,7 +18,7 @@
 //! with the new block. A plugin that has none is reloaded instead, and its entry function reads the new block.
 //!
 //! ```no_run
-//! # fn plugin(g: &gnoblin::Gnoblin) -> gnoblin::host::Result<()> {
+//! # fn plugin(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
 //! fn apply(g: &gnoblin::Gnoblin, block: &gnoblin::config::Block) {
 //!     for problem in block.unknown(&["format"]) {
 //!         g.report_config(&problem);

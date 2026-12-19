@@ -26,8 +26,10 @@ const REFERENCE_SRC: &str = "infra/site/reference-src";
 
 /// The paths a plugin author must not be taught. The closer a name is to the root of a package, the more public it is: the classes of the
 /// object model are written in `objects` modules and re-exported at the root, and the pages and the examples name the root. The rest is
-/// plumbing: the host layer (`gnoblin::host`), the entry macro's support module and the library handle the std library attaches with. A
-/// plugin names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate re-exports.
+/// plumbing: the one path of every host-layer item the core's guest libraries use (`gnoblin::host`; a plugin names `gnoblin::Host`,
+/// `gnoblin::tree`, `gnoblin::input` and `gnoblin::process`), the entry macro's support module and the library handle the std library
+/// attaches with. A plugin names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate
+/// re-exports.
 const INTERNAL_PATHS: &[&str] = &[
     "gnoblin_core",
     "gnoblin_std",

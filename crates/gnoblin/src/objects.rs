@@ -272,8 +272,15 @@ impl Gnoblin {
         host.on_event(name, move |args| f(root, args))
     }
 
-    /// The host layer of the running generation, for the language runtimes and the libraries built on this crate.
-    #[doc(hidden)]
+    /// The [`Host`] of the running generation: the layer under the classes, with the node tree ([`crate::tree`]), the input claims
+    /// the classes do not make ([`crate::input`]), programs ([`crate::process`]), timers and the [`hooks`](crate::hooks).
+    ///
+    /// ```no_run
+    /// # fn plugin(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
+    /// g.host().after(500, |host| host.log("half a second later"))?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn host(&self) -> &'static Host {
         Self::running()
     }

@@ -5,7 +5,7 @@
 //! it is told of is complete (its title, its size) and a write it makes goes out with the rest of the turn's.
 //!
 //! Windows that were already in the tree when the plugin attached are not "created": list them with
-//! [`Host::windows`](crate::host::Host::windows) first, then listen.
+//! [`Host::windows`](crate::Host::windows) first, then listen.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -207,8 +207,9 @@ impl Host {
     /// is logged, see [`CallbackResult`]), so `g.on_client_created(|_, client| workspace.add(client))` is a whole subscription.
     ///
     /// ```no_run
-    /// # use gnoblin::host::{Host, Rect};
-    /// # fn plugin(g: &Host) -> gnoblin::host::Result<()> {
+    /// # use gnoblin::Host;
+    /// # use gnoblin::tree::Rect;
+    /// # fn plugin(g: &Host) -> gnoblin::Result<()> {
     /// g.on_client_created(|_, window| window.set_geometry(Rect::new(0.0, 0.0, 800.0, 600.0)))?;
     /// # Ok(())
     /// # }

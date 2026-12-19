@@ -9,6 +9,11 @@
 //! Reads see the plugin's own writes at once. Writes are queued and leave as one transaction when the callback that made them
 //! returns (the end of the dispatch turn), so placing ten windows in a callback is one round trip, and a window never
 //! flickers through an in-between state.
+//!
+//! [`Host::node`], [`Host::windows`] and [`Host::create_node`] are the ways in. Here too are the values a node holds
+//! ([`Value`], [`NodeId`]), the typed node classes ([`Window`], [`Screen`], [`Camera`] and the rest), the names of the catalog
+//! ([`schema`]), the events of a node ([`NodeEvent`], [`WindowRequest`]), effects ([`Effect`]) and the pixels a plugin draws
+//! into a buffer node ([`Pixels`]).
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -18,10 +23,14 @@ use std::sync::atomic::Ordering;
 use crate::abi::{self as abi, GnoblinAnswer, GnoblinNodes, GnoblinPending, GnoblinStr, GnoblinValue};
 
 use crate::error::{CoreError, ErrorKind, Result, check};
-use crate::generated::{Screen, Window};
 use crate::gnoblin::{CALLS, CallbackSlot, Host, copy_str, drop_slot};
-use crate::owned::Value;
-use crate::value::{Class, MemberKind, NodeId};
+
+pub use crate::events::{NodeEvent, WindowRequest};
+pub use crate::generated::{Buffer, Camera, Controller, Lock, Screen, Seat, Surface, Tween, View, Window, schema};
+pub use crate::owned::Value;
+pub use crate::stage::WriteStage;
+pub use crate::timed::{Effect, EffectKind, ProgramPass, Timing};
+pub use crate::value::{CatalogMember, Class, MemberKind, NodeId, PluginValue, SignalEvent};
 
 /// A node of the compositor's tree, by id. Cheap to clone and compare.
 #[derive(Clone)]

@@ -5,7 +5,7 @@
 //! layer), so it never captures a clone of it:
 //!
 //! ```no_run
-//! # fn plugin(g: &gnoblin::host::Host) -> gnoblin::host::Result<()> {
+//! # fn plugin(g: &gnoblin::Host) -> gnoblin::Result<()> {
 //! g.bind("Super+Return", |g| g.spawn("foot"))?;
 //! g.on_client_created(|g, window| g.log(&format!("window {} opened", window.id().0)))?;
 //! # Ok(())

@@ -161,8 +161,8 @@ struct Shared {
 /// it is `Clone` (cheap, and every clone shares what the SDK has looked up) but neither `Send` nor `Sync`. To act from
 /// another thread, take a [`Poster`] and post work back.
 ///
-/// Once the generation retires, every call through it (or through a [`Node`](crate::host::Node) or [`Window`](crate::host::Window) made
-/// from it) fails with [`ErrorKind::Retired`](crate::host::ErrorKind::Retired): a handle kept past a reload is safe to hold and
+/// Once the generation retires, every call through it (or through a [`Node`](crate::tree::Node) or [`Window`](crate::tree::Window) made
+/// from it) fails with [`ErrorKind::Retired`](crate::ErrorKind::Retired): a handle kept past a reload is safe to hold and
 /// useless to use.
 #[derive(Clone)]
 pub struct Host {
@@ -760,7 +760,7 @@ impl Host {
 }
 
 /// The error of a registering function that returned zero: the core's last-error text, of the kind its `E_*` symbol names
-/// (`E_UNSUPPORTED: ...` is [`Unsupported`](crate::host::ErrorKind::Unsupported)), else `Failed`.
+/// (`E_UNSUPPORTED: ...` is [`Unsupported`](crate::ErrorKind::Unsupported)), else `Failed`.
 fn refused_registration() -> CoreError {
     let text = last_text_or("the core refused the registration");
     let kind = text

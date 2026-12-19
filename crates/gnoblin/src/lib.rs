@@ -34,9 +34,10 @@
 //! ## What is where
 //!
 //! - [`Gnoblin`]: the root of the object model, which the entry function receives: `clients`, `outputs`, `input`, `session`,
-//!   `process`, `timers` and the other services of the core. It also logs ([`Gnoblin::log`]), binds key chords
-//!   ([`Gnoblin::bind`]) and keeps state across a reload ([`Gnoblin::keep_state`]). Every callback a plugin gives the root or a
-//!   class of the model receives the root as its first argument, so no closure has to capture it.
+//!   `process`, `timers` and the other services of the core. It also logs ([`Gnoblin::log`], at a [`LogLevel`] with
+//!   [`Gnoblin::log_at`]), binds key chords ([`Gnoblin::bind`]) and keeps state across a reload ([`Gnoblin::keep_state`]). Every
+//!   callback a plugin gives the root or a class of the model receives the root as its first argument, so no closure has to
+//!   capture it.
 //! - [`Client`], [`Output`] and the rest of the classes of the core, at the root of this crate. They live in [`objects`] too. A
 //!   listener (`on_*`) returns a [`Listener`] that stops when it is dropped: call [`Listener::keep`] to keep it for the life of the
 //!   plugin.
@@ -57,13 +58,23 @@
 //! library alone and never loads the std library. The services library is loaded only by a plugin built with the feature
 //! `services`, and needs the core alone.
 //!
-//! [`host`] is the layer under the classes (the node tree, signals, verbs and processes by name). It is plumbing, not API for a
-//! plugin.
+//! [`Host`] (`g.host()`) is the layer under the classes. It reaches the compositor's node tree and the claims the classes do not
+//! make, and each of its registrations returns a [`Subscription`]:
+//!
+//! - [`tree`]: nodes by id ([`tree::Node`], [`tree::NodeId`]), the windows and screens of the tree, their properties
+//!   ([`tree::Value`]), effects and the pixels a plugin draws ([`tree::Pixels`]).
+//! - [`input`]: what a claim of a pointer chord, a touchpad or touchscreen gesture, a hot corner or an input grab hands its callback
+//!   ([`input::GestureEvent`], [`input::PointerDrag`], [`input::ChordEvent`]) and takes ([`input::GestureKind`],
+//!   [`input::ScreenEdge`]).
+//! - [`process`]: programs started with [`Host::command`] ([`process::Command`], [`process::Process`]).
+//! - [`hooks`]: the calls that run inside the compositor, on its thread.
+//!
+//! A call of the host layer fails with a [`CoreError`], which converts into [`Fail`] with `?`.
 //!
 //! ## Threads
 //!
-//! Everything a plugin does happens on one thread, the plugin thread. A thread a plugin starts can hold a
-//! [`host::Poster`] (which is both `Send` and `Sync`) to log and to post work back.
+//! Everything a plugin does happens on one thread, the plugin thread. A thread a plugin starts can hold a [`Poster`]
+//! (`g.host().poster()`, which is both `Send` and `Sync`) to log and to post work back.
 //!
 //! ## Panics
 //!
@@ -84,17 +95,17 @@ mod generated {
 }
 mod gnoblin;
 pub mod hooks;
-mod input;
+pub mod input;
 pub mod objects;
 mod owned;
 mod private;
-mod process;
+pub mod process;
 #[cfg(feature = "program")]
 pub mod program;
 mod stage;
 mod sys;
 mod timed;
-mod tree;
+pub mod tree;
 mod value;
 mod verbs;
 

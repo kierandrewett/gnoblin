@@ -1,6 +1,6 @@
 //! Owned values: what a plugin reads from a node and writes to one.
 //!
-//! [`PluginValue`](crate::host::PluginValue) borrows from a callback's arguments and cannot be kept. [`Value`] owns its data, converts from
+//! [`PluginValue`](crate::tree::PluginValue) borrows from a callback's arguments and cannot be kept. [`Value`] owns its data, converts from
 //! the Rust types a plugin has (`10.0`, `"title"`, `true`, a [`NodeId`]) and crosses the ABI as a `GnoblinValue` that borrows from
 //! it only for the call.
 #![allow(unsafe_code)]

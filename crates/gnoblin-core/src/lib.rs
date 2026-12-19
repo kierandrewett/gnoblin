@@ -37,13 +37,13 @@ mod gnoblin;
 #[path = "../../gnoblin/src/hooks.rs"]
 pub mod hooks;
 #[path = "../../gnoblin/src/input.rs"]
-mod input;
+pub mod input;
 #[path = "../../gnoblin/src/objects.rs"]
 pub mod objects;
 #[path = "../../gnoblin/src/owned.rs"]
 mod owned;
 #[path = "../../gnoblin/src/process.rs"]
-mod process;
+pub mod process;
 #[cfg(feature = "program")]
 #[path = "../../gnoblin/src/program.rs"]
 pub mod program;
@@ -54,7 +54,7 @@ mod sys;
 #[path = "../../gnoblin/src/timed.rs"]
 mod timed;
 #[path = "../../gnoblin/src/tree.rs"]
-mod tree;
+pub mod tree;
 #[path = "../../gnoblin/src/value.rs"]
 mod value;
 #[path = "../../gnoblin/src/verbs.rs"]

@@ -1,6 +1,6 @@
-//! The root items of the core API: what `gnoblin` has at its root besides `std`, `services` and the attributes, and what each prelude
-//! brings in. The crate root re-exports this module (`pub use core_api::*`), so the paths are `gnoblin::Fail`, `gnoblin::host`,
-//! `gnoblin::Client`.
+//! The root items of the core API: what `gnoblin` has at its root besides `std`, `services`, the modules and the attributes, and
+//! what each prelude brings in. The crate root re-exports this module (`pub use core_api::*`), so the paths are `gnoblin::Fail`,
+//! `gnoblin::Host`, `gnoblin::Client`.
 //!
 //! The core library's guests (`libgnoblin-std`, `libgnoblin-services`) compile the core API too, through the workspace crate
 //! `gnoblin-core`, which shares these files and has the same root.
@@ -13,16 +13,20 @@ compile_error!(
 );
 
 /// What a call of the SDK returns: a value, or the [`Fail`] that says why there is none. The failures of the core
-/// ([`host::CoreError`]) and of the std library convert into it with `?`, so an entry function or a callback returns this.
+/// ([`CoreError`]) and of the std library convert into it with `?`, so an entry function or a callback returns this.
 pub type Result<T, E = Fail> = ::core::result::Result<T, E>;
 
+pub use crate::callback::CallbackResult;
+pub use crate::error::{CoreError, ErrorKind};
+pub use crate::gnoblin::{CoreStats, Host, LogLevel, ModuleInfo, Poster, ScopedSubscription, Subscription};
 pub use crate::object::typed::{Listener, Octets};
 pub use crate::object::{Fail, Timing, Val};
 pub use crate::objects::*;
 
-/// The layer under the classes: the node tree of the compositor, signals and verbs by name,
-/// processes, the write stage and the host handle. It is plumbing, not API for a plugin: a plugin uses the classes at the
-/// root of this crate, and the documentation never teaches a path under `host`.
+/// Not public API: every item of the host layer under one path, for the core's guest libraries, which reach it through the
+/// workspace crate `gnoblin-core`. A plugin names the root, [`tree`](crate::tree), [`input`](crate::input) and
+/// [`process`](crate::process).
+#[doc(hidden)]
 pub mod host {
     pub use crate::callback::CallbackResult;
     pub use crate::error::{CoreError, ErrorKind, Result};

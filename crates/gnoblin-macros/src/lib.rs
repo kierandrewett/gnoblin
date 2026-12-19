@@ -314,7 +314,7 @@ fn entry_source(name: &str) -> String {
 #[doc(hidden)]
 const _: () = {{
     fn __gnoblin_user(
-        host: &'static ::gnoblin::host::Host,
+        host: &'static ::gnoblin::Host,
     ) -> ::core::result::Result<(), ::std::string::String> {{
         let gnoblin = ::gnoblin::__private::root(host)?;
         ::gnoblin::__private::IntoInit::into_init({name}(gnoblin))

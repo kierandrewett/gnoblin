@@ -16,7 +16,7 @@
 //! A hook blocks the compositor while it runs: a slow one delays every frame and every key, a hung one hangs the session and a crash
 //! in one crashes it. Each call is timed, and one longer than its budget (1 ms for input and hit tests, 2 ms for frames and
 //! protocols) is logged with the plugin's name. Keep a hook to arithmetic and table lookups; send anything longer to the plugin
-//! thread with a [`Poster`](crate::host::Poster). A hook closure is `Send + Sync` because the compositor thread calls it, and it
+//! thread with a [`Poster`](crate::Poster). A hook closure is `Send + Sync` because the compositor thread calls it, and it
 //! ends with the generation: after a reload the next generation registers its own.
 
 #![allow(unsafe_code)]

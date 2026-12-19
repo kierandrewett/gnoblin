@@ -3,7 +3,7 @@
 //! The object model's setters (`client.opacity = 0.5`) write a node property of the core's own. A library that stages the writes of a
 //! callback (the transition engine of `libgnoblin-std` does, to send them as timed writes of one `tween`) installs a write stage with
 //! [`Host::stage_writes`]: the core offers every such write to it first, and a write it keeps is not sent. The writes the node API
-//! makes ([`Node::set`](crate::host::Node::set)) are never offered, so what the library staged goes out through them.
+//! makes ([`Node::set`](crate::tree::Node::set)) are never offered, so what the library staged goes out through them.
 //!
 //! A library that only needs to hear of the writes (the transition engine, to let a running transition go of a property a plain write
 //! took) installs [`Host::observe_writes`] instead: it is offered the same writes and keeps none. The core tells the two apart: a stage
@@ -11,7 +11,7 @@
 //! is installed (a `requestTransition` callback is running).
 //!
 //! A core built before the function has no write stage: [`Host::stage_writes`] and [`Host::observe_writes`] fail with
-//! [`ErrorKind::Unsupported`](crate::host::ErrorKind) and the writes of an object's setters go out as they always did.
+//! [`ErrorKind::Unsupported`](crate::ErrorKind) and the writes of an object's setters go out as they always did.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -128,7 +128,7 @@ impl Host {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Unsupported`](crate::host::ErrorKind) on a core built before the write stage: its setters send every write.
+    /// [`ErrorKind::Unsupported`](crate::ErrorKind) on a core built before the write stage: its setters send every write.
     pub fn stage_writes(
         &self,
         stage: impl Fn(NodeId, &str, &Value) -> bool + 'static,
@@ -144,7 +144,7 @@ impl Host {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Unsupported`](crate::host::ErrorKind) on a core built before the write stage.
+    /// [`ErrorKind::Unsupported`](crate::ErrorKind) on a core built before the write stage.
     pub fn observe_writes(&self, seen: impl Fn(NodeId, &str, &Value) + 'static) -> Result<WriteStage> {
         self.install_stage(
             Box::new(move |node, key, value| {

@@ -1,6 +1,6 @@
 //! Verbs and signals of the compositor's `gnoblin` namespace, and the descriptor of a plugin that owns its event loop.
 //!
-//! The tree's nodes are read and written through [`Node`](crate::host::Node). The `gnoblin` namespace is what is not a node: the
+//! The tree's nodes are read and written through [`Node`](crate::tree::Node). The `gnoblin` namespace is what is not a node: the
 //! session (`gnoblin.session`: log out, power off, the lock's state, the bell), the idle watch (`gnoblin.idle`), the outputs.
 //! A **verb** is one call on such an object: [`Host::call_verb`] sends it and [`Host::call_verb_with`] also takes the
 //! compositor's answer, on the plugin thread, when the operation finishes. A **signal** is [`Host::subscribe`]: the callback runs

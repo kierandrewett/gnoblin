@@ -4,6 +4,9 @@
 //! them. A program the plugin's entry function starts waits until the generation takes over, so a reload that fails starts nothing,
 //! and one a reload's generation starts again with the same arguments is adopted instead of doubled; a program a callback starts
 //! belongs to the user and a reload leaves it running. A timer is removed with its generation.
+//!
+//! [`Host::spawn`] starts a program at once and [`Host::command`] gives a [`Command`] to set its arguments, environment and streams
+//! first. Both give a [`Process`], which a plugin can [`signal`](Process::signal); [`Command::on_exit`] hears its [`ProcessExit`].
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -139,7 +142,7 @@ type ExitHook = Box<dyn FnMut(&Host, &ProcessExit)>;
 /// A program to start: its arguments, environment and what to do with its streams.
 ///
 /// ```no_run
-/// # fn plugin(g: &gnoblin::host::Host) -> gnoblin::host::Result<()> {
+/// # fn plugin(g: &gnoblin::Host) -> gnoblin::Result<()> {
 /// g.command("sh").arg("-c").arg("notify-send hi").on_exit(|g, exit| g.log(&format!("{exit:?}"))).spawn()?;
 /// # Ok(())
 /// # }
@@ -370,7 +373,7 @@ impl Host {
     /// through a plugin.
     ///
     /// ```no_run
-    /// # fn plugin(g: &gnoblin::host::Host) -> gnoblin::host::Result<()> {
+    /// # fn plugin(g: &gnoblin::Host) -> gnoblin::Result<()> {
     /// g.bind("<Super>Return", |g| g.spawn("foot"))?;
     /// # Ok(())
     /// # }
