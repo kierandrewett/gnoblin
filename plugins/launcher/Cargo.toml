@@ -24,6 +24,8 @@ iced_widget = { version = "0.14", default-features = false }
 # so it names the KMS backend, which links nothing: the `wayland` one would turn on `wayland-backend`'s `client_system` for every
 # crate of a `--workspace` build and put the tests' Wayland clients on libwayland (see the workspace's `exclude`).
 softbuffer = { version = "0.4", default-features = false, features = ["kms"] }
+# Splits a typed command into words, and an `Exec` line of a desktop entry, with shell quoting and no expansion.
+shlex.workspace = true
 
 [lints]
 workspace = true
