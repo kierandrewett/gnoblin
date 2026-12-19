@@ -223,10 +223,10 @@
     color: var(--ink-2);
 }
 
-/* Tables: hairlines between rows only. Cells never wrap: a table keeps its natural width and scrolls sideways inside its
-   own box when it is wider than the column, with a shadow on the edge that has more. Below 734 px a row becomes a block:
-   the first cell is its title and each other cell carries its column heading (data-label, written by
-   src/lib/server/markdown.ts); the box still scrolls when a line is wider than the screen. */
+/* Tables: hairlines between rows only. Prose cells wrap; a value in inline code stays on one line in a docs table, so
+   a table is as wide as its longest values and scrolls sideways inside its own box only when those do not fit, with a
+   shadow on the edge that has more. Below 734 px a row becomes a block: the first cell is its title and each other cell
+   carries its column heading (data-label, written by src/lib/server/markdown.ts). */
 .tbl-wrap {
     overflow-x: auto;
     background:
@@ -263,7 +263,11 @@ table.tbl {
     border-top: 1px solid var(--line);
     vertical-align: top;
     color: var(--ink-2);
+}
+
+.prose .tbl td code {
     white-space: nowrap;
+    overflow-wrap: normal;
 }
 
 .tbl tr > :last-child {
@@ -306,6 +310,12 @@ table.tbl {
     .tbl td {
         padding: 2px 0;
         border: 0;
+    }
+
+    /* A row is a block as wide as the screen: a long value breaks rather than scroll. */
+    .prose .tbl td code {
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
     .tbl td:empty {

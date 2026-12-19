@@ -430,8 +430,7 @@
     }
 
     .more[aria-selected="true"] {
-        background: var(--accent);
-        color: var(--on-accent);
+        background: var(--accent-soft);
     }
 
     .note {
