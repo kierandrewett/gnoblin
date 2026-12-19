@@ -505,7 +505,7 @@ mod tests {
         // A new letter searches again and highlights the best match.
         query.edit(|typed| typed.push('x'));
         assert_eq!(query.chosen().map(|app| app.name.as_str()), Some("Text Editor"));
-        query.edit(|typed| typed.push_str("q"));
+        query.edit(|typed| typed.push('q'));
         assert!(query.chosen().is_none(), "no match leaves the text to run as a command");
         query.step(true);
         query.step(false);
