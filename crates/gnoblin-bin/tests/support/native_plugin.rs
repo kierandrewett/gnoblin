@@ -1281,7 +1281,11 @@ impl Gnoblin {
             let wanted = chord_tokens(chord);
             self.wait_log(&format!("the compositor holds the chord {chord}"), |line| {
                 line.split_once("a seat claim holds the chord ")
-                    .is_some_and(|(_, held)| held.split_whitespace().next().is_some_and(|held| chord_tokens(held) == wanted))
+                    .is_some_and(|(_, held)| {
+                        held.split_whitespace()
+                            .next()
+                            .is_some_and(|held| chord_tokens(held) == wanted)
+                    })
             });
         }
     }
