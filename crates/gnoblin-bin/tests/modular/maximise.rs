@@ -26,7 +26,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::support::frames::CellClient;
-use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, save_over};
+use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, bindings_of, save_over};
 use crate::support::{Mapper, Watcher, flag_of};
 
 use super::bundled_plugins::{FOUR, start};
@@ -77,7 +77,7 @@ fn area(scale: f64) -> Rect4 {
 /// A session of the bundled plugins with the output at `scale`, a top bar and a dock, and `extra` in `config.kdl`.
 fn barred(scale: f64, extra: &str) -> (Prefix, Gnoblin, Mapper) {
     let (prefix, mut session) = start(&config(scale, extra));
-    session.wait_shortcuts_bound();
+    session.wait_chords_held(&bindings_of(KEYS));
     let mut bars = Mapper::connect(&session.wayland());
     bars.map_bar("bar", BAR as u32);
     bars.map_dock("dock", DOCK as u32);
