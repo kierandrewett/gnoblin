@@ -694,6 +694,7 @@ impl State {
                 .bind_for(&bound, chord, Trigger::Press, false, device)
             {
                 Ok(_) => {
+                    log::info!(area = "claim", "a seat claim holds the chord {text}");
                     self.keyboard_tables.claims.insert(
                         name,
                         Claim {
