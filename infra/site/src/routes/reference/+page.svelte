@@ -17,8 +17,8 @@
 
 <h1>API reference</h1>
 <p class="ref-lede">
-    Every class, record and enum of <code>gnoblin</code>, <code>gnoblin::stdlib</code> and <code>gnoblin::services</code>,
-    with its properties, methods and events as the Rust SDK declares them.
+    Every class, record and enum of <code>gnoblin</code>, <code>gnoblin::stdlib</code> and
+    <code>gnoblin::services</code>, with its properties, methods and events as the Rust SDK declares them.
 </p>
 
 {#each data.page.packages as pkg (pkg.id)}
