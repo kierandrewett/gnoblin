@@ -91,7 +91,7 @@ fn a_shortcut_calling_idle_toggle_holds_the_session_awake_and_a_second_press_let
     session.wait_log("the idle plugin read its block", |line| {
         line.contains("idle: lock after 2 s, blank after never")
     });
-    session.wait_shortcuts_bound();
+    session.wait_chords_held(&["Alt+z".into()]);
     let mut keys = Typist::connect(&session.wayland());
     keys.alt_plus(KEY_Z);
     session.wait_log("the first press holds the session awake", |line| {
