@@ -529,7 +529,7 @@ fn gnoblinctl_plugin_call_reaches_an_export_and_prints_its_answer_and_a_call_sho
         fault_block("fault", &plugins().fault, true)
     );
     let (_prefix, mut session) = start(&config);
-    session.wait_shortcuts_bound();
+    session.wait_chords_held(&["Super+Shift+x".into()]);
     let (generation, status) = running(&mut session, "fault");
     assert!(status.lines().any(|line| line == "exports: fault::echo"), "{status}");
 
