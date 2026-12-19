@@ -44,6 +44,8 @@ fn a_shortcut_runs_its_command_on_its_edge_and_one_switched_off_binds_nothing() 
             "config.kdl:13: `binding` of `twice` is written twice, at config.kdl:12 and config.kdl:13; write it once",
         )
     });
+    // The plugin has bound its keys when the compositor holds the chords: a press before that reaches no shortcut.
+    session.wait_shortcuts_bound();
     let mut keys = Typist::connect(&session.wayland());
     keys.super_shift_plus(KEY_T);
     wait_file(
