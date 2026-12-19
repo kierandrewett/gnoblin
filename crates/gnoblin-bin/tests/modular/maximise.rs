@@ -77,6 +77,7 @@ fn area(scale: f64) -> Rect4 {
 /// A session of the bundled plugins with the output at `scale`, a top bar and a dock, and `extra` in `config.kdl`.
 fn barred(scale: f64, extra: &str) -> (Prefix, Gnoblin, Mapper) {
     let (prefix, mut session) = start(&config(scale, extra));
+    session.wait_shortcuts_bound();
     let mut bars = Mapper::connect(&session.wayland());
     bars.map_bar("bar", BAR as u32);
     bars.map_dock("dock", DOCK as u32);
