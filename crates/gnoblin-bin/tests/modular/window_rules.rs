@@ -441,7 +441,7 @@ fn the_sticky_key_turns_a_rules_sticky_off_for_that_window_and_on_again() {
     session.wait_log("window-rules read its block", |line| {
         line.contains("window-rules: rules in force:")
     });
-    session.wait_shortcuts_bound();
+    session.wait_chords_held(&["Super+Shift+s".into()]);
     let _other = open(&mut session, "other", (300, 200));
     let _pinned = open(&mut session, "pinned", (300, 200));
     let mut keys = Typist::connect(&session.wayland());
