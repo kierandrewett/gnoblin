@@ -4,9 +4,8 @@ use std::cell::RefCell;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::OnceLock;
 
-use gnoblin::host::Host;
 use gnoblin::program::Program;
-use gnoblin::{Fail, Result as Res};
+use gnoblin::{Fail, Host, Result as Res};
 
 use crate::{Bridge, Entry, ErrorCode};
 

@@ -25,11 +25,10 @@
 mod exports;
 mod settings;
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::LogLevel;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{FocusPolicy, WindowState};
+use gnoblin::{Gnoblin, LogLevel};
 
 /// The key that brings a minimised window back.
 const RESTORE_KEY: &str = "Super+Shift+H";

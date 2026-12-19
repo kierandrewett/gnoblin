@@ -12,8 +12,7 @@ use std::ffi::c_void;
 
 use gnoblin::__private::{abi, api_of, ctx_of, last_error};
 use gnoblin::hooks::{Hit, Verdict};
-use gnoblin::host::CoreError;
-use gnoblin::{Gnoblin, Val};
+use gnoblin::{CoreError, Gnoblin, Val};
 
 /// A protocol to ask to serve: the request is refused before the XML is read.
 const XML: &str = r#"<protocol name="fixture"><interface name="fixture_v1" version="1"><request name="ping"/></interface></protocol>"#;

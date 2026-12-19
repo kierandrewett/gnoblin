@@ -37,10 +37,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
 use gnoblin::hooks::{FrameInfo, FrameWriter, InputKind, Verdict};
-use gnoblin::host::{Client as Window, Host, Node, NodeId, Value};
+use gnoblin::tree::{Client as Window, Node, NodeId, Value};
+use gnoblin::{Gnoblin, Host};
 
 use jelly::{Feel, Jelly};
 

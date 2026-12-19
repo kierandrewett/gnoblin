@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gnoblin::host::Rect;
+use gnoblin::tree::Rect;
 use gnoblin::{Fail, Gnoblin, SessionLock, Val};
 
 /// The time as the test reads it: milliseconds since the epoch.
@@ -101,7 +101,7 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
     let placed = Rc::new(Cell::new(0u32));
     let place = {
         let placed = Rc::clone(&placed);
-        move |_: &gnoblin::host::Host, window: &gnoblin::host::Window| {
+        move |_: &gnoblin::Host, window: &gnoblin::tree::Window| {
             let n = placed.get();
             placed.set(n + 1);
             let _ = window.set_geometry(Rect::new(300.0 + 20.0 * f64::from(n), 200.0, 400.0, 300.0));
@@ -116,7 +116,7 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
     // The lock: when it is taken, put up a screen (a node under the lock node that has the keyboard) and engage it, as the stock
     // lock screen does. Like the stock screen, a generation that stops takes its screen down.
     let engaged = Rc::new(Cell::new(false));
-    let screen: Rc<RefCell<Option<gnoblin::host::Node>>> = Rc::default();
+    let screen: Rc<RefCell<Option<gnoblin::tree::Node>>> = Rc::default();
     let root = g.root()?;
     let find = |class: &str| {
         root.children().ok().and_then(|nodes| {
@@ -250,16 +250,16 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
 }
 
 /// Arms a timer that is due at once and arms itself again when it runs, so the plugin thread has work at every turn.
-fn spin(g: &gnoblin::host::Host) {
+fn spin(g: &gnoblin::Host) {
     let _ = g.after(0, spin);
 }
 
 /// Puts up the lock screen: a buffer under the lock node, the keyboard on it, and the lock engaged.
 fn raise_screen(
-    g: &gnoblin::host::Host,
-    lock: &gnoblin::host::Node,
-    seat: &gnoblin::host::Node,
-) -> gnoblin::host::Result<gnoblin::host::Node> {
+    g: &gnoblin::Host,
+    lock: &gnoblin::tree::Node,
+    seat: &gnoblin::tree::Node,
+) -> gnoblin::Result<gnoblin::tree::Node, gnoblin::CoreError> {
     let screen = g.create_node("buffer")?;
     screen.set("width", 300.0)?;
     screen.set("height", 100.0)?;

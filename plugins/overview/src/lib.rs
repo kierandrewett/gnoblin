@@ -42,10 +42,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gnoblin::hooks::Verdict;
-use gnoblin::host::{GestureKind, GrabScope, Host, LogLevel, Node, NodeEvent, NodeId, Subscription, Timing, Value};
+use gnoblin::input::{GestureKind, GrabScope};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ShowOptions, Workspace, Workspaces};
-use gnoblin::{Client, Gnoblin, Val};
+use gnoblin::tree::{Node, NodeEvent, NodeId, Timing, Value};
+use gnoblin::{Client, Gnoblin, Host, LogLevel, Subscription, Val};
 use iced_core::alignment::{Horizontal, Vertical};
 use iced_core::{Background, Border, Color, Element, Length, Padding, Theme};
 use iced_renderer::Renderer;
@@ -241,7 +242,7 @@ fn ways_in(host: &Host, shared: &Shared, settings: &Settings) {
     if let Some(fingers) = settings.pinch_fingers {
         let shared = Rc::clone(shared);
         if let Err(error) = host.bind_gesture(GestureKind::Pinch, fingers, move |host, step| {
-            if step.phase != gnoblin::host::DragPhase::End {
+            if step.phase != gnoblin::input::DragPhase::End {
                 return;
             }
             if step.scale < PINCH_IN {

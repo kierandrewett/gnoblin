@@ -23,15 +23,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::{LogLevel, NodeId, Value as NodeValue};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
     Border as StyleBorder, ClientStyle, CornerRadius, LayoutRect, Shadow as StyleShadow, StyleQuery, WindowState,
     Workspaces,
 };
-use gnoblin::{Client, IdleInhibitor, Val};
+use gnoblin::tree::{NodeId, Value as NodeValue};
+use gnoblin::{Client, Gnoblin, IdleInhibitor, LogLevel, Val};
 
 use rules::{Facts, Frame, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
 

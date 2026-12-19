@@ -23,7 +23,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::host::NodeId;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
     ArcLayout, CarouselLayout, ClientState, DwindleDirection, DwindleForceSplit, DwindleLayout, DwindlePointer,
@@ -31,6 +30,7 @@ use gnoblin::std::{
     MoveBinding, Objects, ResizeBinding, SizeLimit, SplitResizeBinding, StripLayout, SwapBinding, WindowState,
     Workspace, Workspaces,
 };
+use gnoblin::tree::NodeId;
 use gnoblin::{BindingEvent, BindingOptions, GestureBindingHandlers, Gnoblin, PointerDragBindingHandlers};
 
 const CHORDS: &[&str] = &[

@@ -35,10 +35,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::host::{Host, LogLevel, Window};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{LayoutRect, WindowState};
-use gnoblin::{Client, Gnoblin};
+use gnoblin::tree::Window;
+use gnoblin::{Client, Gnoblin, Host, LogLevel};
 
 use config::{Rules, Settings};
 use geometry::{Rect, fit_into, grow, keep_inside, safe_area, shrink, untouched};

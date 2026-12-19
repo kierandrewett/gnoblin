@@ -30,8 +30,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::host::LogLevel;
-use gnoblin::{Fail, Gnoblin, IdleInhibitor, IdleWatch, Listener, LockState, Output, SleepDelay, Val};
+use gnoblin::{Fail, Gnoblin, IdleInhibitor, IdleWatch, Listener, LockState, LogLevel, Output, SleepDelay, Val};
 
 use settings::Settings;
 

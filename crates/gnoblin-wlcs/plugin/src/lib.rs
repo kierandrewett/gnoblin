@@ -13,9 +13,9 @@
 
 use std::cell::RefCell;
 
-use gnoblin::Gnoblin;
 use gnoblin::hooks::{Arg, ProtocolEvent, ProtocolSender};
-use gnoblin::host::{Host, Node, Result};
+use gnoblin::tree::Node;
+use gnoblin::{CoreError, Gnoblin, Host};
 
 /// The protocol, as the harness generates its side from it too.
 const XML: &str = include_str!("../../protocol/wlcs-harness.xml");
@@ -81,7 +81,7 @@ fn settle(g: &Host, sender: ProtocolSender, settled: u64, rounds: u32) {
 }
 
 /// The marker node, made the first time.
-fn marker(g: &Host) -> Result<Node> {
+fn marker(g: &Host) -> gnoblin::Result<Node, CoreError> {
     MARKER.with(|marker| {
         if let Some(node) = marker.borrow().as_ref() {
             return Ok(node.clone());
