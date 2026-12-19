@@ -1,11 +1,10 @@
 # Named workspaces
 
-Give workspaces stable IDs, send new editor windows to one, and bind keys that show a workspace or move the focused window to
-one. This is the `src/lib.rs` of a [plugin](/write-a-plugin). Replace the example app ID
-with the value `gnoblinctl window list --json` prints.
+This plugin makes four workspaces with stable IDs, sends new editor windows to one of them, and binds keys that show a
+workspace or move the focused window to one.
 
-The plugin makes the workspaces and binds `Super+1` to `Super+4` itself, so turn the bundled `workspace-switcher` off
-beside its block in `config.kdl`:
+The code is the `src/lib.rs` of a [plugin](/write-a-plugin). The plugin makes the workspaces and binds `Super+1` to
+`Super+4` itself, so turn the bundled `workspace-switcher` off beside its block in `config.kdl`:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -79,33 +78,46 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Each workspace declares a stable id. The id is what keys and code refer to, and `by_id` answers nothing for an id you
-did not declare.
+Replace `org.gnome.TextEditor` with the app ID of your editor: `gnoblinctl window list --json` prints the app ID of every
+open window.
 
-| Argument or option | Accepted value                    | Meaning                                                                              |
-| ------------------ | --------------------------------- | ------------------------------------------------------------------------------------ |
-| id                 | Required, unique non-empty string | Stable workspace identity used by code and keys.                                     |
-| `name`             | A string; defaults to the id      | Label shown for the workspace.                                                       |
-| `layout`           | A layout object                   | How the windows of the workspace are arranged. See [Workspaces](/guides/workspaces). |
+## What the plugin does
 
-Adding a workspace whose id is already in the list is refused, so keep the ids unique. With `workspace-switcher` off, this plugin's workspaces
-are the only ones, so declare at least one. `Super+1` to `Super+4` show the four workspaces, and `Super+Shift+w`
-moves the focused window to `write` without showing it.
+- `Super+1` to `Super+4` show `write`, `research`, `review` and `other`.
+- A new window of the editor moves to `write`.
+- `Super+Shift+w` moves the focused window to `write` without showing it.
 
-The `workspace-switcher` plugin has named workspaces too, with no code: see its block in
-[Workspaces](/guides/workspaces#declare-the-workspaces).
+## Workspace options
 
-`client.move_to_workspace(&write)` moves the window and answers whether it moved. It does not move a fullscreen client or a
-dialog, so check the result if the window must end up on `write`.
+`Workspace::new_with` takes an id and a `WorkspaceOptions`. A field left `None` keeps its default:
 
-To route several apps, keep a table of app IDs and workspace IDs, such as `[("org.mozilla.firefox", "web")]`, and look the
-workspace up in the `on_added` handler.
+| Field    | Type             | Accepted values                            | Default             | Meaning                                  |
+| -------- | ---------------- | ------------------------------------------ | ------------------- | ---------------------------------------- |
+| id       | `&str`           | A non-empty string, unique in the list     | none: required      | What keys and code find the workspace by |
+| `name`   | `Option<String>` | Any string; an empty one reads as the id   | the id              | The name people see                      |
+| `layout` | `Option<Layout>` | A layout object, such as a `MonocleLayout` | the floating layout | How the workspace places its windows     |
 
-- A `ClientCollectionListener` added with `add_listener` also hears the windows that are already open, so they move too.
+- `workspaces.add` refuses a workspace whose id is already in the list.
+- `by_id` answers `None` for an id that no workspace has.
+- With `workspace-switcher` off, this plugin's workspaces are the only ones, so add at least one.
+
+[Workspaces](/guides/workspaces) lists the layouts and the other options.
+
+## Route more apps
+
+`client.move_to_workspace(&write)` answers whether the window moved. It does not move a fullscreen window or a dialog,
+so check the answer when the window must end up on `write`.
+
+To route several apps, keep a table of app IDs and workspace IDs, such as `[("org.mozilla.firefox", "web")]`, and look
+the workspace up in the `on_added` handler:
+
 - An app ID matches as a whole string. To match a prefix, use `starts_with`.
-- Placement happens when a window is added. You can move the window afterwards, and the rule does not run again for it.
+- The handler runs once, when a window is added. A window you move afterwards stays where you put it.
+- A `ClientCollectionListener` added with `add_listener` also hears the windows that are already open, so they move too.
 
-See [Workspaces](/guides/workspaces) and the `workspace` setting in [Window rules](/guides/window-rules#settings).
+Two ways need no code: the `workspace-switcher` plugin
+[declares named workspaces](/guides/workspaces#declare-the-workspaces), and the `workspace` setting of
+[Window rules](/guides/window-rules#settings) sends an app to one.
 
 ## Next: dim unfocused windows
 

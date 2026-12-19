@@ -35,7 +35,7 @@ shortcuts {
 }
 ```
 
-A plugin binds the key in code:
+A plugin binds the key in code. This is the `src/lib.rs` of a [plugin](/write-a-plugin) that locks on `Super+l`:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -140,8 +140,10 @@ shortcuts {
 ## Use another locker
 
 Run the locker's command in your Gnoblin session, for example `hyprlock`, from a key, from your idle daemon or from the
-`bingux-lock` command if you run Bingux. Any client with access to your Wayland socket can request the lock, and Gnoblin does
-not filter requests by process. The first request owns the lock, and concurrent requests receive `finished`.
+`bingux-lock` command if you run Bingux:
+
+- Any client with access to your Wayland socket can request the lock. Gnoblin does not filter requests by process.
+- The first request owns the lock, and concurrent requests receive `finished`.
 
 A locker that you write binds `ext_session_lock_manager_v1`, sends `lock`, and waits for `locked` or `finished`. `finished`
 means the request was not granted, so show no password prompt for that lock. Then:
@@ -177,9 +179,9 @@ non-root user cannot unlock, as at a console.
 | `rate-limited` | The delay is running; the answer says how many milliseconds remain.                            | locked  |
 | `failed: ...`  | PAM could not decide: it is missing, or `pam_acct_mgmt` refused the account (expired, denied). | locked  |
 
-An empty password is `denied` without a check, and a password over 1024 bytes is `failed`. A system with no
-`/etc/pam.d/login` makes every check `failed`, and the session stays locked. A failed check logs one warning that names the
-failure and never carries the password.
+- An empty password is `denied` without a check, and a password over 1024 bytes is `failed`.
+- A system with no `/etc/pam.d/login` makes every check `failed`, and the session stays locked.
+- A failed check logs one warning that names the failure and never carries the password.
 
 To draw a lock screen of your own, turn the bundled one off with `lock-screen false` and start yours in a plugin. It
 renders its picture with any UI library and hands the pixels to the compositor as a `buffer` node under the tree's `lock`
