@@ -141,6 +141,22 @@ An edge swipe starts within 48 logical pixels of that border of the monitor the 
 finger count outside `2` to `5`, `GestureKind::Hold`, since a touchscreen has no hold, and a pinch with an edge:
 `bind_touch_gesture` returns an error and claims nothing.
 
+This takes a two-finger swipe in from the left edge:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::input::{GestureKind, ScreenEdge};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Called for each step of the gesture
+    g.host().bind_touch_gesture(GestureKind::Swipe, 2, Some(ScreenEdge::Left), |_, step| {
+        println!("{:?} {}", step.phase, step.dx);
+    })?;
+    Ok(())
+}
+```
+
 The fingers reach the app under them as usual until the gesture is recognised. From then on the gesture is the plugin's:
 the app's touches are cancelled, and it hears nothing more until every finger has lifted.
 
