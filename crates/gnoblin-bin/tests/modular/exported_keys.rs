@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist};
+use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, bindings_of};
 use crate::support::{flag_of, snapshot};
 
 use super::bundled_plugins::{FOUR, start};
@@ -97,7 +97,7 @@ fn shown(session: &Gnoblin, app: &str) -> bool {
 /// Starts the bundled plugins with `config`, and waits until `shortcuts` bound its block and the compositor holds the chords.
 fn start_keys(config: &str) -> (Prefix, Gnoblin) {
     let (prefix, mut session) = start(&format!("{NO_PINGS}{config}"));
-    session.wait_shortcuts_bound();
+    session.wait_chords_held(&bindings_of(config));
     (prefix, session)
 }
 
