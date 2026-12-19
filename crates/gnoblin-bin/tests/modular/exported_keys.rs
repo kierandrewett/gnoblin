@@ -94,10 +94,10 @@ fn shown(session: &Gnoblin, app: &str) -> bool {
         .any(|node| node.props.iter().all(|prop| prop.key != "visible" || prop.value_bool))
 }
 
-/// Starts the bundled plugins with `config`, and waits until `shortcuts` bound its block.
+/// Starts the bundled plugins with `config`, and waits until `shortcuts` bound its block and the compositor holds the chords.
 fn start_keys(config: &str) -> (Prefix, Gnoblin) {
     let (prefix, mut session) = start(&format!("{NO_PINGS}{config}"));
-    session.wait_log("the shortcuts are bound", |line| line.contains("shortcuts: "));
+    session.wait_shortcuts_bound();
     (prefix, session)
 }
 
