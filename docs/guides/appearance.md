@@ -261,9 +261,6 @@ The colour filters:
 
 The last three simulate that vision, to check a design; they do not correct it.
 
-Keyboard accessibility, such as Sticky Keys and Slow Keys, is in the `input` block: see
-[Input devices](/guides/input-devices#keyboard-accessibility).
-
 ## Wallpaper
 
 The bundled `wallpaper` plugin paints a picture or a colour under the windows of each monitor. It is off until
