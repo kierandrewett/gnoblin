@@ -1272,37 +1272,18 @@ impl Gnoblin {
         );
     }
 
-    /// Waits until the `shortcuts` plugin has bound its block and the compositor holds those chords: the plugin's line `shortcuts: N
-    /// bound`, then the seat claims applied for them. The plugin's line comes first, so a chord pressed after it alone can reach the
-    /// client instead.
+    /// Waits until the compositor holds a seat claim on each of `chords`, written in either spelling and in any order of modifiers: the
+    /// line `a seat claim holds the chord X` it logs when a claim is in force. The plugin's own log of a bind comes before that, and a
+    /// chord pressed in between reaches the client instead.
     #[track_caller]
-    pub fn wait_shortcuts_bound(&mut self) {
-        let line = self.wait_log("the shortcuts are bound", |line| {
-            line.contains("shortcuts: ") && line.contains(" bound")
-        });
-        let bound: usize = line
-            .text
-            .split_once("shortcuts: ")
-            .and_then(|(_, rest)| rest.split_whitespace().next())
-            .and_then(|count| count.parse().ok())
-            .unwrap_or_else(|| panic!("a count of bound shortcuts in {:?}", line.text));
-        self.wait_for(
-            &format!("the compositor applies the {bound} seat claims of the shortcuts"),
-            |session| {
-                let log = session.log();
-                let Some(at) = log.iter().position(|other| other.text == line.text) else {
-                    return false;
-                };
-                let applied: usize = log[at + 1..]
-                    .iter()
-                    .filter_map(|other| {
-                        let (_, counts) = other.text.split_once("the plugin's seat claims were applied: ")?;
-                        counts.split_whitespace().next()?.parse::<usize>().ok()
-                    })
-                    .sum();
-                applied >= bound
-            },
-        );
+    pub fn wait_chords_held(&mut self, chords: &[String]) {
+        for chord in chords {
+            let wanted = chord_tokens(chord);
+            self.wait_log(&format!("the compositor holds the chord {chord}"), |line| {
+                line.split_once("a seat claim holds the chord ")
+                    .is_some_and(|(_, held)| held.split_whitespace().next().is_some_and(|held| chord_tokens(held) == wanted))
+            });
+        }
     }
 
     /// Waits until the tree's socket accepts a connection, which is when the compositor serves.
@@ -1812,4 +1793,31 @@ impl Pointer {
         self.pointer.frame();
         self.queue.roundtrip(&mut Typing).expect("the button is delivered");
     }
+}
+
+/// The words of a chord, lowercase and sorted, so two spellings of one chord compare equal.
+fn chord_tokens(chord: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = chord
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    tokens.sort();
+    tokens
+}
+
+/// The chords a `config.kdl` text binds in `shortcuts` entries: each `binding="X"` property and `binding "X"` child.
+pub fn bindings_of(config: &str) -> Vec<String> {
+    let mut chords = Vec::new();
+    let mut rest = config;
+    while let Some(at) = rest.find("binding") {
+        rest = &rest[at + "binding".len()..];
+        let value = rest.trim_start_matches(['=', ' ']);
+        if let Some(quoted) = value.strip_prefix('"')
+            && let Some(end) = quoted.find('"')
+        {
+            chords.push(quoted[..end].to_owned());
+        }
+    }
+    chords
 }
