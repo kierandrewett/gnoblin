@@ -375,6 +375,8 @@ object buffer since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -404,6 +406,8 @@ object camera since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -440,6 +444,8 @@ object controller since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -499,6 +505,8 @@ object lock since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -648,6 +656,8 @@ object node since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -673,6 +683,8 @@ object screen since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -756,6 +768,8 @@ object seat since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -879,6 +893,8 @@ object surface since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -917,6 +933,8 @@ object tween since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -945,6 +963,8 @@ object view since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -975,6 +995,8 @@ object window since 0.2.0 secret false
   property z type double since 0.2.0 secret false
   property rotation type list<double> since 0.2.0 secret false
   property scale type list<double> since 0.2.0 secret false
+  property pivot_x type double since 0.2.0 secret false
+  property pivot_y type double since 0.2.0 secret false
   property width type double since 0.2.0 secret false
   property height type double since 0.2.0 secret false
   property opacity type double since 0.2.0 secret false
@@ -1998,43 +2020,47 @@ message Buffer {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    bytes pixels = 24;
+    bytes pixels = 26;
     // since 0.2.0
-    double buffer_scale = 25;
+    double buffer_scale = 27;
     // since 0.2.0
-    string placement = 26;
+    string placement = 28;
     // since 0.2.0
-    string label = 27;
+    string label = 29;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2062,57 +2088,61 @@ message Camera {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    string projection = 24;
+    string projection = 26;
     // since 0.2.0
-    double metres = 25;
+    double metres = 27;
     // since 0.2.0
-    double near = 26;
+    double near = 28;
     // since 0.2.0
-    double far = 27;
+    double far = 29;
     // since 0.2.0
-    double fov = 28;
+    double fov = 30;
     // since 0.2.0
-    double ipd = 29;
+    double ipd = 31;
     // since 0.2.0
-    double fov_left = 30;
+    double fov_left = 32;
     // since 0.2.0
-    double fov_right = 31;
+    double fov_right = 33;
     // since 0.2.0
-    double fov_up = 32;
+    double fov_up = 34;
     // since 0.2.0
-    double fov_down = 33;
+    double fov_down = 35;
     // since 0.2.0
-    uint64 layer_budget = 34;
+    uint64 layer_budget = 36;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2140,55 +2170,59 @@ message Controller {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    string hand = 24;
+    string hand = 26;
     // since 0.2.0
-    bool tracked = 25;
+    bool tracked = 27;
     // since 0.2.0
-    double trigger = 26;
+    double trigger = 28;
     // since 0.2.0
-    double grip = 27;
+    double grip = 29;
     // since 0.2.0
-    double thumbstick_x = 28;
+    double thumbstick_x = 30;
     // since 0.2.0
-    double thumbstick_y = 29;
+    double thumbstick_y = 31;
     // since 0.2.0
-    bool thumbstick_click = 30;
+    bool thumbstick_click = 32;
     // since 0.2.0
-    bool primary = 31;
+    bool primary = 33;
     // since 0.2.0
-    bool secondary = 32;
+    bool secondary = 34;
     // since 0.2.0; list
-    repeated string claimed = 33;
+    repeated string claimed = 35;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2274,39 +2308,43 @@ message Lock {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    string state = 24;
+    string state = 26;
     // since 0.2.0
-    bool engaged = 25;
+    bool engaged = 27;
   }
 
   // Method `lock`, since 0.2.0.
@@ -2621,35 +2659,39 @@ message Node {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2677,139 +2719,143 @@ message Screen {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0; object id of `node`
-    string source = 24;
+    string source = 26;
     // since 0.2.0
-    uint64 fps = 25;
+    uint64 fps = 27;
     // since 0.2.0; object id of `node`
-    string camera = 26;
+    string camera = 28;
     // since 0.2.0
-    bool transparent = 27;
+    bool transparent = 29;
     // since 0.2.0
-    string make = 28;
+    string make = 30;
     // since 0.2.0
-    string model = 29;
+    string model = 31;
     // since 0.2.0
-    double screen_x = 30;
+    double screen_x = 32;
     // since 0.2.0
-    double screen_y = 31;
+    double screen_y = 33;
     // since 0.2.0
-    double screen_width = 32;
+    double screen_width = 34;
     // since 0.2.0
-    double screen_height = 33;
+    double screen_height = 35;
     // since 0.2.0
-    double output_scale = 34;
+    double output_scale = 36;
     // since 0.2.0
-    string transform = 35;
+    string transform = 37;
     // since 0.2.0
-    bool primary = 36;
+    bool primary = 38;
     // since 0.2.0
-    bool enabled = 37;
+    bool enabled = 39;
     // since 0.2.0
-    string mode = 38;
+    string mode = 40;
     // since 0.2.0
-    string connector = 39;
+    string connector = 41;
     // since 0.2.0
-    string identity = 40;
+    string identity = 42;
     // since 0.2.0
-    string mirror_of = 41;
+    string mirror_of = 43;
     // since 0.2.0
-    double supersample = 42;
+    double supersample = 44;
     // since 0.2.0
-    double gpu_memory_target_bytes = 43;
+    double gpu_memory_target_bytes = 45;
     // since 0.2.0
-    double gpu_memory_scratch_bytes = 44;
+    double gpu_memory_scratch_bytes = 46;
     // since 0.2.0
-    double gpu_memory_staging_bytes = 45;
+    double gpu_memory_staging_bytes = 47;
     // since 0.2.0
-    double gpu_memory_views_bytes = 46;
+    double gpu_memory_views_bytes = 48;
     // since 0.2.0
-    double gpu_memory_capture_bytes = 47;
+    double gpu_memory_capture_bytes = 49;
     // since 0.2.0
-    double gpu_memory_bytes = 48;
+    double gpu_memory_bytes = 50;
     // since 0.2.0
-    double gpu_memory_clients_bytes = 49;
+    double gpu_memory_clients_bytes = 51;
     // since 0.2.0
-    double gpu_memory_budget_bytes = 50;
+    double gpu_memory_budget_bytes = 52;
     // since 0.2.0
-    double gpu_memory_refused_total = 51;
+    double gpu_memory_refused_total = 53;
     // since 0.2.0
-    double gpu_memory_evicted_total = 52;
+    double gpu_memory_evicted_total = 54;
     // since 0.2.0
-    bool powered = 53;
+    bool powered = 55;
     // since 0.2.0
-    bool black_out = 54;
+    bool black_out = 56;
     // since 0.2.0
-    double frame_draw_ms = 55;
+    double frame_draw_ms = 57;
     // since 0.2.0
-    double frame_draw_max_ms = 56;
+    double frame_draw_max_ms = 58;
     // since 0.2.0
-    double frame_interval_ms = 57;
+    double frame_interval_ms = 59;
     // since 0.2.0
-    double frame_interval_max_ms = 58;
+    double frame_interval_max_ms = 60;
     // since 0.2.0
-    double frame_missed_total = 59;
+    double frame_missed_total = 61;
     // since 0.2.0
-    double frame_presented_total = 60;
+    double frame_presented_total = 62;
     // since 0.2.0
-    bool frame_events = 61;
+    bool frame_events = 63;
     // since 0.2.0
-    double frame_sequence = 62;
+    double frame_sequence = 64;
     // since 0.2.0
-    double frame_last_draw_ms = 63;
+    double frame_last_draw_ms = 65;
     // since 0.2.0
-    double frame_last_interval_ms = 64;
+    double frame_last_interval_ms = 66;
     // since 0.2.0
-    bool frame_last_missed = 65;
+    bool frame_last_missed = 67;
     // since 0.2.0
-    double frame_last_presented_ms = 66;
+    double frame_last_presented_ms = 68;
     // since 0.2.0
-    string renderer_kind = 67;
+    string renderer_kind = 69;
     // since 0.2.0
-    string renderer_api_version = 68;
+    string renderer_api_version = 70;
     // since 0.2.0
-    string renderer_device = 69;
+    string renderer_device = 71;
     // since 0.2.0
-    string renderer_driver = 70;
+    string renderer_driver = 72;
     // since 0.2.0
-    string renderer_driver_info = 71;
+    string renderer_driver_info = 73;
     // since 0.2.0; list
-    repeated double reserved = 72;
+    repeated double reserved = 74;
     // since 0.2.0; list
-    repeated double reserve = 73;
+    repeated double reserve = 75;
     // since 0.2.0; list
-    repeated double area = 74;
+    repeated double area = 76;
     // since 0.2.0; list
-    repeated double colour_matrix = 75;
+    repeated double colour_matrix = 77;
   }
 
   // Method `capture`, since 0.2.0.
@@ -2855,73 +2901,77 @@ message Seat {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0; object id of `node`
-    string focus = 24;
+    string focus = 26;
     // since 0.2.0; object id of `node`
-    string screen = 25;
+    string screen = 27;
     // since 0.2.0
-    double pointer_x = 26;
+    double pointer_x = 28;
     // since 0.2.0
-    double pointer_y = 27;
+    double pointer_y = 29;
     // since 0.2.0; list
-    repeated string device = 28;
+    repeated string device = 30;
     // since 0.2.0
-    bool reduced_motion = 29;
+    bool reduced_motion = 31;
     // since 0.2.0; list
-    repeated string effect_kinds = 30;
+    repeated string effect_kinds = 32;
     // since 0.2.0
-    bool user_shaders = 31;
+    bool user_shaders = 33;
     // since 0.2.0
-    bool decorations_available = 32;
+    bool decorations_available = 34;
     // since 0.2.0
-    string active_workspace = 33;
+    string active_workspace = 35;
     // since 0.2.0
-    bool builtin_motion = 34;
+    bool builtin_motion = 36;
     // since 0.2.0
-    string grabbed = 35;
+    string grabbed = 37;
     // since 0.2.0
-    string cursor_shape = 36;
+    string cursor_shape = 38;
     // since 0.2.0
-    bytes cursor_image = 37;
+    bytes cursor_image = 39;
     // since 0.2.0
-    int64 cursor_hotspot_x = 38;
+    int64 cursor_hotspot_x = 40;
     // since 0.2.0
-    int64 cursor_hotspot_y = 39;
+    int64 cursor_hotspot_y = 41;
     // since 0.2.0
-    bool cursor_hidden = 40;
+    bool cursor_hidden = 42;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 41;
+    repeated string desktop_workspaces = 43;
     // since 0.2.0; list
-    repeated string shown_workspaces = 42;
+    repeated string shown_workspaces = 44;
   }
 
   // Method `warp`, since 0.2.0.
@@ -3144,61 +3194,65 @@ message Surface {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    string role = 24;
+    string role = 26;
     // since 0.2.0
-    bool mapped = 25;
+    bool mapped = 27;
     // since 0.2.0
-    string app_id = 26;
+    string app_id = 28;
     // since 0.2.0
-    bool placement_override = 27;
+    bool placement_override = 29;
     // since 0.2.0
-    int64 stack = 28;
+    int64 stack = 30;
     // since 0.2.0; list
-    repeated double reserve = 29;
+    repeated double reserve = 31;
     // since 0.2.0
-    string namespace = 30;
+    string namespace = 32;
     // since 0.2.0
-    string layer = 31;
+    string layer = 33;
     // since 0.2.0; list
-    repeated string anchor = 32;
+    repeated string anchor = 34;
     // since 0.2.0; list
-    repeated double margin = 33;
+    repeated double margin = 35;
     // since 0.2.0; list
-    repeated double requested_size = 34;
+    repeated double requested_size = 36;
     // since 0.2.0
-    double exclusive_zone = 35;
+    double exclusive_zone = 37;
     // since 0.2.0
-    bool pointer_through = 36;
+    bool pointer_through = 38;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -3226,41 +3280,45 @@ message Tween {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    double progress = 24;
+    double progress = 26;
     // since 0.2.0
-    bool paused = 25;
+    bool paused = 27;
     // since 0.2.0
-    bool reverse = 26;
+    bool reverse = 28;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -3288,43 +3346,47 @@ message View {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0; object id of `node`
-    string source = 24;
+    string source = 26;
     // since 0.2.0
-    uint64 fps = 25;
+    uint64 fps = 27;
     // since 0.2.0; object id of `node`
-    string camera = 26;
+    string camera = 28;
     // since 0.2.0
-    bool transparent = 27;
+    bool transparent = 29;
   }
 
   // Method `capture`, since 0.2.0.
@@ -3355,97 +3417,101 @@ message Window {
     // since 0.2.0; list
     repeated double scale = 8;
     // since 0.2.0
-    double width = 9;
+    double pivot_x = 9;
     // since 0.2.0
-    double height = 10;
+    double pivot_y = 10;
     // since 0.2.0
-    double opacity = 11;
+    double width = 11;
     // since 0.2.0
-    double corner_radius = 12;
+    double height = 12;
     // since 0.2.0
-    bool visible = 13;
+    double opacity = 13;
     // since 0.2.0
-    bool clip = 14;
+    double corner_radius = 14;
     // since 0.2.0
-    bool input = 15;
+    bool visible = 15;
     // since 0.2.0
-    string input_mode = 16;
+    bool clip = 16;
     // since 0.2.0
-    bool yield_to_windows = 17;
+    bool input = 17;
     // since 0.2.0
-    bool secure = 18;
+    string input_mode = 18;
     // since 0.2.0
-    string band = 19;
+    bool yield_to_windows = 19;
+    // since 0.2.0
+    bool secure = 20;
+    // since 0.2.0
+    string band = 21;
     // since 0.2.0; list
-    repeated string tags = 20;
+    repeated string tags = 22;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 21;
+    repeated Effect.Properties effects = 23;
     // since 0.2.0; list
-    repeated string skipped = 22;
+    repeated string skipped = 24;
     // since 0.2.0; list
-    repeated double mesh = 23;
+    repeated double mesh = 25;
     // since 0.2.0
-    string title = 24;
+    string title = 26;
     // since 0.2.0
-    string app_id = 25;
+    string app_id = 27;
     // since 0.2.0
-    bool focused = 26;
+    bool focused = 28;
     // since 0.2.0
-    bool fullscreen = 27;
+    bool fullscreen = 29;
     // since 0.2.0
-    bool maximised = 28;
+    bool maximised = 30;
     // since 0.2.0
-    bool minimised = 29;
+    bool minimised = 31;
     // since 0.2.0
-    bool tiled = 30;
+    bool tiled = 32;
     // since 0.2.0
-    bool unresponsive = 31;
+    bool unresponsive = 33;
     // since 0.2.0; object id of `window`
-    string parent_window = 32;
+    string parent_window = 34;
     // since 0.2.0
-    bool from_launcher = 33;
+    bool from_launcher = 35;
     // since 0.2.0
-    string decoration = 34;
+    string decoration = 36;
     // since 0.2.0
-    string decoration_wanted = 35;
+    string decoration_wanted = 37;
     // since 0.2.0
-    string appmenu_service = 36;
+    string appmenu_service = 38;
     // since 0.2.0
-    string appmenu_path = 37;
+    string appmenu_path = 39;
     // since 0.2.0
-    string frame_policy = 38;
+    string frame_policy = 40;
     // since 0.2.0
-    double frame_rate = 39;
+    double frame_rate = 41;
     // since 0.2.0
-    bool report_presented = 40;
+    bool report_presented = 42;
     // since 0.2.0
-    uint64 presented = 41;
+    uint64 presented = 43;
     // since 0.2.0
-    string toplevel_id = 42;
+    string toplevel_id = 44;
     // since 0.2.0; list
-    repeated double extent = 43;
+    repeated double extent = 45;
     // since 0.2.0
-    string kind = 44;
+    string kind = 46;
     // since 0.2.0
-    bool xwayland = 45;
+    bool xwayland = 47;
     // since 0.2.0
-    string x11_class = 46;
+    string x11_class = 48;
     // since 0.2.0
-    string x11_instance = 47;
+    string x11_instance = 49;
     // since 0.2.0
-    int64 linger_ms = 48;
+    int64 linger_ms = 50;
     // since 0.2.0
-    bool closed = 49;
+    bool closed = 51;
     // since 0.2.0; list
-    repeated double blur_region = 50;
+    repeated double blur_region = 52;
     // since 0.2.0; list
-    repeated double committed_size = 51;
+    repeated double committed_size = 53;
     // since 0.2.0; list
-    repeated double size_hints = 52;
+    repeated double size_hints = 54;
     // since 0.2.0; list
-    repeated string tiled_edges = 53;
+    repeated string tiled_edges = 55;
     // since 0.2.0; list
-    repeated string resize_edges = 54;
+    repeated string resize_edges = 56;
   }
 
   // Method `focus`, since 0.2.0.
