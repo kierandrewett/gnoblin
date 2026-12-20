@@ -5,9 +5,9 @@ on:
       - "infra/**"
       - "docs/**"
       # The examples of the pages are checked against the SDK crates, and the reference of each SDK is made from them and from the schema.
+      - "crates/gnoblin/**"
       - "crates/gnoblin-core/**"
       - "crates/gnoblin-core-abi/**"
-      - "crates/gnoblin-std/**"
       - "crates/gnoblin-std-abi/**"
       - "crates/gnoblin-macros/**"
       - "crates/gnoblin-object/**"
@@ -22,9 +22,9 @@ on:
       - "infra/**"
       - "docs/**"
       # The examples of the pages are checked against the SDK crates, and the reference of each SDK is made from them and from the schema.
+      - "crates/gnoblin/**"
       - "crates/gnoblin-core/**"
       - "crates/gnoblin-core-abi/**"
-      - "crates/gnoblin-std/**"
       - "crates/gnoblin-std-abi/**"
       - "crates/gnoblin-macros/**"
       - "crates/gnoblin-object/**"
