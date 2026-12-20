@@ -2,7 +2,8 @@
 //!
 //! The reading follows the Desktop Entry Specification: a `.desktop` file under an `applications` folder of `XDG_DATA_HOME` or
 //! `XDG_DATA_DIRS`, the first folder naming an entry's desktop file ID winning. An entry shows only when it is an `Application`
-//! that is neither `NoDisplay` nor `Hidden`, has an `Exec` line, and does not ask for a terminal (the launcher starts no terminal).
+//! that is neither `NoDisplay` nor `Hidden`, has an `Exec` line that names a program, does not ask for a terminal (the launcher
+//! starts no terminal), and whose `TryExec` program, where it has one, is an executable file.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -39,6 +40,39 @@ impl DataDirs {
     pub(crate) fn of(dirs: impl IntoIterator<Item = PathBuf>) -> DataDirs {
         DataDirs(dirs.into_iter().collect())
     }
+}
+
+/// The folders a program name is looked up in: the session's `PATH`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Programs(Vec<PathBuf>);
+
+impl Programs {
+    /// The absolute folders of the session's `PATH`.
+    pub(crate) fn from_env() -> Programs {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        Programs(std::env::split_paths(&path).filter(|dir| dir.is_absolute()).collect())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(dirs: impl IntoIterator<Item = PathBuf>) -> Programs {
+        Programs(dirs.into_iter().collect())
+    }
+
+    /// Whether `program` is an executable file: an absolute path as written, a bare name in one of the folders. A relative path
+    /// with a `/` is looked up nowhere, as `execvp` does not search `PATH` for it.
+    fn has(&self, program: &str) -> bool {
+        let path = Path::new(program);
+        if path.is_absolute() {
+            return executable(path);
+        }
+        !program.contains('/') && self.0.iter().any(|dir| executable(&dir.join(program)))
+    }
+}
+
+/// Whether `path` is a file with an execute bit.
+fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// One installed application.
@@ -104,8 +138,9 @@ impl App {
     }
 }
 
-/// The installed applications that show in a menu, by desktop file ID order of precedence.
-pub(crate) fn installed(dirs: &DataDirs) -> Vec<App> {
+/// The installed applications that show in a menu, by desktop file ID order of precedence. `programs` is where a `TryExec`
+/// program is looked up.
+pub(crate) fn installed(dirs: &DataDirs, programs: &Programs) -> Vec<App> {
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
     for dir in &dirs.0 {
@@ -118,7 +153,10 @@ pub(crate) fn installed(dirs: &DataDirs) -> Vec<App> {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            if let Some(app) = fs::read_to_string(&file).ok().and_then(|text| parse(&id, &file, &text)) {
+            if let Some(app) = fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| parse(&id, &file, &text, programs))
+            {
                 apps.push(app);
             }
         }
@@ -145,7 +183,7 @@ fn collect(dir: &Path, prefix: &str, files: &mut Vec<(String, PathBuf)>) {
 }
 
 /// The application a desktop entry describes, or none where it is not one that shows.
-fn parse(id: &str, file: &Path, text: &str) -> Option<App> {
+fn parse(id: &str, file: &Path, text: &str, programs: &Programs) -> Option<App> {
     let mut in_entry = false;
     let mut entry = Fields::default();
     for line in text.lines() {
@@ -168,9 +206,16 @@ fn parse(id: &str, file: &Path, text: &str) -> Option<App> {
     if entry.kind.as_deref() != Some("Application") || entry.no_display || entry.hidden || entry.terminal {
         return None;
     }
+    if entry
+        .try_exec
+        .as_deref()
+        .is_some_and(|program| !program.is_empty() && !programs.has(program))
+    {
+        return None;
+    }
     let name = entry.name.filter(|name| !name.is_empty())?;
     let exec = shlex::split(&entry.exec?).filter(|words| !words.is_empty())?;
-    Some(App {
+    let app = App {
         id: id.to_owned(),
         name,
         generic_name: entry.generic_name.filter(|name| !name.is_empty()),
@@ -179,7 +224,9 @@ fn parse(id: &str, file: &Path, text: &str) -> Option<App> {
         icon: entry.icon.filter(|icon| !icon.is_empty()),
         path: entry.path.filter(|path| !path.is_empty()),
         file: file.to_path_buf(),
-    })
+    };
+    // An `Exec` line of field codes alone names no program to start.
+    (!app.argv().is_empty()).then_some(app)
 }
 
 /// The keys of a `[Desktop Entry]` group the launcher reads. A key with a locale (`Name[de]`) is not one of them.
@@ -190,6 +237,7 @@ struct Fields {
     generic_name: Option<String>,
     keywords: Vec<String>,
     exec: Option<String>,
+    try_exec: Option<String>,
     icon: Option<String>,
     path: Option<String>,
     no_display: bool,
@@ -205,6 +253,7 @@ impl Fields {
             "GenericName" => self.generic_name = Some(unescape(value)),
             "Keywords" => self.keywords = list(value),
             "Exec" => self.exec = Some(unescape(value)),
+            "TryExec" => self.try_exec = Some(unescape(value)),
             "Icon" => self.icon = Some(unescape(value)),
             "Path" => self.path = Some(unescape(value)),
             "NoDisplay" => self.no_display = value == "true",
@@ -328,6 +377,11 @@ mod tests {
         fn dirs(&self) -> DataDirs {
             DataDirs::of([self.0.clone()])
         }
+
+        /// The applications this directory lists, with no program folder to find a `TryExec` program in.
+        fn apps(&self) -> Vec<App> {
+            installed(&self.dirs(), &Programs::default())
+        }
     }
 
     impl Drop for Share {
@@ -379,7 +433,7 @@ mod tests {
         share.entry("noexec.desktop", "[Desktop Entry]\nType=Application\nName=Noexec\n");
         share.entry("noname.desktop", "[Desktop Entry]\nType=Application\nExec=x\n");
         share.entry("notes.txt", &application("Text", ""));
-        let apps = installed(&share.dirs());
+        let apps = share.apps();
         assert_eq!(names(&apps), ["Shown"]);
     }
 
@@ -390,7 +444,7 @@ mod tests {
             "a.desktop",
             "[Desktop Action New]\nName=Wrong\nExec=wrong\n\n[Desktop Entry]\n# a comment\nType=Application\nName[de]=Falsch\nName = Right\nExec=right\n",
         );
-        let apps = installed(&share.dirs());
+        let apps = share.apps();
         assert_eq!(apps.len(), 1);
         assert_eq!(
             (apps[0].name.as_str(), apps[0].argv()),
@@ -407,7 +461,7 @@ mod tests {
         system.entry("both.desktop", &application("System both", ""));
         system.entry("gone.desktop", &application("System gone", ""));
         system.entry("only.desktop", &application("System only", ""));
-        let apps = installed(&DataDirs::of([user.0.clone(), system.0.clone()]));
+        let apps = installed(&DataDirs::of([user.0.clone(), system.0.clone()]), &Programs::default());
         assert_eq!(names(&apps), ["User both", "System only"]);
     }
 
@@ -415,7 +469,7 @@ mod tests {
     fn a_folder_under_applications_is_part_of_the_desktop_file_id() {
         let share = Share::new("folders");
         share.entry("vendor/tool.desktop", &application("Tool", ""));
-        let apps = installed(&share.dirs());
+        let apps = share.apps();
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].id, "vendor-tool.desktop");
     }
@@ -428,7 +482,7 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Code app\nIcon=code-icon\n\
              Exec=code-app --new-window %U --file=%f %F %u %i --title \"%c is 100%%\" \"\" %k %d %D %n %N %v %m %z\n",
         );
-        let app = &installed(&share.dirs())[0];
+        let app = &share.apps()[0];
         let file = share.0.join("applications/a.desktop");
         assert_eq!(
             app.argv(),
@@ -453,7 +507,7 @@ mod tests {
             "a.desktop",
             &application("Plain", "").replace("Exec=plain", "Exec=plain %i x"),
         );
-        assert_eq!(installed(&share.dirs())[0].argv(), ["plain", "x"]);
+        assert_eq!(share.apps()[0].argv(), ["plain", "x"]);
     }
 
     #[test]
@@ -463,7 +517,7 @@ mod tests {
             "a.desktop",
             "[Desktop Entry]\nType=Application\nName=Quoted\nPath=/nonexistent/work\nExec=\"/opt/my app/run\" --name \"two words\" 'single quoted' back\\\\\\\\slash\n",
         );
-        let app = &installed(&share.dirs())[0];
+        let app = &share.apps()[0];
         assert_eq!(
             app.working_dir(),
             None,
@@ -483,7 +537,60 @@ mod tests {
             "a.desktop",
             "[Desktop Entry]\nType=Application\nName=Broken\nExec=run \"open\n",
         );
-        assert!(installed(&share.dirs()).is_empty());
+        assert!(share.apps().is_empty());
+    }
+
+    #[test]
+    fn an_entry_whose_exec_is_only_field_codes_does_not_show() {
+        let share = Share::new("codesonly");
+        share.entry(
+            "a.desktop",
+            "[Desktop Entry]\nType=Application\nName=Codes only\nExec=%F %u\n",
+        );
+        assert!(share.apps().is_empty());
+    }
+
+    #[test]
+    fn an_entry_shows_only_when_its_try_exec_program_is_an_executable_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let share = Share::new("tryexec");
+        let bin = share.0.join("bin");
+        fs::create_dir_all(&bin).expect("the program folder");
+        let program = |name: &str, mode: u32| {
+            let file = bin.join(name);
+            fs::write(&file, "#!/bin/sh\n").expect("the program");
+            fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("the program's mode");
+            file
+        };
+        let runs = program("runs", 0o755);
+        program("plain-file", 0o644);
+        share.entry("by-name.desktop", &application("By name", "TryExec=runs\n"));
+        share.entry(
+            "by-path.desktop",
+            &application("By path", &format!("TryExec={}\n", runs.display())),
+        );
+        share.entry("empty.desktop", &application("Empty", "TryExec=\n"));
+        share.entry(
+            "folder.desktop",
+            &application("Folder", &format!("TryExec={}\n", bin.display())),
+        );
+        share.entry(
+            "missing-name.desktop",
+            &application("Missing name", "TryExec=not-installed\n"),
+        );
+        share.entry(
+            "missing-path.desktop",
+            &application("Missing path", "TryExec=/nonexistent/run\n"),
+        );
+        share.entry(
+            "not-executable.desktop",
+            &application("Not executable", "TryExec=plain-file\n"),
+        );
+        let apps = installed(&share.dirs(), &Programs::of([bin.clone()]));
+        assert_eq!(names(&apps), ["By name", "By path", "Empty"]);
+        // With no program folder, only an absolute path is found.
+        assert_eq!(names(&share.apps()), ["By path", "Empty"]);
     }
 
     #[test]
@@ -497,7 +604,7 @@ mod tests {
             "e.desktop",
             &application("Unrelated", "GenericName=Tool\nKeywords=other;\n"),
         );
-        let apps = installed(&share.dirs());
+        let apps = share.apps();
         assert_eq!(
             names(search(&apps, "fIrE")),
             ["Firefox", "Web Browser Firefox", "Editor", "Zed"]
@@ -524,6 +631,6 @@ mod tests {
                 work.display()
             ),
         );
-        assert_eq!(installed(&share.dirs())[0].working_dir(), work.to_str());
+        assert_eq!(share.apps()[0].working_dir(), work.to_str());
     }
 }

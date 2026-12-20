@@ -28,8 +28,12 @@ Press `Super+space`. The launcher opens an entry over the screen. Type part of a
 highlighted application, and Escape closes the entry.
 
 The search reads the desktop entries in the `applications` folders of `XDG_DATA_HOME` and `XDG_DATA_DIRS`, and ignores
-case. It matches an entry's name, generic name and keywords, and lists the best matches first. An entry marked `NoDisplay`
-or `Hidden`, and an entry that needs a terminal, is not listed.
+case. It matches an entry's name, generic name and keywords, and lists the best matches first. These entries are not
+listed:
+
+- an entry marked `NoDisplay` or `Hidden`
+- an entry that needs a terminal
+- an entry whose `TryExec` program is not installed
 
 Text that matches no application runs as a command with its arguments. Quotes and backslashes group words as they do in a
 shell, but nothing expands: there are no variables, no `~` and no `*`.

@@ -27,7 +27,7 @@ use iced_core::{Background, Border, Color, Element, Length, Padding, Theme};
 use iced_renderer::Renderer;
 use iced_widget::{Column, Row, container, text};
 
-use apps::{App, DataDirs};
+use apps::{App, DataDirs, Programs};
 use picture::Painter;
 
 /// The key that opens the launcher.
@@ -209,7 +209,7 @@ fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     let before = seat(host).and_then(|seat| seat.get_node("focus").ok().flatten());
     shared.borrow_mut().open = Some(CommandEntry {
         node: node.clone(),
-        query: Query::new(apps::installed(&DataDirs::from_env())),
+        query: Query::new(apps::installed(&DataDirs::from_env(), &Programs::from_env())),
         before,
         listening: Some(listening),
     });
