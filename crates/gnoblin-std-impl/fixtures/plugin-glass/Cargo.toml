@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-fixture-plugin-glass"
+description = "Test fixture: a plugin that makes a few `buffer` and `node` nodes and tags some of them `blur`, as a plugin that wants the blur behind its own picture does, so a session can show what the blur plugin gives them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "plugin_glass"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../../gnoblin" }
+
+[lints]
+workspace = true

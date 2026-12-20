@@ -13,6 +13,7 @@
 mod support;
 
 mod blur_plugin;
+mod blur_tagged_nodes;
 mod bundled_clients;
 mod bundled_plugins;
 mod client_dnd;

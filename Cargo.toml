@@ -44,6 +44,7 @@ members = [
     "crates/gnoblin-core-impl/fixtures/plugin-wake",
     "crates/gnoblin-std-impl/fixtures/plugin-anim",
     "crates/gnoblin-std-impl/fixtures/plugin-bindings",
+    "crates/gnoblin-std-impl/fixtures/plugin-glass",
     "crates/gnoblin-std-impl/fixtures/plugin-layouts",
     "crates/gnoblin-std-impl/fixtures/plugin-objects",
     "crates/gnoblin-std-impl/fixtures/plugin-policy",

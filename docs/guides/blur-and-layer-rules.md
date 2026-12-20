@@ -1,6 +1,6 @@
 # Blur and layer rules
 
-Blur behind windows and give bars, docks and launchers a look, from `config.kdl`.
+Blur behind windows and a plugin's own panels, and give bars, docks and launchers a look, from `config.kdl`.
 
 ## Blur behind windows
 
@@ -140,6 +140,55 @@ A surface keeps the layer its app asked for: a rule cannot move a bar above or b
 
 A mistake is logged with its file and line, and leaves its rule out. A saved change applies at once to every surface,
 and a key no rule gives a surface any more goes back to its default.
+
+## Blur behind a plugin's own node
+
+A plugin that draws its own panel as a `buffer` node, or lays one out with a plain `node`, asks for the blur behind it
+with tags. The bundled `blur` plugin gives the node the look of its [block](#blur-behind-windows). Copy this into a
+plugin's `src/lib.rs`; the panel shows a blur behind a half-opaque grey picture:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::tree::{Pixels, Value};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let panel = host.create_node("buffer")?;
+    panel.set("x", 40.0)?;
+    panel.set("y", 40.0)?;
+    panel.set("width", 240.0)?;
+    panel.set("height", 120.0)?;
+    // One translucent pixel, stretched over the node. The blur shows through it.
+    panel.set_pixels(&Pixels {
+        width: 1,
+        height: 1,
+        rows: &[64, 64, 64, 128],
+        damage: &[],
+    })?;
+    // `blur` asks for the blur behind the node.
+    panel.set("tags", Value::Texts(vec!["blur".to_owned()]))?;
+    panel.insert_into(&host.root()?, None)?;
+    Ok(())
+}
+```
+
+The tags a node can carry:
+
+| Tag                   | Accepted values     | Effect                                                                       |
+| --------------------- | ------------------- | ---------------------------------------------------------------------------- |
+| `blur`                | Present or not      | Draws the blur behind the node                                               |
+| `blur-ignore-alpha=A` | `A` from `0` to `1` | With `blur`, blurs only where the node's own pixels are more opaque than `A` |
+
+- The tags work on a `buffer` or a `node` that a plugin made, and on a layer surface. A window is blurred by a `rule` or
+  by the region its client asks for.
+- The blur follows the `blur` block: its radius, passes, downscale, noise, tint and grade. A radius of `0` blurs nothing,
+  and a saved change applies to the node at once. A `rule` names windows, so it does not reach a node.
+- Taking the tag away takes the blur away. A node that has no tag keeps its own `effects`.
+- While the tag is on, the blur is the node's only effect: the plugin sets the node's `effects`, and replaces what any
+  other plugin wrote there. Put a shadow or a border on another node under or over it.
+- The `blur` plugin must be on. The GLES and Vulkan renderers draw the blur. The software renderer does not draw it, and
+  names `program: unsupported-by-renderer` in the node's `skipped`.
 
 ## Next: animations
 
