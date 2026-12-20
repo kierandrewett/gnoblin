@@ -610,6 +610,27 @@ impl Pass {
         }
     }
 
+    /// How far around a pixel of the node's own picture the pass reads to draw, so a change to one pixel changes what it
+    /// draws that far around it and no further. `None` when the reach has no bound: a shader samples where it likes.
+    #[must_use]
+    pub fn read_reach(&self) -> Option<EffectExtent> {
+        match self {
+            _ if self.reads_in_place() => Some(EffectExtent::ZERO),
+            // A blur draws a pixel from the ones within its kernel, and spills the same far past the edge.
+            Self::Filter(_) => Some(self.padding()),
+            Self::Program(program) => {
+                let pad = f64::from(program.pad().max(0.0));
+                Some(EffectExtent {
+                    left: pad,
+                    top: pad,
+                    right: pad,
+                    bottom: pad,
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// Validate the pass's values.
     ///
     /// Called by [`Effects::push`]; keeping it public lets a caller re-check a
@@ -927,6 +948,19 @@ impl Effects {
             Some(mesh) => passes.beside(mesh.reach()),
             None => passes,
         }
+    }
+
+    /// How far around a changed pixel of the node's own picture the chain changes what it draws: the passes' reaches
+    /// ([`Pass::read_reach`]) added up, since one pass draws from what the one before it drew. `None` when the reach has no
+    /// bound: a shader, or a mesh that moves the pixels.
+    #[must_use]
+    pub fn read_reach(&self) -> Option<EffectExtent> {
+        if self.mesh.is_some() {
+            return None;
+        }
+        self.passes.iter().try_fold(EffectExtent::ZERO, |sum, pass| {
+            pass.read_reach().map(|reach| sum.beside(reach))
+        })
     }
 
     /// The node's local bounds expanded by the chain's padding.
