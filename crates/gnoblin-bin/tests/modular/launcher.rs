@@ -2,7 +2,8 @@
 //! sent with a virtual keyboard, and a program the launcher starts that says it ran.
 //!
 //! - A text that names an installed application lists it under the entry, and Return starts its desktop entry: the `Exec` line's
-//!   quoting is read and its field codes are taken out. An entry that is `NoDisplay` is not listed.
+//!   quoting is read and its field codes are taken out. An entry that is `NoDisplay`, or whose `TryExec` program is not on the
+//!   session's `PATH`, is not listed; one whose `TryExec` program is there is.
 //! - A text that matches no application is a command: its words are the program's arguments, and a backslash keeps a space in one.
 
 use std::fs;
@@ -132,12 +133,19 @@ fn the_launcher_lists_installed_applications_and_starts_one_or_runs_what_matches
             "fixture.desktop",
             desktop_entry(
                 "Zyxwv Fixture",
-                "GenericName=Test program\nExec=launcher-fixture --flag \"two words\" %U %f 100%%\n",
+                "GenericName=Test program\nTryExec=launcher-fixture\nExec=launcher-fixture --flag \"two words\" %U %f 100%%\n",
             ),
         ),
         (
             "hidden.desktop",
             desktop_entry("Zyxwv Hidden", "NoDisplay=true\nExec=launcher-fixture --wrong\n"),
+        ),
+        (
+            "not-installed.desktop",
+            desktop_entry(
+                "Zyxwv Not Installed",
+                "TryExec=zyxwv-not-installed\nExec=launcher-fixture --wrong\n",
+            ),
         ),
     ] {
         home.write(&format!("share/applications/{file}"), &text);
@@ -160,7 +168,7 @@ fn the_launcher_lists_installed_applications_and_starts_one_or_runs_what_matches
         session.log_text()
     );
 
-    // One match, the hidden entry not among them: Return starts it with its `Exec` line's arguments.
+    // One match, the hidden and the not-installed entries not among them: Return starts it with its `Exec` line's arguments.
     open(&mut session, &mut keys);
     type_and_wait(&mut session, &mut keys, "zyxwv", ENTRY + ONE_MATCH);
     keys.tap(KEY_ENTER);
