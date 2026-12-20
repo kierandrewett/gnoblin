@@ -216,7 +216,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             return Ok(());
         }
         let next = (seat.active_input_source()? + 1) % layouts.len() as i64;
-        seat.select_input_source(next)
+        seat.select_input_source(next)?;
+        Ok(())
     })?;
     Ok(())
 }
