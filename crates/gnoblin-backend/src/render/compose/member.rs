@@ -252,6 +252,10 @@ pub mod seat {
         FOCUS = "focus";
         /// The input devices.
         DEVICE = "device";
+        /// The keyboard layouts the session switches between.
+        INPUT_SOURCES = "input_sources";
+        /// The index of the layout in use.
+        ACTIVE_INPUT_SOURCE = "active_input_source";
         /// Whether motion is reduced.
         REDUCED_MOTION = "reduced_motion";
         /// The effect kinds the renderer draws.
