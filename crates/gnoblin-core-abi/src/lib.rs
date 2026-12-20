@@ -49,8 +49,8 @@ pub mod types;
 #[path = "../../gnoblin/src/__private/build_support.rs"]
 pub mod build_support;
 
+pub use self::types::*;
 pub use library::*;
-pub use types::*;
 
 /// The absolute path of the `gnoblin.model` catalog (`schema/`) this crate was compiled from. The generator renders the typed
 /// API and the core's static catalog from it.

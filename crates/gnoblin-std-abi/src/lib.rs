@@ -44,8 +44,8 @@ pub mod types;
 #[cfg(feature = "build-support")]
 pub mod build_support;
 
+pub use self::types::*;
 pub use library::*;
-pub use types::*;
 
 use gnoblin_core_abi::reflect::Reflection;
 
@@ -60,11 +60,11 @@ pub fn reflection() -> Reflection {
         minor: ABI_MINOR,
         patch: ABI_PATCH,
         soname: SONAME,
-        exports: types::EXPORTS,
-        consts: types::CONSTS,
-        aliases: types::ALIASES,
-        callbacks: types::CALLBACKS,
-        structs: types::STRUCTS,
+        exports: self::types::EXPORTS,
+        consts: self::types::CONSTS,
+        aliases: self::types::ALIASES,
+        callbacks: self::types::CALLBACKS,
+        structs: self::types::STRUCTS,
     }
 }
 
