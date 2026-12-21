@@ -22,7 +22,9 @@ use gnoblin_core_abi::{
     GnoblinShutdownFn, GnoblinStats, GnoblinStr,
 };
 pub use gnoblin_plugin_host::generation::GenerationState;
-use gnoblin_plugin_host::generation::{CallbackOutcome, GenerationHost, Listener, Release, RemoveError, Work};
+use gnoblin_plugin_host::generation::{
+    CallbackOutcome, Crossing, GenerationHost, Listener, Release, RemoveError, Work,
+};
 use gnoblin_plugin_host::handle::{KIND_CTX, KIND_REG, decode, encode};
 
 pub use crate::events::{PluginEvent, SignalDelivery};
@@ -116,10 +118,12 @@ pub(crate) fn module_path_of(index: u64) -> Option<String> {
     HOST.info(index).map(|info| info.module_path.clone())
 }
 
-/// Staged to active: from now its registrations receive events.
+/// Staged to active: from now its registrations receive events, and a dispatch that sleeps wakes for the events they held.
 pub(crate) fn activate(ctx: GnoblinCtx) -> Result<(), String> {
     let id = decode(KIND_CTX, ctx).ok_or("not a context handle")?;
-    HOST.activate(id)
+    HOST.activate(id)?;
+    wake::signal();
+    Ok(())
 }
 
 /// Runs every shutdown hook the context registered, in registration order. A hook runs once.
@@ -249,23 +253,39 @@ pub(crate) fn register(
                 return 0;
             }
             let label: Arc<str> = Arc::from(format!("on_signal {}", signal_label(class, signal)));
-            HOST.register_listener(
-                owner,
-                Listener {
-                    matches: Box::new(move |event: &PluginEvent| {
-                        matches!(event, PluginEvent::Signal(event)
-                            if class == event.class && signal == event.signal && (node == 0 || node == event.node))
-                    }),
-                    call: Arc::new(move |event: &PluginEvent| match event {
-                        PluginEvent::Signal(delivery) => {
-                            let _watch = budget::watch(owner, &label);
-                            call_signal(cb, user, delivery)
-                        }
-                        _ => CallbackOutcome::Handled,
-                    }),
-                },
-                release,
-            )
+            let listener = Listener {
+                matches: Box::new(move |event: &PluginEvent| {
+                    matches!(event, PluginEvent::Signal(event)
+                        if class == event.class && signal == event.signal && (node == 0 || node == event.node))
+                }),
+                call: Arc::new(move |event: &PluginEvent| match event {
+                    PluginEvent::Signal(delivery) => {
+                        let _watch = budget::watch(owner, &label);
+                        call_signal(cb, user, delivery)
+                    }
+                    _ => CallbackOutcome::Handled,
+                }),
+            };
+            // A node event is the `tree` class's `event` signal, one for every kind of event; its `kind` says which.
+            let is_node_event =
+                catalog::class_id("tree") == Some(class) && catalog::signal_id(class, "event") == Some(signal);
+            if node != 0 && is_node_event {
+                // The compositor sends a node the pointer's `enter` once, and a node its generation made while staged can be
+                // picked before the generation activates: the generation's listener is told then that the pointer is in. It is
+                // told of nothing else, so a press made before the plugin served is never acted on, and a pointer that left again
+                // leaves no stale hover.
+                let crossing = Box::new(|event: &PluginEvent| match event {
+                    PluginEvent::Signal(delivery) => match delivery.values.get(session::TREE_EVENT_KIND) {
+                        Some(OwnedValue::Text(kind)) if kind == "enter" => Some(Crossing::Enter),
+                        Some(OwnedValue::Text(kind)) if kind == "leave" => Some(Crossing::Leave),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                HOST.register_replaying_listener(owner, listener, crossing, release)
+            } else {
+                HOST.register_listener(owner, listener, release)
+            }
         }
         Registering::Shutdown { cb } => {
             let label: Arc<str> = Arc::from("on_shutdown");
