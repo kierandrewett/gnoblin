@@ -7,15 +7,17 @@
 //! - a release (`drop_user`) runs exactly once, by whichever path removes the registration;
 //! - a failed `init` leaves the running generation serving and no trace of the failed one;
 //! - an abandoned stage leaves no registration behind and runs no hook;
-//! - a panic in a callback is contained and the next event is still delivered.
+//! - a panic in a callback is contained and the next event is still delivered;
+//! - a replaying listener of a staged generation is told, once it activates, of the one enter it missed, and of no press,
+//!   motion or other event, and of nothing when the enter was left again.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use gnoblin_plugin_host::generation::{
-    CallbackOutcome, CtxError, GenerationHost, GenerationId, GenerationInfo, GenerationState, Listener, Release,
-    RemoveError, Work,
+    CallbackOutcome, Crossing, CtxError, GenerationHost, GenerationId, GenerationInfo, GenerationState, Listener,
+    Release, RemoveError, Work,
 };
 use gnoblin_plugin_host::guard::PANICS;
 
@@ -406,6 +408,291 @@ fn a_registration_of_a_staged_generation_receives_nothing_until_it_activates() {
         Ok(1),
         "the event that waited is delivered once active"
     );
+}
+
+// Events of a pointer over a node, by their last digit: what a replaying listener tells apart.
+const ENTER: Event = 1;
+const LEAVE: Event = 2;
+const PRESS: Event = 3;
+const MOTION: Event = 4;
+/// A second enter, numbered apart from the first.
+const ENTER_AGAIN: Event = 11;
+
+fn crossing(event: &Event) -> Option<Crossing> {
+    match event % 10 {
+        ENTER => Some(Crossing::Enter),
+        LEAVE => Some(Crossing::Leave),
+        _ => None,
+    }
+}
+
+/// A listener of every event that is told, once its staged generation activates, whether the pointer is over its node.
+fn replaying(host: &GenerationHost<Event>, owner: GenerationId, probe: &Probe) -> u64 {
+    host.register_replaying_listener(owner, probe.listener(), Box::new(crossing), probe.release())
+        .unwrap_or_else(|(error, _)| panic!("registers: {error:?}"))
+}
+
+#[test]
+fn a_replaying_listener_of_a_staged_generation_is_told_of_the_enter_it_missed_once_it_activates() {
+    let host = host();
+    let old = active(&host, "old");
+    let new = generation(&host, "new");
+    let pointer = Probe::default();
+    let plain = Probe::default();
+    replaying(&host, new, &pointer);
+    listen(&host, new, &plain);
+
+    for event in [ENTER, MOTION, MOTION + 10] {
+        host.publish(event);
+    }
+    assert_eq!(
+        host.dispatch(old, 0),
+        Ok(0),
+        "the serving generation has no listener: nothing runs"
+    );
+    assert_eq!(host.queued_events(), 0, "the events left the queue");
+    assert_eq!(pointer.calls(), 0, "a staged generation still runs nothing");
+    assert!(!host.has_work(old), "the enter waits for the generation it belongs to");
+
+    host.activate(new).expect("activates");
+    assert!(
+        host.has_work(old),
+        "an activated generation with an enter held has work"
+    );
+    assert!(host.has_work(new));
+    assert_eq!(
+        host.dispatch(new, 0),
+        Ok(1),
+        "the enter alone: the motions are not replayed"
+    );
+    assert_eq!(*pointer.seen.lock().unwrap(), vec![ENTER]);
+    assert_eq!(
+        plain.calls(),
+        0,
+        "a listener that does not replay hears nothing of what came before"
+    );
+    assert!(!host.has_work(new), "the enter is delivered once");
+    assert_eq!(host.dispatch(new, 0), Ok(0));
+
+    host.publish(MOTION);
+    assert_eq!(host.dispatch(new, 0), Ok(2));
+    assert_eq!(
+        *pointer.seen.lock().unwrap(),
+        vec![ENTER, MOTION],
+        "later events follow the enter"
+    );
+    assert_eq!(*plain.seen.lock().unwrap(), vec![MOTION]);
+}
+
+#[test]
+fn a_press_or_other_event_that_came_while_staged_is_never_delivered_after_activation() {
+    let host = host();
+    let old = active(&host, "old");
+    let new = generation(&host, "new");
+    let pointer = Probe::default();
+    replaying(&host, new, &pointer);
+
+    // The pointer was never in: presses and motion have no crossing to be told of.
+    for event in [PRESS, MOTION, PRESS + 10] {
+        host.publish(event);
+    }
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+    host.activate(new).expect("activates");
+    assert!(!host.has_work(new), "nothing is held");
+    assert_eq!(host.dispatch(new, 0), Ok(0));
+    assert_eq!(pointer.calls(), 0);
+    host.finish_retire(new);
+
+    // The pointer went in, pressed and left again while staged: neither the press nor the crossings are heard.
+    let later = generation(&host, "later");
+    let again = Probe::default();
+    replaying(&host, later, &again);
+    for event in [ENTER, PRESS, LEAVE] {
+        host.publish(event);
+    }
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+    host.activate(later).expect("activates");
+    assert_eq!(host.dispatch(later, 0), Ok(0));
+    assert_eq!(again.calls(), 0);
+    host.finish_retire(later);
+
+    // The pointer went in and pressed, and is still in: it is told of the enter, not of the press.
+    let last = generation(&host, "last");
+    let held = Probe::default();
+    replaying(&host, last, &held);
+    for event in [ENTER, PRESS] {
+        host.publish(event);
+    }
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+    host.activate(last).expect("activates");
+    assert_eq!(host.dispatch(last, 0), Ok(1));
+    assert_eq!(*held.seen.lock().unwrap(), vec![ENTER]);
+}
+
+#[test]
+fn an_enter_followed_by_a_leave_before_activation_leaves_no_stale_hover() {
+    let host = host();
+    let old = active(&host, "old");
+    let new = generation(&host, "new");
+    let pointer = Probe::default();
+    replaying(&host, new, &pointer);
+
+    host.publish(ENTER);
+    host.publish(LEAVE);
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+    host.activate(new).expect("activates");
+    assert!(!host.has_work(new), "an enter that was left again cancels out");
+    assert_eq!(host.dispatch(new, 0), Ok(0));
+    assert_eq!(pointer.calls(), 0, "neither the enter nor the leave is replayed");
+    host.finish_retire(new);
+
+    // Only where the pointer is at activation counts: in, out and in again is one enter, the last.
+    let other = generation(&host, "other");
+    let current = Probe::default();
+    replaying(&host, other, &current);
+    for event in [ENTER, LEAVE, ENTER_AGAIN] {
+        host.publish(event);
+    }
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+    host.activate(other).expect("activates");
+    assert_eq!(host.dispatch(other, 0), Ok(1));
+    assert_eq!(*current.seen.lock().unwrap(), vec![ENTER_AGAIN]);
+
+    // A leave after activation is an ordinary event.
+    host.publish(LEAVE);
+    assert_eq!(host.dispatch(other, 0), Ok(1));
+    assert_eq!(*current.seen.lock().unwrap(), vec![ENTER_AGAIN, LEAVE]);
+}
+
+#[test]
+fn what_a_replaying_listener_held_is_dropped_when_its_generation_retires_unactivated() {
+    let host = host();
+    let old = active(&host, "old");
+    let abandoned = generation(&host, "abandoned");
+    let probe = Probe::default();
+    replaying(&host, abandoned, &probe);
+    host.publish(ENTER);
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+
+    assert_eq!(host.finish_retire(abandoned), 1);
+    assert_eq!(probe.releases(), 1);
+    assert_eq!(
+        probe.calls(),
+        0,
+        "an abandoned stage hears nothing, the held enter included"
+    );
+    assert!(!host.has_work(old));
+
+    let next = active(&host, "next");
+    let fresh = Probe::default();
+    replaying(&host, next, &fresh);
+    assert_eq!(
+        host.dispatch(next, 0),
+        Ok(0),
+        "what was held for the abandoned generation does not reach its successor"
+    );
+    assert_eq!(probe.calls() + fresh.calls(), 0);
+}
+
+#[test]
+fn a_removed_replaying_listener_and_discarded_events_leave_nothing_to_replay() {
+    let host = host();
+    let old = active(&host, "old");
+    let new = generation(&host, "new");
+    let removed = Probe::default();
+    let kept = Probe::default();
+    let id = replaying(&host, new, &removed);
+    replaying(&host, new, &kept);
+    host.publish(ENTER);
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+
+    host.remove(id).expect("removes");
+    assert_eq!(removed.releases(), 1);
+    host.activate(new).expect("activates");
+    assert_eq!(
+        host.dispatch(new, 0),
+        Ok(1),
+        "only the registration that is left replays"
+    );
+    assert_eq!((removed.calls(), kept.calls()), (0, 1));
+
+    let later = generation(&host, "later");
+    let probe = Probe::default();
+    replaying(&host, later, &probe);
+    host.publish(ENTER_AGAIN);
+    assert_eq!(
+        host.dispatch(old, 0),
+        Ok(1),
+        "the activated generation's listener hears the enter live; `later` holds it"
+    );
+    assert_eq!(host.discard_events(), 1, "the one held enter is dropped with the queue");
+    host.activate(later).expect("activates");
+    assert_eq!(host.dispatch(later, 0), Ok(0));
+    assert_eq!(probe.calls(), 0);
+}
+
+#[test]
+fn a_generation_a_callback_activates_mid_batch_hears_the_held_enter_before_the_rest_in_order() {
+    let host = Arc::new(host());
+    let old = active(&host, "old");
+    let new = generation(&host, "new");
+    let probe = Probe::default();
+    replaying(&host, new, &probe);
+    // The enter is drained while `new` is staged; the callback it reaches activates `new` before the next event is delivered.
+    let trigger = {
+        let host = Arc::clone(&host);
+        Listener {
+            matches: Box::new(|event: &Event| *event == ENTER),
+            call: Arc::new(move |_| {
+                host.activate(new).expect("activates");
+                CallbackOutcome::Handled
+            }),
+        }
+    };
+    host.register_listener(old, trigger, None)
+        .unwrap_or_else(|(error, _)| panic!("registers: {error:?}"));
+    for event in [ENTER, MOTION, PRESS] {
+        host.publish(event);
+    }
+
+    assert_eq!(
+        host.dispatch(old, 0),
+        Ok(4),
+        "the trigger's call, the held enter, then the motion and the press live"
+    );
+    assert_eq!(
+        *probe.seen.lock().unwrap(),
+        vec![ENTER, MOTION, PRESS],
+        "each once, in order, none twice"
+    );
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+}
+
+#[test]
+fn activating_a_generation_wakes_a_dispatch_that_waits_for_its_held_enter() {
+    let host = Arc::new(host());
+    let old = active(&host, "old");
+    let new = generation(&host, "new");
+    let probe = Probe::default();
+    replaying(&host, new, &probe);
+    host.publish(ENTER);
+    assert_eq!(host.dispatch(old, 0), Ok(0));
+
+    // The delay only gives the dispatch below time to start waiting; the test holds either way, but this order is what it proves.
+    let activator = {
+        let host = Arc::clone(&host);
+        thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(50));
+            host.activate(new).expect("activates");
+        })
+    };
+    assert_eq!(
+        host.dispatch(old, 10_000),
+        Ok(1),
+        "woken by the activation, not by the deadline"
+    );
+    activator.join().expect("the activator finishes");
+    assert_eq!(*probe.seen.lock().unwrap(), vec![ENTER]);
 }
 
 #[test]
