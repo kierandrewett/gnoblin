@@ -76,7 +76,10 @@ fn tag(nodes: &[(Node, &[&str])], on: bool) -> gnoblin::Result<()> {
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let nodes = vec![
         (make(g, "buffer", "glass", 40.0)?, &["blur"][..]),
-        (make(g, "buffer", "frosted", 200.0)?, &["blur", "blur-ignore-alpha=0.5"][..]),
+        (
+            make(g, "buffer", "frosted", 200.0)?,
+            &["blur", "blur-ignore-alpha=0.5"][..],
+        ),
         (make(g, "node", "pane", 360.0)?, &["blur"][..]),
     ];
     make(g, "buffer", "plain", 520.0)?;

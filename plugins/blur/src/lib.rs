@@ -487,8 +487,16 @@ mod tests {
     #[test]
     fn the_tags_ask_for_the_blur_and_its_alpha_threshold() {
         assert_eq!(wish(&tags(&[])), None, "no tag, no blur");
-        assert_eq!(wish(&tags(&["blur-ignore-alpha=0.3"])), None, "a threshold alone asks for nothing");
-        assert_eq!(wish(&tags(&["bar", "blur"])), Some(None), "the blur over the whole node");
+        assert_eq!(
+            wish(&tags(&["blur-ignore-alpha=0.3"])),
+            None,
+            "a threshold alone asks for nothing"
+        );
+        assert_eq!(
+            wish(&tags(&["bar", "blur"])),
+            Some(None),
+            "the blur over the whole node"
+        );
         assert_eq!(wish(&tags(&["blur", "blur-ignore-alpha=0.3"])), Some(Some(0.3)));
         assert_eq!(
             wish(&tags(&["blur", "blur-ignore-alpha=0.2", "blur-ignore-alpha=0.6"])),
@@ -505,13 +513,20 @@ mod tests {
     #[test]
     fn layer_surfaces_and_the_nodes_plugins_make_take_tags_and_windows_do_not() {
         assert!(takes_tags("surface", "layer"));
-        assert!(!takes_tags("surface", "toplevel"), "a window's surface is blurred by rules");
+        assert!(
+            !takes_tags("surface", "toplevel"),
+            "a window's surface is blurred by rules"
+        );
         assert!(takes_tags("buffer", ""));
         assert!(takes_tags("node", ""));
         for class in ["window", "view", "camera", "screen", "seat", "lock"] {
             assert!(!takes_tags(class, ""), "{class}");
         }
-        assert_eq!(TAGGED_CLASSES, ["surface", "buffer", "node"], "a listener for each class that takes tags");
+        assert_eq!(
+            TAGGED_CLASSES,
+            ["surface", "buffer", "node"],
+            "a listener for each class that takes tags"
+        );
     }
 
     #[test]
@@ -524,7 +539,10 @@ mod tests {
         let last = whole.program.len() - 1;
         assert_eq!(masked.program[..last], whole.program[..last]);
         assert_eq!(masked.program[last].source, program::alpha_masked_resolve(0.25));
-        assert_eq!(masked.program[last].second, "content", "the resolve reads the node's own pixels");
+        assert_eq!(
+            masked.program[last].second, "content",
+            "the resolve reads the node's own pixels"
+        );
         assert_eq!(masked.pad, whole.pad);
     }
 }

@@ -34,10 +34,7 @@ fn start(renderer: &str) -> (Prefix, Gnoblin, PathBuf) {
     prefix.install_bundled();
     let home = Home::new();
     let plugin = home.copy(&std_plugins().glass, "live/glass.so");
-    home.write(
-        "config/gnoblin/config.kdl",
-        &config(renderer, "", &plugin, ""),
-    );
+    home.write("config/gnoblin/config.kdl", &config(renderer, "", &plugin, ""));
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
     session.wait_log("the fixture made its nodes", |line| line.contains("glass: nodes made"));
@@ -164,7 +161,8 @@ fn a_tagged_buffer_or_node_gets_the_blur_and_the_software_renderer_says_it_canno
 
     let log = session.log_text();
     assert!(
-        !log.lines().any(|line| line.contains("blur: ") && !line.contains("blur: radius ")),
+        !log.lines()
+            .any(|line| line.contains("blur: ") && !line.contains("blur: radius ")),
         "no listener of the plugin failed: {log}"
     );
     assert!(session.exited().is_none(), "{log}");
