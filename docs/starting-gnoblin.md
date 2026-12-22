@@ -150,6 +150,8 @@ headless session. The log window says which renderer started and why each one be
 
 - The window shows what a monitor would show, the lock screen too while the session is locked.
 - It shows only the session it starts.
+- It has a D-Bus bus of its own. The services and programs that bus starts on demand, such as a portal, run in the
+  session and reach its display, not your desktop's.
 - While your desktop does not show the window, on another workspace for example, the session goes on at a few frames a
   second. The window shows the last frame it received once it is shown again.
 
