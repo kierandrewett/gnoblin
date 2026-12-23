@@ -19,8 +19,8 @@
 //! `area` (the screen property that placement, maximise, snap and the layouts read) and writes it, again whenever one of them changes.
 //!
 //! A move is held inside as it happens through `window_state.move_limit`; the other ways a window gets outside are each fitted once,
-//! when they happen: a new window opens, an area changes, a monitor goes. Layer surfaces are not moved. Maximised, fullscreen, snapped
-//! and tiled windows are the layout's: they follow the published area by themselves.
+//! when they happen: a new window opens, an area changes, a monitor goes. Layer surfaces are not moved. Maximised, snapped and tiled
+//! windows are the layout's: they follow the published area by themselves. A fullscreen window covers its whole output, bars included.
 //!
 //! The plugin writes `area` empty again when it stops. It is opt-in (`gnoblin_kdl::OPT_IN`): with no `safe-areas` section nothing is
 //! taken off the outputs and no window is held inside them. `safe-areas false` turns it off.
