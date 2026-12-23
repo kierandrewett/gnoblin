@@ -287,8 +287,15 @@ fn a_window_that_opens_fullscreen_after_a_mode_change_covers_the_new_output() {
         area_of(session).get(1) == Some(&strip)
     });
     let (_, list, _) = ctl(&session, &["output", "list"]);
-    let output = list.lines().next().and_then(|line| line.split('\t').next()).expect("an output");
-    let (code, out, error) = ctl(&session, &["output", "call", output, "apply", "mode=800x600@60.000", "scale=1"]);
+    let output = list
+        .lines()
+        .next()
+        .and_then(|line| line.split('\t').next())
+        .expect("an output");
+    let (code, out, error) = ctl(
+        &session,
+        &["output", "call", output, "apply", "mode=800x600@60.000", "scale=1"],
+    );
     assert_eq!(code, 0, "the mode was refused: {out} {error}");
     let area = vec![0.0, strip, 800.0, 600.0 - strip];
     session.wait_for(&format!("the area is {area:?}"), |session| area_of(session) == area);
