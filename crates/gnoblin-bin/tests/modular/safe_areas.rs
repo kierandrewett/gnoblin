@@ -264,7 +264,7 @@ fn ctl(session: &Gnoblin, arguments: &[&str]) -> (u8, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = gnoblinctl::run(
         arguments.iter().map(std::ffi::OsString::from),
-        gnoblinctl::SocketConnection::at(&session.ipc()),
+        gnoblinctl::SocketConnection::at(session.ipc()),
         &mut out,
         &mut err,
     );
