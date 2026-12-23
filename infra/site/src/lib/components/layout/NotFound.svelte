@@ -22,8 +22,8 @@
         flex-direction: column;
         align-items: center;
         text-align: center;
-        padding-top: 180px;
-        padding-bottom: 220px;
+        padding-top: var(--s-10);
+        padding-bottom: var(--s-10);
     }
 
     .status {
@@ -66,8 +66,8 @@
 
     @media (max-width: 733px) {
         .nf {
-            padding-top: 96px;
-            padding-bottom: 120px;
+            padding-top: var(--s-8);
+            padding-bottom: var(--s-8);
         }
     }
 </style>

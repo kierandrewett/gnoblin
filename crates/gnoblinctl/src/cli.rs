@@ -23,6 +23,7 @@ use gnoblin_model::Fields;
 
 use crate::args;
 use crate::logs::{self, Filter};
+use crate::plugin;
 use crate::tree::{self, CliObject};
 use crate::verbs;
 
@@ -47,6 +48,8 @@ pub(crate) enum Invocation {
     Completions { shell: Shell, output: Option<PathBuf> },
     /// Print the logged records, or follow them.
     Log { request: Box<logs::LogRequest> },
+    /// Rebuild a plugin project on every save of its source.
+    PluginWatch { request: plugin::watch::WatchRequest },
     /// A hand-written verb: the session's state, the version, or a config check.
     Verb { verb: verbs::Verb, json: bool },
 }
@@ -392,8 +395,8 @@ fn verb_commands() -> Vec<Command> {
         Command::new("version").about("The Gnoblin version and the IPC version this connection speaks."),
         Command::new("plugin")
             .about(
-                "The session's plugins: list them, call a function one exports, or check a plugin file. Edit config.kdl to \
-                 switch one on or off; the session applies it live.",
+                "The session's plugins: list them, call a function one exports, check a plugin file, or rebuild a plugin \
+                 project on every save. Edit config.kdl to switch one on or off; the session applies it live.",
             )
             .subcommand_required(true)
             .arg_required_else_help(true)
@@ -437,6 +440,49 @@ fn verb_commands() -> Vec<Command> {
                             .required(true)
                             .value_parser(value_parser!(PathBuf))
                             .help("The plugin module, such as ./target/debug/libmyplugin.so."),
+                    ),
+            )
+            .subcommand(
+                Command::new("watch")
+                    .about("Rebuild a native plugin with cargo on every save of its source; a session that runs it loads the new library.")
+                    .long_about(
+                        "Run `cargo build` in DIR now and again on every save of a Rust source file or a Cargo manifest \
+                         under it, until interrupted. A session that runs the plugin's library loads each new build; a \
+                         build that fails prints the compiler's errors here and leaves the library, so the running plugin \
+                         stays. No session is needed.",
+                    )
+                    .arg(
+                        Arg::new("dir")
+                            .value_name("DIR")
+                            .value_parser(value_parser!(PathBuf))
+                            .help("The plugin's project: a directory with a Cargo.toml, or the Cargo.toml. Default: the working directory."),
+                    )
+                    .arg(
+                        Arg::new("once")
+                            .long("once")
+                            .action(ArgAction::SetTrue)
+                            .help("Build once and exit with the build's status."),
+                    )
+                    .arg(
+                        Arg::new("release")
+                            .long("release")
+                            .action(ArgAction::SetTrue)
+                            .help("Build with cargo's release profile."),
+                    )
+                    .arg(
+                        Arg::new("debounce")
+                            .long("debounce")
+                            .value_name("MS")
+                            .value_parser(value_parser!(u64))
+                            .help("How long to wait after a save for the next one before building. Defaults to 100."),
+                    )
+                    .arg(
+                        Arg::new("cargo_args")
+                            .value_name("CARGO_ARGS")
+                            .num_args(0..)
+                            .last(true)
+                            .allow_hyphen_values(true)
+                            .help("More arguments for `cargo build`, after `--`, such as -- --features x."),
                     ),
             ),
         Command::new("config")
@@ -555,7 +601,7 @@ fn config_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usa
     Ok(Invocation::Verb { verb, json })
 }
 
-/// The `plugin` subcommands: `list` and `call`, which ask the session, and `check`, which needs none.
+/// The `plugin` subcommands: `list` and `call`, which ask the session, and `check` and `watch`, which need none.
 fn plugin_invocation(matches: &ArgMatches, json: bool) -> Invocation {
     let (name, sub) = matches.subcommand().expect("a subcommand is required");
     let verb = match name {
@@ -570,9 +616,34 @@ fn plugin_invocation(matches: &ArgMatches, json: bool) -> Invocation {
         "check" => verbs::Verb::PluginCheck {
             path: sub.get_one::<PathBuf>("path").cloned().expect("clap requires PATH"),
         },
+        "watch" => return plugin_watch_invocation(sub),
         other => unreachable!("clap refuses `plugin {other}`"),
     };
     Invocation::Verb { verb, json }
+}
+
+/// `plugin watch`: the project, the mode and the arguments for cargo.
+fn plugin_watch_invocation(matches: &ArgMatches) -> Invocation {
+    let mut cargo_args = Vec::new();
+    if matches.get_flag("release") {
+        cargo_args.push("--release".to_owned());
+    }
+    cargo_args.extend(matches.get_many::<String>("cargo_args").into_iter().flatten().cloned());
+    Invocation::PluginWatch {
+        request: plugin::watch::WatchRequest {
+            project: matches
+                .get_one::<PathBuf>("dir")
+                .cloned()
+                .unwrap_or_else(|| PathBuf::from(".")),
+            once: matches.get_flag("once"),
+            debounce: matches
+                .get_one::<u64>("debounce")
+                .map_or(plugin::watch::WatchRequest::DEFAULT_DEBOUNCE, |ms| {
+                    std::time::Duration::from_millis(*ms)
+                }),
+            cargo_args,
+        },
+    }
 }
 
 /// A refusal of the `log` options, with the message the parser produced.

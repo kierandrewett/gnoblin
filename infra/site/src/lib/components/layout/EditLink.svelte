@@ -1,33 +1,42 @@
 <script lang="ts">
+    // The edit and report links at the end of a docs page, for widths where the outline (which has the same links) is
+    // not beside the article.
     import { REPO } from "#lib/site.ts";
     import Icon from "../ui/Icon.svelte";
 
     let { file }: { file: string } = $props();
 </script>
 
-<div class="pagefoot">
-    <a href="{REPO}/edit/main/docs/{file}"><Icon name="edit" size={16} />Edit this page on GitHub</a>
-</div>
+<ul class="acts" role="list">
+    <li><a href="{REPO}/edit/main/docs/{file}"><Icon name="edit" size={15} />Edit this page</a></li>
+    <li><a href="{REPO}/issues/new"><Icon name="arrow-out" size={15} />Report a problem</a></li>
+</ul>
 
 <style>
-    .pagefoot {
-        margin-top: var(--s-8);
-        padding-top: var(--s-5);
-        border-top: 1px solid var(--line);
+    .acts {
         display: flex;
-        font-size: 14px;
+        flex-wrap: wrap;
+        gap: var(--s-2) var(--s-5);
+        margin-top: var(--s-6);
     }
 
     a {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        color: var(--accent);
-        font-weight: 600;
+        min-height: 32px;
+        font-size: var(--t-small-size);
+        color: var(--ink-3);
+        transition: color var(--dur-1) var(--ease);
     }
 
     a:hover {
-        text-decoration: underline;
-        text-underline-offset: 3px;
+        color: var(--accent);
+    }
+
+    @media (max-width: 733px), (pointer: coarse) {
+        a {
+            min-height: 44px;
+        }
     }
 </style>

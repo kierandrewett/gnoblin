@@ -3348,6 +3348,7 @@ dependencies = [
  "gnoblin-kdl",
  "gnoblin-log",
  "gnoblin-model",
+ "gnoblin-plugin-host",
  "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-schema",
@@ -6058,7 +6059,6 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-kdl",
- "gnoblin-plugin-host",
  "gnoblin-schema",
  "gnoblin-sdkgen",
  "gnoblin-services-abi",
