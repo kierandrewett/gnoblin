@@ -175,6 +175,144 @@ fn a_bar_with_a_margin_keeps_its_margin_and_its_zone_off_the_work_area() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// The height of the bar the fullscreen tests reserve.
+const TALL_BAR: u32 = 60;
+
+/// Whether the window of `app` is exactly at `want`: x, y, width and height.
+fn is_at(session: &Gnoblin, app: &str, want: (f64, f64, f64, f64)) -> bool {
+    rect_of(session, app) == Some(want)
+}
+
+#[test]
+fn a_fullscreen_window_covers_its_output_where_a_maximised_one_follows_the_area() {
+    // xdg-shell: a fullscreen window fills the output, whatever a bar reserves. Maximise is the one that uses the work area.
+    let (_prefix, mut session) = session_with(Some(""));
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", TALL_BAR);
+    let strip = f64::from(TALL_BAR);
+    let (width, height) = (WIDTH, f64::from(SCREEN.1));
+    let area = vec![0.0, strip, width, height - strip];
+    session.wait_for(&format!("the area is {area:?}"), |session| area_of(session) == area);
+
+    let mut client = open(&mut session, "cover", (400, 300));
+    client.maximize(0);
+    session.wait_for("the maximised window leaves the bar its strip", |session| {
+        fills_the_output_less(session, "cover", 0.0, strip)
+    });
+
+    client.fullscreen(0);
+    session.wait_for("the fullscreen window is the output's whole rectangle", |session| {
+        flag_of(&session.ipc(), "cover", "fullscreen") && is_at(session, "cover", (0.0, 0.0, width, height))
+    });
+
+    client.unfullscreen(0);
+    session.wait_for("leaving fullscreen goes back to the maximised area", |session| {
+        !flag_of(&session.ipc(), "cover", "fullscreen") && fills_the_output_less(session, "cover", 0.0, strip)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_fullscreen_window_keeps_covering_its_output_when_a_bar_comes_and_goes() {
+    let (_prefix, mut session) = session_with(Some(""));
+    let mut client = open(&mut session, "stays", (400, 300));
+    client.fullscreen(0);
+    let whole = (0.0, 0.0, WIDTH, f64::from(SCREEN.1));
+    session.wait_for("the window covers the output", |session| is_at(session, "stays", whole));
+
+    // The area changes under it: a bar maps, then goes.
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", TALL_BAR);
+    let strip = f64::from(TALL_BAR);
+    session.wait_for("the bar's strip is taken off the area", |session| {
+        area_of(session).get(1) == Some(&strip)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(is_at(&session, "stays", whole), "{:?}", rect_of(&session, "stays"));
+    drop(bar);
+    session.wait_for("the strip is back", |session| area_of(session).get(1) == Some(&0.0));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(is_at(&session, "stays", whole), "{:?}", rect_of(&session, "stays"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_window_that_opens_fullscreen_covers_its_output_under_a_bar() {
+    let (_prefix, mut session) = session_with(Some(""));
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", TALL_BAR);
+    let strip = f64::from(TALL_BAR);
+    session.wait_for("the bar's strip is taken off the area", |session| {
+        area_of(session).get(1) == Some(&strip)
+    });
+
+    let mut client = Mapper::connect(&session.wayland())
+        .requesting_server_side()
+        .opening_fullscreen();
+    client.map_window_sized("opens", "opens", 400, 300);
+    let whole = (0.0, 0.0, WIDTH, f64::from(SCREEN.1));
+    session.wait_for("the window that asked for fullscreen covers the output", |session| {
+        flag_of(&session.ipc(), "opens", "fullscreen") && is_at(session, "opens", whole)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(is_at(&session, "opens", whole), "{:?}", rect_of(&session, "opens"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Runs `gnoblinctl` with `arguments` against the session's socket: exit code, output and error text.
+fn ctl(session: &Gnoblin, arguments: &[&str]) -> (u8, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = gnoblinctl::run(
+        arguments.iter().map(std::ffi::OsString::from),
+        gnoblinctl::SocketConnection::at(&session.ipc()),
+        &mut out,
+        &mut err,
+    );
+    (
+        code,
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
+    )
+}
+
+#[test]
+fn a_window_that_opens_fullscreen_after_a_mode_change_covers_the_new_output() {
+    // The area is published for the first mode, then the output changes mode and it is published again: a window that asks for
+    // fullscreen as it opens covers the output of the new mode, not the area.
+    let (_prefix, mut session) = session_with(Some(""));
+    let mut bar = Mapper::connect(&session.wayland());
+    bar.map_bar("test-bar", TALL_BAR);
+    let strip = f64::from(TALL_BAR);
+    session.wait_for("the bar's strip is taken off the area", |session| {
+        area_of(session).get(1) == Some(&strip)
+    });
+    let (_, list, _) = ctl(&session, &["output", "list"]);
+    let output = list.lines().next().and_then(|line| line.split('\t').next()).expect("an output");
+    let (code, out, error) = ctl(&session, &["output", "call", output, "apply", "mode=800x600@60.000", "scale=1"]);
+    assert_eq!(code, 0, "the mode was refused: {out} {error}");
+    let area = vec![0.0, strip, 800.0, 600.0 - strip];
+    session.wait_for(&format!("the area is {area:?}"), |session| area_of(session) == area);
+
+    let mut client = Mapper::connect(&session.wayland())
+        .requesting_server_side()
+        .opening_fullscreen();
+    client.map_window_sized("resized", "resized", 400, 300);
+    let whole = (0.0, 0.0, 800.0, 600.0);
+    session.wait_for("the window covers the output", |session| {
+        flag_of(&session.ipc(), "resized", "fullscreen") && is_at(session, "resized", whole)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(is_at(&session, "resized", whole), "{:?}", rect_of(&session, "resized"));
+
+    // Leaving fullscreen puts the window inside the area, not under the bar.
+    client.unfullscreen(0);
+    session.wait_for("the window left fullscreen inside the area", |session| {
+        !flag_of(&session.ipc(), "resized", "fullscreen")
+            && rect_of(session, "resized").is_some_and(|(_, y, _, height)| y >= strip && y + height <= 600.0)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 #[test]
 fn the_keys_that_chose_which_bars_count_are_unknown_keys_and_every_bar_counts() {
     let (_prefix, mut session) = session_with(Some("    layer-shell false\n    bar-insets false\n"));
