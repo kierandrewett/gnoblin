@@ -16,7 +16,7 @@
 
     let { children }: { children: Snippet } = $props();
 
-    // The home page and the docs pages share the header bar and the centred one-line footer.
+    // Every page has the same header bar and footer; the area (docs or reference) marks the header's link.
     const route = $derived(page.route.id ?? "");
     const docsPage = $derived<DocsPage | undefined>(route.startsWith("/docs") ? page.data.page : undefined);
     const isReference = $derived(route.startsWith("/reference"));
@@ -51,6 +51,6 @@
 <main id="main" tabindex="-1">
     {@render children()}
 </main>
-<Footer variant={route === "/" || docsPage || isReference ? "home" : "site"} />
+<Footer />
 <SearchDialog />
 <div class="visually-hidden" aria-live="polite">{announcer.message}</div>

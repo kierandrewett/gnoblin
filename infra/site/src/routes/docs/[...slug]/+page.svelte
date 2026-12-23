@@ -1,7 +1,7 @@
 <script lang="ts">
-    // A docs page: the article (breadcrumbs, title, lede, content, edit link, previous and next) in the home
-    // page's centred 720 px column, with the navigation and the sticky outline in the side margins. The outline
-    // moves into the article below 1280 px, and the navigation into the menu sheet below 1024 px.
+    // A docs page: the article (breadcrumbs, title, lede, content, previous and next, edit link) in the page grid's
+    // article column, with the navigation and the sticky outline in the side columns. The outline (and its edit and
+    // report links) moves into the article below 1280 px, and the navigation into the menu sheet below 1024 px.
     import { codeBlocks } from "#lib/actions/code-blocks.ts";
     import Details from "#lib/components/content/Details.svelte";
     import Breadcrumbs from "#lib/components/layout/Breadcrumbs.svelte";
@@ -59,10 +59,10 @@
             {/if}
             {@html doc.body}
         </div>
-        <div data-pagefind-ignore>
-            <EditLink file={doc.file} />
+        <footer class="foot" data-pagefind-ignore>
             <Pager prev={doc.prev} next={doc.next} />
-        </div>
+            <div class="m-acts"><EditLink file={doc.file} /></div>
+        </footer>
     </article>
     <div class="toc-col" data-pagefind-ignore>
         <OnThisPage headings={doc.headings} file={doc.file} />
@@ -77,8 +77,9 @@
         column-gap: var(--col-gap);
         justify-content: center;
         align-items: start;
-        /* Room for the sidebar's 4 px focus-ring margin when the grid is as wide as the window. */
-        padding-inline: var(--s-2);
+        /* The page's side margin when the grid is as wide as the window; it also holds the sidebar's 4 px focus-ring
+           margin. */
+        padding-inline: var(--page-pad);
     }
 
     /* Both side columns stretch to the article's height so their sticky children have room to stick. They start
@@ -112,10 +113,22 @@
     }
 
     /* The article fills the page grid's article column, the same width as on the reference. Running text keeps to the
-       reading measure; code, tables, cards and pictures use the whole column. */
+       reading measure; code, tables, cards and pictures use the whole column. It starts 32 px under the header, level
+       with the side columns. */
     .article {
-        padding: var(--s-8) 0 var(--s-8);
+        padding: var(--s-6) 0 var(--s-8);
         min-width: 0;
+    }
+
+    /* Previous and next under a rule, then (where the outline is not beside the article) the edit and report links. */
+    .foot {
+        margin-top: var(--s-8);
+        padding-top: var(--s-5);
+        border-top: 1px solid var(--line);
+    }
+
+    .m-acts {
+        display: none;
     }
 
     .article :global(.prose > :is(p, ul, ol, h1, h2, h3, h4, blockquote, dl, .lede)) {
@@ -159,7 +172,8 @@
             display: none;
         }
 
-        .m-toc {
+        .m-toc,
+        .m-acts {
             display: block;
         }
     }
@@ -176,7 +190,7 @@
 
     @media (max-width: 733px) {
         .article {
-            padding: var(--s-5) 0 var(--s-8);
+            padding: var(--s-5) 0 var(--s-6);
         }
     }
 </style>

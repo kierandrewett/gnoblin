@@ -48,13 +48,13 @@
 .prose h3 {
     font-size: 18px;
     line-height: 26px;
-    margin: var(--s-5) 0 var(--s-2);
+    margin: var(--s-6) 0 var(--s-2);
 }
 
 .prose h4 {
     font-size: var(--t-body-size);
     line-height: var(--t-body-lh);
-    margin: var(--s-4) 0 var(--s-1);
+    margin: var(--s-5) 0 var(--s-1);
 }
 
 .prose .anchor {
@@ -165,6 +165,16 @@
 }
 
 @media (max-width: 733px) {
+    .prose h2 {
+        font-size: 22px;
+        line-height: 30px;
+        margin-top: var(--s-6);
+    }
+
+    .prose h3 {
+        margin-top: var(--s-5);
+    }
+
     .prose h1.ident {
         font-size: 22px;
         line-height: 30px;

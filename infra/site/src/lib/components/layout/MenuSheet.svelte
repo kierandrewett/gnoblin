@@ -81,6 +81,7 @@
         background: var(--bg);
         color: var(--ink);
         box-shadow: var(--e-3);
+        overscroll-behavior: contain;
     }
 
     .sheet::backdrop {
@@ -130,7 +131,7 @@
         align-items: center;
         justify-content: space-between;
         height: 56px;
-        padding: 0 4px 0 20px;
+        padding: 0 4px 0 var(--s-4);
         background: var(--bg);
     }
 
@@ -139,8 +140,9 @@
         font-weight: 600;
     }
 
+    /* Everything in the sheet starts 16 px from its edge: the search box, the site links and the tree. */
     .search {
-        padding: 0 16px 12px;
+        padding: 0 var(--s-4) var(--s-3);
     }
 
     .site {
@@ -149,19 +151,24 @@
         margin-bottom: var(--s-3);
     }
 
+    /* As in the header: the current area is the ink colour and heavier, the other is quieter. */
     .site a {
         display: flex;
         align-items: center;
         min-height: 44px;
-        padding: 0 10px;
-        border-radius: var(--r-sm);
         font-size: 15px;
         font-weight: 500;
+        color: var(--ink-2);
+        transition: color var(--dur-1) var(--ease);
     }
 
     .site a:hover,
     .site a[aria-current] {
-        background: var(--sunken);
+        color: var(--ink);
+    }
+
+    .site a[aria-current] {
+        font-weight: 600;
     }
 
     .foot {
