@@ -34,6 +34,9 @@ gnoblin-config = { path = "../gnoblin-config" }
 gnoblin-kdl = { path = "../gnoblin-kdl" }
 # `plugin list` walks the native module lookup that the session walks, so the two cannot disagree.
 gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
+# `plugin watch` runs the plugin host's build step (`cargo build` and the library it wrote) and watches the source with the
+# host's file watcher.
+gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 serde_json.workspace = true
 
 [build-dependencies]
