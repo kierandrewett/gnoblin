@@ -598,6 +598,25 @@ pub(crate) fn dispatch_any(timeout_ms: u32) -> Option<i32> {
     Some(dispatch(encode(KIND_CTX, first), timeout_ms))
 }
 
+/// One turn that waits for nothing, for a host that has been asked to stop: what the compositor delivered before it stopped is read and
+/// its callbacks run, so a plugin that was behind (its thread had no processor for a while) hears it before its shutdown hooks run.
+///
+/// A stop closes the link's mailbox and the mailbox still hands out what waits ("what is waiting is still read first"), then reads as a
+/// closed link. The closed link is how a stop reads here, not a failure to log: the error of a read that finds it empty is dropped, and
+/// so is the error of sending what the callbacks wrote, which the compositor, being on its way out, may refuse.
+pub(crate) fn dispatch_waiting() {
+    let Some(first) = HOST.active_on_this_thread().into_iter().next() else {
+        return;
+    };
+    let ctx = encode(KIND_CTX, first);
+    let Ok(owner) = check_ctx(ctx, "dispatch", true) else {
+        return;
+    };
+    let _ = pump_into_host(ctx);
+    let _ = HOST.dispatch(owner, 0);
+    let _ = flush_session(owner);
+}
+
 /// `dispatch`: runs the posts of `ctx`, then delivers every queued event, waiting up to `timeout_ms` for the first. Returns the
 /// number of callbacks run, or a negative error code.
 ///
