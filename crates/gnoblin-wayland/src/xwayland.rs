@@ -1855,11 +1855,20 @@ impl XwmHandler for State {
                 self.x11_event(WindowEvent::ClassChanged(meta.borrowed()), Some(&window));
             }
             WmWindowProperty::NormalHints => self.publish_x11_size_hints(&window),
+            // A client that sets or clears its Motif hints after it mapped says whether it draws its own frame.
+            WmWindowProperty::MotifHints => {
+                if let Some(id) = self
+                    .x11
+                    .as_ref()
+                    .and_then(|running| running.window_for_x11(window.window_id()))
+                {
+                    self.apply_decoration(id);
+                }
+            }
             WmWindowProperty::WindowType
             | WmWindowProperty::FrameExtents
             | WmWindowProperty::Hints
             | WmWindowProperty::Protocols
-            | WmWindowProperty::MotifHints
             | WmWindowProperty::Opacity
             | WmWindowProperty::StartupId
             | WmWindowProperty::Pid

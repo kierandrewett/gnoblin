@@ -137,11 +137,12 @@ since = "0.2.0"
 
 # Who draws the window's frame, as the compositor negotiated it: `client` (the client draws its own title bar and
 # borders, as a GTK or Qt window does with `xdg-decoration` client-side, or with no decoration protocol at all), `server`
-# (the plugin draws the frame: the compositor told the client server-side, or the window is an X11 one with no frame of
-# its own) or `none` (an X11 window while no plugin declares decorations). The compositor writes it and the plugin reads
-# it, and the stock plugin gives a `Titlebar` only to a `server` window. It is `client` until the compositor says
-# otherwise, and it follows the seat's `decorations_available`: a window that asked for server-side is told client-side
-# while no plugin draws decorations.
+# (the plugin draws the frame: the compositor told the client server-side, or the window is an X11 one that did not say it
+# draws its own) or `none` (an X11 window while no plugin declares decorations). An X11 window whose `_MOTIF_WM_HINTS` ask
+# for no decorations, as GTK and Qt set on a window with its own header bar, is `client`. The compositor writes it and the
+# plugin reads it, and the stock plugin gives a `Titlebar` only to a `server` window. It is `client` until the compositor
+# says otherwise, and it follows the seat's `decorations_available`: a window that asked for server-side is told
+# client-side while no plugin draws decorations.
 [[object.property]]
 name = "decoration"
 type = "string"
