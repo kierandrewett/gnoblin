@@ -21,7 +21,12 @@
 //! 4. **A toolkit is told a scale it cannot draw.** GTK 3 takes an integer window scale, so
 //!    `Gdk/WindowScalingFactor` is the nearest whole number (never below one) while the DPI keeps the exact fraction:
 //!    `the_window_scale_is_a_whole_number_and_the_dpi_keeps_the_fraction`.
-//! 5. **No scale changes nothing.** At a scale of one the settings are the ones the desktop published, untouched, so a
+//! 5. **The pointer is drawn at a size the toolkit does not scale.** Xwayland hands the compositor a pointer picture with
+//!    the client scale as its buffer scale, so a picture of the desktop's 24 pixels shows as `24 / scale` logical
+//!    pixels: half the size at scale 2, a quarter at scale 2 with a supersample of 2. A toolkit picks the picture by
+//!    `Gtk/CursorThemeSize` and does not multiply it by the window scale, so the size is published multiplied:
+//!    `the_pointer_size_is_published_at_the_client_scale`.
+//! 6. **No scale changes nothing.** At a scale of one the settings are the ones the desktop published, untouched, so a
 //!    session without supersampling or scaling publishes what it always did: `scale_one_leaves_the_settings_alone`.
 
 use gnoblin_types::Scale;
@@ -33,6 +38,9 @@ pub const DPI: &str = "Xft/DPI";
 
 /// The XSETTINGS name of the DPI before the window scale is applied to it.
 pub const UNSCALED_DPI: &str = "Gdk/UnscaledDPI";
+
+/// The XSETTINGS name of the pointer size, in logical pixels, that GTK and the toolkits that follow it read.
+pub const CURSOR_SIZE: &str = "Gtk/CursorThemeSize";
 
 /// The XSETTINGS name of the integer window scale GTK reads.
 pub const WINDOW_SCALING_FACTOR: &str = "Gdk/WindowScalingFactor";
@@ -81,7 +89,9 @@ pub fn window_scaling_factor(client: Scale) -> i32 {
 /// `settings` as an X11 client at `client` should see them.
 ///
 /// A scale of one returns the list unchanged. Otherwise `Xft/DPI` becomes the desktop's DPI times the scale (96 when
-/// the desktop published none), `Gdk/UnscaledDPI` keeps the DPI as it was, and `Gdk/WindowScalingFactor` is added. The
+/// the desktop published none), `Gdk/UnscaledDPI` keeps the DPI as it was, `Gtk/CursorThemeSize` becomes the pointer's
+/// size times the scale (Xwayland shows the picture at the client scale, so the picture must have that many more pixels),
+/// and `Gdk/WindowScalingFactor` is added. The
 /// list stays in name order and a name appears once, as the seam requires.
 #[must_use]
 pub fn with_scale(settings: Vec<(String, Setting)>, client: Scale) -> Vec<(String, Setting)> {
@@ -100,6 +110,12 @@ pub fn with_scale(settings: Vec<(String, Setting)>, client: Scale) -> Vec<(Strin
         })
         .unwrap_or(DEFAULT_DPI);
     let (numerator, denominator) = (i64::from(client.numerator()), i64::from(client.denominator()));
+    for (name, value) in &mut settings {
+        if let (CURSOR_SIZE, Setting::Integer(size)) = (name.as_str(), &*value) {
+            let times = (i64::from(*size) * numerator + denominator / 2) / denominator;
+            *value = Setting::Integer(i32::try_from(times).unwrap_or(i32::MAX));
+        }
+    }
     let scaled = i32::try_from((i64::from(unscaled) * numerator + denominator / 2) / denominator).unwrap_or(i32::MAX);
     settings.retain(|(name, _)| name != DPI);
     settings.push((DPI.to_owned(), Setting::Integer(scaled)));
@@ -226,5 +242,21 @@ mod tests {
         assert!(published.contains(&(DPI.to_owned(), Setting::Integer(220 * 1024))));
         assert!(published.contains(&(UNSCALED_DPI.to_owned(), Setting::Integer(110 * 1024))));
         assert!(published.contains(&(WINDOW_SCALING_FACTOR.to_owned(), Setting::Integer(2))));
+    }
+
+    #[test]
+    fn the_pointer_size_is_published_at_the_client_scale() {
+        let settings = vec![(CURSOR_SIZE.to_owned(), Setting::Integer(24))];
+        assert_eq!(
+            with_scale(settings.clone(), Scale::IDENTITY),
+            settings,
+            "scale one is untouched"
+        );
+        let published = with_scale(settings.clone(), Scale::integral(2));
+        assert!(published.contains(&(CURSOR_SIZE.to_owned(), Setting::Integer(48))));
+        let published = with_scale(settings.clone(), Scale::integral(4));
+        assert!(published.contains(&(CURSOR_SIZE.to_owned(), Setting::Integer(96))));
+        let published = with_scale(settings, Scale::new(3, 2));
+        assert!(published.contains(&(CURSOR_SIZE.to_owned(), Setting::Integer(36))));
     }
 }
