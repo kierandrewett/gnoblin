@@ -263,6 +263,7 @@ mod tests {
     use super::*;
 
     /// A power backend that fails the test if it is ever asked: it stands for the host's logind.
+    #[derive(Debug)]
     struct Host;
 
     impl gnoblin_model::PowerBackend for Host {
