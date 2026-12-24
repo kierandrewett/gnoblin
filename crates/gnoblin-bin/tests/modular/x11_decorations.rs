@@ -15,7 +15,9 @@
 use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, Window, WindowClass};
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Window, WindowClass,
+};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -39,13 +41,16 @@ const MWM_HINTS_DECORATIONS: u32 = 2;
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _MOTIF_WM_HINTS,
+        _NET_WM_STATE,
+        _NET_WM_STATE_MODAL,
+        WM_TRANSIENT_FOR,
         _NET_WM_NAME,
         UTF8_STRING,
     }
 }
 
 /// One X11 client with one window.
-struct Client {
+pub(super) struct Client {
     connection: RustConnection,
     atoms: Atoms,
     window: Window,
@@ -55,7 +60,66 @@ impl Client {
     /// Connects to `display` and maps a 400x300 window named `name` (its `WM_NAME`, `_NET_WM_NAME` and both halves of its
     /// `WM_CLASS`). `decorations` is the value of the Motif hints' `decorations` field the window sets before it maps, or `None`
     /// to set no hints.
-    fn map(display: &str, name: &str, decorations: Option<u32>) -> Self {
+    pub(super) fn map(display: &str, name: &str, decorations: Option<u32>) -> Self {
+        Self::map_with(display, name, |client| {
+            if let Some(decorations) = decorations {
+                client.set_decorations(decorations);
+            }
+        })
+    }
+
+    /// Maps a window named `name` that is a dialog of `parent` (its `WM_TRANSIENT_FOR`), with `_NET_WM_STATE_MODAL` set before
+    /// it maps when `modal`.
+    pub(super) fn map_dialog(display: &str, name: &str, parent: &Client, modal: bool) -> Self {
+        Self::map_with(display, name, |client| {
+            client
+                .connection
+                .change_property32(
+                    PropMode::REPLACE,
+                    client.window,
+                    client.atoms.WM_TRANSIENT_FOR,
+                    AtomEnum::WINDOW,
+                    &[parent.window],
+                )
+                .expect("the transient parent");
+            if modal {
+                client
+                    .connection
+                    .change_property32(
+                        PropMode::REPLACE,
+                        client.window,
+                        client.atoms._NET_WM_STATE,
+                        AtomEnum::ATOM,
+                        &[client.atoms._NET_WM_STATE_MODAL],
+                    )
+                    .expect("the modal state");
+            }
+        })
+    }
+
+    /// Asks the window manager to set or clear `_NET_WM_STATE_MODAL` on this mapped window, as a toolkit does: with a client
+    /// message to the root window.
+    pub(super) fn set_modal(&self, modal: bool) {
+        let root = self.connection.setup().roots[0].root;
+        let event = ClientMessageEvent::new(
+            32,
+            self.window,
+            self.atoms._NET_WM_STATE,
+            [u32::from(modal), self.atoms._NET_WM_STATE_MODAL, 0, 1, 0],
+        );
+        self.connection
+            .send_event(
+                false,
+                root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )
+            .expect("the state message");
+        self.connection.flush().expect("a flush");
+    }
+
+    /// Creates the window, lets `before_map` set what the client sets before it maps, and maps it.
+    fn map_with(display: &str, name: &str, before_map: impl FnOnce(&Self)) -> Self {
         let deadline = Instant::now() + TIMEOUT;
         let (connection, screen) = loop {
             match RustConnection::connect(Some(display)) {
@@ -121,9 +185,7 @@ impl Client {
             atoms,
             window,
         };
-        if let Some(decorations) = decorations {
-            client.set_decorations(decorations);
-        }
+        before_map(&client);
         client.connection.map_window(window).expect("a map");
         client.connection.flush().expect("a flush");
         client
