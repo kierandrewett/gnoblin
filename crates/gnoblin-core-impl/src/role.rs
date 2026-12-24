@@ -16,7 +16,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use gnoblin_compositor::{
-    Compositor, LOGOUT_EXIT_CODE, LogConsole, Logging, Privileged, SessionConfig, SessionEnd, StopHandle,
+    Backend, Compositor, LOGOUT_EXIT_CODE, LogConsole, Logging, Privileged, SessionConfig, SessionEnd, StopHandle,
     guardian_from_environment, logging_from_environment, open_log_file,
 };
 use gnoblin_log::ProcessRole;
@@ -180,7 +180,6 @@ fn serve() -> i32 {
     let mut config = SessionConfig {
         privileged: Privileged::declared(),
         guardian,
-        power: Some(gnoblin_services_role::power::system_power_backend()),
         stop: Some(stop),
         ..SessionConfig::default()
     };
@@ -198,6 +197,8 @@ fn serve() -> i32 {
         log::error!("{error}");
         return EXIT_FAILED;
     }
+    // The power verbs reach the machine's logind only when this session is the machine's own, which the chosen backend says.
+    config.power = power_for(&config.backend, gnoblin_services_role::power::system_power_backend);
     // The providers std registers (window management, portal dialogs, the visual settings) are put in the process's slots,
     // which the session takes when it serves. Std itself is opened on the plugin host thread, where its one object model is
     // shared by every plugin.
@@ -213,6 +214,21 @@ fn serve() -> i32 {
             log::error!("{error}");
             EXIT_FAILED
         }
+    }
+}
+
+/// The power backend a session on `backend` gets: the machine's (`system`) on the hardware backend, and none elsewhere.
+///
+/// A headless or nested session runs inside a machine that is not its own (a devkit session on a developer's desktop), so
+/// the logind that answers `poweroff`, `reboot`, `suspend` and `hibernate` is the host's, and polkit lets its active user
+/// use them. With no backend every verb is refused `unavailable`. `system` is only called for the hardware backend.
+fn power_for(
+    backend: &Backend,
+    system: impl FnOnce() -> Box<dyn gnoblin_model::PowerBackend>,
+) -> Option<Box<dyn gnoblin_model::PowerBackend>> {
+    match backend {
+        Backend::Drm => Some(system()),
+        Backend::Headless | Backend::Nested(_) => None,
     }
 }
 
@@ -245,6 +261,36 @@ fn stop_on_signals(stop: StopHandle) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A power backend that fails the test if it is ever asked: it stands for the host's logind.
+    struct Host;
+
+    impl gnoblin_model::PowerBackend for Host {
+        fn perform(&mut self, verb: gnoblin_model::PowerVerb) -> Result<(), gnoblin_model::PowerError> {
+            panic!("{verb:?} reached the host's logind");
+        }
+    }
+
+    fn host() -> Box<dyn gnoblin_model::PowerBackend> {
+        Box::new(Host)
+    }
+
+    fn nested() -> Backend {
+        Backend::Nested(gnoblin_backend::nested::NestedConfig::new("/run/user/1000/wayland-0"))
+    }
+
+    #[test]
+    fn only_the_hardware_backend_gets_the_machines_power_backend() {
+        assert!(power_for(&Backend::Drm, host).is_some());
+    }
+
+    #[test]
+    fn a_headless_or_nested_session_asks_the_machine_nothing() {
+        for backend in [Backend::Headless, nested()] {
+            let power = power_for(&backend, || panic!("the machine's backend was made for {backend:?}"));
+            assert!(power.is_none(), "{backend:?} has no power backend");
+        }
+    }
 
     fn args(words: &[&str]) -> Vec<OsString> {
         words.iter().map(OsString::from).collect()
