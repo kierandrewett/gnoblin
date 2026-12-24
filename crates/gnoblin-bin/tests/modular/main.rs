@@ -73,6 +73,7 @@ mod window_frames;
 mod window_open;
 mod window_remap;
 mod window_rules;
+mod x11_decorations;
 mod x11_move_requests;
 mod x11_popups;
 mod xdnd;
