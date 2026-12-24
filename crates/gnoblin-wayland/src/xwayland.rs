@@ -865,8 +865,24 @@ impl State {
                 self.composer.insert_window(window, geometry);
                 self.composer
                     .set_window_x11(window, &surface.class(), &surface.instance());
-                if let Some(managed) = self.wm.window(window) {
-                    self.composer.set_window_kind(window, managed.kind.name());
+                // A window with a transient parent is a dialog of it, as an `xdg_toplevel` with a parent is, and a modal one when its
+                // client set `_NET_WM_STATE_MODAL`: the node says so (`kind`, `parent_window`), and the record is told the role.
+                if let Some((kind, transient_for)) = self
+                    .wm
+                    .window(window)
+                    .map(|managed| (managed.kind, managed.transient_for))
+                {
+                    let role = if kind == WindowKind::Dialog && surface.is_modal() {
+                        WindowKind::Modal
+                    } else {
+                        kind
+                    };
+                    self.composer.set_window_kind(window, role.name());
+                    self.composer.set_window_parent(window, transient_for);
+                    if role != kind {
+                        let decided = self.with_seat(|wm, seat| wm.set_role(window, role, transient_for, seat));
+                        effects.extend(decided);
+                    }
                 }
                 self.apply_decoration(window);
             }
