@@ -394,6 +394,33 @@ fn window_control_on_a_closed_window_is_refused() {
     session.stop().expect("the session stops cleanly");
 }
 
+/// A close is a request to the client, so the call is done once the client has been asked. A client that leaves the
+/// moment it reads the request is gone from the session before the call returns, and the completion is still `done`:
+/// `object-gone` is for a window that was not there when the call was made.
+#[test]
+fn a_close_completes_done_when_the_client_leaves_at_once() {
+    let session = Session::start();
+    let mut wayland = WaylandClient::connect(session.wayland());
+    let mut client = ipc(&session);
+    client.subscribe(Filter::All).expect("the snapshot");
+    for round in 0..50 {
+        let title = format!("Leaves {round}");
+        let window = wayland.map_window("org.gnoblin.Leaves", &title);
+        let id = wait_for_listed_id(&session, &title);
+        let operation = client
+            .call(ObjectId::new(id), "close", &Fields::new())
+            .expect("the call is served");
+        wayland.leave_when_closed(window);
+        let outcome = client.await_operation(operation).expect("the completion");
+        assert_eq!(
+            outcome,
+            gnoblin_model::OperationOutcome::Done,
+            "round {round}: the client left as soon as it was asked to"
+        );
+    }
+    session.stop().expect("the session stops cleanly");
+}
+
 /// A state change needs its boolean. A call without one is refused with the schema's
 /// code for a bad member, and the window keeps the state it had.
 #[test]
