@@ -69,6 +69,9 @@ More about what some of them do:
       key press ends the session or stops the machine.
     - Log out ends the session; Suspend locks the session first. A refused request is written to the log with its
       reason.
+    - A [nested](/starting-gnoblin#in-a-window) or [devkit](/starting-gnoblin#in-a-window-with-the-developer-viewer)
+      session cannot suspend, restart or power off the machine: those rows are refused as `unavailable`. Only a session
+      on hardware can.
 
 [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists every key the bundled plugins bind.
 
