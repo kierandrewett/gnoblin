@@ -553,11 +553,24 @@ impl Running {
                     ),
                 }
                 self.publish_settings();
+                self.publish_pointer(state);
             }
             Err(error) => {
                 let reason = format!("the X11 window manager could not start: {error}");
                 self.fail(state, now, &reason);
             }
+        }
+    }
+
+    /// Gives the X root window the theme's arrow at the size the client scale calls for ([`RootWatch::set_pointer`]), so
+    /// an X11 window whose client chose no cursor shows the pointer the rest of the desktop does.
+    fn publish_pointer(&self, state: &State) {
+        let Some(root) = self.root.as_ref() else {
+            return;
+        };
+        let images = state.cursor_chain.lookup("default", state.cursor_size, self.scale);
+        if let Err(reason) = root.set_pointer(&images) {
+            log::warn!(area = "xwayland", %reason, "X11 windows that choose no pointer keep the X server's own");
         }
     }
 
@@ -631,6 +644,7 @@ impl Running {
         );
         if self.wm.is_some() {
             self.publish_settings();
+            self.publish_pointer(state);
         }
     }
 
@@ -704,6 +718,15 @@ impl State {
             return;
         };
         running.rescale(self);
+        self.x11 = Some(running);
+    }
+
+    /// Follows a change of the cursor theme or size: X11 windows that chose no pointer show the new one.
+    pub(crate) fn refresh_x11_pointer(&mut self) {
+        let Some(running) = self.x11.take() else {
+            return;
+        };
+        running.publish_pointer(self);
         self.x11 = Some(running);
     }
 
