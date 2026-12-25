@@ -55,6 +55,7 @@ With `allow-grabs true`, `grab-access-rules` says which apps may:
   whose scale X11 apps do not follow.
 - The pointer over a GTK app is as large as over any other window, at any scale: the pointer size the apps read from the desktop's
   settings is multiplied by the scale.
+- Where an app chooses no pointer of its own, the desktop's arrow shows at that same size, from the theme the `cursor` block names.
 
 ## Title bars that X11 apps draw
 

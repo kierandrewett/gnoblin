@@ -62,6 +62,7 @@ impl State {
         self.cursor_chain = cursor_chain(cursor);
         self.cursor_size = cursor.size;
         self.cursor_shape_changed = true;
+        self.refresh_x11_pointer();
     }
 
     /// Tells the composer where the cursor is drawn now, in global layout coordinates, so
