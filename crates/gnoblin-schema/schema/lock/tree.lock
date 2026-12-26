@@ -24,6 +24,8 @@ member | buffer.mesh | property list<double> rw | 0.2.0
 member | buffer.name | property string rw | 0.2.0
 member | buffer.opacity | property double rw,animated | 0.2.0
 member | buffer.parent | property object:node ro | 0.2.0
+member | buffer.pivot_x | property double rw,animated | 0.2.0
+member | buffer.pivot_y | property double rw,animated | 0.2.0
 member | buffer.pixels | property bytes rw | 0.2.0
 member | buffer.placement | property string rw | 0.2.0
 member | buffer.rotation | property list<double> rw,animated | 0.2.0
@@ -60,6 +62,8 @@ member | camera.name | property string rw | 0.2.0
 member | camera.near | property double rw | 0.2.0
 member | camera.opacity | property double rw,animated | 0.2.0
 member | camera.parent | property object:node ro | 0.2.0
+member | camera.pivot_x | property double rw,animated | 0.2.0
+member | camera.pivot_y | property double rw,animated | 0.2.0
 member | camera.projection | property string rw | 0.2.0
 member | camera.rotation | property list<double> rw,animated | 0.2.0
 member | camera.scale | property list<double> rw,animated | 0.2.0
@@ -106,6 +110,8 @@ member | controller.mesh | property list<double> rw | 0.2.0
 member | controller.name | property string rw | 0.2.0
 member | controller.opacity | property double rw,animated | 0.2.0
 member | controller.parent | property object:node ro | 0.2.0
+member | controller.pivot_x | property double rw,animated | 0.2.0
+member | controller.pivot_y | property double rw,animated | 0.2.0
 member | controller.primary | property bool ro | 0.2.0
 member | controller.rotation | property list<double> rw,animated | 0.2.0
 member | controller.scale | property list<double> rw,animated | 0.2.0
@@ -163,6 +169,8 @@ member | lock.mesh | property list<double> rw | 0.2.0
 member | lock.name | property string rw | 0.2.0
 member | lock.opacity | property double rw,animated | 0.2.0
 member | lock.parent | property object:node ro | 0.2.0
+member | lock.pivot_x | property double rw,animated | 0.2.0
+member | lock.pivot_y | property double rw,animated | 0.2.0
 member | lock.requested | signal () | 0.2.0
 member | lock.rotation | property list<double> rw,animated | 0.2.0
 member | lock.scale | property list<double> rw,animated | 0.2.0
@@ -189,6 +197,8 @@ member | node.mesh | property list<double> rw | 0.2.0
 member | node.name | property string rw | 0.2.0
 member | node.opacity | property double rw,animated | 0.2.0
 member | node.parent | property object:node ro | 0.2.0
+member | node.pivot_x | property double rw,animated | 0.2.0
+member | node.pivot_y | property double rw,animated | 0.2.0
 member | node.rotation | property list<double> rw,animated | 0.2.0
 member | node.scale | property list<double> rw,animated | 0.2.0
 member | node.secure | property bool rw | 0.2.0
@@ -286,6 +296,8 @@ member | screen.name | property string ro | 0.2.0
 member | screen.opacity | property double rw,animated | 0.2.0
 member | screen.output_scale | property double ro | 0.2.0
 member | screen.parent | property object:node ro | 0.2.0
+member | screen.pivot_x | property double rw,animated | 0.2.0
+member | screen.pivot_y | property double rw,animated | 0.2.0
 member | screen.powered | property bool rw | 0.2.0
 member | screen.primary | property bool rw | 0.2.0
 member | screen.renderer_api_version | property string ro | 0.2.0
@@ -350,6 +362,8 @@ member | seat.name | property string ro | 0.2.0
 member | seat.observe | method (id:int, kinds:string) | 0.2.0
 member | seat.opacity | property double rw,animated | 0.2.0
 member | seat.parent | property object:node ro | 0.2.0
+member | seat.pivot_x | property double rw,animated | 0.2.0
+member | seat.pivot_y | property double rw,animated | 0.2.0
 member | seat.pointer_button | signal (claim:int, button:int, state:string, x:double, y:double, time:int) | 0.2.0
 member | seat.pointer_chord | signal (phase:string, claim:int, x:double, y:double, dx:double, dy:double, button:int, modifiers:string, time:int) | 0.2.0
 member | seat.pointer_x | property double ro | 0.2.0
@@ -403,6 +417,8 @@ member | surface.name | property string rw | 0.2.0
 member | surface.namespace | property string ro | 0.2.0
 member | surface.opacity | property double rw,animated | 0.2.0
 member | surface.parent | property object:node ro | 0.2.0
+member | surface.pivot_x | property double rw,animated | 0.2.0
+member | surface.pivot_y | property double rw,animated | 0.2.0
 member | surface.placement_override | property bool rw | 0.2.0
 member | surface.pointer_through | property bool rw | 0.2.0
 member | surface.requested_size | property list<double> ro | 0.2.0
@@ -444,6 +460,8 @@ member | tween.name | property string rw | 0.2.0
 member | tween.opacity | property double rw,animated | 0.2.0
 member | tween.parent | property object:node ro | 0.2.0
 member | tween.paused | property bool rw | 0.2.0
+member | tween.pivot_x | property double rw,animated | 0.2.0
+member | tween.pivot_y | property double rw,animated | 0.2.0
 member | tween.progress | property double rw | 0.2.0
 member | tween.reverse | property bool rw | 0.2.0
 member | tween.rotation | property list<double> rw,animated | 0.2.0
@@ -473,6 +491,8 @@ member | view.mesh | property list<double> rw | 0.2.0
 member | view.name | property string rw | 0.2.0
 member | view.opacity | property double rw,animated | 0.2.0
 member | view.parent | property object:node ro | 0.2.0
+member | view.pivot_x | property double rw,animated | 0.2.0
+member | view.pivot_y | property double rw,animated | 0.2.0
 member | view.rotation | property list<double> rw,animated | 0.2.0
 member | view.scale | property list<double> rw,animated | 0.2.0
 member | view.secure | property bool rw | 0.2.0
@@ -521,6 +541,8 @@ member | window.name | property string rw | 0.2.0
 member | window.opacity | property double rw,animated | 0.2.0
 member | window.parent | property object:node ro | 0.2.0
 member | window.parent_window | property object:window ro | 0.2.0
+member | window.pivot_x | property double rw,animated | 0.2.0
+member | window.pivot_y | property double rw,animated | 0.2.0
 member | window.presented | property uint ro | 0.2.0
 member | window.release | method () | 0.2.0
 member | window.report_presented | property bool rw | 0.2.0
