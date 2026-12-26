@@ -776,6 +776,8 @@ object seat since 0.2.0 secret false
   property pointer_x type double since 0.2.0 secret false
   property pointer_y type double since 0.2.0 secret false
   property device type list<string> since 0.2.0 secret false
+  property input_sources type list<string> since 0.2.0 secret false
+  property active_input_source type int since 0.2.0 secret false
   property reduced_motion type bool since 0.2.0 secret false
   property effect_kinds type list<string> since 0.2.0 secret false
   property user_shaders type bool since 0.2.0 secret false
@@ -791,6 +793,8 @@ object seat since 0.2.0 secret false
   property desktop_workspaces type list<string> since 0.2.0 secret false
   property shown_workspaces type list<string> since 0.2.0 secret false
   method warp since 0.2.0 secret false function false
+  method select_input_source since 0.2.0 secret false function false
+    param index type int since 0.2.0 secret false
   method claim since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
     param chord type string since 0.2.0 secret false
@@ -2894,38 +2898,48 @@ message Seat {
     double pointer_y = 27;
     // since 0.2.0; list
     repeated string device = 28;
-    // since 0.2.0
-    bool reduced_motion = 29;
     // since 0.2.0; list
-    repeated string effect_kinds = 30;
+    repeated string input_sources = 29;
     // since 0.2.0
-    bool user_shaders = 31;
+    int64 active_input_source = 30;
     // since 0.2.0
-    bool decorations_available = 32;
-    // since 0.2.0
-    string active_workspace = 33;
-    // since 0.2.0
-    bool builtin_motion = 34;
-    // since 0.2.0
-    string grabbed = 35;
-    // since 0.2.0
-    string cursor_shape = 36;
-    // since 0.2.0
-    bytes cursor_image = 37;
-    // since 0.2.0
-    int64 cursor_hotspot_x = 38;
-    // since 0.2.0
-    int64 cursor_hotspot_y = 39;
-    // since 0.2.0
-    bool cursor_hidden = 40;
+    bool reduced_motion = 31;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 41;
+    repeated string effect_kinds = 32;
+    // since 0.2.0
+    bool user_shaders = 33;
+    // since 0.2.0
+    bool decorations_available = 34;
+    // since 0.2.0
+    string active_workspace = 35;
+    // since 0.2.0
+    bool builtin_motion = 36;
+    // since 0.2.0
+    string grabbed = 37;
+    // since 0.2.0
+    string cursor_shape = 38;
+    // since 0.2.0
+    bytes cursor_image = 39;
+    // since 0.2.0
+    int64 cursor_hotspot_x = 40;
+    // since 0.2.0
+    int64 cursor_hotspot_y = 41;
+    // since 0.2.0
+    bool cursor_hidden = 42;
     // since 0.2.0; list
-    repeated string shown_workspaces = 42;
+    repeated string desktop_workspaces = 43;
+    // since 0.2.0; list
+    repeated string shown_workspaces = 44;
   }
 
   // Method `warp`, since 0.2.0.
   message WarpArgs {}
+
+  // Method `select_input_source`, since 0.2.0.
+  message SelectInputSourceArgs {
+    // since 0.2.0
+    int64 index = 1;
+  }
 
   // Method `claim`, since 0.2.0.
   message ClaimArgs {

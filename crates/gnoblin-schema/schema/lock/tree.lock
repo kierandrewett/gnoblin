@@ -314,6 +314,7 @@ member | screen.x | property double rw,animated | 0.2.0
 member | screen.y | property double rw,animated | 0.2.0
 member | screen.yield_to_windows | property bool rw | 0.2.0
 member | screen.z | property double rw,animated | 0.2.0
+member | seat.active_input_source | property int ro | 0.2.0
 member | seat.active_workspace | property string rw | 0.2.0
 member | seat.band | property string rw | 0.2.0
 member | seat.builtin_motion | property bool rw | 0.2.0
@@ -345,6 +346,7 @@ member | seat.height | property double rw,animated | 0.2.0
 member | seat.id | property uint ro | 0.2.0
 member | seat.input | property bool rw | 0.2.0
 member | seat.input_mode | property string rw | 0.2.0
+member | seat.input_sources | property list<string> ro | 0.2.0
 member | seat.mesh | property list<double> rw | 0.2.0
 member | seat.name | property string ro | 0.2.0
 member | seat.observe | method (id:int, kinds:string) | 0.2.0
@@ -359,6 +361,7 @@ member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0
 member | seat.secure | property bool rw | 0.2.0
+member | seat.select_input_source | method (index:int) | 0.2.0
 member | seat.send_axis | method (horizontal:int, vertical:int) | 0.2.0
 member | seat.send_button | method (button:int, pressed:bool) | 0.2.0
 member | seat.send_key | method (key:int, pressed:bool) | 0.2.0
