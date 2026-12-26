@@ -679,6 +679,9 @@ pub struct App {
     mute_pings: bool,
     /// The last ping this client left unanswered while muted, answered when it resumes.
     held_ping: Option<(xdg_wm_base::XdgWmBase, u32)>,
+    /// The windows that leave when they are asked to close ([`Client::leave_when_closed`]), keyed by their toplevel's
+    /// protocol id, with the `xdg_surface` and surface that go with it.
+    leaving: std::collections::HashMap<u32, (xdg_surface::XdgSurface, wl_surface::WlSurface)>,
 }
 
 /// One wl_pointer event, with the protocol's own numbers. A surface is its protocol id.
@@ -917,6 +920,23 @@ impl Client {
         window.surface.destroy();
         self.roundtrip();
     }
+
+    /// Waits for the compositor to ask the window to close (`xdg_toplevel.close`) and leaves the way a client that exits on
+    /// the request does: the handler that reads the event destroys the toplevel, its `xdg_surface` and its surface, and the
+    /// requests go out before anything else is read.
+    pub fn leave_when_closed(&mut self, window: Window) {
+        let id = window.toplevel.id().protocol_id();
+        self.app.leaving.insert(id, (window.xdg_surface, window.surface));
+        let deadline = Instant::now() + TIMEOUT;
+        while self.app.leaving.contains_key(&id) {
+            assert!(
+                Instant::now() < deadline,
+                "the compositor never asked the window to close"
+            );
+            self.queue.blocking_dispatch(&mut self.app).expect("a dispatch");
+            self._connection.flush().expect("the destroy requests go out");
+        }
+    }
 }
 
 impl Dispatch<wl_compositor::WlCompositor, ()> for App {
@@ -1060,6 +1080,15 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for App {
             }
             xdg_toplevel::Event::ConfigureBounds { width, height } => {
                 state.bounds.insert(toplevel.id().protocol_id(), (width, height));
+            }
+            // A client that exits on the request: the handler itself destroys the window's objects, so nothing the
+            // client sends comes before them.
+            xdg_toplevel::Event::Close => {
+                if let Some((xdg_surface, surface)) = state.leaving.remove(&toplevel.id().protocol_id()) {
+                    toplevel.destroy();
+                    xdg_surface.destroy();
+                    surface.destroy();
+                }
             }
             _ => {}
         }

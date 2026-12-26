@@ -6870,3 +6870,114 @@ fn a_frame_value_on_another_output_is_drawn_in_the_next_iteration() {
         "the canvas's output draws it next"
     );
 }
+
+/// A `pixels` value of `width` by `height` pixels, each `rgba`, that names `damage` as what changed.
+fn picture_with_damage(width: u32, height: u32, rgba: [u8; 4], damage: &[[u32; 4]]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), width, height, damage.len() as u32]
+        .into_iter()
+        .chain(damage.iter().flatten().copied())
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    for _ in 0..width * height {
+        bytes.extend_from_slice(&rgba);
+    }
+    bytes
+}
+
+/// The key of the one buffer layer of the next frame for `output`.
+fn buffer_key(composer: &mut Composer, output: OutputId) -> Arc<ContentKey> {
+    let keys = keys_of(composer, output);
+    assert_eq!(keys.len(), 1, "one buffer, one layer");
+    keys[0].clone().expect("a buffer's picture has a key")
+}
+
+#[test]
+fn a_buffer_picture_that_names_its_damage_carries_it_in_the_layers_key() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let first = buffer_key(&mut composer, output);
+    assert_eq!(first.damage, None, "the first picture is whole");
+
+    composer.with_scene(|scene| {
+        scene
+            .set_pixels(
+                buffer,
+                picture_with_damage(40, 20, [1, 2, 3, 255], &[[4, 2, 8, 6], [30, 10, 2, 2]]),
+            )
+            .expect("a picture that names its damage")
+    });
+    let second = buffer_key(&mut composer, output);
+    assert_eq!(
+        (second.surface, second.commit),
+        (first.surface, first.commit + 1),
+        "the same surface, the next commit"
+    );
+    assert_eq!(
+        second.damage.as_deref(),
+        Some([Rect::new(4, 2, 8, 6), Rect::new(30, 10, 2, 2)].as_slice()),
+        "a renderer that kept the last picture writes these and nothing else"
+    );
+}
+
+#[test]
+fn a_buffer_picture_whose_damage_cannot_be_trusted_is_reported_whole() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let _ = buffer_key(&mut composer, output);
+    let damaged = |composer: &mut Composer, width: u32, height: u32| {
+        composer.with_scene(|scene| {
+            scene
+                .set_pixels(
+                    buffer,
+                    picture_with_damage(width, height, [9, 9, 9, 255], &[[0, 0, 2, 2]]),
+                )
+                .expect("a picture")
+        });
+    };
+
+    // Two writes between frames: the damage of the first is not in the second.
+    damaged(&mut composer, 40, 20);
+    damaged(&mut composer, 40, 20);
+    assert_eq!(buffer_key(&mut composer, output).damage, None, "a skipped write");
+
+    // A new size: the damage is of a picture that is gone.
+    damaged(&mut composer, 20, 10);
+    assert_eq!(buffer_key(&mut composer, output).damage, None, "a new size");
+
+    // Damage on the write after a cleared picture: nothing is kept to write into.
+    composer.with_scene(|scene| scene.set_pixels(buffer, Vec::new()).expect("cleared"));
+    let _ = keys_of(&mut composer, output);
+    damaged(&mut composer, 20, 10);
+    assert_eq!(
+        buffer_key(&mut composer, output).damage,
+        None,
+        "after a cleared picture"
+    );
+
+    // A write that names no damage means every pixel.
+    composer.with_scene(|scene| {
+        scene
+            .set_pixels(buffer, picture_of(20, 10, [5, 5, 5, 255]))
+            .expect("a whole picture")
+    });
+    assert_eq!(buffer_key(&mut composer, output).damage, None, "no damage named");
+
+    // And a partial one after all that is trusted again.
+    damaged(&mut composer, 20, 10);
+    assert_eq!(
+        buffer_key(&mut composer, output).damage.as_deref(),
+        Some([Rect::new(0, 0, 2, 2)].as_slice())
+    );
+}

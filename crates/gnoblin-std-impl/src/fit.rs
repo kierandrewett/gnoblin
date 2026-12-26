@@ -97,6 +97,24 @@ impl State {
         true
     }
 
+    /// A layout placed `client`, a window that is fullscreen, as it places a new window: the place it chose is the one the window goes
+    /// back to when it leaves fullscreen, and the window covers `cover` again.
+    pub(crate) fn keep_covering(&mut self, client: NodeId, cover: &Rect) {
+        let g = self.g.clone();
+        let placed = nodes::rect_of(&g, client);
+        if placed == *cover || !nodes::flag(&g, client, "fullscreen") {
+            return;
+        }
+        if let Some(windowed) = self
+            .rec
+            .get_mut(&client)
+            .and_then(|rec| rec.state.rests_mut().windowed.as_mut())
+        {
+            *windowed = Rect::new(placed.x, placed.y, windowed.width, windowed.height);
+        }
+        nodes::write_rect_all(&g, client, cover);
+    }
+
     /// Fits a window to the work area it is now in: a maximised window fills it and a snapped one tiles to its zone again. A
     /// fullscreen window covers its output. A floating window is left where it is: nothing here keeps a window inside an area (a
     /// plugin that does, the bundled `safe-areas`, moves it).

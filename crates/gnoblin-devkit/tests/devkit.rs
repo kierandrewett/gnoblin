@@ -14,7 +14,9 @@
 //! - a renderer asked for is the one the session is started with, `auto` falls back to software on a machine without a
 //!   render node, and a GLES session starts on a machine with one (skipped, with the reason, without);
 //! - a TERM to the devkit stops its session (guardian, compositor, services) and removes its runtime directory;
-//! - a chord of the *Send keys* menu sent over the link runs the session's binding of it, its modifier held.
+//! - a chord of the *Send keys* menu sent over the link runs the session's binding of it, its modifier held;
+//! - a service the session's bus starts on demand has the session's runtime directory and finds the session's Wayland
+//!   socket, not the desktop's.
 //!
 //! The launcher is `$GNOBLIN_LAUNCHER`, else the `gnoblin` in the target directory beside `gnoblin-devkit`, which
 //! `cargo build -p gnoblin-bin` writes; either needs `cargo xtask stage`, which puts the libraries and the bundled plugins
@@ -23,6 +25,7 @@
 mod support;
 
 use std::io::BufRead as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -667,6 +670,85 @@ fn a_term_signal_stops_the_session_and_removes_its_directory() {
     assert!(!directory.exists(), "{} is removed", directory.display());
     let left = processes_in(&directory);
     assert!(left.is_empty(), "nothing of the session is left: {left:#?}");
+}
+
+/// The bus name of the probe service the next test installs.
+const PROBE_NAME: &str = "org.gnoblin.DevkitTest.EnvProbe";
+
+/// What a service the session's bus starts on demand is told of the session: it records its `XDG_RUNTIME_DIR` and
+/// `WAYLAND_DISPLAY`, and the display, as the program resolves it, is the session's socket.
+#[test]
+fn a_service_the_bus_starts_resolves_the_sessions_wayland_socket() {
+    let fixture = Fixture::start();
+    let report = fixture.home.path().join("probe-report");
+    let probe = fixture.home.path().join("probe.sh");
+    // Writes the report in one rename, so the test never reads half of it.
+    std::fs::write(
+        &probe,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n%s\\n' \"$XDG_RUNTIME_DIR\" \"$WAYLAND_DISPLAY\" > '{report}.tmp'\nmv '{report}.tmp' '{report}'\n",
+            report = report.display()
+        ),
+    )
+    .expect("the probe is written");
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).expect("the probe is executable");
+    // The session's `XDG_DATA_DIRS` is `<home>/share`, where the bus looks for the services it may start.
+    let services = fixture.home.path().join("share/dbus-1/services");
+    std::fs::create_dir_all(&services).expect("the services directory");
+    std::fs::write(
+        services.join(format!("{PROBE_NAME}.service")),
+        format!("[D-BUS Service]\nName={PROBE_NAME}\nExec={}\n", probe.display()),
+    )
+    .expect("the service file is written");
+
+    let address = fixture
+        .session
+        .client_env()
+        .into_iter()
+        .find(|(key, _)| key == "DBUS_SESSION_BUS_ADDRESS")
+        .map(|(_, value)| value)
+        .expect("the session's bus address");
+    // The probe exits at once, so the bus reports that it took no name: only its report counts. The compositor publishes
+    // its display to the bus after its socket is up, so the service is started until it reports one.
+    let deadline = Instant::now() + PATIENCE;
+    let (runtime, display) = loop {
+        let _ = std::fs::remove_file(&report);
+        let _ = std::process::Command::new("dbus-send")
+            .arg("--session")
+            .arg("--print-reply")
+            .arg("--dest=org.freedesktop.DBus")
+            .arg("/org/freedesktop/DBus")
+            .arg("org.freedesktop.DBus.StartServiceByName")
+            .arg(format!("string:{PROBE_NAME}"))
+            .arg("uint32:0")
+            .env("DBUS_SESSION_BUS_ADDRESS", &address)
+            .stdin(std::process::Stdio::null())
+            .output();
+        let seen = std::fs::read_to_string(&report).unwrap_or_default();
+        let mut lines = seen.lines();
+        let runtime = lines.next().unwrap_or_default().to_owned();
+        let display = lines.next().unwrap_or_default().to_owned();
+        if !display.is_empty()
+            && Path::new(&display)
+                .file_name()
+                .is_some_and(|name| name == "gnoblin-wayland.sock")
+        {
+            break (runtime, display);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the service never saw the session's display (last: XDG_RUNTIME_DIR={runtime:?} WAYLAND_DISPLAY={display:?})\n{}",
+            fixture.log()
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let resolved = Path::new(&runtime).join(&display);
+    assert_eq!(
+        resolved,
+        fixture.session.wayland(),
+        "XDG_RUNTIME_DIR={runtime:?} and WAYLAND_DISPLAY={display:?} name the session's socket"
+    );
+    std::os::unix::net::UnixStream::connect(&resolved).expect("the socket the service resolves accepts connections");
 }
 
 fn plugin_switch_round_trip(fixture: &mut Fixture) {

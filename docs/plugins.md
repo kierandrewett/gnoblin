@@ -31,7 +31,7 @@ Some run only when `config.kdl` has a section for them:
 | `alerts`              | Shows Wait and Force quit over a window that stopped answering                                                                                                                                       |
 | `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                                          |
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                                        |
-| `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                                        |
+| `launcher`            | `Super+space` opens an entry that lists the installed applications you search for and runs the command you type                                                                                      |
 | `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                                   |
 | `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                                               |
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                                           |
@@ -69,6 +69,9 @@ More about what some of them do:
       key press ends the session or stops the machine.
     - Log out ends the session; Suspend locks the session first. A refused request is written to the log with its
       reason.
+    - A [nested](/starting-gnoblin#in-a-window) or [devkit](/starting-gnoblin#in-a-window-with-the-developer-viewer)
+      session cannot suspend, restart or power off the machine: those rows are refused as `unavailable`. Only a session
+      on hardware can.
 
 [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists every key the bundled plugins bind.
 

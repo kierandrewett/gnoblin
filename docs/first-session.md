@@ -13,7 +13,7 @@ The [bundled plugins](plugins.md#bundled-plugins) run from the first login and g
 
 - Four workspaces, `1` to `4`.
 - A titlebar on every window, with minimise, maximise and close buttons.
-- A launcher that starts a program by name.
+- A launcher that finds applications by name and starts commands.
 - `Alt+Tab` to switch windows, and an overview of every workspace.
 - Volume and media keys, and a toast for each desktop notification.
 - The password and permission dialogs, and the lock screen.
@@ -23,11 +23,28 @@ The [bundled plugins](plugins.md#bundled-plugins) run from the first login and g
 Gnoblin does not install a terminal. If you have none, install one first: [Optional packages](optional-packages.md)
 suggests `foot`.
 
-Press `Super+space`. The launcher opens an entry over the screen. Type the name of a program you have installed, such as
-`foot` or `firefox`, and press Return. Escape closes the entry.
+Press `Super+space`. The launcher opens an entry over the screen. Type part of an application's name, such as `foot` or
+`fire`, and the applications that match are listed under the entry. `Up` and `Down` move the highlight, Return starts the
+highlighted application, and Escape closes the entry.
 
-The launcher runs the name as you typed it, with no arguments. To open your terminal with one key, add a shortcut, as
-[Change a setting](#change-a-setting) shows.
+The search reads the desktop entries in the `applications` folders of `XDG_DATA_HOME` and `XDG_DATA_DIRS`, and ignores
+case. It matches an entry's name, generic name and keywords, and lists the best matches first. These entries are not
+listed:
+
+- an entry marked `NoDisplay` or `Hidden`
+- an entry that needs a terminal
+- an entry whose `TryExec` program is not installed
+
+Text that matches no application runs as a command with its arguments. Quotes and backslashes group words as they do in a
+shell, but nothing expands: there are no variables, no `~` and no `*`.
+
+```text
+firefox --new-window
+notify-send "Build done" 'in 3 minutes'
+```
+
+A word that starts with `#` ends the command, and a quote that is never closed keeps the entry open until you fix it. To
+open your terminal with one key, add a shortcut, as [Change a setting](#change-a-setting) shows.
 
 ## Keys to know
 
