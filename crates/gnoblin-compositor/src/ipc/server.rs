@@ -3054,7 +3054,8 @@ impl Dispatcher {
     /// `set_minimized`, `set_maximized`, `set_fullscreen`, `move`, `resize`, `set_workspace`
     /// and `set_output`. The loop applies the change through the window manager, so the
     /// constraints a drag obeys apply to these too. The operation completes `done` only when
-    /// the change was made; a refusal completes with the reason the window manager gave. A
+    /// the change was made (a close is made once the client has been asked, whether or not the
+    /// client is already gone); a refusal completes with the reason the window manager gave. A
     /// connection that is not the session owner's is refused `denied` before the graph sees
     /// the call, and arguments that name no change are refused before an operation exists.
     fn window_control_call(
@@ -3091,9 +3092,18 @@ impl Dispatcher {
             }
         };
         self.reply_with_operation(client, envelope, &operation);
+        let applied = self.control.window_control(window, change);
+        // A close is a request to the client, and the call is done once the client has been asked. A client
+        // that answers at once is gone from the next snapshot, and the sync below would then close the window's
+        // object under the pending operation (`object-gone`) for a window that did what the call asked. So the
+        // completion goes first, and the diff that removes the object follows it.
+        if change == WindowChange::Close && matches!(applied, Some(Ok(()))) {
+            let _ = self.store.graph_mut().complete(operation.id(), OperationOutcome::Done);
+            self.sync();
+            return;
+        }
         // The change is made in the loop, so the diff it caused is published before the
         // completion reaches the client.
-        let applied = self.control.window_control(window, change);
         self.sync();
         let outcome = match applied {
             Some(Ok(())) => Some(OperationOutcome::Done),
