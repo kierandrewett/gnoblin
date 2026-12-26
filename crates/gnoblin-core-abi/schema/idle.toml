@@ -221,7 +221,7 @@ example.rust = '''
 use gnoblin::{IdleListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let listener = IdleListenerHandlers {
         on_idle: Some(Box::new(|g, _watch| {
@@ -265,7 +265,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     {
         let idle = model.idle()?;

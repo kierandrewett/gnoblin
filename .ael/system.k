@@ -222,7 +222,7 @@ ael.Component("core_sdk") {
     statement = "gnoblin-core, gnoblin-object, gnoblin-bridge-client and gnoblin-macros: safe wrappers compiled into every plugin that reach the core through a link stub or the program bridge."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Wraps the core C ABI in safe Rust." }
-        ael.Use(ref.component("sdkgen")) { purpose = "Renders the generated SDK half in build.rs." }
+        ael.Use(ref.component("sdkgen")) { purpose = "Its generated files are rendered by cargo xtask sdk-render and committed; no build renders them." }
     ]
     forbids = [
         ael.Forbid(ref.component("foundation")) { per = [ref.constraint("sdk_isolation")] }
@@ -348,11 +348,11 @@ ael.Component("std_sdk") {
     parent = ref.component("std_library")
     runtime = "in_process_rust_crate"
     title = "Std SDK"
-    statement = "gnoblin-std: the safe std wrappers a plugin reaches as gnoblin::std."
+    statement = "gnoblin::stdlib, in the gnoblin crate: the safe std wrappers a plugin reaches with the stdlib feature."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Names core ABI handles." }
         ael.Use(ref.component("core_sdk")) { purpose = "Builds on the core SDK." }
-        ael.Use(ref.component("sdkgen")) { purpose = "Renders its generated half in build.rs." }
+        ael.Use(ref.component("sdkgen")) { purpose = "Its generated files are rendered by cargo xtask sdk-render and committed; no build renders them." }
         ael.Use(ref.component("std_abi")) { purpose = "Wraps the std C ABI." }
     ]
     forbids = [
@@ -465,11 +465,11 @@ ael.Component("services_sdk") {
     parent = ref.component("services_library")
     runtime = "in_process_rust_crate"
     title = "Services SDK"
-    statement = "gnoblin-services: the safe services wrappers a plugin reaches as gnoblin::services."
+    statement = "gnoblin::services, in the gnoblin crate: the safe services wrappers a plugin reaches with the services feature."
     uses = [
         ael.Use(ref.component("core_abi")) { purpose = "Names core ABI handles." }
         ael.Use(ref.component("core_sdk")) { purpose = "Builds on the core SDK's object protocol." }
-        ael.Use(ref.component("sdkgen")) { purpose = "Renders its generated half in build.rs." }
+        ael.Use(ref.component("sdkgen")) { purpose = "Its generated files are rendered by cargo xtask sdk-render and committed; no build renders them." }
         ael.Use(ref.component("services_abi")) { purpose = "Wraps the services C ABI." }
     ]
     forbids = [
@@ -501,11 +501,11 @@ ael.Component("services_impl") {
 ael.Component("sdk_facade") {
     runtime = "in_process_rust_crate"
     title = "Plugin SDK facade"
-    statement = "gnoblin: the one crate a plugin author depends on; re-exports the core SDK, std and services and #[gnoblin::main]."
+    statement = "gnoblin: the one crate a plugin author depends on, published with gnoblin-macros; holds the core SDK, std and services and #[gnoblin::main]."
     uses = [
-        ael.Use(ref.component("core_sdk")) { purpose = "Re-exports the core SDK at the crate root." }
-        ael.Use(ref.component("services_sdk")) { purpose = "Re-exports the services SDK as gnoblin::services." }
-        ael.Use(ref.component("std_sdk")) { purpose = "Re-exports the std SDK as gnoblin::std." }
+        ael.Use(ref.component("core_sdk")) { purpose = "Holds the core SDK at the crate root; gnoblin-core compiles the same files for the libraries." }
+        ael.Use(ref.component("services_sdk")) { purpose = "Holds the services SDK as gnoblin::services." }
+        ael.Use(ref.component("std_sdk")) { purpose = "Holds the std SDK as gnoblin::stdlib." }
     ]
     forbids = [
         ael.Forbid(ref.component("ui_libraries")) { per = [ref.constraint("gnoblin_draws_no_ui")] }
@@ -1628,7 +1628,7 @@ impl.Bind(ref.component("std_abi")) {
     owns = [impl.glob("crates/gnoblin-std-abi/**")]
 }
 impl.Bind(ref.component("std_sdk")) {
-    owns = [impl.glob("crates/gnoblin-std/**")]
+    owns = [impl.glob("crates/gnoblin/src/stdlib/**")]
 }
 impl.Bind(ref.component("std_impl")) {
     owns = [impl.glob("crates/gnoblin-std-impl/**")]
@@ -1643,7 +1643,7 @@ impl.Bind(ref.component("services_abi")) {
     owns = [impl.glob("crates/gnoblin-services-abi/**")]
 }
 impl.Bind(ref.component("services_sdk")) {
-    owns = [impl.glob("crates/gnoblin-services/**")]
+    owns = [impl.glob("crates/gnoblin/src/services/**")]
 }
 impl.Bind(ref.component("services_impl")) {
     owns = [impl.glob("crates/gnoblin-services-impl/**")]

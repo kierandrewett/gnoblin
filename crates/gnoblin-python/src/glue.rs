@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use gnoblin::{Fail, Res, Val};
+use gnoblin::{Fail, Result as Res, Val};
 use gnoblin_lang::FailKind;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
 use pyo3::inspect::PyStaticExpr;
@@ -457,8 +457,8 @@ pub fn objects_model() -> PyResult<gnoblin::objects::Objects> {
 }
 
 /// The std library's classes for the running generation.
-pub fn objects_std() -> PyResult<gnoblin::std::objects::Objects> {
-    use gnoblin::std::objects::ObjectsStdExt as _;
+pub fn objects_std() -> PyResult<gnoblin::stdlib::objects::Objects> {
+    use gnoblin::stdlib::objects::ObjectsStdExt as _;
     objects_model()?.std().map_err(err)
 }
 

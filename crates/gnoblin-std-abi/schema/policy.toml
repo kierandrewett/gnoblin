@@ -959,7 +959,7 @@ since = "0.2.0"
 kind = "service"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1273,9 +1273,9 @@ since = "0.2.0"
 base = "policy_binding"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     MasterStackLayout, MasterStackLayoutOptions, SplitResizeBinding, SplitResizeBindingOptions,
     SwapBinding, SwapBindingOptions, Workspace, WorkspaceOptions,
 };
@@ -1518,10 +1518,10 @@ name = "swipe_action_binding"
 since = "0.2.0"
 base = "policy_binding"
 example.rust = '''
-use gnoblin::std::{
+use gnoblin::stdlib::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

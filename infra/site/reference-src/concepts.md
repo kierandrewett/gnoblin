@@ -10,7 +10,7 @@ The desktop is a tree of objects: windows, workspaces, outputs, seats, processes
 - **Methods** are calls.
 - **Events** are things the object tells you about.
 
-A plugin names one crate, `gnoblin`. Its root holds the compositor's own objects, and a plugin can use them alone. `gnoblin::std` adds the desktop above them: workspaces, layouts, window policy, styles and the scene. `gnoblin::services` adds what the system tells a plugin, such as the battery.
+A plugin names one crate, `gnoblin`. Its root holds the compositor's own objects, and a plugin can use them alone. `gnoblin::stdlib` adds the desktop above them: workspaces, layouts, window policy, styles and the scene. `gnoblin::services` adds what the system tells a plugin, such as the battery.
 
 A read returns a live object or a plain value. A write to a live object asks the compositor, and the next read shows the result. An object's `id` names it in errors, as in `Client#7`.
 
@@ -48,8 +48,8 @@ A call that cannot be made fails with one of the [error codes](/reference/errors
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::{Workspace, WorkspaceOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Workspace, WorkspaceOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

@@ -251,7 +251,7 @@ fn notify_argv(text: &str) -> [String; 2] {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let launches = g.launches()?;
     let context = g.input()?.primary()?;

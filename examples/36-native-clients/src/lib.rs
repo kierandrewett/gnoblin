@@ -18,8 +18,8 @@
 
 use std::cell::Cell;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, LayoutRect, WindowState, Workspace, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientState, LayoutRect, WindowState, Workspace, Workspaces};
 use gnoblin::{Client, ClientQuery, Gnoblin};
 
 /// What the plugin does with a window that appeared: each member takes the `Client` as it is.

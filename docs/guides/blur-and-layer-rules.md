@@ -1,0 +1,146 @@
+# Blur and layer rules
+
+Blur behind windows and give bars, docks and launchers a look, from `config.kdl`.
+
+## Blur behind windows
+
+The bundled `blur` plugin draws a blur behind the windows its block's rules name, as an effect program. With no `rule`
+in the block, no window is blurred whole; a window whose client asks for a blur region is blurred behind that region (see
+[Blur behind a panel or popup](#blur-behind-a-panel-or-popup)). A translucent window shows the blur; an opaque window
+hides it.
+
+```kdl
+blur {
+    // Defaults for every rule below
+    radius 12
+    tint red=1.0 green=1.0 blue=1.0 alpha=0.1
+    // Blur terminal windows a little less than the default
+    rule "terminals" {
+        window app-id-regex="^(foot|kitty)$" type="normal"
+        radius 8
+    }
+    // Blur the launcher's window with the defaults
+    rule "menus" {
+        window {
+            app-id "wofi"
+        }
+    }
+}
+```
+
+The capture shows `foot` with `alpha=0.7` under `[colors]` in its `foot.ini`, matched by a `rule` on `app-id-regex="^foot$"`.
+
+![A translucent terminal over rings in the wallpaper: behind the window the rings are blurred, and outside it they are sharp](../images/gnoblin-blur-translucent-terminal.png)
+
+The settings of the block are the defaults:
+
+| Key         | Accepted values                                                 | Default  | Effect                                        |
+| ----------- | --------------------------------------------------------------- | -------- | --------------------------------------------- |
+| `radius`    | Logical pixels, `0` to `100`                                    | `12`     | How far the blur spreads; `0` blurs nothing   |
+| `passes`    | `1` to `8`                                                      | `3`      | How many times the blur runs over the picture |
+| `downscale` | `1`, `2`, `4` or `8`                                            | `2`      | Blur at full, half, quarter or eighth size    |
+| `noise`     | `0` to `1`                                                      | `0`      | Grain added over the blur                     |
+| `tint`      | `red`, `green`, `blue` and `alpha`, each `0` to `1`, all needed | none     | A colour laid over the blur                   |
+| `grade`     | `saturation`, `brightness` and `contrast`, each `0` to `2`      | `1` each | A gain on each; `1` is no change              |
+
+`tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
+
+Each `rule "name" { … }` names windows with one `window`, which takes the tests of a
+[window rule's `match`](/guides/window-rules) in either form: `window app-id="foot"` or `window { app-id "foot" }`.
+
+- A rule may also set any of the settings above; they replace the block's for its windows only.
+- Give each rule its own name: rules of different names never replace one another.
+- When several rules match a window, the last one written decides, and a rule with `radius 0` leaves its windows
+  unblurred.
+
+A mistake is logged with its file and line. A setting with a mistake keeps the value it would have had, and a rule with
+no `window`, or a `window` with a mistake, is left out. A saved change applies at once to every open window. A window is
+matched again when its title or app id changes.
+
+The plugin gives each window it blurs one style selection with a `ProgramFilter` in its `backdrop_filter`. A plugin
+that sets the same window's `backdrop_filter` at a higher scope wins, as with any style.
+
+## Blur behind a panel or popup
+
+A plugin or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`
+capability. This is separate from the style.
+
+1. Create a `wl_region` in surface-local coordinates.
+2. Set it as the effect's blur region.
+3. Commit the surface with the matching buffer.
+
+The compositor copies the region at the commit, takes out the subtracted rectangles, and clips it to the surface. A null or
+empty region removes it on the next commit.
+
+The window's node holds the region as `blur_region`: four numbers for each rectangle (`x`, `y`, `width` and `height`), in
+logical pixels from the window's top-left. The rectangles do not overlap. A region cut into more than 64 rectangles is
+given as the one rectangle that holds them all. The list is empty while the client asks for no blur.
+
+The protocol sends a shape and no strength, and the compositor draws nothing for it itself. The bundled `blur` plugin
+draws it with the look of its [block](#blur-behind-windows): behind the region's rectangles only, and nothing elsewhere.
+
+A window a rule names is blurred whole, with its rule's settings, whatever region it asks for. A region of more than 32
+rectangles is blurred behind the one rectangle that holds them all.
+
+## Bars, docks and launchers
+
+Bars, docks, launchers and on-screen displays that apps such as waybar, fuzzel or swayosd draw are layer surfaces, not
+windows, so window rules and the style do not reach them. The bundled `layer-rules` plugin gives them a look by the
+namespace their app names them with and the layer they asked for:
+
+```kdl
+layer-rules {
+    rule "bar" {
+        match namespace="waybar" layer="top"
+        blur true
+        ignore-alpha 0.3
+        opacity 0.9
+        corner-radius 8
+    }
+    rule "dimmer" {
+        match {
+            namespace-regex "^wl-dim"
+        }
+        no-input true
+    }
+}
+```
+
+`match` takes its tests as properties or as children, and a surface matches when every test holds. A rule with no
+`match` matches every layer surface.
+
+| Test              | Accepted values                          | Matches when                                    |
+| ----------------- | ---------------------------------------- | ----------------------------------------------- |
+| `namespace`       | Text                                     | The namespace the app gave the surface is equal |
+| `namespace-regex` | A regular expression                     | The namespace contains a match                  |
+| `layer`           | `background`, `bottom`, `top`, `overlay` | The surface asked for that layer                |
+
+The layers, from the bottom up: `background` is under the windows, `bottom` just above the background, `top` above the
+windows, and `overlay` above everything, full-screen windows included. An app's own documentation names the namespace
+it uses, such as `waybar` for waybar.
+
+What a rule gives a surface while it matches:
+
+| Key             | Accepted values             | Default | Effect                                                           |
+| --------------- | --------------------------- | ------- | ---------------------------------------------------------------- |
+| `blur`          | `true`, `false`             | `false` | `true` draws the [blur](#blur-behind-windows) behind the surface |
+| `ignore-alpha`  | `0` to `1`                  | Not set | Blur only where the surface is more opaque than this             |
+| `opacity`       | `0` to `1`                  | `1`     | How opaque the surface is drawn                                  |
+| `corner-radius` | Logical pixels, `0` or more | `0`     | Rounds the surface's corners                                     |
+| `no-input`      | `true`, `false`             | `false` | `true` lets the pointer through to what is under the surface     |
+
+Without `ignore-alpha` the blur covers the whole surface. `ignore-alpha` does nothing unless `blur` is `true`.
+
+- The blur has the look of the `blur` block's settings, and needs the `blur` plugin on.
+- `ignore-alpha` keeps a bar with transparent gaps from being blurred in the gaps.
+- With `no-input`, the surface's popups still take the pointer, and the keyboard is not changed.
+- When several rules match a surface, the last one written decides each key it sets.
+
+A surface keeps the layer its app asked for: a rule cannot move a bar above or below windows.
+
+A mistake is logged with its file and line, and leaves its rule out. A saved change applies at once to every surface,
+and a key no rule gives a surface any more goes back to its default.
+
+## Next: animations
+
+[Animations](/guides/animations) moves a window from one state to the next over time.

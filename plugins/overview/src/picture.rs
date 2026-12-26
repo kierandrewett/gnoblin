@@ -3,7 +3,7 @@
 //!
 //! Gnoblin draws nothing: this plugin builds its backdrop as iced widgets, renders it here and hands the compositor the picture.
 
-use gnoblin::host::{Node, Pixels};
+use gnoblin::tree::{Node, Pixels};
 use iced_core::renderer::{Headless as _, Style};
 use iced_core::{Color, Element, Font, Size, Theme, mouse};
 use iced_renderer::Renderer;

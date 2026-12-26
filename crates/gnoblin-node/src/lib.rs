@@ -59,7 +59,7 @@ thread_local! {
 }
 
 /// Registers `f` as the export `name` of the generation `g`.
-fn register(g: &'static gnoblin::Gnoblin, name: &str, f: ExportFn) -> gnoblin::Res<()> {
+fn register(g: &'static gnoblin::Gnoblin, name: &str, f: ExportFn) -> gnoblin::Result<()> {
     g.host()
         .export(name, move |args| {
             glue::call(

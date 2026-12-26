@@ -44,9 +44,9 @@
 //! is logged with its file and line and left out; the others are claimed. The plugin has no `on_config` callback, so a save of
 //! the block reloads it. Turn every gesture off with `touchpad-gestures false`.
 
-use gnoblin::Gnoblin;
 use gnoblin::config::{Key, Node, Problem};
-use gnoblin::host::{DragPhase, GestureKind as Claim, Host, LogLevel};
+use gnoblin::input::{DragPhase, GestureKind as Claim};
+use gnoblin::{Gnoblin, Host, LogLevel};
 use gnoblin_input::gesture::MAX_PATH_POINTS;
 use gnoblin_input::{
     CancelReason, GestureBinding, GestureEvent, GestureKind, GestureLock, GesturePath, GestureRoute, GestureRouter,

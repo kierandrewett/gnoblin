@@ -20,8 +20,8 @@ mod picture;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::host::{Host, Node, NodeEvent, NodeId, Subscription};
-use gnoblin::{Gnoblin, SpawnOptions};
+use gnoblin::tree::{Node, NodeEvent, NodeId};
+use gnoblin::{Gnoblin, Host, SpawnOptions, Subscription};
 use iced_core::alignment::Vertical;
 use iced_core::{Background, Border, Color, Element, Length, Padding, Theme};
 use iced_renderer::Renderer;

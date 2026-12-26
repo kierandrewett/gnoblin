@@ -14,8 +14,8 @@
 
 use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::std::Desks;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::Desks;
+use gnoblin::stdlib::prelude::*;
 
 /// The sides of a reservation, in the order `desks.reserve` takes them.
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];

@@ -4,17 +4,12 @@ description = "The program half of the Gnoblin plugin bridge: the plugin API's f
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
-# Gnoblin is GPL-2.0-or-later.
+# The files are the `gnoblin` crate's (`crates/gnoblin/src/__private/bridge`), which a program plugin compiles, so they keep its
+# licence.
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-homepage.workspace = true
-documentation = "https://docs.rs/gnoblin-bridge-client"
-readme = "README.md"
-keywords.workspace = true
-categories.workspace = true
-# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
-publish = true
+# Never published: a program plugin compiles the bridge as part of `gnoblin` (feature `program`).
+publish.workspace = true
 
 [features]
 # Test only: the table of a hypothetical ABI 1.1 (one more function). See `gnoblin-core-abi`.

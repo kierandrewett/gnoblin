@@ -6,8 +6,8 @@
 //! Turn it off with `pointer-drags false` in `config.kdl`.
 
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{MoveBinding, MoveBindingOptions, ResizeBinding, ResizeBindingOptions};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{MoveBinding, MoveBindingOptions, ResizeBinding, ResizeBindingOptions};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
