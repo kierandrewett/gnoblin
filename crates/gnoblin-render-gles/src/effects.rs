@@ -34,8 +34,8 @@ use gnoblin_render_frame::mesh::{self, Cell};
 use gnoblin_render_frame::shader::uniforms::{ProgramBlock, Uniforms};
 use gnoblin_types::{Color, Rect, Size};
 
-use crate::gl::{Framebuffer, GlContext, QuadPlacement, Texture, UserInputs};
-use crate::{Painter, Passes, Shaded, flipped_mapping, log, program};
+use crate::gl::{Framebuffer, QuadPlacement, Texture, UserInputs};
+use crate::{Painter, Shaded, flipped_mapping, log, program};
 
 /// A layer, in the form each of its effects needs it.
 #[derive(Clone, Copy)]
@@ -74,30 +74,6 @@ impl EffectLayer<'_> {
 
 fn shifted(rect: Rect, dx: i32, dy: i32) -> Rect {
     Rect::new(rect.x + dx, rect.y + dy, rect.width, rect.height)
-}
-
-/// One sweep of the Gaussian: `from` read along `step` physical pixels (a horizontal or a vertical step), written over
-/// `area` of `into`, replacing what was there. The identity grade, no tint, no grain.
-fn sweep(
-    device: &mut GlContext,
-    passes: &Passes,
-    bytes: &mut Vec<u8>,
-    from: &Framebuffer,
-    into: &Framebuffer,
-    area: Rect,
-    step: [f32; 2],
-) -> Result<(), RenderError> {
-    let size = from.size();
-    let mut uniforms = Uniforms::surface(area, flipped_mapping(area, size), Color::TRANSPARENT, 1.0, 0.0);
-    uniforms.params = [step[0] / size.width as f32, step[1] / size.height as f32, 0.0, 0.0];
-    device.begin(into)?;
-    device.blend_replace()?;
-    device.scissor(Some(area));
-    passes.blur.pack(&uniforms, bytes);
-    let drawn = device.draw(&passes.blur, bytes, area, Some(from.texture()), QuadPlacement::FLAT);
-    device.blend_premultiplied()?;
-    drawn?;
-    device.end()
 }
 
 impl Painter<'_> {
@@ -360,9 +336,6 @@ impl Painter<'_> {
         radius: f32,
     ) -> Result<(), RenderError> {
         leased.push(self.device.lease(size)?);
-        if radius > 0.0 {
-            leased.push(self.device.lease(size)?);
-        }
         // The pieces, in the picture's own coordinates, with the identity tint, opacity and grade: those belong to the
         // composition, which treats the picture as one.
         let (dx, dy) = (-extent.x, -extent.y);
@@ -382,10 +355,34 @@ impl Painter<'_> {
         let Some(picture) = self.canvas.take() else {
             return Err(RenderError::Failed);
         };
-        // `swap_remove` moved the second target to the front: put the picture first again.
         leased.insert(0, picture);
         painted?;
         let area = Rect::from_size(size);
+        // The blur is the program every blur draws, over the picture as its content. A program that does not compile (or no
+        // shader cache) leaves the picture as it is, which the grade then composes: the layer shows unblurred and the
+        // frame's shader report says why.
+        let mut blurred = leased[0].texture();
+        if radius > 0.0
+            && let Some(program) = effect::filter_program(filter)
+            && self.ready_program(&program)
+        {
+            let whole = ProgramArea {
+                area: extent,
+                node: paint.quad,
+                factor: self.scale.as_f64() as f32,
+            };
+            let content = Bound {
+                texture: blurred,
+                src: flipped_mapping(area, size),
+                size,
+            };
+            let count = program.passes().len();
+            let drawn = self.program_pictures(leased, &program, &whole, (None, Some(content)), count);
+            self.device.blend_premultiplied()?;
+            if let Some(last) = drawn?.last() {
+                blurred = last.texture;
+            }
+        }
         let Self {
             device,
             passes,
@@ -394,24 +391,12 @@ impl Painter<'_> {
             clip,
             ..
         } = self;
-        if let [picture, second] = &leased[..] {
-            let step = (radius / 3.0).max(0.5);
-            sweep(device, passes, bytes, picture, second, area, [step, 0.0])?;
-            sweep(device, passes, bytes, second, picture, area, [0.0, step])?;
-        }
-        let picture = &leased[0];
         device.begin(target)?;
         device.scissor(Some(*clip));
         let mut uniforms = Uniforms::surface(extent, flipped_mapping(area, size), paint.tint, opacity, 0.0);
         uniforms.grade = grade_of(filter).to_array();
         passes.surface.pack(&uniforms, bytes);
-        device.draw(
-            &passes.surface,
-            bytes,
-            extent,
-            Some(picture.texture()),
-            QuadPlacement::FLAT,
-        )
+        device.draw(&passes.surface, bytes, extent, Some(blurred), QuadPlacement::FLAT)
     }
 
     /// Draws the pieces of a layer into the picture held as the canvas.
@@ -439,6 +424,21 @@ struct Bound {
     texture: Texture,
     src: [f32; 4],
     size: Size,
+}
+
+/// The picture a program pass reads as `input`: the backdrop and the content when the program has them, or an earlier pass's.
+fn bound(
+    input: PassInput,
+    backdrop: Option<Bound>,
+    content: Option<Bound>,
+    pictures: &[Bound],
+) -> Result<Bound, RenderError> {
+    match input {
+        PassInput::Backdrop => backdrop,
+        PassInput::Content => content,
+        PassInput::Pass(earlier) => pictures.get(usize::from(earlier)).copied(),
+    }
+    .ok_or(RenderError::Failed)
 }
 
 impl Painter<'_> {
@@ -568,69 +568,81 @@ impl Painter<'_> {
         } else {
             None
         };
-        let mut pictures: Vec<Bound> = Vec::with_capacity(program.passes().len());
+        let backdrop = backdrop.map(|texture| Bound {
+            texture,
+            src: [0.0, 0.0, 1.0, 1.0],
+            size: whole,
+        });
         let last = program.passes().len() - 1;
-        for (index, pass) in program.passes().iter().enumerate() {
-            let bind = |input: PassInput| -> Result<Bound, RenderError> {
-                match input {
-                    PassInput::Backdrop => backdrop
-                        .map(|texture| Bound {
-                            texture,
-                            src: [0.0, 0.0, 1.0, 1.0],
-                            size: whole,
-                        })
-                        .ok_or(RenderError::Failed),
-                    PassInput::Content => content.ok_or(RenderError::Failed),
-                    PassInput::Pass(earlier) => pictures.get(usize::from(earlier)).copied().ok_or(RenderError::Failed),
-                }
-            };
-            let first = bind(pass.first())?;
-            let second = pass.second().map(bind).transpose()?;
-            let time = self
-                .shaders
-                .as_deref()
-                .map_or(0.0, |shaders| shaders.started.elapsed().as_secs_f32());
+        let pictures = self.program_pictures(leased, program, area, (backdrop, content), last)?;
+        let pass = &program.passes()[last];
+        let first = bound(pass.first(), backdrop, content, &pictures)?;
+        let second = pass.second().map(|input| bound(input, backdrop, content, &pictures)).transpose()?;
+        let time = self.program_time();
+        let second_src = second.map_or([0.0, 0.0, 1.0, 1.0], |second| second.src);
+        let block = area.block(
+            pass,
+            time,
+            first.size,
+            second.map(|bound| bound.size),
+            whole,
+            write,
+            second_src,
+        );
+        self.enter_group()?;
+        self.device.scissor(Some(write));
+        self.device.blend_replace()?;
+        self.program_draw(program, last, &block, first, second, write)
+    }
+
+    /// The seconds the shader clock has run, which a pass reads as `t`.
+    fn program_time(&self) -> f32 {
+        self.shaders
+            .as_deref()
+            .map_or(0.0, |shaders| shaders.started.elapsed().as_secs_f32())
+    }
+
+    /// Draws the first `count` passes of `program` each into a picture of the program's area at the pass's scale, and returns
+    /// the pictures, in the order of the passes. `inputs` are what a pass reads of the backdrop and of the content.
+    fn program_pictures(
+        &mut self,
+        leased: &mut Vec<Framebuffer>,
+        program: &Program,
+        area: &ProgramArea,
+        inputs: (Option<Bound>, Option<Bound>),
+        count: usize,
+    ) -> Result<Vec<Bound>, RenderError> {
+        let (backdrop, content) = inputs;
+        let mut pictures: Vec<Bound> = Vec::with_capacity(count);
+        for (index, pass) in program.passes().iter().enumerate().take(count) {
+            let first = bound(pass.first(), backdrop, content, &pictures)?;
+            let second = pass.second().map(|input| bound(input, backdrop, content, &pictures)).transpose()?;
+            let time = self.program_time();
             let second_src = second.map_or([0.0, 0.0, 1.0, 1.0], |second| second.src);
-            if index == last {
-                let block = area.block(
-                    pass,
-                    time,
-                    first.size,
-                    second.map(|bound| bound.size),
-                    whole,
-                    write,
-                    second_src,
-                );
-                self.enter_group()?;
-                self.device.scissor(Some(write));
-                self.device.blend_replace()?;
-                self.program_draw(program, index, &block, first, second, write)?;
-            } else {
-                let size = area.size(pass.downscale());
-                leased.push(self.device.lease(size)?);
-                let picture = leased[leased.len() - 1].texture();
-                let block = area.block(
-                    pass,
-                    time,
-                    first.size,
-                    second.map(|bound| bound.size),
-                    size,
-                    area.area,
-                    second_src,
-                );
-                let target = &leased[leased.len() - 1];
-                self.device.begin(target)?;
-                self.device.scissor(Some(Rect::from_size(size)));
-                self.device.blend_replace()?;
-                self.program_draw(program, index, &block, first, second, Rect::from_size(size))?;
-                pictures.push(Bound {
-                    texture: picture,
-                    src: flipped_mapping(Rect::from_size(size), size),
-                    size,
-                });
-            }
+            let size = area.size(pass.downscale());
+            leased.push(self.device.lease(size)?);
+            let picture = leased[leased.len() - 1].texture();
+            let block = area.block(
+                pass,
+                time,
+                first.size,
+                second.map(|bound| bound.size),
+                size,
+                area.area,
+                second_src,
+            );
+            let target = &leased[leased.len() - 1];
+            self.device.begin(target)?;
+            self.device.scissor(Some(Rect::from_size(size)));
+            self.device.blend_replace()?;
+            self.program_draw(program, index, &block, first, second, Rect::from_size(size))?;
+            pictures.push(Bound {
+                texture: picture,
+                src: flipped_mapping(Rect::from_size(size), size),
+                size,
+            });
         }
-        Ok(())
+        Ok(pictures)
     }
 
     /// The layer's own pixels (its texture, or its colour for a solid) in a picture of the program's area, transparent
