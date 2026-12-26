@@ -1630,6 +1630,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-fixture-plugin-glass"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-fixture-plugin-hot"
 version = "0.2.0-alpha.0"
 dependencies = [

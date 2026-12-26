@@ -184,3 +184,50 @@ fields its kind has:
 `clear_device_settings(device)` takes the settings back. When the plugin is unloaded or reloaded, the core takes back
 every entry it set, and the devices go back to the settings of their kind. The full type is
 [DeviceSettings](/reference/core/types/input#device_settings).
+
+## Read and switch the keyboard layout
+
+The seat node of the tree holds the layouts that `input-sources` in `config.kdl` lists (see
+[Keyboard layouts](/guides/input-devices#keyboard-layouts)). A plugin reads them, learns which one is in use, and switches.
+This plugin switches to the next layout on `Super+Space` and prints each change, whoever made it:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::tree::Seat;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let seat = host
+        .root()?
+        .children()?
+        .into_iter()
+        .find_map(|node| Seat::from_node(node).ok());
+    let Some(seat) = seat else {
+        return Ok(());
+    };
+    // Items such as "xkb:us" and "xkb:gb+dvorak", in the order of `input-sources`
+    let layouts = seat.input_sources()?;
+    host.on_property_changed(seat.node(), "active_input_source", |_host, _seat, index| {
+        eprintln!("the layout index is now {index:?}");
+    })?;
+    host.bind("Super+space", move |_host| -> gnoblin::Result<()> {
+        if layouts.is_empty() {
+            return Ok(());
+        }
+        let next = (seat.active_input_source()? + 1) % layouts.len() as i64;
+        seat.select_input_source(next)?;
+        Ok(())
+    })?;
+    Ok(())
+}
+```
+
+| Member                       | Kind     | Meaning                                                                       |
+| ---------------------------- | -------- | ----------------------------------------------------------------------------- |
+| `input_sources`              | Property | The `xkb` sources, one `kind:id` item each, in the order of the configuration |
+| `active_input_source`        | Property | The index of the layout in use; it has a change event                         |
+| `select_input_source(index)` | Method   | Switches to the layout at `index`                                             |
+
+Both properties are read-only. A list with no `xkb` source is empty. An `index` outside the list is refused and logged,
+and the layout stays. With `per-window` set, `active_input_source` follows the window that has focus.
