@@ -21,6 +21,7 @@ pub mod ei;
 pub mod lock;
 pub mod pipewire;
 pub mod plugin;
+pub mod popup;
 pub mod text;
 pub mod tree;
 
@@ -664,6 +665,8 @@ pub struct App {
     pub bounds: std::collections::HashMap<u32, (i32, i32)>,
     /// How many times the keyboard entered one of this client's surfaces.
     pub keyboard_enters: u32,
+    /// The serial of the last keyboard `enter`, the one an `xdg_popup.grab` names.
+    pub keyboard_serial: u32,
     /// Every keyboard enter and leave, in the order the client received them.
     pub keyboard_focus: Vec<KeyboardFocus>,
     /// The protocol ids of the seats whose keyboard this client has already requested.
@@ -1328,9 +1331,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_keyboard::Event::Enter { surface, .. } if app.is_primary_keyboard(keyboard) => {
+            wl_keyboard::Event::Enter { serial, surface, .. } if app.is_primary_keyboard(keyboard) => {
                 let surface = surface.id().protocol_id();
                 app.keyboard_enters += 1;
+                app.keyboard_serial = serial;
                 app.keyboard_focus.push(KeyboardFocus::Enter { surface });
             }
             wl_keyboard::Event::Leave { surface, .. } if app.is_primary_keyboard(keyboard) => {

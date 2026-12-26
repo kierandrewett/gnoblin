@@ -152,10 +152,11 @@ readonly = true
 
 # Where the enabled text input's caret is, as the rectangle `set_cursor_rectangle` told: x, y, width, height, in logical
 # pixels of the layout, the space the `x` of a window node and of a screen node is in. The compositor reads the rectangle in
-# the window's surface, moves it by where the window is, and republishes it when the text input moves its caret or the window
-# moves. The width of a caret drawn as a bar may be 0. Empty (the default) when no text input is enabled, when the enabled one
-# has not said where its caret is, and when the field is in a popup or a subsurface rather than the window's own surface. An
-# `enable` resets the caret, as the protocol says. Read-only: the compositor publishes it.
+# the surface that holds the keyboard, moves it by where that surface is (a window's own surface, or a popup of a window that
+# grabbed the keyboard, such as a popover or an address-bar popup, at the place it is drawn), and republishes it when the text
+# input moves its caret or the window or popup moves. The width of a caret drawn as a bar may be 0. Empty (the default) when
+# no text input is enabled, when the enabled one has not said where its caret is, and when the surface is a layer surface or
+# a popup of one. An `enable` resets the caret, as the protocol says. Read-only: the compositor publishes it.
 [[object.property]]
 name = "caret"
 type = "list<double>"

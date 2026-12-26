@@ -15,10 +15,13 @@
 //!
 //! # Failure modes
 //!
-//! 1. **A caret in the wrong place.** A caret is the surface's own coordinates; the layout position of that surface is the
-//!    window's frame less the offset of its window geometry, which is where a popup's position is measured from too
-//!    (`popup_origin`). A text field in a popup or a subsurface has no window of its own, so `text_input` is true and `caret`
-//!    empty.
+//! 1. **A caret in the wrong place.** A caret is in the coordinates of the surface the text input entered, which is the
+//!    surface the keyboard focuses: a window's own surface, or a popup that grabbed the keyboard. The layout position of a
+//!    window's surface is the window's frame less the offset of its window geometry; a popup's is that plus the popup's own
+//!    place (`popup_origin`, the one the pointer finds it from), so a field in a GTK popover or a browser's address-bar popup
+//!    has its caret mapped like a window's. A text field drawn in a subsurface reports its caret in the coordinates of the
+//!    surface that holds the keyboard, because a subsurface never holds it. A layer surface is placed by its output, not by a
+//!    window frame: a text field of a layer surface or of its popups has `text_input` true and `caret` empty.
 //! 2. **A caret that outlives its field.** `enable` resets the caret and a keyboard focus change resets every text input, so
 //!    the property goes back to false when the field is disabled or the window loses the keyboard.
 //! 3. **Typing into a locked session.** A plugin's text is refused while the session is locked, as its keys are.
@@ -26,10 +29,13 @@
 use gnoblin_lock::State as LockState;
 use gnoblin_render::transaction::TreeCall;
 use gnoblin_wayland_protocols::zwp_text_input_v3 as text_input;
+use smithay::desktop::{PopupKind, find_popup_root_surface};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Point};
 use smithay::wayland::text_input::TextInputSeat;
 
 use crate::log;
-use crate::popup::geometry_origin;
+use crate::popup::{geometry_origin, popup_origin};
 use crate::state::State;
 
 impl State {
@@ -44,18 +50,39 @@ impl State {
     }
 
     /// A caret given in the focused surface's coordinates, as `[x, y, width, height]` in the layout's logical pixels, when
-    /// the surface is a window's own.
+    /// the surface belongs to a window: its own surface, or a popup of it.
     fn caret_in_layout(&self, caret: text_input::Caret) -> Option<[f64; 4]> {
         let surface = self.seat.text_input().focus()?;
-        let window = self.window_of(&surface)?;
-        let frame = self.composer.window_frame(window)?;
-        let origin = geometry_origin(&surface);
+        let origin = self.window_surface_origin(&surface)?;
         Some([
-            f64::from(frame.x - origin.x + caret.x),
-            f64::from(frame.y - origin.y + caret.y),
+            f64::from(origin.x + caret.x),
+            f64::from(origin.y + caret.y),
             f64::from(caret.width),
             f64::from(caret.height),
         ])
+    }
+
+    /// Where the origin of a window's surface, or of a popup that hangs from one, is in the layout. A window's frame is its
+    /// window geometry, which starts at an offset inside its surface, and a popup is placed from the toplevel's geometry.
+    fn window_surface_origin(&self, surface: &WlSurface) -> Option<Point<i32, Logical>> {
+        let (root, offset) = match self.popups.find_popup(surface) {
+            Some(popup) => {
+                let PopupKind::Xdg(xdg) = &popup else {
+                    return None;
+                };
+                let root = find_popup_root_surface(&popup).ok()?;
+                let offset = popup_origin(&root, &popup, xdg);
+                (root, offset)
+            }
+            None => (surface.clone(), Point::default()),
+        };
+        let window = self.window_of(&root)?;
+        let frame = self.composer.window_frame(window)?;
+        let geometry = geometry_origin(&root);
+        Some(Point::from((
+            frame.x - geometry.x + offset.x,
+            frame.y - geometry.y + offset.y,
+        )))
     }
 
     /// Applies one seat `commit_text` call: types the text into the focused window's enabled text input, and answers the

@@ -135,6 +135,47 @@ fn a_caret_follows_its_window() {
     drop(session);
 }
 
+/// A text field in a popup that grabbed the keyboard (a popover, an address-bar popup): its caret is in the popup's surface, so
+/// the compositor places it by where the popup is, and the plugin needs no special case for a field in a popup.
+#[test]
+fn a_caret_in_a_popup_is_placed_by_the_popup() {
+    let session = Session::start();
+    let mut client = Client::connect(session.wayland());
+    let window = client.map_window("eis-test", "eis-test");
+    client.roundtrip();
+    let field = client.text_field();
+    client.wait_text("the text input to enter the window", |app| app.text_enters >= 1);
+    let mut plugin = Plugin::socket(&session);
+    let seat = plugin.run(|driven| {
+        driven.attach();
+        driven.node_of("seat").expect("the seat")
+    });
+    let (x, y, _, _) = frame(&session, "eis-test");
+
+    // The popup's corner is at (30, 40) in the window; its field's caret is at (5, 6) in the popup.
+    let _popup = client.map_grabbed_popup(&window, (30, 40), (60, 40));
+    client.wait_text("the text input to enter the popup", |app| app.text_enters >= 2);
+    field.enable(&mut client, Some((5, 6, 2, 16)));
+    plugin.run(move |driven| {
+        driven.until("the caret in the popup", |driven| !caret(driven, seat).is_empty());
+        assert_eq!(
+            caret(driven, seat),
+            [f64::from(x) + 35.0, f64::from(y) + 46.0, 2.0, 16.0]
+        );
+        assert!(flag(driven, seat, "text_input"));
+    });
+
+    // The popup's field moves its caret: the plugin hears the new place.
+    field.move_caret(&mut client, (15, 16, 2, 16));
+    plugin.run(move |driven| {
+        driven.until("the caret to move in the popup", |driven| {
+            caret(driven, seat) == [f64::from(x) + 45.0, f64::from(y) + 56.0, 2.0, 16.0]
+        });
+    });
+    plugin.finish();
+    drop(session);
+}
+
 #[test]
 fn a_plugin_commits_text_into_the_enabled_text_field() {
     let session = Session::start();
