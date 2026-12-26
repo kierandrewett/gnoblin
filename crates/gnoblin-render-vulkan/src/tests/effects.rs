@@ -103,10 +103,7 @@ fn the_shared_scenes_match_their_goldens_on_vulkan() {
         let Some(vulkan) = vulkan.get_or_insert_with(|| renderer(golden::SIZE)).as_mut() else {
             return;
         };
-        vulkan
-            .draw(&golden::frame_of(case), Scale::IDENTITY)
-            .expect("the frame");
-        let image = vulkan.screenshot().expect("a readback");
+        let image = drawn_when_built(vulkan, &golden::frame_of(case), Scale::IDENTITY);
         golden::check(case, "Vulkan", &image);
         clean(vulkan);
     }
