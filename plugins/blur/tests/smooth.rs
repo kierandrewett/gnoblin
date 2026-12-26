@@ -159,9 +159,8 @@ struct Measure {
     reference_step: f64,
     /// How many times the profile across the hard edge turns back (a step of more than a level against the edge's direction).
     reversals: usize,
-    /// Across the interior: the mean second difference along a row (how rough the picture is), and the reference's.
+    /// Across the interior: the mean second difference along a row, which is how rough the picture is.
     rough: f64,
-    reference_rough: f64,
 }
 
 fn measure(blur: &Luma, reference: &Luma, scale: u32) -> Measure {
@@ -169,7 +168,7 @@ fn measure(blur: &Luma, reference: &Luma, scale: u32) -> Measure {
     let (left, top) = (INTERIOR.x as usize * s, INTERIOR.y as usize * s);
     let (right, bottom) = (left + INTERIOR.width as usize * s, top + INTERIOR.height as usize * s);
     let (mut square, mut worst, mut count) = (0.0, 0.0_f64, 0.0);
-    let (mut rough, mut reference_rough) = (0.0, 0.0);
+    let mut rough = 0.0;
     for y in top..bottom {
         for x in left..right {
             let difference = blur.at(x, y) - reference.at(x, y);
@@ -177,7 +176,6 @@ fn measure(blur: &Luma, reference: &Luma, scale: u32) -> Measure {
             worst = worst.max(difference.abs());
             count += 1.0;
             rough += (blur.at(x - 1, y) - 2.0 * blur.at(x, y) + blur.at(x + 1, y)).abs();
-            reference_rough += (reference.at(x - 1, y) - 2.0 * reference.at(x, y) + reference.at(x + 1, y)).abs();
         }
     }
     let row = PROFILE_ROW as usize * s;
@@ -198,7 +196,6 @@ fn measure(blur: &Luma, reference: &Luma, scale: u32) -> Measure {
         reference_step: largest_step(reference),
         reversals,
         rough: rough / count,
-        reference_rough: reference_rough / count,
     }
 }
 

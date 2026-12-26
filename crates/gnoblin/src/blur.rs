@@ -260,10 +260,10 @@ fn shape(radius: f64, passes: u32, downscale: u32) -> (u32, u32) {
         .rposition(|scale| *scale <= downscale.max(1))
         .unwrap_or(0);
     let last = DOWNSCALES.len() - 1;
-    for halvings in least..=last {
+    for (halvings, scale) in DOWNSCALES.iter().enumerate().skip(least) {
         let sweeps = passes.min(((MAX_PROGRAM_PASSES - 1 - halvings) / 2) as u32).max(1);
         let sigma = radius / 2.0 * (f64::from(passes) / f64::from(sweeps)).sqrt();
-        if sigma * REFERENCE_SCALE / f64::from(DOWNSCALES[halvings]) <= MAX_SIGMA || halvings == last {
+        if sigma * REFERENCE_SCALE / f64::from(*scale) <= MAX_SIGMA || halvings == last {
             return (halvings as u32, sweeps);
         }
     }
