@@ -38,10 +38,15 @@ The settings of the block are the defaults:
 | ----------- | --------------------------------------------------------------- | -------- | --------------------------------------------- |
 | `radius`    | Logical pixels, `0` to `100`                                    | `12`     | How far the blur spreads; `0` blurs nothing   |
 | `passes`    | `1` to `8`                                                      | `3`      | How many times the blur runs over the picture |
-| `downscale` | `1`, `2`, `4` or `8`                                            | `2`      | Blur at full, half, quarter or eighth size    |
+| `downscale` | `1`, `2`, `4`, `8`, `16` or `32`                                | `2`      | The least the picture is reduced to blur it   |
 | `noise`     | `0` to `1`                                                      | `0`      | Grain added over the blur                     |
 | `tint`      | `red`, `green`, `blue` and `alpha`, each `0` to `1`, all needed | none     | A colour laid over the blur                   |
 | `grade`     | `saturation`, `brightness` and `contrast`, each `0` to `2`      | `1` each | A gain on each; `1` is no change              |
+
+The blur is a Gaussian of sigma `radius / 2 × √passes` logical pixels, the same on every output scale. It is made on a
+reduced picture, and it has no steps or banding at any radius. `downscale` is the least reduction (`2` is half size).
+A wide blur is reduced further, so a radius of `100` works on a thirty-second of the picture. To make the blur less
+strong, lower `radius` or `passes`.
 
 `tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
 
