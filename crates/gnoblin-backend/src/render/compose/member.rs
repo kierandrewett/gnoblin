@@ -280,6 +280,18 @@ pub mod seat {
         DESKTOP_WORKSPACES = "desktop_workspaces";
         /// Which workspace each output shows.
         SHOWN_WORKSPACES = "shown_workspaces";
+        /// Whether the focused window has an enabled text input.
+        TEXT_INPUT = "text_input";
+        /// Whether that text input told where its caret is.
+        CARET = "caret";
+        /// The caret's left edge.
+        CARET_X = "caret_x";
+        /// The caret's top edge.
+        CARET_Y = "caret_y";
+        /// The caret's width.
+        CARET_WIDTH = "caret_width";
+        /// The caret's height.
+        CARET_HEIGHT = "caret_height";
     }
 }
 

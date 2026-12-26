@@ -139,6 +139,62 @@ since = "0.2.0"
 default = ""
 readonly = true
 
+# Whether the window with the keyboard focus has a text field the user can type into: a `zwp_text_input_v3` of that window
+# is enabled, with or without an input method. Read-only: the compositor publishes it. It is false when no window has the
+# keyboard, when the focused window enabled no text input, and again when the field is disabled or the window loses the
+# keyboard.
+[[object.property]]
+name = "text_input"
+type = "bool"
+since = "0.2.0"
+default = false
+readonly = true
+
+# Whether the enabled text input told where its caret is (`set_cursor_rectangle`) and the window's own surface holds the
+# field: `caret_x`, `caret_y`, `caret_width` and `caret_height` are the rectangle only while this is true, and are 0 while it
+# is false. A text field in a popup or a subsurface has no caret here. An `enable` resets the caret, as the protocol says.
+# Read-only: the compositor publishes it, together with the four numbers.
+[[object.property]]
+name = "caret"
+type = "bool"
+since = "0.2.0"
+default = false
+readonly = true
+
+# The left edge of the enabled text input's caret, in logical pixels of the layout: the space the `x` of a window node and
+# of a screen node is in. The compositor reads the rectangle in the window's surface, moves it by where the window is, and
+# republishes it when the text input moves its caret or the window moves. Valid while `caret` is true. Read-only.
+[[object.property]]
+name = "caret_x"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+# The top edge of the caret, in the same space as `caret_x`. Read-only.
+[[object.property]]
+name = "caret_y"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+# The width of the caret, in logical pixels. A caret drawn as a bar may report 0. Read-only.
+[[object.property]]
+name = "caret_width"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+# The height of the caret's line, in logical pixels. Read-only.
+[[object.property]]
+name = "caret_height"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
 # The named theme cursor the plugin shows over the whole desktop, a cursor-spec or `cursor-shape-v1` name such as `default`,
 # `pointer`, `text`, `grabbing` or `move`; empty for none. The compositor draws it from the user's cursor theme at the
 # configured size, and a name the theme lacks draws the built-in arrow, so the pointer is never invisible. Only a plugin
@@ -499,6 +555,22 @@ since = "0.2.0"
 name = "vertical"
 type = "int"
 since = "0.2.0"
+
+# Type `text` into the enabled text input of the window with the keyboard focus, as an input method's `commit_string` does:
+# the text field takes it at its caret, in one step, whatever the text holds. `text_input` says whether there is a field to
+# take it. Call it with `call_with` to hear the outcome: the answer's `result` is `ok` once the text input was sent the text,
+# and its `error` is `no-text-input` (no text input of the focused window is enabled), `locked` (the session is locked) or
+# `refused` (the text is empty, or the call is not the plugin host's on the main seat). The text never enters a batch: it
+# may be a password. Owner connections only. On the call the text is `text`.
+[[object.method]]
+name = "commit_text"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "text"
+type = "string"
+since = "0.2.0"
+secret = true
 
 # Claim every pointer button of the pointers that report the name `device` (a name from `Seat.device`, never empty):
 # a press of any button on those pointers (any evdev code, so a pad of side buttons is as claimable as the left button)

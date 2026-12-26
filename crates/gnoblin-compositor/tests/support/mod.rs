@@ -21,6 +21,7 @@ pub mod ei;
 pub mod lock;
 pub mod pipewire;
 pub mod plugin;
+pub mod text;
 pub mod tree;
 
 use std::io::Write as _;
@@ -617,6 +618,9 @@ pub struct Client {
     seat: wl_seat::WlSeat,
     /// The registry, kept so every seat global can be bound once its name is known.
     registry: wl_registry::WlRegistry,
+    /// The text input manager, when the session serves it.
+    text_input_manager:
+        Option<wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
 }
 
 /// One toplevel's protocol objects.
@@ -682,6 +686,12 @@ pub struct App {
     /// The windows that leave when they are asked to close ([`Client::leave_when_closed`]), keyed by their toplevel's
     /// protocol id, with the `xdg_surface` and surface that go with it.
     leaving: std::collections::HashMap<u32, (xdg_surface::XdgSurface, wl_surface::WlSurface)>,
+    /// How many times a text input of this client heard `enter` and `leave`.
+    pub text_enters: u32,
+    pub text_leaves: u32,
+    /// The strings the compositor committed into this client's text input, and the serial of each `done`.
+    pub text_strings: Vec<String>,
+    pub text_dones: Vec<u32>,
 }
 
 /// One wl_pointer event, with the protocol's own numbers. A surface is its protocol id.
@@ -712,6 +722,7 @@ impl Client {
             .expect("the session advertises xdg_wm_base");
         let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=1, ()).expect("the session advertises wl_seat");
         let registry = globals.registry().clone();
+        let text_input_manager = globals.bind(&qh, 1..=1, ()).ok();
         let mut client = Client {
             _connection: connection,
             queue,
@@ -722,6 +733,7 @@ impl Client {
             wm_base,
             seat,
             registry,
+            text_input_manager,
         };
         client.bind_every_seat(&globals);
         client

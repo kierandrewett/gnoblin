@@ -47,6 +47,15 @@
 //!    no order between `enter` and a configure; the compositor's is pinned by
 //!    `a_text_input_enters_a_window_when_it_maps_after_the_window_was_configured` and
 //!    `a_grabbed_popup_takes_the_text_input_with_the_keyboard_before_it_is_configured`.
+//! 8. **A plugin cannot find the text field or its caret.** Smithay keeps what a text input asked out of reach, and drops it
+//!    while no input method is bound. [`observe`] records, for each text input of the focused client, whether it is enabled and
+//!    where its caret is as of its last commit, with or without an input method, and [`enabled_field`] reads it:
+//!    `a_plugin_reads_the_enabled_text_field_and_its_caret` in `gnoblin-compositor/tests/text_input.rs`. An `enable` resets
+//!    the caret, as the protocol says.
+//! 9. **Typed text reaches no text field.** [`commit_string`] sends the enabled text input a `commit_string` and the `done`
+//!    that carries the number of commits the client made, which the client needs to take the string. It counts every
+//!    commit, also one made while the client was not focused, as Smithay's own serial does:
+//!    `a_plugin_commits_text_into_the_enabled_text_field` in `gnoblin-compositor/tests/text_input.rs`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,6 +91,9 @@ pub trait Host: SeatHandler + TextInputActivation + Sized + 'static {
 
     /// The text inputs whose requests are held until an input method binds.
     fn held_text_inputs(&mut self) -> &mut HashMap<ObjectId, HeldTextInput>;
+
+    /// What each text input asked, as far as a plugin needs it: whether it is enabled, and where its caret is.
+    fn text_fields(&mut self) -> &mut HashMap<ObjectId, TextField>;
 }
 
 /// Creates the `zwp_text_input_manager_v3` global.
@@ -320,4 +332,173 @@ pub fn replay<H: Host>(state: &mut H, dhandle: &DisplayHandle, data_init: &mut D
             feed(state, request);
         }
     }
+}
+
+/// Where a text input's caret is, in the coordinates of the surface that has the text input's focus: the rectangle
+/// `set_cursor_rectangle` told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Caret {
+    /// The left edge.
+    pub x: i32,
+    /// The top edge.
+    pub y: i32,
+    /// The width, which a caret that is a bar may leave at 0.
+    pub width: i32,
+    /// The height of the line.
+    pub height: i32,
+}
+
+/// What the compositor keeps of one text input, whether or not an input method is bound.
+pub struct TextField {
+    resource: ZwpTextInputV3,
+    /// How many commits the client made. It is the serial a `done` must carry for the client to take it.
+    commits: u32,
+    /// Whether the client's last commit left the text input enabled.
+    enabled: bool,
+    /// The caret as of the last commit, `None` until the text input says where it is.
+    caret: Option<Caret>,
+    /// What the client asked since its last commit.
+    pending: PendingField,
+}
+
+/// The requests of a text input that its next commit applies.
+#[derive(Default)]
+struct PendingField {
+    enable: Option<bool>,
+    caret: Option<Caret>,
+}
+
+/// The text field a plugin may read and type into: the enabled text input of the client that has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnabledField {
+    /// Where its caret is, if it said.
+    pub caret: Option<Caret>,
+}
+
+/// Why [`commit_string`] typed nothing: no text input of the client that has the keyboard is enabled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoEnabledField;
+
+/// Records a request of a text input: whether it is enabled and where its caret is, as of its commits.
+///
+/// Smithay keeps the same for an input method and drops it when there is none, so a plugin reads this record instead. What a
+/// client asks while it does not have the keyboard is not state (`leave` reset it), so only its commits are counted.
+pub fn observe<H: Host>(state: &mut H, input: &ZwpTextInputV3, request: &Request) {
+    let id = input.id();
+    if matches!(request, Request::Destroy) {
+        state.text_fields().remove(&id);
+        return;
+    }
+    let commit = matches!(request, Request::Commit);
+    let focused = state
+        .seat()
+        .text_input()
+        .focus()
+        .is_some_and(|focus| focus.id().same_client_as(&id));
+    if !focused && !commit {
+        return;
+    }
+    let fields = state.text_fields();
+    fields.retain(|_, field| field.resource.is_alive());
+    let field = fields.entry(id.clone()).or_insert_with(|| TextField {
+        resource: input.clone(),
+        commits: 0,
+        enabled: false,
+        caret: None,
+        pending: PendingField::default(),
+    });
+    match request {
+        // `enable` and `disable` reset everything asked before them, the caret included.
+        Request::Enable => {
+            field.pending = PendingField {
+                enable: Some(true),
+                caret: None,
+            };
+        }
+        Request::Disable => {
+            field.pending = PendingField {
+                enable: Some(false),
+                caret: None,
+            };
+        }
+        Request::SetCursorRectangle { x, y, width, height } => {
+            field.pending.caret = Some(Caret {
+                x: *x,
+                y: *y,
+                width: *width,
+                height: *height,
+            });
+        }
+        Request::Commit => {
+            field.commits = field.commits.wrapping_add(1);
+            // Only a client that has the keyboard has state to apply.
+            let pending = std::mem::take(&mut field.pending);
+            match pending.enable {
+                Some(true) => {
+                    field.enabled = true;
+                    field.caret = pending.caret;
+                }
+                Some(false) => {
+                    field.enabled = false;
+                    field.caret = None;
+                }
+                None => {
+                    if pending.caret.is_some() {
+                        field.caret = pending.caret;
+                    }
+                }
+            }
+            // A seat has one enabled text input: the one that was enabled last.
+            if field.enabled {
+                for (other, field) in state.text_fields().iter_mut() {
+                    if *other != id {
+                        field.enabled = false;
+                        field.caret = None;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Forgets what the text inputs asked: `leave` resets a text input, and nothing it asked while the keyboard was elsewhere is
+/// true. How many commits each made is kept, because the client's own count does not reset.
+pub fn forget_fields<H: Host>(state: &mut H) {
+    for field in state.text_fields().values_mut() {
+        field.enabled = false;
+        field.caret = None;
+        field.pending = PendingField::default();
+    }
+}
+
+/// The enabled text input of the client that has the keyboard, if there is one.
+pub fn enabled_field<H: Host>(state: &mut H) -> Option<EnabledField> {
+    let (_, caret) = enabled_of_focus(state)?;
+    Some(EnabledField { caret })
+}
+
+/// The enabled text input of the focused client and its caret.
+fn enabled_of_focus<H: Host>(state: &mut H) -> Option<(ZwpTextInputV3, Option<Caret>)> {
+    let focus = state.seat().text_input().focus()?;
+    let client = focus.id();
+    state
+        .text_fields()
+        .values()
+        .find(|field| field.enabled && field.resource.is_alive() && field.resource.id().same_client_as(&client))
+        .map(|field| (field.resource.clone(), field.caret))
+}
+
+/// Types `text` into the enabled text input of the client that has the keyboard, as an input method's `commit_string` does:
+/// the text input is sent the string and a `done` that carries the serial the client expects.
+///
+/// # Errors
+///
+/// No text input of the focused client is enabled.
+pub fn commit_string<H: Host>(state: &mut H, text: &str) -> Result<(), NoEnabledField> {
+    let (resource, _) = enabled_of_focus(state).ok_or(NoEnabledField)?;
+    let serial = state.text_fields().get(&resource.id()).map_or(0, |field| field.commits);
+    resource.commit_string(Some(text.to_owned()));
+    resource.done(serial);
+    Ok(())
 }

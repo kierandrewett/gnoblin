@@ -608,6 +608,10 @@ impl State {
                 self.send_seat_input(&call);
                 continue;
             }
+            if call.method == "commit_text" {
+                self.commit_seat_text(&call);
+                continue;
+            }
             let Some(&id) = call.args.first() else {
                 log::warn!(area = "claim", method = %call.method, "a seat claim call has no id");
                 continue;

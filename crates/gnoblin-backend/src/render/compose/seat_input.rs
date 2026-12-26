@@ -72,6 +72,30 @@ impl Composer {
         self.write(seat, member::seat::GRABBED, TreeValue::Text(scope.to_owned()));
     }
 
+    /// Publishes whether the window with the keyboard has an enabled text input and, if it told where its caret is,
+    /// the caret's rectangle `[x, y, width, height]` in the layout's logical pixels. Only a change is published.
+    pub fn publish_main_seat_text_input(&mut self, enabled: bool, caret: Option<[f64; 4]>) {
+        let Some(seat) = self.main_seat else {
+            return;
+        };
+        let [x, y, width, height] = caret.unwrap_or([0.0; 4]);
+        for (key, value) in [
+            (member::seat::TEXT_INPUT, TreeValue::Bool(enabled)),
+            (member::seat::CARET, TreeValue::Bool(caret.is_some())),
+            (member::seat::CARET_X, TreeValue::Double(x)),
+            (member::seat::CARET_Y, TreeValue::Double(y)),
+            (member::seat::CARET_WIDTH, TreeValue::Double(width)),
+            (member::seat::CARET_HEIGHT, TreeValue::Double(height)),
+        ] {
+            // A seat nobody wrote a value on reads as the schema's default, which is every value's off state.
+            let off = matches!(value, TreeValue::Bool(false)) || matches!(value, TreeValue::Double(v) if v == 0.0);
+            if off && self.scene.value(seat, key).is_none() {
+                continue;
+            }
+            self.write(seat, key, value);
+        }
+    }
+
     /// What the plugin asked the cursor to be, read from the main seat's `cursor_*` values. Nothing set reads as
     /// [`PluginCursor::is_unset`], and so does a seat that does not exist.
     #[must_use]
