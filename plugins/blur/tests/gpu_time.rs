@@ -53,7 +53,7 @@ fn programmed(settings: &Settings, resolve: Option<&str>) -> Pass {
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
-            let source = resolve.filter(|_| at == last).unwrap_or(pass.source);
+            let source = resolve.filter(|_| at == last).unwrap_or(pass.source.as_str());
             ProgramPass::new(source, first, None, pass.downscale, &params)
         })
         .collect();
@@ -170,7 +170,7 @@ fn measure(effect: Option<&Pass>, draw: &mut impl FnMut(&OutputFrame) -> ShaderR
 
 /// Measures every case with `draw` and prints the table.
 fn table(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> ShaderReport) {
-    let region = program::masked_resolve(&REGION);
+    let region = program::masked_resolve(&REGION, program::plan(&Settings::default()).expect("a blur").reduction);
     let bare = measure(None, &mut draw);
     println!(
         "{renderer}: {}x{} output, {}x{} window, median of {FRAMES} frames (draw and read back); no blur {:.3} ms",
