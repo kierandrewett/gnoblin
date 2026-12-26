@@ -141,7 +141,7 @@ use gnoblin_backend::x11::{
     self, Launch, NodeChange, Opened, Restart, Session, Start, WindowAsk, WindowEvent, WindowMeta, X11Request,
 };
 use gnoblin_types::{Rect, Scale, WindowId};
-use gnoblin_wm_api::{Open, WindowKind};
+use gnoblin_wm_api::{Open, WindowKind, WmEffect};
 
 use crate::request_drag::resize_cursor;
 use crate::selection_bridge::ToWayland;
@@ -865,9 +865,7 @@ impl State {
                 self.composer.insert_window(window, geometry);
                 self.composer
                     .set_window_x11(window, &surface.class(), &surface.instance());
-                if let Some(managed) = self.wm.window(window) {
-                    self.composer.set_window_kind(window, managed.kind.name());
-                }
+                effects.extend(self.publish_x11_role(window, surface));
                 self.apply_decoration(window);
             }
         }
@@ -1647,6 +1645,49 @@ macro_rules! ignore_stale_xwm {
 }
 
 impl State {
+    /// Publishes an X11 window's role on its node (`kind`, `parent_window`) and tells the record. A window with a transient
+    /// parent is a dialog of it, as an `xdg_toplevel` with a parent is, and a modal one while its client has
+    /// `_NET_WM_STATE_MODAL` set; a window with no parent is a normal one whatever its state says. Returns what the record
+    /// decided for the new role.
+    fn publish_x11_role(&mut self, window: WindowId, surface: &X11Surface) -> Vec<WmEffect> {
+        let Some(managed) = self.wm.window(window) else {
+            return Vec::new();
+        };
+        let transient_for = managed.transient_for;
+        let current = managed.kind;
+        let role = match transient_for {
+            Some(_) if surface.is_modal() => WindowKind::Modal,
+            Some(_) => WindowKind::Dialog,
+            None => WindowKind::Normal,
+        };
+        self.composer.set_window_kind(window, role.name());
+        self.composer.set_window_parent(window, transient_for);
+        if role == current {
+            return Vec::new();
+        }
+        self.with_seat(|wm, seat| wm.set_role(window, role, transient_for, seat))
+    }
+
+    /// A client mapped, or asked to change, its `_NET_WM_STATE_MODAL`: the state is set as asked and the node follows.
+    fn x11_modal_changed(&mut self, surface: &X11Surface, modal: bool) {
+        if let Err(error) = surface.set_modal(modal) {
+            log::warn!(area = "xwayland", %error, "the X11 modal state could not be set");
+            return;
+        }
+        let Some(window) = self
+            .x11
+            .as_ref()
+            .and_then(|running| running.window_for_x11(surface.window_id()))
+        else {
+            return;
+        };
+        let effects = self.publish_x11_role(window, surface);
+        self.apply_decided(effects);
+        self.publish();
+    }
+}
+
+impl State {
     /// Whether `xwm` is the window manager of the running attempt.
     fn xwm_is_current(&self, xwm: XwmId) -> bool {
         self.x11
@@ -1855,11 +1896,20 @@ impl XwmHandler for State {
                 self.x11_event(WindowEvent::ClassChanged(meta.borrowed()), Some(&window));
             }
             WmWindowProperty::NormalHints => self.publish_x11_size_hints(&window),
+            // A client that sets or clears its Motif hints after it mapped says whether it draws its own frame.
+            WmWindowProperty::MotifHints => {
+                if let Some(id) = self
+                    .x11
+                    .as_ref()
+                    .and_then(|running| running.window_for_x11(window.window_id()))
+                {
+                    self.apply_decoration(id);
+                }
+            }
             WmWindowProperty::WindowType
             | WmWindowProperty::FrameExtents
             | WmWindowProperty::Hints
             | WmWindowProperty::Protocols
-            | WmWindowProperty::MotifHints
             | WmWindowProperty::Opacity
             | WmWindowProperty::StartupId
             | WmWindowProperty::Pid
@@ -1896,6 +1946,16 @@ impl XwmHandler for State {
     fn unfullscreen_request(&mut self, xwm: XwmId, window: X11Surface) {
         ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Fullscreen(false));
+    }
+
+    fn modal_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
+        self.x11_modal_changed(&window, true);
+    }
+
+    fn unmodal_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
+        self.x11_modal_changed(&window, false);
     }
 
     fn minimize_request(&mut self, xwm: XwmId, window: X11Surface) {

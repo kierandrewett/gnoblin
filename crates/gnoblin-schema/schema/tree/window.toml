@@ -90,9 +90,9 @@ since = "0.2.0"
 default = false
 readonly = true
 
-# The window this one is a dialog of: set by the client with `xdg_toplevel.set_parent` or `xdg-foreign`, written by the
-# compositor and null when the window has no parent or its parent is gone. The plugin centres a dialog in its parent,
-# moves the two together and keeps them on one output.
+# The window this one is a dialog of: set by the client with `xdg_toplevel.set_parent`, `xdg-foreign` or, for an X11
+# window, `WM_TRANSIENT_FOR`, written by the compositor and null when the window has no parent or its parent is gone.
+# The plugin centres a dialog in its parent, moves the two together and keeps them on one output.
 [[object.property]]
 name = "parent_window"
 type = "object:window"
@@ -137,11 +137,12 @@ since = "0.2.0"
 
 # Who draws the window's frame, as the compositor negotiated it: `client` (the client draws its own title bar and
 # borders, as a GTK or Qt window does with `xdg-decoration` client-side, or with no decoration protocol at all), `server`
-# (the plugin draws the frame: the compositor told the client server-side, or the window is an X11 one with no frame of
-# its own) or `none` (an X11 window while no plugin declares decorations). The compositor writes it and the plugin reads
-# it, and the stock plugin gives a `Titlebar` only to a `server` window. It is `client` until the compositor says
-# otherwise, and it follows the seat's `decorations_available`: a window that asked for server-side is told client-side
-# while no plugin draws decorations.
+# (the plugin draws the frame: the compositor told the client server-side, or the window is an X11 one that did not say it
+# draws its own) or `none` (an X11 window while no plugin declares decorations). An X11 window whose `_MOTIF_WM_HINTS` ask
+# for no decorations, as GTK and Qt set on a window with its own header bar, is `client`. The compositor writes it and the
+# plugin reads it, and the stock plugin gives a `Titlebar` only to a `server` window. It is `client` until the compositor
+# says otherwise, and it follows the seat's `decorations_available`: a window that asked for server-side is told
+# client-side while no plugin draws decorations.
 [[object.property]]
 name = "decoration"
 type = "string"
@@ -258,8 +259,9 @@ default = []
 readonly = true
 
 # What kind of toplevel the window is: `normal`, `dialog` (a window with a parent: `xdg_toplevel.set_parent`, or an X11
-# window's `WM_TRANSIENT_FOR`) or `modal` (a dialog that blocks its parent, `xdg_dialog_v1.set_modal`). The compositor
-# writes it when the window maps and when its parent or modal hint changes. Read-only.
+# window's `WM_TRANSIENT_FOR`) or `modal` (a dialog that blocks its parent: `xdg_dialog_v1.set_modal`, or an X11
+# window's `_NET_WM_STATE_MODAL`). The compositor writes it when the window maps and when its parent or modal hint
+# changes. Read-only.
 [[object.property]]
 name = "kind"
 type = "string"

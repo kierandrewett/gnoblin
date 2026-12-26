@@ -11,6 +11,9 @@ protocol draw no frame of their own, and the window's `decoration` is `none`.
 GTK 3 and GTK 4 apps draw their header bar whatever they are told; that is the app's content. Turning a frames plugin on
 or off sends every window the new answer.
 
+An X11 client has no protocol to ask with. Its window is `server` while a plugin draws frames, unless its
+`_MOTIF_WM_HINTS` ask for no decorations, as GTK and Qt set on a window with its own header bar: that window is `client`.
+
 Turn the bundled plugin off and load yours. Gnoblin watches its file, so rebuilding the plugin reloads it:
 
 ```kdl
