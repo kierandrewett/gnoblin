@@ -143,7 +143,6 @@ use content::ContentTrack;
 mod lock_ui;
 
 mod placement;
-pub use placement::PLACEMENT_HOLD_MS;
 
 mod layers;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};

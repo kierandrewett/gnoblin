@@ -744,8 +744,6 @@ pub struct State {
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
     /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
     pub(crate) linger_wake: crate::linger::LingerWake,
-    /// The timer that wakes the loop when a window held for its placement runs out of time: see [`crate::placement_hold`].
-    pub(crate) placement_wake: crate::placement_hold::PlacementWake,
     /// The configures of windows held for their placement, sent as one when the hold ends: see [`crate::placement_hold`].
     pub(crate) held_configures: crate::placement_hold::HeldConfigures,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
@@ -1110,7 +1108,6 @@ impl State {
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
-            placement_wake: crate::placement_hold::PlacementWake::default(),
             held_configures: crate::placement_hold::HeldConfigures::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),

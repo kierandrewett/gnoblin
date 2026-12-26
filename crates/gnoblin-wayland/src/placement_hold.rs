@@ -1,9 +1,8 @@
 //! The compositor's side of a new window held until the plugin places it.
 //!
-//! The composer keeps the window's node out of the picture and lets it go when the plugin writes the window's place or its wait runs
-//! out (`gnoblin-backend`'s `compose/placement.rs`). The session adds two things the composer cannot know:
+//! The composer keeps the window's node out of the picture and lets it go when the plugin host says the window is placed
+//! (`gnoblin-backend`'s `compose/placement.rs`). The session adds one thing the composer cannot know:
 //!
-//! - An otherwise still session has no turn to advance the composer's clock, so the loop is woken when the earliest wait is over.
 //! - A held window's client is sent one configure, when the hold ends. The plugins answer a new window over several transactions
 //!   (the focus policy activates it, the layout places and sizes it, a rule maximises it), and a configure for each would have the
 //!   client ack and draw once per transaction, at sizes nobody shows. Every configure the window would have been sent while held
@@ -20,9 +19,7 @@
 //!    maps again.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Serial;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
@@ -30,13 +27,6 @@ use gnoblin_types::WindowId;
 
 use crate::log;
 use crate::state::{PendingConfigure, State};
-
-/// The timer the loop holds for the earliest held window: at most one at a time.
-#[derive(Debug, Default)]
-pub(crate) struct PlacementWake {
-    /// Whether a timer is armed and has not fired.
-    armed: bool,
-}
 
 /// The windows whose configures wait for the end of their hold.
 #[derive(Debug, Default)]
@@ -56,35 +46,6 @@ pub(crate) enum Resend {
 }
 
 impl State {
-    /// Arms a one-shot timer to wake the loop when the earliest held window's wait is over, unless one is armed already or no
-    /// window is held. The timer does no work of its own: the turn it wakes advances the composer's clock, which lets the window
-    /// go.
-    pub(crate) fn arm_placement_wake(&mut self) {
-        if self.placement_wake.armed {
-            return;
-        }
-        let Some(wait_ms) = self.composer.next_placing_end_ms() else {
-            return;
-        };
-        let Some(handle) = self.loop_handle.clone() else {
-            return;
-        };
-        self.placement_wake.armed = true;
-        let wait = Duration::from_millis(wait_ms.max(1));
-        let inserted = handle.insert_source(Timer::from_duration(wait), |_, (), state: &mut State| {
-            state.placement_wake.armed = false;
-            TimeoutAction::Drop
-        });
-        if let Err(error) = inserted {
-            log::warn!(
-                area = "frame",
-                ?error,
-                "the timer for a window held for its placement could not be armed"
-            );
-            self.placement_wake.armed = false;
-        }
-    }
-
     /// Keeps the configures of every window held as the frame's tree work starts until [`Self::send_held_configures`], even when a
     /// transaction of this frame ends the hold.
     pub(crate) fn hold_configures_of_placing(&mut self) {

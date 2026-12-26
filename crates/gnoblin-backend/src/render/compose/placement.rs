@@ -11,8 +11,11 @@
 //! - the plugin host says the window is placed (`placed` op, see the session in `gnoblin-core-impl`): it has run every callback the
 //!   window's arrival brought, and the posts and timers they made, and the transaction that says so carries their last writes, so
 //!   the frame that applies it draws the window where it stays;
-//! - [`PLACEMENT_HOLD_MS`] pass on the composer's clock;
 //! - the plugin host lets go of the tree.
+//!
+//! No clock ends a hold. A window is drawn when its place is decided and not before, however long the plugins take: a machine
+//! that stalls the plugin thread for half a second (a loaded one, a debug build) shows the window half a second later, in its
+//! place, instead of at the origin and then in its place.
 //!
 //! The window's map fade starts when the hold ends, so the hold does not eat into the fade.
 //!
@@ -20,28 +23,15 @@
 //!
 //! # Failure modes
 //!
-//! 1. **The host never says.** A plugin host that is never quiet (a callback that posts itself again for ever) or a plugin whose
-//!    callback never returns costs each new window [`PLACEMENT_HOLD_MS`]; the window then appears where the tree put it.
+//! 1. **The host never says.** A plugin host whose thread hangs in a callback is let go of by the compositor once what it has for
+//!    the plugins has waited untaken for 30 s (`gnoblin-core-impl`'s `budget.rs`), which is the host letting go of the tree (2):
+//!    every held window is drawn where the tree has it then. A plugin that keeps the host from ever idling with short callbacks (a
+//!    timer due at once that arms itself again for ever) is a plugin fault, and until it stops no new window is drawn: a window is
+//!    never drawn where nobody decided it should stand.
 //! 2. **The plugin goes.** Nobody is left to place the window, so every held window is let go with the tree.
 //! 3. **The window unmaps or closes while held.** The node goes with its hold.
-//! 4. **The session was still.** The loop sleeps until a client wakes it, and reads the commit that makes the node before the turn
-//!    moves the clock on by the whole time it slept. A wait counted from the clock as it stood would end in that turn, before the
-//!    plugin host heard of the window; the wait starts at the request instead (`Composer::start_new_placing`), as an animation
-//!    started in that turn does.
 
 use super::*;
-
-/// How long a new window waits for the plugin to place it, in milliseconds of the composer's clock.
-///
-/// The plugins place a new window in a chain: the layout writes its first spot, then the window frame and the rules write theirs
-/// after the transactions before them have been answered, one transaction in flight at a time, so each link costs a compositor frame
-/// and a turn of the plugin host. In a release build on a four-core machine the chain takes 15 to 50 ms and the first frame comes
-/// a few milliseconds after it, but a machine that stalls a thread for 100 ms or more stretches it: of 120 release runs one in
-/// twelve took over 100 ms from the first buffer to the first frame, and the slowest 240 ms. A debug build takes 140 to 160 ms. A
-/// window that outwaits the cap appears where the tree has it, before the plugins' last write, so the wait is set above those
-/// stalls: long enough that the chain finishes on a loaded host, and short enough that a window nobody places appears within a
-/// third of a second. A host that never has an idle turn costs each new window the whole wait.
-pub const PLACEMENT_HOLD_MS: u64 = 300;
 
 /// How many of a window's first drawn frames are logged, with where each shows the window.
 const FIRST_FRAMES: u32 = 6;
@@ -49,10 +39,6 @@ const FIRST_FRAMES: u32 = 6;
 /// A window whose node is held until the plugin places it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Placing {
-    /// The composer's clock when the node was made.
-    made_ms: u64,
-    /// The composer's clock when the wait is over.
-    until_ms: u64,
     /// How long the map fade takes once the hold ends, or `None` when the window does not fade in.
     fade_ms: Option<u32>,
 }
@@ -72,11 +58,7 @@ impl Composer {
             return false;
         }
         if let Some(entry) = self.windows.get_mut(&window) {
-            entry.placing = Some(Placing {
-                made_ms: self.view_clock_ms,
-                until_ms: self.view_clock_ms.saturating_add(PLACEMENT_HOLD_MS),
-                fade_ms,
-            });
+            entry.placing = Some(Placing { fade_ms });
         }
         true
     }
@@ -111,32 +93,6 @@ impl Composer {
         }
     }
 
-    /// The composer's clock moved on from `before_ms`, and `skipped_ms` of that step passed before this turn's requests were
-    /// handled. A window made since the clock last moved was made by one of those requests (a client's commit is read before the
-    /// turn advances the clock), so its wait starts at its request: the time the loop slept before it, which after an idle
-    /// stretch is seconds, is not counted against it, as an animation started in the same turn does not count it either.
-    pub(super) fn start_new_placing(&mut self, before_ms: u64, skipped_ms: u64) {
-        for entry in self.windows.values_mut() {
-            if let Some(placing) = entry.placing.as_mut().filter(|placing| placing.made_ms == before_ms) {
-                placing.until_ms = placing.until_ms.saturating_add(skipped_ms);
-            }
-        }
-    }
-
-    /// Lets the windows whose wait is over go, by the composer's clock.
-    pub(super) fn expire_placing(&mut self) {
-        let now = self.view_clock_ms;
-        let expired: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|(_, entry)| entry.placing.is_some_and(|placing| placing.until_ms <= now))
-            .map(|(window, _)| *window)
-            .collect();
-        for window in expired {
-            self.release_placing(window, "the wait for the plugin host ran out");
-        }
-    }
-
     /// Lets every held window go: the plugin host let go of the tree.
     pub(super) fn release_all_placing(&mut self) {
         let held: Vec<WindowId> = self
@@ -148,18 +104,6 @@ impl Composer {
         for window in held {
             self.release_placing(window, "the plugin host let go of the tree");
         }
-    }
-
-    /// How long until the earliest held window's wait is over, in milliseconds of the composer's clock: what the loop wakes for
-    /// while nothing else moves. `None` when no window is held.
-    #[must_use]
-    pub fn next_placing_end_ms(&self) -> Option<u64> {
-        let now = self.view_clock_ms;
-        self.windows
-            .values()
-            .filter_map(|entry| entry.placing)
-            .map(|placing| placing.until_ms.saturating_sub(now))
-            .min()
     }
 
     /// Ends a window's hold: its node is drawn from the next frame, and its map fade starts.
