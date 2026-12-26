@@ -383,6 +383,9 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
             .collect()
     };
     for client in &plan.news.arrived {
+        // A window that asked for fullscreen before the layout heard of it already covers its output; the layout's placement is for the
+        // window it goes back to, not for the output it covers.
+        let covering = nodes::flag(g, *client, "fullscreen").then(|| nodes::rect_of(g, *client));
         layout.client_added(
             g,
             &plan.cx,
@@ -393,6 +396,9 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 returning: &returning,
             },
         );
+        if let Some(cover) = covering {
+            std.st.borrow_mut().keep_covering(*client, &cover);
+        }
     }
     {
         // Refit changed frames before placing their windows; new arrivals keep their current frame.
