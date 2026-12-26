@@ -372,6 +372,8 @@ pub struct StdPlugins {
     pub options: PathBuf,
     /// The fixture whose own bar reserves the room its block of `config.kdl` names along the edges of every output.
     pub reserve: PathBuf,
+    /// The fixture that makes nodes asking for the blur behind them by tag.
+    pub glass: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -422,6 +424,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-example-native-options",
             "-p",
             "gnoblin-fixture-plugin-reserve",
+            "-p",
+            "gnoblin-fixture-plugin-glass",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -449,6 +453,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         std_root: debug.join("libnative_std_root.so"),
         options: debug.join("libnative_options.so"),
         reserve: debug.join("libplugin_reserve.so"),
+        glass: debug.join("libplugin_glass.so"),
     })
 }
 
