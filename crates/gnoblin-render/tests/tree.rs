@@ -1063,3 +1063,132 @@ fn set_bounds_beyond_2_pow_20_is_refused_and_changes_nothing() {
     assert_eq!(scene.bounds(id(1)), Some(rect(0, 0, 50, 40)));
     assert_eq!(tree_hash(&scene), before);
 }
+
+/// A 100 by 100 node at the origin of a scene, scaled to a half and then written the pivot `(pivot_x, pivot_y)`.
+fn halved_about(pivot_x: f32, pivot_y: f32) -> Scene {
+    let mut scene = Scene::new();
+    scene.insert(id(1), NodeSpec::new(rect(0, 0, 100, 100))).expect("node");
+    for (property, value) in [
+        (VisualProperty::ScaleX, 0.5),
+        (VisualProperty::ScaleY, 0.5),
+        (VisualProperty::PivotX, pivot_x),
+        (VisualProperty::PivotY, pivot_y),
+    ] {
+        scene
+            .set_property(id(1), property, PropertyValue::Number(value))
+            .expect("the property is written");
+    }
+    scene
+}
+
+#[test]
+fn a_node_scales_about_its_centre_until_a_pivot_is_written() {
+    let scene = halved_about(0.5, 0.5);
+    let near = project(&scene, id(1), [0.0, 0.0]);
+    let far = project(&scene, id(1), [100.0, 100.0]);
+    assert_close(near.x, 25.0);
+    assert_close(near.y, 25.0);
+    assert_close(far.x, 75.0);
+    assert_close(far.y, 75.0);
+
+    let mut untouched = Scene::new();
+    untouched
+        .insert(id(1), NodeSpec::new(rect(0, 0, 100, 100)))
+        .expect("node");
+    untouched
+        .set_property(id(1), VisualProperty::ScaleX, PropertyValue::Number(0.5))
+        .expect("the scale is written");
+    assert_eq!(
+        untouched.property(id(1), VisualProperty::PivotX),
+        Ok(PropertyValue::Number(0.5)),
+        "the pivot is the centre by default"
+    );
+}
+
+#[test]
+fn a_corner_pivot_keeps_that_corner_where_it_was() {
+    let top_left = halved_about(0.0, 0.0);
+    let (near, far) = (
+        project(&top_left, id(1), [0.0, 0.0]),
+        project(&top_left, id(1), [100.0, 100.0]),
+    );
+    assert_close(near.x, 0.0);
+    assert_close(near.y, 0.0);
+    assert_close(far.x, 50.0);
+    assert_close(far.y, 50.0);
+
+    let bottom_right = halved_about(1.0, 1.0);
+    let (near, far) = (
+        project(&bottom_right, id(1), [0.0, 0.0]),
+        project(&bottom_right, id(1), [100.0, 100.0]),
+    );
+    assert_close(near.x, 50.0);
+    assert_close(near.y, 50.0);
+    assert_close(far.x, 100.0);
+    assert_close(far.y, 100.0);
+}
+
+#[test]
+fn the_pivot_follows_the_node_rectangle_and_turns_rotation_too() {
+    // A 200 by 100 node, turned a quarter about its right edge's middle: its left edge ends up above it.
+    let mut scene = Scene::new();
+    scene.insert(id(1), NodeSpec::new(rect(0, 0, 200, 100))).expect("node");
+    for (property, value) in [
+        (VisualProperty::RotationZ, std::f32::consts::FRAC_PI_2),
+        (VisualProperty::PivotX, 1.0),
+        (VisualProperty::PivotY, 0.5),
+    ] {
+        scene
+            .set_property(id(1), property, PropertyValue::Number(value))
+            .expect("the property is written");
+    }
+    let pivot = project(&scene, id(1), [200.0, 50.0]);
+    assert_close(pivot.x, 200.0);
+    assert_close(pivot.y, 50.0);
+    let left_middle = project(&scene, id(1), [0.0, 50.0]);
+    assert!((left_middle.x - 200.0).abs() < 1e-4, "{left_middle:?}");
+    assert!((left_middle.y - (-150.0)).abs() < 1e-4, "{left_middle:?}");
+
+    // The pivot is a fraction of the rectangle, so a resize moves it with the edge.
+    scene
+        .set_bounds(id(1), rect(0, 0, 300, 100))
+        .expect("the node is resized");
+    let pivot = project(&scene, id(1), [300.0, 50.0]);
+    assert!(
+        (pivot.x - 300.0).abs() < 1e-4 && (pivot.y - 50.0).abs() < 1e-4,
+        "{pivot:?}"
+    );
+}
+
+#[test]
+fn a_hit_lands_where_the_pivot_put_the_node() {
+    let scene = halved_about(0.0, 0.0);
+    let inside = scene.hit_test(PointF::new(40.0, 40.0)).expect("inside the scaled node");
+    assert_eq!(inside.node, id(1));
+    assert_close(inside.local.x, 80.0);
+    assert_close(inside.local.y, 80.0);
+    assert!(
+        scene.hit_test(PointF::new(60.0, 60.0)).is_none(),
+        "the part of the old rectangle the node left is not it"
+    );
+}
+
+#[test]
+fn a_pivot_that_is_not_a_number_is_refused_and_changes_nothing() {
+    let mut scene = halved_about(0.0, 1.0);
+    for bad in [f32::NAN, f32::INFINITY] {
+        assert!(
+            scene
+                .set_property(id(1), VisualProperty::PivotX, PropertyValue::Number(bad))
+                .is_err()
+        );
+    }
+    assert_eq!(
+        scene.property(id(1), VisualProperty::PivotX),
+        Ok(PropertyValue::Number(0.0))
+    );
+    assert_eq!(
+        scene.property(id(1), VisualProperty::PivotY),
+        Ok(PropertyValue::Number(1.0))
+    );
+}
