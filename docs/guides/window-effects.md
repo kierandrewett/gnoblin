@@ -92,16 +92,16 @@ values, but the window then keeps its earlier effects.
 
 A filter list holds any of these types. Write one as a `Filter` with `.into()`, such as `BlurFilter { radius: 18.0 }.into()`.
 
-| Type               | Field    | Accepted values                    | Default  | Effect                                                                          |
-| ------------------ | -------- | ---------------------------------- | -------- | ------------------------------------------------------------------------------- |
+| Type               | Field    | Accepted values                    | Default  | Effect                                                                                 |
+| ------------------ | -------- | ---------------------------------- | -------- | -------------------------------------------------------------------------------------- |
 | `BlurFilter`       | `radius` | `0` to `100` pixels                | `12`     | How far the blur spreads: a Gaussian of sigma `radius / 2`, as the `blur` plugin makes |
-| `SaturateFilter`   | `amount` | `0` to `2`                         | `1`      | `0` is grey, `1` no change and `2` the most colour                              |
-| `BrightnessFilter` | `amount` | `0` to `2`                         | `1`      | `1` is no change; lower is darker                                               |
-| `ContrastFilter`   | `amount` | `0` to `2`                         | `1`      | Contrast about mid grey; `1` is no change                                       |
-| `ShaderFilter`     | `source` | WGSL text, not blank, up to 16 KiB | required | Runs a [shader of your own](/guides/shaders-and-programs#write-your-own-shader) |
-| `ShaderFilter`     | `params` | Up to 8 finite numbers             | none     | What the shader reads as `p[0]` to `p[7]`                                       |
-| `ProgramFilter`    | `passes` | 1 to 20 passes                     | required | Runs an [effect program](/guides/shaders-and-programs#effect-programs)          |
-| `ProgramFilter`    | `pad`    | `0` to `2048` pixels               | `0`      | How far around the window the passes read and draw                              |
+| `SaturateFilter`   | `amount` | `0` to `2`                         | `1`      | `0` is grey, `1` no change and `2` the most colour                                     |
+| `BrightnessFilter` | `amount` | `0` to `2`                         | `1`      | `1` is no change; lower is darker                                                      |
+| `ContrastFilter`   | `amount` | `0` to `2`                         | `1`      | Contrast about mid grey; `1` is no change                                              |
+| `ShaderFilter`     | `source` | WGSL text, not blank, up to 16 KiB | required | Runs a [shader of your own](/guides/shaders-and-programs#write-your-own-shader)        |
+| `ShaderFilter`     | `params` | Up to 8 finite numbers             | none     | What the shader reads as `p[0]` to `p[7]`                                              |
+| `ProgramFilter`    | `passes` | 1 to 20 passes                     | required | Runs an [effect program](/guides/shaders-and-programs#effect-programs)                 |
+| `ProgramFilter`    | `pad`    | `0` to `2048` pixels               | `0`      | How far around the window the passes read and draw                                     |
 
 - Only `backdrop_filter` takes a `ProgramFilter`; `filter` refuses it.
 - A `ShaderFilter` and a `ProgramFilter` are drawn while `user-shaders` in the `compositor` section of `config.kdl` is

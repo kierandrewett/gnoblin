@@ -43,10 +43,12 @@ The settings of the block are the defaults:
 | `tint`      | `red`, `green`, `blue` and `alpha`, each `0` to `1`, all needed | none     | A colour laid over the blur                   |
 | `grade`     | `saturation`, `brightness` and `contrast`, each `0` to `2`      | `1` each | A gain on each; `1` is no change              |
 
-The blur is a Gaussian of sigma `radius / 2 × √passes` logical pixels, the same on every output scale. It is made on a
-reduced picture, and it has no steps or banding at any radius. `downscale` is the least reduction (`2` is half size).
-A wide blur is reduced further, so a radius of `100` works on a thirty-second of the picture. To make the blur less
-strong, lower `radius` or `passes`.
+The blur is a Gaussian of sigma `radius / 2 × √passes` logical pixels, the same on every output scale. It has no steps
+or banding at any radius.
+
+The blur is made on a reduced picture. `downscale` is the least reduction (`2` is half size), and a wide blur is
+reduced further: a radius of `100` works on a thirty-second of the picture. To make the blur less strong, lower `radius`
+or `passes`.
 
 `tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
 
@@ -199,8 +201,10 @@ The tags a node can carry:
 ## Blur behind a card with its own shadow and border
 
 The tags give a node the blur and nothing else, and the blur is then its only effect. A node that also has a shadow, a
-background or a border (a card, a popup) writes its own `effects` and puts the blur in the list itself. The blur is
-`gnoblin::blur`, the program the `blur` plugin and the blur of a window's `filter` draw too, so it is the same blur whoever asks.
+background or a border (a card, a popup) writes its own `effects` and puts the blur in the list itself.
+
+The blur is `gnoblin::blur`. The `blur` plugin and the blur of a window's `filter` draw the same program, so the blur
+is the same whoever asks.
 
 ```rust
 use gnoblin::blur::{self, Settings};
@@ -228,9 +232,14 @@ fn give_card_its_look(card: &Node) -> gnoblin::Result<()> {
 }
 ```
 
-`blur::Settings` has the keys of the [`blur` block](#blur-behind-windows) as fields: `radius`, `passes`, `downscale`, `noise`,
-`tint`, `saturation`, `brightness` and `contrast`, with the same ranges and defaults. A value out of range is brought into
-range. `blur::plan` is the passes the compositor runs, and `Effect::blur` writes them as the node's `program` effect.
+`blur::Settings` takes the keys of the [`blur` block](#blur-behind-windows) as fields, with the same ranges and defaults.
+A value out of range is brought into range. Its fields are:
+
+- `radius`, `passes` and `downscale`: how wide the blur is and how far the picture is reduced.
+- `noise`, `tint`: the grain and the colour laid over the blur.
+- `saturation`, `brightness` and `contrast`: the grade.
+
+`blur::plan` returns the passes the compositor runs, and `Effect::blur` writes them as the node's `program` effect.
 
 - The blur is the node's glass: drawn under its `background`, `inset` shadows and content, and cut to its corners.
 - The settings are the card's own and do not follow the `blur` block, so the `blur` plugin need not be on.

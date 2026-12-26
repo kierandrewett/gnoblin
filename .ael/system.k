@@ -1664,7 +1664,7 @@ impl.Bind(ref.component("scene")) {
     owns = [impl.glob("crates/gnoblin-render/**")]
 }
 impl.Bind(ref.component("render_frame")) {
-    owns = [impl.glob("crates/gnoblin-render-frame/**")]
+    owns = [impl.glob("crates/gnoblin-render-frame/**"), impl.glob("crates/gnoblin-blur/**")]
 }
 impl.Bind(ref.component("renderer_gles")) {
     owns = [impl.glob("crates/gnoblin-render-gles/**")]

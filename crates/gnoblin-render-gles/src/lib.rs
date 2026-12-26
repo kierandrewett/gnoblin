@@ -2463,6 +2463,8 @@ mod uploads;
 mod view;
 
 #[cfg(test)]
+mod blur_budget_tests;
+#[cfg(test)]
 mod downsample_tests;
 #[cfg(test)]
 mod effect_tests;
