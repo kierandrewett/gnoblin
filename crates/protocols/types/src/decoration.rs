@@ -27,12 +27,13 @@ impl DecorationWanted {
 /// Who draws a window's frame, as the compositor negotiated it and the window node's `decoration` publishes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowDecoration {
-    /// The client draws its own title bar and borders.
+    /// The client draws its own title bar and borders: a Wayland client that asked for it or asked for nothing, or an X11
+    /// client whose Motif hints ask for no decorations.
     #[default]
     Client,
     /// The plugin draws the frame.
     Server,
-    /// Nobody does: an X11 window while no plugin declares decorations.
+    /// Nobody does: an X11 window that did not say it draws its own frame, while no plugin declares decorations.
     None,
 }
 
