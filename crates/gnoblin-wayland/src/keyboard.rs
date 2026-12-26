@@ -148,6 +148,15 @@ impl KeySource {
             },
         }
     }
+
+    /// The document id again: `us`, `us+intl`.
+    fn id(&self) -> String {
+        if self.variant.is_empty() {
+            self.layout.clone()
+        } else {
+            format!("{}+{}", self.layout, self.variant)
+        }
+    }
 }
 
 /// Which keymap the seat holds.
@@ -354,6 +363,7 @@ impl State {
         self.keyboard_tables.active = 0;
         self.keyboard_tables.remembered.clear();
         self.rebuild_keymap();
+        self.publish_input_sources();
     }
 
     /// Applies the document's keyboard repeat settings and XKB options.
@@ -441,7 +451,48 @@ impl State {
             self.keyboard_tables.remembered.insert(window, index);
         }
         self.rebuild_keymap();
+        self.publish_input_sources();
         true
+    }
+
+    /// Applies the seat's `select_input_source` call: on the main seat, from the plugin host, the layout at the index
+    /// becomes the active one. Anything else is refused and logged, and the layout stays.
+    fn select_input_source_for_plugin(&mut self, call: &TreeCall) {
+        let refusal = if self.composer.main_seat_node() != Some(call.node) {
+            Some("not the main seat")
+        } else if !self.composer.holder_attached() {
+            Some("no plugin host holds the tree")
+        } else {
+            None
+        };
+        if let Some(reason) = refusal {
+            log::warn!(area = "keyboard", reason, "a select_input_source call is refused");
+            return;
+        }
+        let Some(index) = call.args.first().and_then(|raw| usize::try_from(*raw).ok()) else {
+            log::warn!(area = "keyboard", "a select_input_source call names no index");
+            return;
+        };
+        if !self.select_input_source(index) {
+            log::warn!(
+                area = "keyboard",
+                index,
+                "a select_input_source call names no such input source"
+            );
+        }
+    }
+
+    /// Publishes the switchable layouts and the active one on the main seat, as `input_sources` and
+    /// `active_input_source`.
+    fn publish_input_sources(&mut self) {
+        let items = self
+            .keyboard_tables
+            .sources
+            .iter()
+            .map(|source| format!("xkb:{}", source.id()))
+            .collect();
+        self.composer
+            .publish_main_seat_input_sources(items, self.keyboard_tables.active);
     }
 
     /// How many switchable layouts the session has.
@@ -576,6 +627,7 @@ impl State {
         }
         self.keyboard_tables.active = wanted;
         self.rebuild_keymap();
+        self.publish_input_sources();
     }
 
     /// Applies the seat `claim`, `claim_gesture`, `claim_touch_gesture`, `claim_device`, `claim_pointer`, `claim_region`,
@@ -600,6 +652,10 @@ impl State {
             .count();
         let released = calls.iter().filter(|call| call.method == "unclaim").count();
         for call in calls {
+            if call.method == "select_input_source" {
+                self.select_input_source_for_plugin(&call);
+                continue;
+            }
             // The plugin's input goes through the EIS endpoint; a send call has no claim id.
             if matches!(
                 call.method.as_str(),
