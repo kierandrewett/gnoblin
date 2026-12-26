@@ -1,6 +1,6 @@
 //! A plugin with an event loop of its own, in the smallest form: a `poll(2)` loop on the descriptor `Gnoblin::wake_fd` gives it.
 //!
-//! Two threads post work to the plugin thread through a [`Poster`](gnoblin::host::Poster). The loop sleeps in `poll` on the wake
+//! Two threads post work to the plugin thread through a [`Poster`](gnoblin::Poster). The loop sleeps in `poll` on the wake
 //! descriptor and calls `dispatch(0)` only when it is readable: it never waits inside the core, and it must still run every post,
 //! and then sleep again (a descriptor that stayed readable after a drain would be a loop that spins). A watcher thread outlives `init` and keeps asking the poster for a descriptor: once the generation retires the poster is
 //! refused, and the thread says so. The lines it prints say what happened; `crates/gnoblin-core-impl/tests/scenarios.rs` reads them.

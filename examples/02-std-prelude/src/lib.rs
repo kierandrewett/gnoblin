@@ -18,8 +18,8 @@
 //! `examples/README.md` shows how.
 
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{Desks, WorkspacePolicy, WorkspacePolicyMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

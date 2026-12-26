@@ -8,8 +8,8 @@
 use std::io::Write as _;
 
 use gnoblin::Gnoblin;
-use gnoblin::host::schema::gnoblin::{idle, session};
-use gnoblin::host::{Answer, PluginValue, Value};
+use gnoblin::tree::schema::gnoblin::{idle, session};
+use gnoblin::tree::{Answer, PluginValue, Value};
 
 fn say(line: &str) {
     let _ = writeln!(std::io::stdout().lock(), "[plugin-verbs] {line}");
@@ -24,7 +24,7 @@ fn outcome(answer: &Answer) -> String {
 }
 
 #[gnoblin::main]
-fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<(), gnoblin::CoreError> {
     let g = root.host();
     g.subscribe(session::CLASS, session::signal::BELL, |_, event| {
         match event.value(session::fields::bell::COUNT) {

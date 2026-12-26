@@ -35,10 +35,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gnoblin::Gnoblin;
-use gnoblin::host::{Host, Node, NodeEvent, NodeId, Subscription, Window};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
+use gnoblin::tree::{Node, NodeEvent, NodeId, Window};
+use gnoblin::{Gnoblin, Host, Subscription};
 use iced_core::alignment::{Horizontal, Vertical};
 use iced_core::text::{Shaping, Wrapping};
 use iced_core::{Background, Border, Color, Element, Length, Padding, Theme};
@@ -136,7 +136,7 @@ const FRAMELESS_TAG: &str = "frameless";
 
 /// Whether the window's node carries [`FRAMELESS_TAG`].
 fn frameless(window: &Window) -> bool {
-    matches!(window.get("tags"), Ok(gnoblin::host::Value::Texts(tags)) if tags.iter().any(|tag| tag == FRAMELESS_TAG))
+    matches!(window.get("tags"), Ok(gnoblin::tree::Value::Texts(tags)) if tags.iter().any(|tag| tag == FRAMELESS_TAG))
 }
 
 /// The window buttons, left to right.
@@ -277,7 +277,7 @@ const _: () = assert!(Button::ALL.len() == BUTTONS, "look::BUTTONS counts the wi
 /// Every frame of the plugin, by window.
 struct Frames {
     g: Gnoblin,
-    std: gnoblin::std::Objects,
+    std: gnoblin::stdlib::Objects,
     painter: Painter,
     frames: HashMap<NodeId, WindowFrame>,
     /// What the `appearance` object said when it last changed.
@@ -656,7 +656,7 @@ fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
             } else {
                 Vec::new()
             };
-            node.set("tags", gnoblin::host::Value::Texts(tags))?;
+            node.set("tags", gnoblin::tree::Value::Texts(tags))?;
             node.set("label", button.icon(painted.restores))?;
             frame.painted.painted_button(at, painted);
         }
@@ -1049,7 +1049,7 @@ fn close(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
 }
 
 /// The root of the model and the std library's classes.
-fn handles(shared: &Shared) -> (Gnoblin, gnoblin::std::Objects) {
+fn handles(shared: &Shared) -> (Gnoblin, gnoblin::stdlib::Objects) {
     let frames = shared.borrow();
     (frames.g.clone(), frames.std.clone())
 }

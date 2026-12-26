@@ -22,9 +22,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::config::{Block, Problem};
-use gnoblin::host::Host;
-use gnoblin::host::{Node, NodeId, Pixels};
-use gnoblin::{Gnoblin, LockState};
+use gnoblin::tree::{Node, NodeId, Pixels};
+use gnoblin::{Gnoblin, Host, LockState};
 
 /// The opacity a flash starts at.
 const PEAK: f64 = 0.5;

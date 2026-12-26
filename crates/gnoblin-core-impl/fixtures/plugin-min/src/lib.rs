@@ -10,7 +10,7 @@ fn say(line: &str) {
 }
 
 #[gnoblin::main]
-fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<(), gnoblin::CoreError> {
     let g = root.host();
     g.log("plugin-min init (core only)");
     g.on_signal_named("lock", "requested", |_, _event| say("[plugin-min] lock.requested"))?;

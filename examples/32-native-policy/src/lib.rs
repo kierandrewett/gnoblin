@@ -16,8 +16,8 @@
 //! Every line it logs starts with `policy:`. Build it with `cargo build -p gnoblin-example-native-policy` and turn it on with a
 //! `native-policy` block in `config.kdl`; `examples/README.md` shows how.
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     ClientRequestKind, FocusPolicy, Gestures, MoveBinding, PinchActionBinding, PinchWay, Repositioning,
     RequestListenerHandlers, ResizeBinding, SwipeActionBinding, SwipeWay, WindowState, WorkspaceSlideBinding,
 };

@@ -25,13 +25,12 @@ mod config;
 use std::sync::{Mutex, PoisonError};
 
 use gnoblin::config::Block;
-use gnoblin::host::LogLevel;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     DwindleLayout, FloatingLayout, Gaps, GridLayout, Layout, MasterStackLayout, MonocleLayout, Objects, ShowOptions,
     StripLayout, Workspace, WorkspaceOptions, Workspaces,
 };
-use gnoblin::{Client, Fail, Gnoblin, Res, Val};
+use gnoblin::{Client, Fail, Gnoblin, LogLevel, Result as Res, Val};
 
 use crate::config::{Declared, LayoutKind};
 

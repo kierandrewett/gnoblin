@@ -31,7 +31,7 @@ struct Sample {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let poster = g.host().poster();
     let samples: Arc<Mutex<HashMap<u64, Sample>>> = Arc::default();
     g.host().frame_hook(None, move |frame: &FrameInfo<'_>| {

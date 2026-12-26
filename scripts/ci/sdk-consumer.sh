@@ -9,8 +9,8 @@
 # machine takes part either. Rust is whatever toolchain rustup picks outside a project (set RUSTUP_TOOLCHAIN to choose
 # one).
 #
-# It builds four plugins: the default features (std), `default-features = false` (the core alone), `services` without
-# std, and a `program` binary in a crate of its own (Cargo unifies features within one build). Each library must record
+# It builds four plugins: the default features (stdlib), `default-features = false` (the core alone), `services` without
+# stdlib, and a `program` binary in a crate of its own (Cargo unifies features within one build). Each library must record
 # NEEDED for exactly the Gnoblin libraries it uses, carry no RPATH or RUNPATH, name no build folder and export the plugin
 # entry. The program must link no Gnoblin library.
 #
@@ -98,8 +98,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 '
 
 std_source='use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{Desks, WorkspacePolicy, WorkspacePolicyMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -147,6 +147,14 @@ check_elf() {
     echo "[sdk-consumer] $(basename -- "$file"): NEEDED ${needed:-no Gnoblin library}, no run path"
 }
 
+# gnoblin_crates NAME: the gnoblin crates in the plugin's normal and build dependencies, which must be `gnoblin` and its macros
+# alone: every other part of the SDK is inside `gnoblin`, and nothing generates code in the author's build.
+gnoblin_crates() {
+    local crates
+    crates=$(cd "$work/$1" && cargo tree --quiet --edges normal,build --prefix none | cut -d' ' -f1 | grep '^gnoblin' | sort -u | xargs)
+    [ "$crates" = "gnoblin gnoblin-macros" ] || fail "$1 depends on the gnoblin crates '$crates', expected 'gnoblin gnoblin-macros'"
+}
+
 # plugin NAME DEPENDENCY SOURCE EXPECTED_LIBRARY...
 plugin() {
     local name=$1 dependency=$2 source=$3
@@ -155,6 +163,7 @@ plugin() {
     printf '%s' "$source" >"$work/$name/src/lib.rs"
     echo "[sdk-consumer] cargo build: $name (gnoblin = $dependency)"
     (cd "$work/$name" && cargo build --quiet)
+    gnoblin_crates "$name"
     check_elf "$CARGO_TARGET_DIR/debug/lib${name//-/_}.so" yes "$@"
 }
 

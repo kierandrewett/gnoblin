@@ -33,9 +33,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::{Host, LogLevel, Node, Pixels};
+use gnoblin::tree::{Node, Pixels};
+use gnoblin::{Gnoblin, Host, LogLevel};
 use image::DynamicImage;
 
 use config::{Look, Settings};

@@ -4,9 +4,8 @@ use std::cell::RefCell;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::OnceLock;
 
-use gnoblin::host::Host;
 use gnoblin::program::Program;
-use gnoblin::{Fail, Res};
+use gnoblin::{Fail, Host, Result as Res};
 
 use crate::{Bridge, Entry, ErrorCode};
 
@@ -31,7 +30,7 @@ thread_local! {
 
 /// Whether the session started this process as a plugin: it gave the process its end of the bridge.
 pub(crate) fn started_as_plugin() -> bool {
-    std::env::var_os(gnoblin_bridge_client::wire::FD_VARIABLE).is_some()
+    std::env::var_os(gnoblin::__private::bridge::wire::FD_VARIABLE).is_some()
 }
 
 /// The entry function as `gnoblin::program::start` calls it, on the generation the session made: the generation is the current one

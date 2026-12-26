@@ -1,20 +1,14 @@
 [package]
 name = "gnoblin-sdkgen"
-description = "The SDK generator: the Rust bindings and their editor files, rendered from the schema catalog and the two ABI crates at build time."
+description = "The SDK generator: the typed Rust API of the gnoblin crate (rendered once and committed), the libraries' static catalogs, the Python and Node classes, the C headers and the reference, from the schema catalog and the ABI crates."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
-# Gnoblin is GPL-2.0-or-later.
+# Licensed like the `gnoblin` crate, whose generated files it writes.
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-homepage.workspace = true
-documentation = "https://docs.rs/gnoblin-sdkgen"
-readme = "README.md"
-keywords.workspace = true
-categories.workspace = true
-# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
-publish = true
+# Never published: `cargo xtask sdk-render` runs it, and a plugin's build does not.
+publish.workspace = true
 
 [dependencies]
 # The catalog the object model is described by.

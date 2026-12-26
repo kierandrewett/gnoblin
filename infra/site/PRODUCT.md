@@ -44,7 +44,7 @@ comes from accurate, complete, runnable examples, not from decoration or claims.
 - Nothing breaks on a small screen: wide tables and code scroll inside their own box.
 - Little prose, one reference: the written pages are install steps and guides. Every class, member, event, record and
   error is in the one API reference generated from the schema.
-- Public entries only: examples use `gnoblin` and `gnoblin::std`, never generated or internal modules.
+- Public entries only: examples use `gnoblin` and `gnoblin::stdlib`, never generated or internal modules.
 
 ## Accessibility & Inclusion
 

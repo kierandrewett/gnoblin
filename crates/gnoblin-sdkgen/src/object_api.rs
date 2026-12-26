@@ -1,7 +1,7 @@
 //! Target `object-api`: the typed Rust API of each namespace a library serves, over the object protocol's client.
 //!
 //! For `gnoblin.model`, `gnoblin.std` and `gnoblin.services` this writes `rust-objects/{model,std,services}_api.rs`, which the SDK crate
-//! of the library includes (`gnoblin_core::objects`, `gnoblin_std::objects`, `gnoblin_services::objects`). What it renders, by the kind a
+//! of the library includes (`gnoblin::objects`, `gnoblin::stdlib::objects`, `gnoblin::services::objects`). What it renders, by the kind a
 //! catalog gives a class:
 //!
 //! - an enum is a Rust enum whose discriminants are the ids the protocol numbers its values with;
@@ -23,7 +23,7 @@
 //! - a `callback` type is a Rust closure, wherever a property, a constructor or a method takes one.
 //!
 //! Every closure the library calls (a callback, a signal listener, a property watch, the handler of an interface) is handed the root of
-//! the object model first, `&Gnoblin` of the generation it runs in (`gnoblin_core::objects::root_of`), so a plugin never captures a clone
+//! the object model first, `&Gnoblin` of the generation it runs in (`gnoblin::objects::root_of`), so a plugin never captures a clone
 //! of the root to reach the model from a callback. A catalog with no core (a test fixture's library) has no root, and its closures take
 //! only their arguments.
 //!
@@ -31,7 +31,7 @@
 //! them, so a plugin built against an older catalog works against a newer library and fails only on a name that is missing.
 //!
 //! A parameter may name a handle of the other library's catalog (`object:gnoblin.model.client`): it is a reference to the typed class of
-//! that library's SDK crate (`&::gnoblin_core::objects::Client`), whose value is sent as it is. Any other member whose type names a
+//! that library's SDK module (`&crate::objects::Client`), whose value is sent as it is. Any other member whose type names a
 //! class of another namespace is refused with a message that says so: a typed reference across two libraries needs both libraries'
 //! `Objects`, which no catalog needs yet.
 
@@ -114,15 +114,15 @@ fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
     text
 }
 
-/// A declaration as a reader of the public API spells it: the library's result alias `crate::Res<T>` is `Result<T, Fail>`, with the `Fail`
-/// that `gnoblin_core` exports, and a name the crate exports at its root (`crate::Listener`) is written without the path of the crate.
+/// A declaration as a reader of the public API spells it: the SDK's result type `crate::Result<T>` is `Result<T, Fail>`, with the `Fail`
+/// that `gnoblin` exports, and a name the crate exports at its root (`crate::Listener`) is written without the path of the crate.
 pub(crate) fn public_result(text: &str) -> String {
     result_alias(text).replace("crate::", "")
 }
 
-/// `text` with every `crate::Res<T>` written as `Result<T, Fail>`.
+/// `text` with every `crate::Result<T>` written as `Result<T, Fail>`.
 fn result_alias(text: &str) -> String {
-    const OPEN: &str = "crate::Res<";
+    const OPEN: &str = "crate::Result<";
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find(OPEN) {
@@ -327,7 +327,7 @@ impl<'a> Renderer<'a> {
     }
 
     /// Notes that the member `member` of the schema's class `class` was declared as `text`, as a reader of the public API spells it:
-    /// the library's result alias `crate::Res<T>` is `Result<T, Fail>`, with `Fail` of `gnoblin_core`.
+    /// the SDK's result type `crate::Result<T>` is `Result<T, Fail>`, with `Fail` of `gnoblin`.
     fn declared(&self, class: &str, member: &str, text: impl AsRef<str>) {
         if self.declarations.is_some() {
             note(self.declarations, class, member, public_result(text.as_ref()));
@@ -349,7 +349,7 @@ impl<'a> Renderer<'a> {
             .ok_or_else(|| format!("`{name}` is not a class of `{}`", self.namespace))
     }
 
-    /// The path of the typed class of a handle of another namespace, which a parameter may name (`::gnoblin_core::objects::Client`).
+    /// The path of the typed class of a handle of another namespace, which a parameter may name (`crate::objects::Client`).
     fn foreign_path(&self, name: &str) -> Result<String, String> {
         let (home, class) = foreign_handle(self.catalog, name)?;
         Ok(format!("{}::{}", crate_path_of(&home)?, class_name(class)))
@@ -418,7 +418,7 @@ impl<'a> Renderer<'a> {
             None => "()".to_owned(),
         };
         Ok(format!(
-            "FnMut({}) -> crate::Res<{returns}> + 'static",
+            "FnMut({}) -> crate::Result<{returns}> + 'static",
             self.closure_params(&params)
         ))
     }
@@ -592,7 +592,7 @@ impl go::typed::ToVal for @Name@ {
 }
 
 impl go::typed::FromVal<Objects> for @Name@ {
-    fn from_val(_: &Objects, value: &go::Val) -> crate::Res<@Name@> {
+    fn from_val(_: &Objects, value: &go::Val) -> crate::Result<@Name@> {
         match value.enum_value()? {
             @Reads@
             other => Err(go::Fail::type_error(format!("{other} is not a value of `@Schema@`"))),
@@ -817,7 +817,7 @@ impl go::typed::ToVal for @Name@ {
 }
 
 impl go::typed::FromVal<Objects> for @Name@ {
-    fn from_val(cx: &Objects, value: &go::Val) -> crate::Res<@Name@> {
+    fn from_val(cx: &Objects, value: &go::Val) -> crate::Result<@Name@> {
         let fields = value.record()?;
 @Guard@@Setup@        Ok(@Name@ {
 @Reads@
@@ -919,7 +919,7 @@ impl go::typed::ToVal for @Name@ {
 }
 
 impl go::typed::FromVal<Objects> for @Name@ {
-    fn from_val(cx: &Objects, value: &go::Val) -> crate::Res<@Name@> {
+    fn from_val(cx: &Objects, value: &go::Val) -> crate::Result<@Name@> {
         let fields = value.record()?;
         let kind: @TagType@ = go::typed::arg(cx, fields, @TagAt@)?;
         match kind {
@@ -1013,7 +1013,7 @@ struct @Ids@ {
 }
 
 impl @Ids@ {
-    fn of(objects: &Objects) -> crate::Res<&@Ids@> {
+    fn of(objects: &Objects) -> crate::Result<&@Ids@> {
         objects.ids.@Field@.get(|| {
             let api = &objects.api;
             let class = api.class(@Schema@)?;
@@ -1080,7 +1080,7 @@ impl @Ids@ {
             } else {
                 format!(", {}", params.join(", "))
             };
-            let sig = format!("pub fn {new_name}(objects: &Objects{params}) -> crate::Res<{name}>");
+            let sig = format!("pub fn {new_name}(objects: &Objects{params}) -> crate::Result<{name}>");
             self.declared(&object.name, "#new", &sig);
             methods.push_str(&fill(
                 r#"    /// Makes the object.
@@ -1104,7 +1104,7 @@ impl @Ids@ {
     /// # Errors
     ///
     /// The object is already gone.
-    pub fn destroy(&self) -> crate::Res<()> {
+    pub fn destroy(&self) -> crate::Result<()> {
         self.object.destroy().map_err(|fail| self.object.at(fail, @NameLit@, "destroy"))
     }
 
@@ -1156,12 +1156,12 @@ impl @Ids@ {
             let first = self.owned(first)?;
             let _ = write!(
                 methods,
-                "    /// The live objects of the kind `T` that match `filter`, in list order, or every one when it is left out. The kinds are {}: `find::<{first}>(None)`.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone, or the library refuses the filter.\n    pub fn find<T: Finds<{name}>>(&self, filter: Option<&T::Filter>) -> crate::Res<Vec<T>> {{\n        T::find_in(self, filter)\n    }}\n\n",
+                "    /// The live objects of the kind `T` that match `filter`, in list order, or every one when it is left out. The kinds are {}: `find::<{first}>(None)`.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone, or the library refuses the filter.\n    pub fn find<T: Finds<{name}>>(&self, filter: Option<&T::Filter>) -> crate::Result<Vec<T>> {{\n        T::find_in(self, filter)\n    }}\n\n",
                 kinds.join(", ")
             );
             let _ = write!(
                 methods,
-                "    /// The live objects of the kind `T` for which `keep` answers `true`, in list order: the test a filter record cannot say, written\n    /// as a closure. `keep` sees each object of the kind once, and its first error ends\n    /// the call and is the call's error: `find_matching::<{first}>(|window| Ok(window.title()?.contains(\"draft\")))`.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone, the library refuses the listing, or `keep` fails.\n    pub fn find_matching<T: Finds<{name}>>(&self, mut keep: impl FnMut(&T) -> crate::Res<bool>) -> crate::Res<Vec<T>> {{\n        let mut found = Vec::new();\n        for item in T::find_in(self, None)? {{\n            if keep(&item)? {{\n                found.push(item);\n            }}\n        }}\n        Ok(found)\n    }}\n\n"
+                "    /// The live objects of the kind `T` for which `keep` answers `true`, in list order: the test a filter record cannot say, written\n    /// as a closure. `keep` sees each object of the kind once, and its first error ends\n    /// the call and is the call's error: `find_matching::<{first}>(|window| Ok(window.title()?.contains(\"draft\")))`.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone, the library refuses the listing, or `keep` fails.\n    pub fn find_matching<T: Finds<{name}>>(&self, mut keep: impl FnMut(&T) -> crate::Result<bool>) -> crate::Result<Vec<T>> {{\n        let mut found = Vec::new();\n        for item in T::find_in(self, None)? {{\n            if keep(&item)? {{\n                found.push(item);\n            }}\n        }}\n        Ok(found)\n    }}\n\n"
             );
             for (kind, method) in &finds {
                 let Some(Type::List(inner)) = &method.returns else {
@@ -1172,7 +1172,7 @@ impl @Ids@ {
                 };
                 let _ = write!(
                     found_impls,
-                    "impl Finds<{name}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{name}, filter: Option<&{filter}>) -> crate::Res<Vec<{found}>> {{\n        service.{ident}(filter)\n    }}\n}}\n\n",
+                    "impl Finds<{name}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{name}, filter: Option<&{filter}>) -> crate::Result<Vec<{found}>> {{\n        service.{ident}(filter)\n    }}\n}}\n\n",
                     found = self.owned(inner)?,
                     filter = self.owned(&method.params[0].ty)?,
                     ident = with_ident(&member_ident(&method.name, &method.extras.export.rust)),
@@ -1195,7 +1195,7 @@ impl @Ids@ {
                 };
                 let _ = write!(
                     methods,
-                    "    /// This object as a `{base}`, to pass where a `{base}` is taken. The result holds a reference of its own, so dropping it\n    /// leaves this value and the object as they were.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    pub fn as_{snake}(&self) -> crate::Res<{class}> {{\n        self.objects.api.retain(self.object.handle()).map_err(|fail| go::typed::at_class(fail, {name:?}, \"as_{snake}\"))?;\n        go::typed::FromVal::from_val(&self.objects, &self.object.val())\n    }}\n\n",
+                    "    /// This object as a `{base}`, to pass where a `{base}` is taken. The result holds a reference of its own, so dropping it\n    /// leaves this value and the object as they were.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    pub fn as_{snake}(&self) -> crate::Result<{class}> {{\n        self.objects.api.retain(self.object.handle()).map_err(|fail| go::typed::at_class(fail, {name:?}, \"as_{snake}\"))?;\n        go::typed::FromVal::from_val(&self.objects, &self.object.val())\n    }}\n\n",
                     snake = snake(base),
                     class = class_name(base_object),
                 );
@@ -1205,7 +1205,7 @@ impl @Ids@ {
                 // The other way: a value that holds an object as a base class or an interface, checked against the class the object has.
                 let _ = write!(
                     methods,
-                    "    /// `from` as a `{name}`, when the object it holds is of that class or of a class that extends it, and `None` when it is of\n    /// another: the checked downcast of a value held as a base class or an interface.\n    /// The result holds a reference of its own.\n    ///\n    /// # Errors\n    ///\n    /// `from` holds no object, or the object is gone.\n    pub fn downcast(objects: &Objects, from: &impl go::typed::ToVal) -> crate::Res<Option<{name}>> {{\n        let obj = match go::typed::ToVal::to_val(from) {{\n            go::Val::Object {{ obj, .. }} => obj,\n            other => return Err(go::Fail::type_error(format!(\"expected an object, got {{}}\", other.kind_name())).at({name:?})),\n        }};\n        let class = objects.api.class_of(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        if !{ids_name}::of(objects)?.family.contains(&class) {{\n            return Ok(None);\n        }}\n        objects.api.retain(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        Ok(Some({name} {{ object: go::client::Object::adopt(objects.api, class, obj), objects: objects.clone() }}))\n    }}\n\n",
+                    "    /// `from` as a `{name}`, when the object it holds is of that class or of a class that extends it, and `None` when it is of\n    /// another: the checked downcast of a value held as a base class or an interface.\n    /// The result holds a reference of its own.\n    ///\n    /// # Errors\n    ///\n    /// `from` holds no object, or the object is gone.\n    pub fn downcast(objects: &Objects, from: &impl go::typed::ToVal) -> crate::Result<Option<{name}>> {{\n        let obj = match go::typed::ToVal::to_val(from) {{\n            go::Val::Object {{ obj, .. }} => obj,\n            other => return Err(go::Fail::type_error(format!(\"expected an object, got {{}}\", other.kind_name())).at({name:?})),\n        }};\n        let class = objects.api.class_of(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        if !{ids_name}::of(objects)?.family.contains(&class) {{\n            return Ok(None);\n        }}\n        objects.api.retain(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        Ok(Some({name} {{ object: go::client::Object::adopt(objects.api, class, obj), objects: objects.clone() }}))\n    }}\n\n",
                 );
             }
             text.push_str(&fill(
@@ -1240,7 +1240,7 @@ impl ::std::hash::Hash for @Name@ {
 }
 
 impl go::typed::FromVal<Objects> for @Name@ {
-    fn from_val(cx: &Objects, value: &go::Val) -> crate::Res<@Name@> {
+    fn from_val(cx: &Objects, value: &go::Val) -> crate::Result<@Name@> {
         Ok(@Name@ { object: go::client::Object::from_val(cx.api, value)?, objects: cx.clone() })
     }
 }
@@ -1337,7 +1337,7 @@ pub struct @Options@ {
             ],
         );
         let sig = format!(
-            "pub fn new_with(objects: &Objects{params}, {}options: {options_name}) -> crate::Res<{name}>",
+            "pub fn new_with(objects: &Objects{params}, {}options: {options_name}) -> crate::Result<{name}>",
             if moves { "mut " } else { "" }
         );
         self.declared(&object.name, "#new_with", &sig);
@@ -1400,7 +1400,7 @@ pub struct @Options@ {
             claim(&setter)?;
             let param = self.param(&property.ty)?;
             let value = self.arg_expr("run", &property.ty, false)?;
-            let sig = format!("pub fn {setter}(&self, run: {param}) -> crate::Res<()>");
+            let sig = format!("pub fn {setter}(&self, run: {param}) -> crate::Result<()>");
             self.declared(schema_class, schema, &sig);
             let _ = write!(
                 out,
@@ -1410,7 +1410,7 @@ pub struct @Options@ {
         }
         claim(&ident)?;
         let getter = self.getter_type(property)?;
-        let sig = format!("pub fn {ident}(&self) -> crate::Res<{getter}>");
+        let sig = format!("pub fn {ident}(&self) -> crate::Result<{getter}>");
         self.declared(schema_class, schema, &sig);
         let _ = write!(
             out,
@@ -1420,7 +1420,7 @@ pub struct @Options@ {
             let setter = format!("set_{}", property_stem(property));
             claim(&setter)?;
             let param = self.param(&property.ty)?;
-            let sig = format!("pub fn {setter}(&self, value: {param}) -> crate::Res<()>");
+            let sig = format!("pub fn {setter}(&self, value: {param}) -> crate::Result<()>");
             self.declared(schema_class, schema, &sig);
             let _ = write!(
                 out,
@@ -1429,7 +1429,7 @@ pub struct @Options@ {
             if property.animated {
                 let timed = format!("set_{}_timed", property_stem(property));
                 claim(&timed)?;
-                let sig = format!("pub fn {timed}(&self, value: {param}, timing: &crate::Timing) -> crate::Res<()>");
+                let sig = format!("pub fn {timed}(&self, value: {param}, timing: &crate::Timing) -> crate::Result<()>");
                 self.declared(schema_class, schema, &sig);
                 let _ = write!(
                     out,
@@ -1442,7 +1442,7 @@ pub struct @Options@ {
         // The type the getter reads: an object the library may not have is an `Option`, and the change event is told `None` when it goes.
         let owned = self.getter_type(property)?;
         let sig = format!(
-            "pub fn {watch}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
+            "pub fn {watch}(&self, mut run: impl FnMut({}) + 'static) -> crate::Result<crate::Listener>",
             self.closure_params(&[owned])
         );
         self.declared(schema_class, &format!("{schema}#changed"), &sig);
@@ -1562,7 +1562,7 @@ pub struct @Options@ {
             let doc_method = doc_or("    ", described, &format!("The method `{schema}`.{lead}"));
             let args = args.join(", ");
             if method.function {
-                let sig = format!("pub fn {ident}{lifetime}(objects: &Objects{params}) -> crate::Res<{returns}>");
+                let sig = format!("pub fn {ident}{lifetime}(objects: &Objects{params}) -> crate::Result<{returns}>");
                 self.declared(schema_class, schema, &sig);
                 let _ = write!(
                     out,
@@ -1570,7 +1570,7 @@ pub struct @Options@ {
                     name = snake(schema),
                 );
             } else {
-                let sig = format!("pub fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}>");
+                let sig = format!("pub fn {ident}{lifetime}(&self{params}) -> crate::Result<{returns}>");
                 self.declared(schema_class, schema, &sig);
                 let _ = write!(
                     out,
@@ -1588,7 +1588,7 @@ pub struct @Options@ {
     /// there, so it reads as the value and not as an `Option`.
     fn augment_source(&self, class: &ObjectType, target: &ObjectType) -> Result<String, String> {
         let service = class_name(class);
-        let core = format!("::gnoblin_core::objects::{}", class_name(target));
+        let core = format!("crate::objects::{}", class_name(target));
         let trait_name = format!("{}StdExt", class_name(target));
         let mut declared = String::new();
         let mut defined = String::new();
@@ -1600,7 +1600,7 @@ pub struct @Options@ {
                 &self.member_doc(&class.name, &property.name),
                 &format!("The property `{}`.", property.name),
             );
-            let sig = format!("fn {ident}(&self) -> crate::Res<{owned}>;");
+            let sig = format!("fn {ident}(&self) -> crate::Result<{owned}>;");
             self.declared(&class.name, &property.name, &sig);
             let _ = write!(
                 declared,
@@ -1616,7 +1616,7 @@ pub struct @Options@ {
             };
             let _ = write!(
                 defined,
-                "    fn {ident}(&self) -> crate::Res<{owned}> {{\n        {read}\n    }}\n\n"
+                "    fn {ident}(&self) -> crate::Result<{owned}> {{\n        {read}\n    }}\n\n"
             );
         }
         // A receiver augment's methods take the object they act on first, which the trait's `self` is.
@@ -1671,7 +1671,7 @@ pub struct @Options@ {
                             .map(|field| rust_ident(&snake(&field.name))),
                     )
                     .collect();
-                let sig = format!("fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}>;");
+                let sig = format!("fn {ident}{lifetime}(&self{params}) -> crate::Result<{returns}>;");
                 self.declared(&class.name, &method.name, &sig);
                 let _ = write!(
                     declared,
@@ -1679,7 +1679,7 @@ pub struct @Options@ {
                 );
                 let _ = write!(
                     defined,
-                    "    fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}> {{\n        {service}::get(&super::std_objects(self.handle().api())?)?.{ident}({})\n    }}\n\n",
+                    "    fn {ident}{lifetime}(&self{params}) -> crate::Result<{returns}> {{\n        {service}::get(&super::std_objects(self.handle().api())?)?.{ident}({})\n    }}\n\n",
                     given.join(", ")
                 );
             }
@@ -1696,14 +1696,14 @@ pub struct @Options@ {
             };
             let _ = write!(
                 finds,
-                "impl ::gnoblin_core::objects::Finds<{core}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{core}, filter: Option<&{filter}>) -> crate::Res<Vec<{found}>> {{\n        {trait_name}::{ident}(service, filter)\n    }}\n}}\n\n",
+                "impl crate::objects::Finds<{core}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{core}, filter: Option<&{filter}>) -> crate::Result<Vec<{found}>> {{\n        {trait_name}::{ident}(service, filter)\n    }}\n}}\n\n",
                 found = self.owned(inner)?,
                 filter = self.owned(&method.params[0].ty)?,
                 ident = with_ident(&member_ident(&method.name, &method.extras.export.rust)),
             );
         }
         Ok(format!(
-            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
+            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::stdlib::prelude::*` brings them in, and a plugin that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
             ns = self.namespace,
             name = class_name(target),
         ))
@@ -1745,7 +1745,7 @@ pub struct @Options@ {
         };
         let keep = format!("{}{objects}", self.keep_ctx("        ", "self.objects"));
         let sig = format!(
-            "pub fn {ident}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
+            "pub fn {ident}(&self, mut run: impl FnMut({}) + 'static) -> crate::Result<crate::Listener>",
             self.closure_params(&types)
         );
         self.declared(schema_class, schema, &sig);
@@ -1800,7 +1800,7 @@ pub struct @Options@ {
                 None => "()".to_owned(),
             };
             let closure_params = self.closure_params(&params);
-            let closure = format!("Box<dyn FnMut({closure_params}) -> crate::Res<{returns}>>");
+            let closure = format!("Box<dyn FnMut({closure_params}) -> crate::Result<{returns}>>");
             let optional = !method.required;
             let note = format!(
                 "The method `{schema}`{}.",
@@ -1824,7 +1824,7 @@ pub struct @Options@ {
                 starts.push(format!("{ident}: None"));
             } else {
                 required.push(format!(
-                    "{ident}: impl FnMut({closure_params}) -> crate::Res<{returns}> + 'static"
+                    "{ident}: impl FnMut({closure_params}) -> crate::Result<{returns}> + 'static"
                 ));
                 required_inits.push(format!("{ident}: Box::new({ident})"));
             }
@@ -1879,7 +1879,7 @@ struct @Ids@ {
 }
 
 impl @Ids@ {
-    fn of(objects: &Objects) -> crate::Res<&@Ids@> {
+    fn of(objects: &Objects) -> crate::Result<&@Ids@> {
         objects.ids.@Field@.get(|| {
             let api = &objects.api;
             let class = api.class(@Schema@)?;
@@ -1912,7 +1912,7 @@ impl @Ids@ {
     /// # Errors
     ///
     /// The library refuses the object.
-    pub fn implement(self, objects: &Objects) -> crate::Res<@Name@> {
+    pub fn implement(self, objects: &Objects) -> crate::Result<@Name@> {
         let ids = @Ids@::of(objects)?;
         let @Handlers@ { @Moves@ } = self;
         let mut implemented = Vec::new();
@@ -1963,7 +1963,7 @@ impl ::std::hash::Hash for @Name@ {
 }
 
 impl go::typed::FromVal<Objects> for @Name@ {
-    fn from_val(cx: &Objects, value: &go::Val) -> crate::Res<@Name@> {
+    fn from_val(cx: &Objects, value: &go::Val) -> crate::Result<@Name@> {
         Ok(@Name@ { object: go::client::Object::from_val(cx.api, value)? })
     }
 }
@@ -2046,7 +2046,7 @@ pub trait Finds<S>: Sized {
     /// # Errors
     ///
     /// The service is gone, or the library refuses the filter.
-    fn find_in(service: &S, filter: Option<&Self::Filter>) -> crate::Res<Vec<Self>>;
+    fn find_in(service: &S, filter: Option<&Self::Filter>) -> crate::Result<Vec<Self>>;
 }
 
 "#;
@@ -2098,7 +2098,7 @@ pub(super) fn render_described(
         let path = format!("{}::{}", crate_path_of(&home)?, class_name(class));
         let _ = write!(
             body,
-            "impl go::typed::FromVal<Objects> for {path} {{\n    fn from_val(cx: &Objects, value: &go::Val) -> crate::Res<{path}> {{\n        let home = {}::for_generation(cx.api.ctx())?;\n        go::typed::FromVal::from_val(&home, &go::typed::foreign_in(value, {:?})?)\n    }}\n}}\n\n",
+            "impl go::typed::FromVal<Objects> for {path} {{\n    fn from_val(cx: &Objects, value: &go::Val) -> crate::Result<{path}> {{\n        let home = {}::for_generation(cx.api.ctx())?;\n        go::typed::FromVal::from_val(&home, &go::typed::foreign_in(value, {:?})?)\n    }}\n}}\n\n",
             crate_path_of(&home)?,
             home.as_str()
         );
@@ -2110,7 +2110,7 @@ pub(super) fn render_described(
     let mut text = fill(
         r#"// The typed API of `@Namespace@` over the object protocol's client. See `gnoblin-sdkgen`'s `object_api` for what each kind of class becomes.
 
-use ::gnoblin_object as go;
+use crate::object as go;
 
 /// The ids of every class, looked up by name the first time a call needs them.
 #[derive(Debug, Default)]

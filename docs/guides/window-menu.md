@@ -70,16 +70,26 @@ Move and Resize use the keyboard, as do `Alt+F7` (move) and `Alt+F8` (resize) on
   closes or the session locks.
 - It does not start for a window that is fullscreen, maximised, tiled or not showing. A snapped window is unsnapped first.
 
-The `window-menu` plugin starts the keyboard modes with the menu. A plugin of your own starts the library's modes with
-`Repositioning`, or gives the service closures of its own through its `move_with_keys` and `resize_with_keys` members:
+The `window-menu` plugin starts the keyboard modes with the menu. A plugin of your own starts the library's
+`Repositioning` service, then starts a mode on a window with `move_with_keys()` or `resize_with_keys()`. This `src/lib.rs`
+of a [plugin](/write-a-plugin) moves the focused window with the arrow keys when you press `Super+F7`:
 
 ```rust
-use gnoblin::std::Repositioning;
-use gnoblin::std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::stdlib::Repositioning;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // The keyboard modes need the service running.
     Repositioning::get(&g.objects()?.std()?)?.start()?;
+    g.bind("Super+F7", |g| -> gnoblin::Result<()> {
+        if let Some(client) = g.input()?.focused_client()? {
+            // False for a window the mode does not take, such as a maximised one.
+            client.move_with_keys()?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 ```

@@ -16,9 +16,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, LayoutRect, SnapZone, WindowState, Workspace, Workspaces};
-use gnoblin::{Client, Fail, Gnoblin, Res, Val};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientState, LayoutRect, SnapZone, WindowState, Workspace, Workspaces};
+use gnoblin::{Client, Fail, Gnoblin, LogLevel, Result as Res, Val};
 
 /// The answer of an export with no window holding the keyboard.
 const NO_WINDOW: &str = "no window has the keyboard";
@@ -109,8 +109,7 @@ pub(crate) fn start(g: &Gnoblin) -> gnoblin::Result<()> {
     workspaces
         .on_added(|g, workspace| {
             if let Err(error) = watch(&workspace) {
-                g.host()
-                    .log_at(gnoblin::host::LogLevel::Warn, &format!("window-state: {error}"));
+                g.host().log_at(LogLevel::Warn, &format!("window-state: {error}"));
             }
         })?
         .keep();
@@ -135,8 +134,7 @@ fn watch(workspace: &Workspace) -> gnoblin::Result<()> {
     workspace
         .on_shown(move |g, output| {
             if let Err(error) = bring_sticky(g, &shown, output) {
-                g.host()
-                    .log_at(gnoblin::host::LogLevel::Warn, &format!("window-state: {error}"));
+                g.host().log_at(LogLevel::Warn, &format!("window-state: {error}"));
             }
         })?
         .keep();
@@ -162,7 +160,7 @@ fn bring_sticky(g: &Gnoblin, workspace: &Workspace, output: u64) -> gnoblin::Res
         let on = output_of(&client)?.unwrap_or(went_with);
         if on == output && client.move_to_workspace(workspace)? {
             g.host().log_at(
-                gnoblin::host::LogLevel::Debug,
+                LogLevel::Debug,
                 &format!(
                     "window-state: the sticky window {id} goes to the workspace {}",
                     workspace.id()?

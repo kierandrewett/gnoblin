@@ -22,9 +22,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::{LogLevel, Node, Value};
+use gnoblin::tree::{Node, Value};
+use gnoblin::{Gnoblin, LogLevel};
 
 use config::{Look, Rule};
 

@@ -29,11 +29,12 @@ mod settings;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::{DragPhase, Host, LogLevel, Node, NodeId, Pixels, PointerDrag, Timing, Value as NodeValue, Window};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ShowOptions, Workspace, Workspaces};
+use gnoblin::input::{DragPhase, PointerDrag};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ShowOptions, Workspace, Workspaces};
+use gnoblin::tree::{Node, NodeId, Pixels, Timing, Value as NodeValue, Window};
+use gnoblin::{Gnoblin, Host, LogLevel};
 
 use geometry::Cube;
 use settings::Settings;

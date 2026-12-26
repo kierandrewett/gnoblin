@@ -105,13 +105,13 @@ ael.Invariant("secure_layers_never_captured") {
 }
 
 impl.Bind(ref.interface("program_bridge")) {
-    code = [impl.symbol("connect", file="crates/gnoblin-bridge-client/src/client.rs"), impl.symbol("MAX_FRAME")]
+    code = [impl.symbol("connect", file="crates/gnoblin/src/__private/bridge/client.rs"), impl.symbol("MAX_FRAME")]
 }
 impl.Bind(ref.invariant("bridge_frames_are_bounded")) {
     verified_by = [
         impl.symbol("a_frame_over_the_limit_and_a_forged_count_are_refused_without_allocating")
         impl.symbol("nesting_deeper_than_the_limit_is_an_error_not_a_crash")
-        impl.symbol("every_message_reads_back_as_it_was_written", file="crates/gnoblin-bridge-client/src/wire.rs")
+        impl.symbol("every_message_reads_back_as_it_was_written", file="crates/gnoblin/src/__private/bridge/wire.rs")
     ]
 }
 impl.Bind(ref.invariant("a_program_fails_alone")) {

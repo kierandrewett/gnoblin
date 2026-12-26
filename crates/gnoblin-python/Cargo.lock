@@ -28,28 +28,8 @@ dependencies = [
 name = "gnoblin"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
  "gnoblin-macros",
- "gnoblin-services",
- "gnoblin-std",
-]
-
-[[package]]
-name = "gnoblin-bridge-client"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-core-abi",
  "rustix",
-]
-
-[[package]]
-name = "gnoblin-core"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-bridge-client",
- "gnoblin-core-abi",
- "gnoblin-object",
- "gnoblin-sdkgen",
 ]
 
 [[package]]
@@ -61,20 +41,11 @@ name = "gnoblin-lang"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
- "gnoblin-bridge-client",
- "gnoblin-object",
 ]
 
 [[package]]
 name = "gnoblin-macros"
 version = "0.2.0-alpha.0"
-
-[[package]]
-name = "gnoblin-object"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-core-abi",
-]
 
 [[package]]
 name = "gnoblin-python"
@@ -107,34 +78,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-services"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-bridge-client",
- "gnoblin-core",
- "gnoblin-core-abi",
- "gnoblin-object",
- "gnoblin-sdkgen",
- "gnoblin-services-abi",
-]
-
-[[package]]
 name = "gnoblin-services-abi"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
-]
-
-[[package]]
-name = "gnoblin-std"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-bridge-client",
- "gnoblin-core",
- "gnoblin-core-abi",
- "gnoblin-object",
- "gnoblin-sdkgen",
- "gnoblin-std-abi",
 ]
 
 [[package]]

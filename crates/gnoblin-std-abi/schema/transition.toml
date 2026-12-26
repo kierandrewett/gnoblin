@@ -146,8 +146,8 @@ name = "transition"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::TransitionOptions;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::TransitionOptions;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -261,8 +261,8 @@ example.rust = '''
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
-use gnoblin::std::TransitionOptions;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::TransitionOptions;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -328,8 +328,8 @@ raises = ["not_found", "read_only"]
 function = true
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{Easing, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -431,8 +431,8 @@ function = true
 returns = "object:transition"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

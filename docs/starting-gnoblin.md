@@ -342,7 +342,7 @@ The renderers:
   starts or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
 - To watch a headless session draw with OpenGL ES or Vulkan in a window, use
   [the developer viewer](#in-a-window-with-the-developer-viewer).
-- `user-shaders`: see [Window effects](/guides/window-effects).
+- `user-shaders`: see [Shaders and programs](/guides/shaders-and-programs#when-a-shader-is-not-drawn).
 - A client that passes a memory limit is ended: see
   [Troubleshooting](/troubleshooting#an-app-closes-with-out-of-memory-or-protocol-error-2-on-wl-display).
 

@@ -7,8 +7,8 @@
 //! Build it with `cargo build -p gnoblin-example-native-scene` and turn it on with a `native-scene` block in `config.kdl`;
 //! `examples/README.md` shows how.
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{Camera3D, Projection, Scene, SceneSize, Vec3, View};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{Camera3D, Projection, Scene, SceneSize, Vec3, View};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

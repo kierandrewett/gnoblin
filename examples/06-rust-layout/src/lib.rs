@@ -16,8 +16,8 @@
 //! Build it with `cargo build -p gnoblin-example-rust-layout` and turn it on with a `rust-layout` block in `config.kdl`;
 //! `examples/README.md` shows how.
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{FocusPolicy, Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{FocusPolicy, Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};
 
 /// Equal-width columns across the workspace, separated by the workspace's inner gap.
 fn columns() -> LayoutHandlers {

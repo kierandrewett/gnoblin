@@ -27,7 +27,7 @@
 
 use gnoblin::Client;
 use gnoblin::config::{Node, Problem, Value};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 use regex::Regex;
 
 /// What a match can test of a window, read from the window when it is matched.

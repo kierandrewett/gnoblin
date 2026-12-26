@@ -6,8 +6,7 @@
 //! it stops, so `window-fades false` turns the motion off. Reduced motion still turns every animation off.
 
 use gnoblin::__private::setting_set_uint;
-use gnoblin::Gnoblin;
-use gnoblin::host::Host;
+use gnoblin::{Gnoblin, Host};
 
 /// How long a fade and the placement tween take, in milliseconds: the stock look.
 const MOTION_MS: u64 = 200;

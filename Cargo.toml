@@ -91,14 +91,12 @@ members = [
     "crates/gnoblin-service-screensaver",
     "crates/gnoblin-service-sessionidle",
     "crates/gnoblin-service-testkit",
-    "crates/gnoblin-services",
     "crates/gnoblin-services-abi",
     "crates/gnoblin-services-impl",
     "crates/gnoblin-services-role",
     "crates/gnoblin-session",
     "crates/gnoblin-plugin-lookup",
     "crates/gnoblin-std-wm",
-    "crates/gnoblin-std",
     "crates/gnoblin-std-abi",
     "crates/gnoblin-std-impl",
     "crates/gnoblin-testkit",
@@ -169,8 +167,8 @@ exclude = [
 
 [workspace.package]
 # Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. Do not edit it by hand:
-# `cargo xtask set-version VERSION` sets it. The published SDK crates carry this version too, and their entries in
-# `[workspace.dependencies]` pin it exactly (`=`), so the command changes those 13 lines with it, and the separate
+# `cargo xtask set-version VERSION` sets it. The two published SDK crates carry this version too, and their entries in
+# `[workspace.dependencies]` pin it exactly (`=`), so the command changes those 2 lines with it, and the separate
 # workspaces that copy it. `cargo xtask sdk-check` fails when they differ.
 version = "0.2.0-alpha.0"
 edition = "2024"
@@ -200,10 +198,10 @@ publish = false
 # named FFI shim modules that each open with `#[allow(unsafe_code)]` and a
 # `// SAFETY:` comment. Adding such a crate is a reviewable change to this file
 # and to the dependency rules in `xtask/src/deps.rs`. The ABI crates are the other
-# kind of opt-out: `gnoblin-core-abi` (one `unsafe impl Sync`), `gnoblin-core` (the
+# kind of opt-out: `gnoblin-core-abi` (one `unsafe impl Sync`), `gnoblin` and `gnoblin-core` (the
 # SDK's extern declarations and trampolines), `gnoblin-core-impl` (the exported C
 # ABI and the module loader) and the fixture launcher. Plugin crates and
-# `gnoblin-macros` and `gnoblin` (the SDK crate a plugin names) inherit the forbid: the macro's expansion needs no unsafe.
+# `gnoblin-macros` inherit the forbid: the macro's expansion needs no unsafe.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
@@ -372,28 +370,28 @@ rustix = { version = "1.1.6", features = ["process"] }
 gnoblin-secret = { path = "crates/gnoblin-secret" }
 # The client side of the tree protocol: the mirror, its transaction builder and the socket link. Runtimes build on it.
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
-# The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. The 13 crates are released
-# together at the workspace version and pin each other exactly (`=`), so Cargo always resolves them as one set: the
-# macro's expansion names `::gnoblin::__private`, and the generated code must match the schema it was rendered from.
-# `cargo xtask sdk-check` holds the list and checks the pins. In release order (each depends only on crates above it):
-#
+# The Rust plugin SDK. Two crates are published to crates.io, so a plugin builds outside this repository: `gnoblin`, the crate a
+# plugin depends on, and `gnoblin-macros`, its attribute macros (a proc-macro must be a crate of its own). They are released together
+# at the workspace version and `gnoblin` pins the macros exactly (`=`): the macro's expansion names `::gnoblin::__private`. `cargo
+# xtask sdk-check` holds the list and checks the pins.
+gnoblin-macros = { path = "crates/gnoblin-macros", version = "=0.2.0-alpha.0" }
+gnoblin = { path = "crates/gnoblin", version = "=0.2.0-alpha.0" }
+# The parts of the SDK the compositor's libraries and tools build on, never published. The ABI declarations, the client of the
+# object protocol, the program bridge and the core API are files of `gnoblin` (`crates/gnoblin/src`) that these crates compile
+# too, so a library never depends on `gnoblin` and the stubs its build script links; see `gnoblin-core`.
+gnoblin-core-abi = { path = "crates/gnoblin-core-abi" }
+gnoblin-std-abi = { path = "crates/gnoblin-std-abi" }
+gnoblin-services-abi = { path = "crates/gnoblin-services-abi" }
+gnoblin-object = { path = "crates/gnoblin-object" }
+gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client" }
+gnoblin-core = { path = "crates/gnoblin-core" }
 # The shared primitives: geometry, transform, scale, identities, ticks and error
 # codes. Every crate that names a rectangle or an output uses this crate instead
 # of declaring its own.
-gnoblin-types = { path = "crates/gnoblin-types", version = "=0.2.0-alpha.0" }
-gnoblin-schema = { path = "crates/gnoblin-schema", version = "=0.2.0-alpha.0" }
-gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "=0.2.0-alpha.0" }
-gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "=0.2.0-alpha.0" }
-gnoblin-services-abi = { path = "crates/gnoblin-services-abi", version = "=0.2.0-alpha.0" }
-gnoblin-object = { path = "crates/gnoblin-object", version = "=0.2.0-alpha.0" }
-gnoblin-macros = { path = "crates/gnoblin-macros", version = "=0.2.0-alpha.0" }
-gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "=0.2.0-alpha.0" }
-gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client", version = "=0.2.0-alpha.0" }
-gnoblin-core = { path = "crates/gnoblin-core", version = "=0.2.0-alpha.0" }
-gnoblin-std = { path = "crates/gnoblin-std", version = "=0.2.0-alpha.0" }
-gnoblin-services = { path = "crates/gnoblin-services", version = "=0.2.0-alpha.0" }
-# The crate a plugin depends on.
-gnoblin = { path = "crates/gnoblin", version = "=0.2.0-alpha.0" }
+gnoblin-types = { path = "crates/gnoblin-types" }
+gnoblin-schema = { path = "crates/gnoblin-schema" }
+# The generator of the SDK's typed API (`cargo xtask sdk-render`), the libraries' static catalogs and the Python and Node classes.
+gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen" }
 # The portal dialog models, the payload and result types the compositor negotiates with.
 gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 # The dialog provider seam, the frame, the rules every dialog keeps and the clamped style, with no UI library.

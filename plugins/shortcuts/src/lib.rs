@@ -28,10 +28,9 @@
 //! callback, so a save of the block reloads it, and the new generation binds the shortcuts the block has then. Turn every
 //! shortcut off with `shortcuts false`.
 
-use gnoblin::Gnoblin;
-use gnoblin::Val;
 use gnoblin::config::{Node, Problem};
-use gnoblin::host::{ChordState, Host, LogLevel};
+use gnoblin::input::ChordState;
+use gnoblin::{Gnoblin, Host, LogLevel, Val};
 
 /// The keys of one shortcut.
 const KEYS: &[&str] = &["binding", "command", "call", "trigger", "enable"];

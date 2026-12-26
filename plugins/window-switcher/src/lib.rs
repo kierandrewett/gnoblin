@@ -27,11 +27,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gnoblin::Gnoblin;
-use gnoblin::host::{Host, LogLevel, Node, NodeId};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ShowOptions, Workspaces};
-use gnoblin::{Client, FocusFilter};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ShowOptions, Workspaces};
+use gnoblin::tree::{Node, NodeId};
+use gnoblin::{Client, FocusFilter, Gnoblin, Host, LogLevel};
 use iced_core::alignment::Horizontal;
 use iced_core::text::Wrapping;
 use iced_core::{Background, Border, Color, Element, Length, Theme};

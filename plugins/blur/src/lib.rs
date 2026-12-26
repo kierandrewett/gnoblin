@@ -33,10 +33,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::host::{Effect, LogLevel, Node, NodeId, ProgramPass as NodePass, Value as NodeValue};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientStyle, Filter, ProgramFilter, ProgramPass, StyleQuery};
-use gnoblin::{Client, Gnoblin};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Filter, ProgramFilter, ProgramPass, StyleQuery};
+use gnoblin::tree::{Effect, Node, NodeId, ProgramPass as NodePass, Value as NodeValue};
+use gnoblin::{Client, Gnoblin, LogLevel};
 use gnoblin_window_match::Facts;
 
 use crate::config::Config;

@@ -8,6 +8,7 @@ or the call. Write the settings of an entry on its line, as properties:
 // ~/.config/gnoblin/config.kdl
 shortcuts {
     terminal binding="Super+Return" command="foot"
+    launcher binding="Super+d" command="fuzzel"
     brighter binding="XF86MonBrightnessUp" command="brightnessctl set 5%+"
     lock binding="Super+Escape" command="swaylock" trigger="release"
     screenshot binding="Print" command="grim" enable=#false
@@ -15,10 +16,10 @@ shortcuts {
 ```
 
 A `command` property is one string, split into words the way a shell splits them: quotes keep a space inside one word, as
-in `command="foot -T 'my terminal'"`, but no shell runs, so `$HOME` and `~` are not expanded.
+in `command="foot -T 'my terminal'"`. No shell runs: see [Commands and shell syntax](#commands-and-shell-syntax).
 
 Or write each setting as a child of the entry. Then each string of `command` is one argument, exactly as written. One
-entry can mix the two forms, but a setting written twice is a mistake the log names with its line:
+entry can mix the two forms:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -28,19 +29,10 @@ shortcuts {
         binding "Super+Return"
         command "foot"
     }
-    // Super+D opens a launcher.
-    launcher {
-        binding "Super+d"
-        command "fuzzel"
-    }
-    // The brightness keys, which no bundled plugin binds.
+    // Each string of `command` is one argument, so the % needs no quoting.
     brighter {
         binding "XF86MonBrightnessUp"
         command "brightnessctl" "set" "5%+"
-    }
-    dimmer {
-        binding "XF86MonBrightnessDown"
-        command "brightnessctl" "set" "5%-"
     }
     // Runs when the keys are let go, not when they go down.
     lock {
@@ -57,7 +49,8 @@ shortcuts {
 }
 ```
 
-Replace `foot`, `fuzzel` and the other programs with ones you have installed. Saving the file applies the section at once.
+Replace `foot`, `fuzzel`, `brightnessctl`, `swaylock` and `grim` with programs you have installed. Saving the file applies
+the section at once. The `launcher` entry opens `fuzzel`:
 
 ![Fuzzel searching for Firefox on a clean Waybar desktop, with the pointer visible](../images/gnoblin-waybar-launcher.png)
 
@@ -65,18 +58,24 @@ Replace `foot`, `fuzzel` and the other programs with ones you have installed. Sa
 
 The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the shortcut in the log.
 
-| Setting   | Accepted values                                                                                 | Default |
-| --------- | ----------------------------------------------------------------------------------------------- | ------- |
-| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)                                | none    |
-| `command` | The program, then each argument as a separate string                                            | none    |
-| `call`    | An export's name, then each argument; see [Call a plugin's function](#call-a-plugin-s-function) | none    |
-| `trigger` | `press` runs the command when the chord goes down, `release` when it is let go                  | `press` |
-| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound                             | `true`  |
+| Setting   | Accepted values                                                                                 | Default  | Effect                                                             |
+| --------- | ----------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| `binding` | One key chord, as under [Chord syntax](#chord-syntax)                                           | required | The keys that run the entry                                        |
+| `command` | The program, then each argument as a separate string                                            | none     | What runs; one of `command` and `call` is required                 |
+| `call`    | An export's name, then each argument; see [Call a plugin's function](#call-a-plugin-s-function) | none     | The plugin function that runs                                      |
+| `trigger` | `press` or `release`                                                                            | `press`  | `press` runs when the chord goes down, `release` when it is let go |
+| `enable`  | `true` or `false`                                                                               | `true`   | `false` keeps the entry in the file, unbound                       |
 
-An entry has exactly one of `command` and `call`. An entry can also be written `shortcut "name" { … }`.
+An entry has exactly one of `command` and `call`. `shortcut "terminal" binding="Super+Return" command="foot"` is another
+way to write the entry named `terminal`.
 
-The plugin checks its block when it loads, and logs each entry with a mistake with its file and line, such as an entry
-with neither `command` nor `call`, with both, or with an unknown key. That entry is left out, and the others are bound.
+The plugin checks its block when it loads. It leaves out an entry with a mistake and binds the others. The log names
+each mistake with its file and line, such as:
+
+- an entry with neither `command` nor `call`, or with both
+- an unknown key
+- a setting written twice
+
 `gnoblinctl config validate` does not check the entries: read the log after you save.
 
 `shortcuts false` turns the plugin off, and then no shortcut of the block is bound. The names `enabled` and `path`
@@ -116,7 +115,7 @@ The bundled plugins bind no keys for these; bind the ones you want:
 - `idle::toggle` holds the session awake, or lets it idle again: see
   [Keep the session awake from a key](/guides/lock-screen#keep-the-session-awake-from-a-key).
 
-A block with the keys of Wayfire's defaults:
+A block of window, workspace and idle keys:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -149,12 +148,23 @@ A chord is modifiers and one key, joined by `+`:
 
 - The key is an XKB keysym name, such as `Return`, `F9`, `q` or `XF86AudioMute`. A letter can be written in either case:
   `Super+Shift+e` and `Super+Shift+E` are the same chord.
-- The modifiers are `Shift`, `Control` (or `Ctrl`), `Alt`, `Meta`, `Super` and `Hyper`. Super is usually the Windows-logo
-  key; write it as `Super`, because `Mod4` and `Logo` are refused with a message.
+- Write Super as `Super`, because `Mod4` and `Logo` are refused with a message. Super is usually the Windows-logo key.
 - A key never depends on the layout, so `Super+1` and `Super+Shift+1` are two chords, and `Super+!` is refused. Write
   `Super+Shift+1` or `Super+exclam`. A minus or plus key is `minus` or `plus`.
 - The order of the modifiers does not matter, and the `<Super>Return` spelling works too.
-- `gnoblinctl config validate` names the line of a chord that does not parse.
+
+These are the modifiers:
+
+| Modifier  | Key                  |
+| --------- | -------------------- |
+| `Shift`   | Shift                |
+| `Control` | Control; `Ctrl` too  |
+| `Alt`     | Alt                  |
+| `Meta`    | Meta                 |
+| `Super`   | The Windows-logo key |
+| `Hyper`   | Hyper                |
+
+`gnoblinctl config validate` names the line of a chord that does not parse.
 
 The [XKB keysym list](https://xkbcommon.org/doc/current/keysyms.html) has every key name. To find the name of a key you
 press, run `wev` or `xev` and read the `sym` it prints.
@@ -209,6 +219,7 @@ A command runs directly. `$HOME`, `~`, pipes and redirection are not expanded. U
 or run a shell yourself:
 
 ```kdl
+// ~/.config/gnoblin/config.kdl
 shortcuts {
     log-time {
         binding "Super+Shift+t"
@@ -218,172 +229,6 @@ shortcuts {
 ```
 
 This appends the time to `~/shortcut.log` when you press Super+Shift+T.
-
-## Bind a key in a plugin
-
-A [plugin](/write-a-plugin) binds keys in code, which can do more than start a program.
-`g.bind(trigger, closure)` runs the closure when the key goes down:
-
-```rust
-use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+q", |g| -> gnoblin::Result<()> {
-        if let Some(client) = g.clients()?.focused()? {
-            client.close()?;
-        }
-        Ok(())
-    })?;
-    g.bind("Super+m", |g| g.spawn(["notify-send", "Gnoblin", "hello"]))?;
-    Ok(())
-}
-```
-
-`focused()` on the clients collection is the window with the keyboard focus, if any. `spawn` takes the program and each
-argument as a separate string, so a space inside a string stays in that argument.
-
-A plugin's triggers also name pointer buttons, the scroll wheel and touchpad gestures:
-
-| Trigger                  | Input                                                      |
-| ------------------------ | ---------------------------------------------------------- |
-| `"Super"`                | A tap of Super, with no other key                          |
-| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button                 |
-| `"Super+WheelDown"`      | Each notch the scroll wheel turns down while Super is held |
-| `"Swipe3"`               | A three-finger swipe                                       |
-
-Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
-
-- A pointer trigger is a button (`MouseLeft`, `MouseMiddle` or `MouseRight`) and `Click` or `Drag`.
-- A wheel trigger is `WheelUp`, `WheelDown`, `WheelLeft` or `WheelRight` with at least one modifier. The binding runs once
-  for each notch, and the window under the pointer does not scroll. A notch the other way still scrolls the window.
-- A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
-  `Hold` and 2 to 5 fingers (`Hold3`) is fingers resting on the touchpad without moving: the binding runs when they
-  lift, and not if they start to move.
-
-### Hot corners and screen edges
-
-`bind_region` runs a closure when the pointer rests in a corner or against an edge of a monitor.
-
-- The region is one of `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right`.
-- The number is how many milliseconds the pointer must rest there first.
-
-This opens a launcher when the pointer stays in the top-left corner for 150 ms:
-
-```rust
-use gnoblin::Gnoblin;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.host().bind_region("top-left", 150, |g, event| {
-        if event.pressed() {
-            g.spawn("fuzzel").ok();
-        }
-    })?;
-    Ok(())
-}
-```
-
-The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
-the pointer and the window under it behave as usual. Nothing fires while the session is locked.
-
-The pointer has to come into the region. If it is already there when the plugin starts (the pointer starts in the
-top-left corner), or stays there while the session is locked or the plugin holds a grab of the pointer, the region fires
-only after the pointer leaves and comes back.
-
-### Touchscreen gestures
-
-`bind_touch_gesture` runs a closure for each step of a swipe or pinch made with two to five fingers on a touchscreen.
-Give it an edge to take only a swipe that starts within 48 pixels of that border of the monitor, such as a two-finger
-swipe in from the left edge.
-
-The fingers reach the app under them as usual until the gesture is recognised. From then on the gesture is the plugin's:
-the app's touches are cancelled, and it hears nothing more until every finger has lifted.
-
-`dx` and `dy` are in logical pixels from where the gesture began. A swipe or pinch no plugin takes stays with the app,
-and nothing is recognised while the session is locked.
-
-### Minimise and restore
-
-`set_maximised`, `set_minimised` and `set_fullscreen` ask the compositor for the change. This binds Super+Down to restore a
-maximised window first and minimise it on the second press:
-
-```rust
-use gnoblin::Gnoblin;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Down", |g| -> gnoblin::Res<()> {
-        let input = g.input()?;
-        let primary = input.primary()?;
-        let Some(client) = primary.focused_client()? else { return Ok(()) };
-        if client.maximised()? {
-            client.set_maximised(false)?;
-        } else {
-            client.set_minimised(true)?;
-        }
-        Ok(())
-    })?;
-    Ok(())
-}
-```
-
-A minimised window is hidden and the keyboard goes to the topmost window left.
-
-### Move, resize and snap windows
-
-The `pointer-drags` plugin moves a window with Super and the left button, and resizes it with Super and the right button. A
-plugin of your own installs the same bindings, and a `trigger` picks other buttons or modifiers:
-
-```rust
-use gnoblin::Gnoblin;
-use gnoblin::std::{
-    FloatingLayout, MoveBinding, MoveBindingOptions, ResizeBinding, ResizeBindingOptions, Workspace, WorkspaceOptions,
-    Workspaces,
-};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-    let layout = FloatingLayout::new(&objects)?.as_layout()?;
-    let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions { name: None, gaps: None, layout: Some(layout) })?;
-    Workspaces::get(&objects)?.add(&workspace)?;
-    MoveBinding::new_with(
-        &objects,
-        MoveBindingOptions { priority: None, trigger: Some("Alt+MouseLeft+Drag".into()), snap: None, snap_margin: None },
-    )?
-    .install()?;
-    ResizeBinding::new_with(
-        &objects,
-        ResizeBindingOptions { priority: None, trigger: Some("Alt+MouseRight+Drag".into()), grip: None },
-    )?
-    .install()?;
-    Ok(())
-}
-```
-
-A window dropped at a screen edge snaps to it while `edge-tiling` is on, which is the default; see
-[Snap to a screen edge](/guides/window-management#snap-to-a-screen-edge).
-
-`MoveBinding` takes two options:
-
-- `snap`: `true` (the default) tiles on a drop at an edge, and `false` turns edge tiling off for that binding.
-- `snap_margin`: the distance from the edge in pixels. The default is 4.
-
-`ResizeBinding` takes `grip`, which picks what a press holds:
-
-- `quadrant` (the default): the corner of the quarter of the window you pressed in.
-- `nearest`: the nearest edge.
-- `top_left`, `top_right`, `bottom_left` or `bottom_right`: always that corner.
-
-A move drag on a maximised window restores the window to the size it had before, under the pointer, and then moves it. A
-resize drag keeps the edges you are not dragging in place, also when the application rounds its size, as a terminal does.
-
-Both classes are in the reference: [MoveBinding](/reference/std/move-binding) and [ResizeBinding](/reference/std/resize-binding).
-
-For touchpad swipes and pinches that run a command, see [Input devices](/guides/input-devices#touchpad-gestures).
 
 ## Next: workspaces
 

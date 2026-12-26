@@ -130,17 +130,17 @@ fn rust_gives_the_core_root_an_extension_trait_in_the_std_api_only() {
         std.contains("pub trait GnoblinStdExt {"),
         "the extension trait of the root"
     );
-    assert!(std.contains("impl GnoblinStdExt for ::gnoblin_core::objects::Gnoblin {"));
+    assert!(std.contains("impl GnoblinStdExt for crate::objects::Gnoblin {"));
     assert!(std.contains("pub trait OutputCollectionStdExt {"));
-    assert!(std.contains("impl OutputCollectionStdExt for ::gnoblin_core::objects::OutputCollection {"));
-    assert!(std.contains("fn workspaces(&self) -> crate::Res<Workspaces>;"));
+    assert!(std.contains("impl OutputCollectionStdExt for crate::objects::OutputCollection {"));
+    assert!(std.contains("fn workspaces(&self) -> crate::Result<Workspaces>;"));
     assert!(std.contains("fn request_transition(&self,"));
-    assert!(std.contains("impl ClientCollectionStdExt for ::gnoblin_core::objects::ClientCollection {"));
-    assert!(std.contains("fn style(&self) -> crate::Res<ClientStyle>;"));
+    assert!(std.contains("impl ClientCollectionStdExt for crate::objects::ClientCollection {"));
+    assert!(std.contains("fn style(&self) -> crate::Result<ClientStyle>;"));
     assert!(std.contains("ClientCollectionAugment::get(&super::std_objects(self.handle().api())?)?.style(self)"));
     let core = generated("object-api", "rust-objects/model_api.rs");
     assert!(!core.contains("StdExt"), "the core's API names a std trait");
-    assert!(!core.contains("gnoblin_std"), "the core's API names the std crate");
+    assert!(!core.contains("crate::stdlib"), "the core's API names the std module");
 }
 
 /// The surface lock records the augment, with the members keyed by the core class they extend, and not the class the catalog lowered it to.
