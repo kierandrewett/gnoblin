@@ -66,12 +66,7 @@ fn grey(level: f32) -> Color {
 fn scene(effect: Option<Pass>, scale: u32) -> OutputFrame {
     let mut frame = OutputFrame::new();
     frame.set_background(Color::BLACK);
-    frame.push_damage(Rect::new(
-        0,
-        0,
-        SCENE.width * scale,
-        SCENE.height * scale,
-    ));
+    frame.push_damage(Rect::new(0, 0, SCENE.width * scale, SCENE.height * scale));
     let solid = |x: i32, y: i32, width: u32, height: u32, colour: Color| {
         Layer::Solid(Solid::new(Rect::new(x, y, width, height), colour))
     };
@@ -182,8 +177,7 @@ fn measure(blur: &Luma, reference: &Luma, scale: u32) -> Measure {
             worst = worst.max(difference.abs());
             count += 1.0;
             rough += (blur.at(x - 1, y) - 2.0 * blur.at(x, y) + blur.at(x + 1, y)).abs();
-            reference_rough +=
-                (reference.at(x - 1, y) - 2.0 * reference.at(x, y) + reference.at(x + 1, y)).abs();
+            reference_rough += (reference.at(x - 1, y) - 2.0 * reference.at(x, y) + reference.at(x + 1, y)).abs();
         }
     }
     let row = PROFILE_ROW as usize * s;
@@ -277,8 +271,16 @@ fn limits(name: &str) -> (f64, f64) {
 /// profile that turns back across the hard edge, and a picture rougher than the quantisation of eight bits.
 fn check(label: &str, name: &str, measured: &Measure) {
     let (rms, worst) = limits(name);
-    assert!(measured.rms <= rms, "{label}: rms {:.2} over {rms}: {measured:?}", measured.rms);
-    assert!(measured.worst <= worst, "{label}: worst {:.2} over {worst}: {measured:?}", measured.worst);
+    assert!(
+        measured.rms <= rms,
+        "{label}: rms {:.2} over {rms}: {measured:?}",
+        measured.rms
+    );
+    assert!(
+        measured.worst <= worst,
+        "{label}: worst {:.2} over {worst}: {measured:?}",
+        measured.worst
+    );
     assert_eq!(measured.reversals, 0, "{label}: the edge turns back: {measured:?}");
     assert!(
         measured.step <= measured.reference_step * 1.25 + 2.0,
@@ -286,7 +288,11 @@ fn check(label: &str, name: &str, measured: &Measure) {
         measured.step,
         measured.reference_step
     );
-    assert!(measured.rough <= 1.2, "{label}: rough {:.2}: {measured:?}", measured.rough);
+    assert!(
+        measured.rough <= 1.2,
+        "{label}: rough {:.2}: {measured:?}",
+        measured.rough
+    );
 }
 
 fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame, u32) -> Image) {
@@ -299,7 +305,11 @@ fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame, u32) -> Image) {
             let reference = bare.gaussian(sigma);
             let measured = measure(&blurred, &reference, scale);
             println!("{renderer} scale {scale} {name}: {measured:.3?}");
-            dump(&format!("{renderer}-scale{scale}-{name}"), scale, &[&bare, &blurred, &reference]);
+            dump(
+                &format!("{renderer}-scale{scale}-{name}"),
+                scale,
+                &[&bare, &blurred, &reference],
+            );
             check(&format!("{renderer} scale {scale} {name}"), name, &measured);
         }
     }

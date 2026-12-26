@@ -396,13 +396,7 @@ impl Drop for PassSet {
         // SAFETY: the device waited for its last frame before its drawings were dropped, and every handle is null or was
         // made on it. Destroying a null handle is a no-op.
         unsafe {
-            for pipeline in [
-                self.solid,
-                self.surface,
-                self.shadow,
-                self.inset_shadow,
-                self.border,
-            ] {
+            for pipeline in [self.solid, self.surface, self.shadow, self.inset_shadow, self.border] {
                 device.destroy_pipeline(pipeline, None);
             }
             device.destroy_render_pass(self.render_pass, None);

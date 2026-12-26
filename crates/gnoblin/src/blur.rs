@@ -255,7 +255,10 @@ fn spent_variance(reduction: u32) -> f64 {
 /// [`MAX_PROGRAM_PASSES`] passes, so the sweeps that fit are all that run when the radius needs the most halvings, and each
 /// of them is then wider so that the blur is the same.
 fn shape(radius: f64, passes: u32, downscale: u32) -> (u32, u32) {
-    let least = DOWNSCALES.iter().rposition(|scale| *scale <= downscale.max(1)).unwrap_or(0);
+    let least = DOWNSCALES
+        .iter()
+        .rposition(|scale| *scale <= downscale.max(1))
+        .unwrap_or(0);
     let last = DOWNSCALES.len() - 1;
     for halvings in least..=last {
         let sweeps = passes.min(((MAX_PROGRAM_PASSES - 1 - halvings) / 2) as u32).max(1);
@@ -449,7 +452,10 @@ mod tests {
     #[test]
     fn the_default_reduces_to_a_quarter_and_sweeps_three_times() {
         let plan = plan(&Settings::default()).expect("a blur");
-        assert_eq!(plan.reduction, 4, "a sweep of sigma 6 logical pixels is 3 pixels of a half-size picture at scale 2: too wide");
+        assert_eq!(
+            plan.reduction, 4,
+            "a sweep of sigma 6 logical pixels is 3 pixels of a half-size picture at scale 2: too wide"
+        );
         let shape: Vec<(Input, u32)> = plan.passes.iter().map(|pass| (pass.first, pass.downscale)).collect();
         assert_eq!(
             shape,
@@ -488,10 +494,20 @@ mod tests {
                     downscale,
                     ..Settings::default()
                 };
-                assert_eq!(pad(&settings), plan(&settings).map(|plan| plan.pad), "radius {radius} downscale {downscale}");
+                assert_eq!(
+                    pad(&settings),
+                    plan(&settings).map(|plan| plan.pad),
+                    "radius {radius} downscale {downscale}"
+                );
             }
         }
-        assert_eq!(pad(&Settings { radius: 0.0, ..Settings::default() }), None);
+        assert_eq!(
+            pad(&Settings {
+                radius: 0.0,
+                ..Settings::default()
+            }),
+            None
+        );
     }
 
     #[test]
@@ -505,10 +521,22 @@ mod tests {
             .expect("a blur")
             .reduction
         };
-        assert_eq!(reduction(4.0, 1), 1, "a narrow blur runs at full resolution when asked to");
+        assert_eq!(
+            reduction(4.0, 1),
+            1,
+            "a narrow blur runs at full resolution when asked to"
+        );
         assert_eq!(reduction(4.0, 2), 2);
-        assert_eq!(reduction(100.0, 1), 32, "the widest blur is made on a thirty-second of the picture");
-        assert_eq!(reduction(12.0, 8), 8, "a coarser picture than the blur needs is what was asked for");
+        assert_eq!(
+            reduction(100.0, 1),
+            32,
+            "the widest blur is made on a thirty-second of the picture"
+        );
+        assert_eq!(
+            reduction(12.0, 8),
+            8,
+            "a coarser picture than the blur needs is what was asked for"
+        );
         assert_eq!(reduction(12.0, 3), 4, "3 is taken as 2, and the radius needs 4");
     }
 

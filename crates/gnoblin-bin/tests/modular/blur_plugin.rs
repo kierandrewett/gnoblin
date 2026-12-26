@@ -124,7 +124,8 @@ fn two_rules_each_blur_their_window_with_their_settings_and_a_saved_block_applie
     let _plain = open(&mut session, "plain", (400, 300));
     // The block's look, and the rule `frost`'s.
     session.wait_for("each rule's window has its rule's program", |session| {
-        program_pad(&session.ipc(), "glass") == Some(DEFAULT_PAD) && program_pad(&session.ipc(), "frost") == Some(SMALL_PAD)
+        program_pad(&session.ipc(), "glass") == Some(DEFAULT_PAD)
+            && program_pad(&session.ipc(), "frost") == Some(SMALL_PAD)
     });
     std::thread::sleep(QUIET);
     assert_eq!(

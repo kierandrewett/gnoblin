@@ -285,7 +285,8 @@ impl Planner<'_> {
             let content = Some((pieces, size));
             // The passes read only the pieces and each other, so a program that cannot be planned leaves the pieces as the
             // picture, which the frame reads, and nothing is released.
-            if let Some(pictures) = self.passes(shaders, index, program, &area, (None, content), count, true, &mut held) {
+            if let Some(pictures) = self.passes(shaders, index, program, &area, (None, content), count, true, &mut held)
+            {
                 if let Some((last, _)) = pictures.last() {
                     image = *last;
                 }
@@ -335,7 +336,16 @@ impl Planner<'_> {
                 image
             };
             let quad = Rect::new(0, 0, size.width, size.height);
-            let draw = pass_draw(program, pass, area, shaders.time, (first, second), quad, size, area.area);
+            let draw = pass_draw(
+                program,
+                pass,
+                area,
+                shaders.time,
+                (first, second),
+                quad,
+                size,
+                area.area,
+            );
             self.job(index, image, size, &[draw]);
             pictures.push((image, size));
         }
@@ -405,7 +415,16 @@ impl Planner<'_> {
             (image, whole)
         });
         let last = program.passes().len().checked_sub(1)?;
-        let pictures = self.passes(shaders, index, program, area, (backdrop, content), last, false, &mut held)?;
+        let pictures = self.passes(
+            shaders,
+            index,
+            program,
+            area,
+            (backdrop, content),
+            last,
+            false,
+            &mut held,
+        )?;
         let pass = &program.passes()[last];
         let bind = |input: PassInput| match input {
             PassInput::Backdrop => backdrop,
@@ -420,7 +439,16 @@ impl Planner<'_> {
         // The last pass draws the layer's own rectangle into its group, whose content follows.
         let size = Size::new(visible.width, visible.height);
         let group = self.images.kept(size);
-        let lead = [pass_draw(program, pass, area, shaders.time, (first, second), visible, whole, visible)];
+        let lead = [pass_draw(
+            program,
+            pass,
+            area,
+            shaders.time,
+            (first, second),
+            visible,
+            whole,
+            visible,
+        )];
         let plan = plan_pieces(
             &inputs.frame.layers()[index],
             index,
@@ -718,10 +746,21 @@ mod tests {
             panic!("a picture");
         };
         // The picture is the 16 pixel layer grown by what the blur program reads around a pixel: 22 for a radius of 6.
-        let reach = BlurReach::filter(&FilterParams { blur: 6.0, ..FilterParams::default() }, 1.0).reach;
+        let reach = BlurReach::filter(
+            &FilterParams {
+                blur: 6.0,
+                ..FilterParams::default()
+            },
+            1.0,
+        )
+        .reach;
         assert_eq!(reach, 22);
         assert_eq!(picture.extent, grown(Rect::new(20, 20, 16, 16), reach));
-        assert_eq!(blurs.jobs.len(), 1, "the pieces alone, while the program has no pipeline");
+        assert_eq!(
+            blurs.jobs.len(),
+            1,
+            "the pieces alone, while the program has no pipeline"
+        );
     }
 
     #[test]
@@ -758,9 +797,17 @@ mod tests {
         else {
             panic!("a picture");
         };
-        assert_eq!(blurs.jobs.len(), 1 + program.passes().len(), "the pieces, then one job for each pass");
+        assert_eq!(
+            blurs.jobs.len(),
+            1 + program.passes().len(),
+            "the pieces, then one job for each pass"
+        );
         let last = blurs.jobs.last().expect("a job");
         assert_eq!(last.image, picture.image, "the last pass draws the picture");
-        assert_eq!(last.size, Size::new(picture.extent.width, picture.extent.height), "at full resolution");
+        assert_eq!(
+            last.size,
+            Size::new(picture.extent.width, picture.extent.height),
+            "at full resolution"
+        );
     }
 }

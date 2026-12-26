@@ -44,7 +44,12 @@ impl Picture {
         let x = x.clamp(0, self.width as i64 - 1) as usize;
         let y = y.clamp(0, self.height as i64 - 1) as usize;
         let at = (y * self.width + x) * 4;
-        [self.pixels[at], self.pixels[at + 1], self.pixels[at + 2], self.pixels[at + 3]]
+        [
+            self.pixels[at],
+            self.pixels[at + 1],
+            self.pixels[at + 2],
+            self.pixels[at + 3],
+        ]
     }
 
     /// A linear read at (`x`, `y`) in texel units where a texel's centre is a whole number, as a GPU's sampler reads: the
@@ -286,9 +291,10 @@ mod tests {
         let mut flat = patch(rect, |_, _| [90, 140, 200, 255]);
         blurred(&mut flat, 8.0, 1.0);
         assert!(
-            flat.bytes
-                .chunks(4)
-                .all(|pixel| pixel.iter().zip([90, 140, 200, 255]).all(|(got, want)| got.abs_diff(want) <= 1)),
+            flat.bytes.chunks(4).all(|pixel| pixel
+                .iter()
+                .zip([90, 140, 200, 255])
+                .all(|(got, want)| got.abs_diff(want) <= 1)),
             "{:?}",
             &flat.bytes[..8]
         );
@@ -304,7 +310,12 @@ mod tests {
             row.windows(2).all(|pair| pair[0] <= pair[1] + 1),
             "monotonic across the edge: {row:?}"
         );
-        assert!(row[63].abs_diff(240 - row[64]) <= 3, "symmetric about it: {} {}", row[63], row[64]);
+        assert!(
+            row[63].abs_diff(240 - row[64]) <= 3,
+            "symmetric about it: {} {}",
+            row[63],
+            row[64]
+        );
         // A Gaussian of sigma 8: one sigma from the edge the step is at 84 % of its height, two at 98 %.
         let cdf = |sigmas: f64| 240.0 * 0.5 * (1.0 + erf(sigmas / std::f64::consts::SQRT_2));
         for (at, sigmas) in [(63 + 8, 1.0), (63 + 16, 2.0), (64 - 8, -1.0)] {
@@ -322,9 +333,8 @@ mod tests {
     /// The error function, by the Abramowitz and Stegun polynomial (error under 1.5e-7).
     fn erf(x: f64) -> f64 {
         let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
-        let poly = t
-            * (0.254_829_592
-                + t * (-0.284_496_736 + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
+        let poly =
+            t * (0.254_829_592 + t * (-0.284_496_736 + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
         let y = 1.0 - poly * (-x * x).exp();
         if x >= 0.0 { y } else { -y }
     }
@@ -332,8 +342,12 @@ mod tests {
     #[test]
     fn the_blur_does_not_change_with_the_scale_it_is_drawn_at() {
         // The same layer at twice the size: a blur of radius 8 logical pixels at scale 2 is a Gaussian twice as wide in pixels.
-        let mut small = patch(area(0, 0, 100, 8), |x, _| if x < 50 { [0, 0, 0, 255] } else { [200, 200, 200, 255] });
-        let mut large = patch(area(0, 0, 200, 16), |x, _| if x < 100 { [0, 0, 0, 255] } else { [200, 200, 200, 255] });
+        let mut small = patch(area(0, 0, 100, 8), |x, _| {
+            if x < 50 { [0, 0, 0, 255] } else { [200, 200, 200, 255] }
+        });
+        let mut large = patch(area(0, 0, 200, 16), |x, _| {
+            if x < 100 { [0, 0, 0, 255] } else { [200, 200, 200, 255] }
+        });
         blurred(&mut small, 8.0, 1.0);
         blurred(&mut large, 8.0, 2.0);
         for x in [40, 46, 50, 54, 60] {

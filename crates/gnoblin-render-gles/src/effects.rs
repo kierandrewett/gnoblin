@@ -577,7 +577,10 @@ impl Painter<'_> {
         let pictures = self.program_pictures(leased, program, area, (backdrop, content), last)?;
         let pass = &program.passes()[last];
         let first = bound(pass.first(), backdrop, content, &pictures)?;
-        let second = pass.second().map(|input| bound(input, backdrop, content, &pictures)).transpose()?;
+        let second = pass
+            .second()
+            .map(|input| bound(input, backdrop, content, &pictures))
+            .transpose()?;
         let time = self.program_time();
         let second_src = second.map_or([0.0, 0.0, 1.0, 1.0], |second| second.src);
         let block = area.block(
@@ -616,7 +619,10 @@ impl Painter<'_> {
         let mut pictures: Vec<Bound> = Vec::with_capacity(count);
         for (index, pass) in program.passes().iter().enumerate().take(count) {
             let first = bound(pass.first(), backdrop, content, &pictures)?;
-            let second = pass.second().map(|input| bound(input, backdrop, content, &pictures)).transpose()?;
+            let second = pass
+                .second()
+                .map(|input| bound(input, backdrop, content, &pictures))
+                .transpose()?;
             let time = self.program_time();
             let second_src = second.map_or([0.0, 0.0, 1.0, 1.0], |second| second.src);
             let size = area.size(pass.downscale());
