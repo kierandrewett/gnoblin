@@ -1313,6 +1313,7 @@ version = "0.2.0-alpha.0"
 name = "gnoblin-core-impl"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-backend",
  "gnoblin-bridge-client",
  "gnoblin-client",
  "gnoblin-compat-host",
