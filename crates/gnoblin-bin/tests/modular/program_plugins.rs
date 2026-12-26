@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use crate::near;
 use crate::support::Mapper;
 use crate::support::native_plugin::{
-    Gnoblin, Home, KEY_O, KEY_P, Launch, Typist, ctl, plugin_row, program_plugins, save_over, scene_ids,
-    wait_plugin_state,
+    Gnoblin, Home, KEY_O, KEY_P, Launch, Pointer, Typist, ctl, plugin_row, program_plugins, save_over, scene_ids,
+    screen_size, wait_plugin_state,
 };
 
 /// The evdev code of `h`.
@@ -424,4 +424,45 @@ fn a_program_is_refused_hooks_protocols_providers_write_stages_and_trackers() {
     assert_eq!(count(&session, "fixture: allowed"), 0, "{}", session.log_text());
     let (code, out, _) = call(&session, &["fixture::ping"]);
     assert_eq!((code, out.trim()), (0, "pong"), "{}", session.log_text());
+}
+
+/// (h) The pointer rests where a program's node will appear, and does not move while the program starts: the node's listener still
+/// hears the enter, at the place in the node's own coordinates, and then the leave when the pointer goes off. The program's entry
+/// function stays open for 2 s after it sent the node, so the compositor sent the enter while the generation was staged.
+#[test]
+fn a_program_node_under_a_resting_pointer_hears_the_enter_it_started_under() {
+    let fixture = &program_plugins().fixture;
+    let (mut session, live) = start(&[("fixture", fixture)], |_| String::new());
+    let (width, height) = screen_size(&session.ipc());
+    assert!(
+        width >= 400.0 && height >= 400.0,
+        "a screen that holds the node: {width} x {height}"
+    );
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+    // The node is at (100, 100), 200 x 200: the pointer rests 40 right of and 70 below its corner, and stays there.
+    pointer.move_to(140, 170);
+
+    save_over(
+        &session.home().config().join("config.kdl"),
+        &block("fixture", &live[0], &["mode \"hover\""]),
+    );
+    wait_plugin_state(&mut session, "fixture", "running");
+    session.wait_log("the node heard the pointer that was already over it", |line| {
+        line.contains("fixture: hover enter 40 70")
+    });
+    assert_eq!(count(&session, "fixture: hover enter"), 1, "{}", session.log_text());
+    assert_eq!(
+        count(&session, "fixture: hover motion"),
+        0,
+        "the pointer never moved\n{}",
+        session.log_text()
+    );
+    assert_eq!(count(&session, "fixture: hover leave"), 0, "{}", session.log_text());
+
+    pointer.move_to(width as u32 - 10, height as u32 - 10);
+    session.wait_log("the node heard the pointer leave", |line| {
+        line.contains("fixture: hover leave")
+    });
+    assert_eq!(count(&session, "fixture: hover enter"), 1, "{}", session.log_text());
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }
