@@ -10,8 +10,8 @@ use gnoblin_render::transaction::{
     ClassInfo, Code, MAX_BYTES, PropertyInfo, TreeChange, TreeOp, TreeTransaction, TreeValue, ValueType,
     validate_and_apply,
 };
-use gnoblin_render::{NodeSpec, OutputId, PixelsUpdate, Scene};
-use gnoblin_types::{NodeId, Rect};
+use gnoblin_render::{Effects, FilterParams, NodeSpec, OutputId, Pass, PixelsUpdate, Scene, ShaderPass, Shadow};
+use gnoblin_types::{Color, NodeId, Rect, Vec3};
 
 /// The schema: a `buffer` with `pixels` and a `node` with a bytes property that is not a picture.
 struct Table;
@@ -317,4 +317,76 @@ fn a_buffer_is_placed_in_the_frame_over_the_window_or_under_it_and_a_word_that_i
     .expect_err("a placement that is not one of the three is refused");
     assert_eq!(refusal, Code::BadValue);
     assert_eq!(tree_hash(&scene), before, "the buffer keeps its placement");
+}
+
+/// A 60 by 40 buffer under the root that has been given a 120 by 80 picture and whose damage was taken, with `pass` as its
+/// only effect; then a same-size picture that names one 16 by 12 rectangle of it. Returns the damage that second write
+/// left on the output.
+fn damage_of_a_partial_write_through(pass: Pass) -> Vec<Rect> {
+    let mut scene = scene();
+    let mut ops = make(10, 60.0, 40.0);
+    ops.push(set(10, "pixels", TreeValue::Bytes(picture(120, 80, &[], 1))));
+    apply(&mut scene, ops).expect("applies");
+    let mut effects = Effects::new();
+    effects.push(pass).expect("the pass");
+    scene.set_effects(id(10), effects).expect("effects");
+    let _ = scene.take_damage();
+    let _ = scene.take_pixels(id(10));
+    apply(
+        &mut scene,
+        vec![set(
+            10,
+            "pixels",
+            TreeValue::Bytes(picture(120, 80, &[[60, 40, 16, 12]], 2)),
+        )],
+    )
+    .expect("applies");
+    scene
+        .take_damage()
+        .outputs
+        .iter()
+        .flat_map(|output| output.rects.clone())
+        .collect()
+}
+
+#[test]
+fn a_partial_write_through_a_blur_damages_the_rectangle_grown_by_how_far_the_blur_reads() {
+    let filter = Pass::Filter(FilterParams {
+        blur: 6.0,
+        ..FilterParams::IDENTITY
+    });
+    assert_eq!(
+        damage_of_a_partial_write_through(filter),
+        // The rectangle is (30, 20, 8, 6) in the node; a blur of radius 6 reads and spills 12 pixels each way.
+        vec![Rect::new(18, 8, 32, 30)],
+        "the damage is the rectangle with the blur's reach around it, not the whole node"
+    );
+}
+
+#[test]
+fn a_partial_write_through_a_pass_that_reads_in_place_damages_only_the_rectangle() {
+    let shadow = Pass::Shadow(Shadow {
+        offset: Vec3::new(0.0, 0.0, 0.0),
+        blur: 8.0,
+        spread: 0.0,
+        opacity: 0.5,
+        color: Color::BLACK,
+        frame: false,
+        inset: false,
+    });
+    assert_eq!(
+        damage_of_a_partial_write_through(shadow),
+        vec![Rect::new(30, 20, 8, 6)],
+        "a shadow follows the node's shape, not its pixels"
+    );
+}
+
+#[test]
+fn a_partial_write_through_a_shader_damages_the_whole_node() {
+    let shader = Pass::Shader(ShaderPass::new("fn shade() {}", &[], false));
+    assert_eq!(
+        damage_of_a_partial_write_through(shader),
+        vec![Rect::new(0, 0, 60, 40)],
+        "a shader samples where it likes, so no rectangle bounds what it changes"
+    );
 }

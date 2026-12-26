@@ -458,6 +458,65 @@ fn a_commit_that_was_not_drawn_is_uploaded_whole() {
 }
 
 #[test]
+fn a_kept_picture_is_written_where_the_next_commit_damaged_it() {
+    let Some(mut vulkan) = renderer(SIZE) else { return };
+    let (red, blue, green) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]);
+    let (top, side) = (Rect::new(4, 4, 4, 4), Rect::new(10, 0, 2, 2));
+    let inside = |rect: Rect, x: u32, y: u32| {
+        (rect.x..rect.x + rect.width as i32).contains(&(x as i32))
+            && (rect.y..rect.y + rect.height as i32).contains(&(y as i32))
+    };
+    let first = SurfaceSource::Picture(Arc::new(bitmap(16, 16, |_, _| red)));
+    let second = SurfaceSource::Picture(Arc::new(bitmap(16, 16, |x, y| {
+        if inside(top, x, y) {
+            blue
+        } else if inside(side, x, y) {
+            green
+        } else {
+            red
+        }
+    })));
+    let dst = Rect::new(0, 0, 16, 16);
+    vulkan
+        .draw(
+            &frame_of(vec![keyed(drawing(first, 16, dst), 6, 1, None)]),
+            Scale::IDENTITY,
+        )
+        .expect("the first picture");
+    let before = vulkan.stats().bytes_uploaded;
+    // The plugin repainted two rectangles: only their bytes go to the GPU.
+    vulkan
+        .draw(
+            &frame_of(vec![keyed(
+                drawing(second.clone(), 16, dst),
+                6,
+                2,
+                Some(vec![top, side]),
+            )]),
+            Scale::IDENTITY,
+        )
+        .expect("the next picture");
+    assert_eq!(
+        vulkan.stats().bytes_uploaded - before,
+        (4 * 4 + 2 * 2) * 4,
+        "the damaged rectangles of the picture are uploaded, and nothing else"
+    );
+    let partial = vulkan.screenshot().expect("a readback");
+    // A layer with no key is uploaded whole: what a full repaint of the same picture shows.
+    vulkan
+        .draw(&frame_of(vec![drawing(second, 16, dst)]), Scale::IDENTITY)
+        .expect("a full repaint");
+    assert_eq!(
+        partial,
+        vulkan.screenshot().expect("a readback"),
+        "a partial write shows what a full repaint shows"
+    );
+    assert_eq!(partial.colour_at(5, 5), Some(blue));
+    assert_eq!(partial.colour_at(0, 15), Some(red));
+    clean(&vulkan);
+}
+
+#[test]
 fn a_new_size_makes_a_new_texture_and_the_old_one_goes() {
     let Some(mut vulkan) = renderer(SIZE) else { return };
     let small = frame_of(vec![keyed(
