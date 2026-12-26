@@ -262,6 +262,9 @@ The compositor builds the keyboard from the `xkb` sources only and skips `ibus` 
 section, or no `xkb` source in it, the keyboard keeps the layout it has. Saving the file applies a new list at once and
 starts again from its first layout.
 
+A plugin reads these layouts, the one in use, and switches between them: see
+[Read and switch the keyboard layout](/guides/input-in-plugins#read-and-switch-the-keyboard-layout).
+
 ## Settings for one device
 
 The `input` section sets every device of a kind. To give one mouse or touchpad settings of its own, name it in the block of

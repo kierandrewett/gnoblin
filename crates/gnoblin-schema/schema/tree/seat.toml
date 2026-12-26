@@ -53,6 +53,27 @@ type = "list<string>"
 since = "0.2.0"
 readonly = true
 
+# The keyboard layouts the session switches between, one `kind:id` item each, in the order of the configuration's
+# `input-sources`. `kind` is the source's type (`xkb`) and `id` the id the configuration gives it: an XKB layout, or a layout
+# and a variant joined by `+` (`us`, `gb+dvorak`). Only the sources the compositor can switch to are listed, so an `ibus`
+# source is not. The id is everything after the first colon. The list is empty until the configuration names an `xkb` source,
+# and a configuration reload replaces it. Read-only: the compositor publishes it. `select_input_source` takes an index into it.
+[[object.property]]
+name = "input_sources"
+type = "list<string>"
+since = "0.2.0"
+readonly = true
+
+# The index in `input_sources` of the layout in use. With `per-window` set in the configuration it is the layout of the window
+# that has keyboard focus, so it changes when focus moves to a window that remembers another layout. It is 0 while
+# `input_sources` is empty. A change is the property's change event. Read-only: `select_input_source` changes it.
+[[object.property]]
+name = "active_input_source"
+type = "int"
+since = "0.2.0"
+default = 0
+readonly = true
+
 # Whether the user asked for reduced motion (`appearance.reduced-motion`). Read-only: the configuration sets
 # it. The stock plugin shortens its durations to zero while it is true, and the compositor lands any timed
 # `set` at once as a safety net, so no plugin can animate against the preference.
@@ -204,6 +225,19 @@ since = "0.2.0"
 # Move the pointer.
 [[object.method]]
 name = "warp"
+since = "0.2.0"
+
+# Switch to the layout at `index` in `input_sources`: the keymap that clients and the plugin's key events are read with changes
+# at once, and `active_input_source` follows. With `per-window` set in the configuration the layout is remembered for the window
+# that has keyboard focus. An index outside the list is refused and logged, and the layout stays. Only the plugin host may
+# select, on the main seat; a refused call is logged and has no answer.
+[[object.method]]
+name = "select_input_source"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "index"
+type = "int"
 since = "0.2.0"
 
 # Claim a chord for this seat: the compositor withholds the chord from clients and emits `chord`

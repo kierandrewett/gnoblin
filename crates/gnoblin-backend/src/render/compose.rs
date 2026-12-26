@@ -2672,6 +2672,17 @@ impl Composer {
         self.write(seat, member::seat::DEVICE, TreeValue::ListText(devices));
     }
 
+    /// Publishes the keyboard layouts the main seat switches between, one `kind:id` item each, on its read-only
+    /// `input_sources` property, and the index of the one in use on `active_input_source`. Only a change is published.
+    pub fn publish_main_seat_input_sources(&mut self, sources: Vec<String>, active: usize) {
+        let Some(seat) = self.main_seat else {
+            return;
+        };
+        let active = i64::try_from(active).unwrap_or(i64::MAX);
+        self.write(seat, member::seat::INPUT_SOURCES, TreeValue::ListText(sources));
+        self.write(seat, member::seat::ACTIVE_INPUT_SOURCE, TreeValue::Int(active));
+    }
+
     /// Publishes the window that holds keyboard focus on the main seat, or none. Only a change
     /// is published. What is published is remembered, so a plugin write can be told apart.
     pub fn set_main_seat_focus(&mut self, window: Option<WindowId>) {

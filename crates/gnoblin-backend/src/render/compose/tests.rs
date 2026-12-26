@@ -2576,6 +2576,36 @@ fn the_main_seat_publishes_its_devices_only_when_the_list_changes() {
 }
 
 #[test]
+fn the_main_seat_publishes_its_input_sources_and_the_active_one_only_when_they_change() {
+    let mut composer = stock_composer();
+    let seat = composer.add_main_seat("seat0").expect("a seat node");
+    composer.take_tree_changes();
+    let sources = vec!["xkb:us".to_owned(), "xkb:gb+dvorak".to_owned()];
+    composer.publish_main_seat_input_sources(sources.clone(), 1);
+    let changes = composer.take_tree_changes();
+    assert!(changes.iter().any(|change| matches!(
+        change,
+        TreeChange::Set { node, key, value: TreeValue::ListText(items) }
+            if *node == seat && key == "input_sources" && *items == sources
+    )));
+    assert!(changes.iter().any(|change| matches!(
+        change,
+        TreeChange::Set { node, key, value: TreeValue::Int(1) } if *node == seat && key == "active_input_source"
+    )));
+    composer.publish_main_seat_input_sources(sources.clone(), 1);
+    assert!(
+        composer.take_tree_changes().is_empty(),
+        "an unchanged list and index are not republished"
+    );
+    composer.publish_main_seat_input_sources(sources, 0);
+    assert_eq!(
+        composer.take_tree_changes().len(),
+        1,
+        "a switch publishes only the index"
+    );
+}
+
+#[test]
 fn the_main_seat_publishes_the_screen_under_the_pointer() {
     let mut composer = stock_composer();
     let seat = composer.add_main_seat("seat0").expect("a seat node");
