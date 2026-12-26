@@ -29,6 +29,9 @@ use crate::tree_mirror::{MirrorValue, NIL, NodeId, TreeMirror, TreeTx, TxBuilder
 
 gnoblin_log::logger!(log = "tree");
 
+/// The key of a `buffer` node's picture. A write of it is a delta ([`coalesce_sets`]) and so is never merged.
+const PIXELS: &str = "pixels";
+
 /// How many times a write the compositor refused `stale-base` is sent again before it is dropped. A node the
 /// compositor changes before every landing would refuse the write for ever, and the writes beside it, so after this many
 /// refusals in a row the refused write is dropped and the transaction's other writes go on.
@@ -240,6 +243,15 @@ fn partition_refused(failed_op: i64, ops: Vec<SentOp>) -> RefusedOps {
 /// handler, then a layout), and only the final value is its intent. The kept write stays where it was, so a write to a node
 /// the transaction makes still comes after the `New`. A write that animates (`seconds` or `samples`) is not merged: its
 /// curve is its own.
+///
+/// A `pixels` write is never merged either. It is not a state but a delta: a picture is whole rows, but its damage names
+/// only what changed since the picture before it, and the compositor repaints just that damage. Keeping only the last of
+/// two pictures would drop the first one's damage, and the tiles only it changed would stay stale on a renderer that
+/// repaints by damage. So every picture goes, in order, and the damage of each is applied. Only the class `buffer` has a
+/// property of that name (`crates/gnoblin-schema/schema/tree/buffer.toml`), so the key alone says which writes these are.
+/// Merging them into one write that names the union of the damage would send fewer bytes, but it would make the client
+/// parse the picture header (a layout the SDK and the compositor own) and know when a size change or an empty picture
+/// makes the union the whole node; a plugin writes one picture a tick, so the saved bytes are the rare case.
 pub fn coalesce_sets(ops: Vec<TxOp>) -> Vec<TxOp> {
     let keep: Vec<bool> = {
         let mut last: HashMap<(NodeId, &str), usize> = HashMap::new();
@@ -251,6 +263,7 @@ pub fn coalesce_sets(ops: Vec<TxOp>) -> Vec<TxOp> {
                 samples: None,
                 ..
             } = op
+                && key != PIXELS
             {
                 last.insert((*node, key.as_str()), index);
             }
@@ -264,7 +277,7 @@ pub fn coalesce_sets(ops: Vec<TxOp>) -> Vec<TxOp> {
                     seconds: None,
                     samples: None,
                     ..
-                } => last.get(&(*node, key.as_str())) == Some(&index),
+                } if key != PIXELS => last.get(&(*node, key.as_str())) == Some(&index),
                 _ => true,
             })
             .collect()
@@ -576,7 +589,7 @@ impl TxGate {
             ops.append(&mut tx.ops);
             tx.ops = ops;
         }
-        // One write per property, the last: a handler's write and a layout's are one intent.
+        // One write per property, the last: a handler's write and a layout's are one intent. A picture is no such intent.
         tx.ops = coalesce_sets(std::mem::take(&mut tx.ops));
         // A call that carries a secret goes in a transaction of its own, so that a refusal the tick's other writes cause
         // does not cost it (its text cannot be sent again) and a refusal of it does not cost them. The rest goes behind
@@ -820,6 +833,85 @@ mod tests {
             double(3, "x", 2.0),
         ];
         assert_eq!(coalesce_sets(ops), vec![animated, destroy, double(3, "x", 2.0)]);
+    }
+
+    /// A `buffer` picture of `width` by `height` pixels that names `damage`, as the SDK's `set_pixels` writes it: the
+    /// header (`GBUF`, the size, the count of damage rectangles), the rectangles, then the rows.
+    fn picture(width: u32, height: u32, damage: &[[u32; 4]]) -> MirrorValue {
+        let mut bytes = b"GBUF".to_vec();
+        for word in [width, height, damage.len() as u32] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        for rect in damage {
+            for word in rect {
+                bytes.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        bytes.resize(bytes.len() + width as usize * height as usize * 4, 0);
+        MirrorValue::Bytes(bytes.into())
+    }
+
+    /// The damage rectangles a `pixels` write names.
+    fn damage_of(op: &TxOp) -> Vec<[u32; 4]> {
+        let TxOp::Set {
+            key,
+            value: MirrorValue::Bytes(bytes),
+            ..
+        } = op
+        else {
+            panic!("not a write of bytes: {op:?}");
+        };
+        assert_eq!(key, "pixels");
+        let word = |index: usize| u32::from_le_bytes(bytes[index * 4..index * 4 + 4].try_into().unwrap());
+        (0..word(3) as usize)
+            .map(|rect| std::array::from_fn(|side| word(4 + rect * 4 + side)))
+            .collect()
+    }
+
+    fn pixels(node: NodeId, value: MirrorValue) -> TxOp {
+        TxOp::Set {
+            node,
+            key: "pixels".to_owned(),
+            value,
+            seconds: None,
+            delay: None,
+            tween: None,
+            samples: None,
+        }
+    }
+
+    #[test]
+    fn two_pictures_of_a_buffer_in_one_transaction_both_go_so_their_damage_is_not_lost() {
+        let (first, second) = ([[0, 0, 64, 8]], [[128, 16, 64, 8]]);
+        let kept = coalesce_sets(vec![
+            pixels(7, picture(192, 24, &first)),
+            double(7, "x", 1.0),
+            pixels(7, picture(192, 24, &second)),
+        ]);
+        // Each picture is whole rows but names only what changed since the one before it, so the compositor repaints
+        // exactly the damage of the pictures it applies: dropping the first leaves its tiles stale.
+        let damage: Vec<[u32; 4]> = kept
+            .iter()
+            .filter(|op| matches!(op, TxOp::Set { key, .. } if key == "pixels"))
+            .flat_map(damage_of)
+            .collect();
+        assert_eq!(
+            damage,
+            [first[0], second[0]],
+            "the applied pictures cover both damages, in order"
+        );
+    }
+
+    #[test]
+    fn pictures_of_two_buffers_each_keep_their_own_and_a_plain_property_is_still_merged() {
+        let kept = coalesce_sets(vec![
+            pixels(7, picture(8, 8, &[[0, 0, 1, 1]])),
+            pixels(8, picture(8, 8, &[[1, 1, 1, 1]])),
+            double(7, "x", 1.0),
+            double(7, "x", 2.0),
+        ]);
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept[2], double(7, "x", 2.0));
     }
 
     fn reply(serial: u64, applied: bool, failed_op: i64, code: &str) -> TxReply {
