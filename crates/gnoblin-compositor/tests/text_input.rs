@@ -31,10 +31,11 @@ fn flag(plugin: &Driven, node: u64, key: &str) -> bool {
     matches!(told(plugin, node, key), Some(MirrorValue::Bool(true)))
 }
 
-fn number(plugin: &Driven, node: u64, key: &str) -> Option<f64> {
-    match told(plugin, node, key) {
-        Some(MirrorValue::Double(value)) => Some(value),
-        _ => None,
+/// The caret's rectangle `[x, y, width, height]`, empty when there is none.
+fn caret(plugin: &Driven, node: u64) -> Vec<f64> {
+    match told(plugin, node, "caret") {
+        Some(MirrorValue::List(list)) => list,
+        _ => Vec::new(),
     }
 }
 
@@ -83,27 +84,26 @@ fn a_plugin_reads_the_enabled_text_field_and_its_caret() {
 
     plugin.run(move |driven| {
         driven.until("the text input and its caret", |driven| {
-            flag(driven, seat, "text_input") && flag(driven, seat, "caret")
+            flag(driven, seat, "text_input") && !caret(driven, seat).is_empty()
         });
-        assert_eq!(number(driven, seat, "caret_x"), Some(f64::from(x) + 10.0));
-        assert_eq!(number(driven, seat, "caret_y"), Some(f64::from(y) + 20.0));
-        assert_eq!(number(driven, seat, "caret_width"), Some(2.0));
-        assert_eq!(number(driven, seat, "caret_height"), Some(16.0));
+        assert_eq!(
+            caret(driven, seat),
+            [f64::from(x) + 10.0, f64::from(y) + 20.0, 2.0, 16.0]
+        );
     });
 
     // The text input moves its caret: the plugin hears the new place.
     field.move_caret(&mut client, (30, 60, 2, 16));
     plugin.run(move |driven| {
         driven.until("the caret to move", |driven| {
-            number(driven, seat, "caret_y") == Some(f64::from(y) + 60.0)
+            caret(driven, seat) == [f64::from(x) + 30.0, f64::from(y) + 60.0, 2.0, 16.0]
         });
-        assert_eq!(number(driven, seat, "caret_x"), Some(f64::from(x) + 30.0));
     });
 
     // An enable resets the caret: a text input that says nothing of it has none.
     field.enable(&mut client, None);
     plugin.run(move |driven| {
-        driven.until("the caret to go", |driven| !flag(driven, seat, "caret"));
+        driven.until("the caret to go", |driven| caret(driven, seat).is_empty());
         assert!(flag(driven, seat, "text_input"), "the text input is still enabled");
     });
 
@@ -122,13 +122,13 @@ fn a_caret_follows_its_window() {
     let window = plugin.run(|driven| driven.node_of("window").expect("the window"));
     let (x, _, _, _) = frame(&session, "eis-test");
     let moved = plugin.run(move |driven| {
-        driven.until("the caret", |driven| flag(driven, seat, "caret"));
+        driven.until("the caret", |driven| !caret(driven, seat).is_empty());
         driven.transact(&[set_double(window, "x", f64::from(x) + 100.0)])
     });
     assert!(moved.applied, "{moved:?}");
     plugin.run(move |driven| {
         driven.until("the caret to move with the window", |driven| {
-            number(driven, seat, "caret_x") == Some(f64::from(x) + 110.0)
+            caret(driven, seat).first() == Some(&(f64::from(x) + 110.0))
         });
     });
     plugin.finish();

@@ -150,49 +150,17 @@ since = "0.2.0"
 default = false
 readonly = true
 
-# Whether the enabled text input told where its caret is (`set_cursor_rectangle`) and the window's own surface holds the
-# field: `caret_x`, `caret_y`, `caret_width` and `caret_height` are the rectangle only while this is true, and are 0 while it
-# is false. A text field in a popup or a subsurface has no caret here. An `enable` resets the caret, as the protocol says.
-# Read-only: the compositor publishes it, together with the four numbers.
+# Where the enabled text input's caret is, as the rectangle `set_cursor_rectangle` told: x, y, width, height, in logical
+# pixels of the layout, the space the `x` of a window node and of a screen node is in. The compositor reads the rectangle in
+# the window's surface, moves it by where the window is, and republishes it when the text input moves its caret or the window
+# moves. The width of a caret drawn as a bar may be 0. Empty (the default) when no text input is enabled, when the enabled one
+# has not said where its caret is, and when the field is in a popup or a subsurface rather than the window's own surface. An
+# `enable` resets the caret, as the protocol says. Read-only: the compositor publishes it.
 [[object.property]]
 name = "caret"
-type = "bool"
+type = "list<double>"
 since = "0.2.0"
-default = false
-readonly = true
-
-# The left edge of the enabled text input's caret, in logical pixels of the layout: the space the `x` of a window node and
-# of a screen node is in. The compositor reads the rectangle in the window's surface, moves it by where the window is, and
-# republishes it when the text input moves its caret or the window moves. Valid while `caret` is true. Read-only.
-[[object.property]]
-name = "caret_x"
-type = "double"
-since = "0.2.0"
-default = 0.0
-readonly = true
-
-# The top edge of the caret, in the same space as `caret_x`. Read-only.
-[[object.property]]
-name = "caret_y"
-type = "double"
-since = "0.2.0"
-default = 0.0
-readonly = true
-
-# The width of the caret, in logical pixels. A caret drawn as a bar may report 0. Read-only.
-[[object.property]]
-name = "caret_width"
-type = "double"
-since = "0.2.0"
-default = 0.0
-readonly = true
-
-# The height of the caret's line, in logical pixels. Read-only.
-[[object.property]]
-name = "caret_height"
-type = "double"
-since = "0.2.0"
-default = 0.0
+default = []
 readonly = true
 
 # The named theme cursor the plugin shows over the whole desktop, a cursor-spec or `cursor-shape-v1` name such as `default`,

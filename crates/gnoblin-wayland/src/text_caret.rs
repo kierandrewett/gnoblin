@@ -5,11 +5,10 @@
 //! (`gnoblin_wayland_protocols::zwp_text_input_v3`), whether or not an input method is bound, and this module is what a
 //! plugin sees of it:
 //!
-//! - `text_input` is true while the focused window has an enabled text input; `caret` is true when that text input also said
-//!   where its caret is, and `caret_x`, `caret_y`, `caret_width` and `caret_height` are that rectangle in the layout's
-//!   logical pixels (the space a window node's `x` and `y` and a screen node's `x` and `y` are in). They are published once a
-//!   turn, so a plugin hears one change however many requests the client made, and the caret follows its window when the
-//!   window moves.
+//! - `text_input` is true while the focused window has an enabled text input; `caret` is the rectangle x, y, width, height
+//!   when that text input also said where its caret is, in the layout's logical pixels (the space a window node's `x` and
+//!   `y` and a screen node's `x` and `y` are in), and empty when it did not. They are published once a turn, so a plugin
+//!   hears one change however many requests the client made, and the caret follows its window when the window moves.
 //! - `commit_text` types a string into the enabled text input, as an input method's `commit_string` does, and answers the
 //!   call: `ok`, or an error of `no-text-input` (no text input of the focused window is enabled), `locked` (the session is
 //!   locked) or `refused`.
@@ -19,7 +18,7 @@
 //! 1. **A caret in the wrong place.** A caret is the surface's own coordinates; the layout position of that surface is the
 //!    window's frame less the offset of its window geometry, which is where a popup's position is measured from too
 //!    (`popup_origin`). A text field in a popup or a subsurface has no window of its own, so `text_input` is true and `caret`
-//!    false.
+//!    empty.
 //! 2. **A caret that outlives its field.** `enable` resets the caret and a keyboard focus change resets every text input, so
 //!    the property goes back to false when the field is disabled or the window loses the keyboard.
 //! 3. **Typing into a locked session.** A plugin's text is refused while the session is locked, as its keys are.

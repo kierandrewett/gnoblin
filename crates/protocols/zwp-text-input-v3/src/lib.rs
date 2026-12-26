@@ -384,6 +384,7 @@ pub struct NoEnabledField;
 /// Smithay keeps the same for an input method and drops it when there is none, so a plugin reads this record instead. What a
 /// client asks while it does not have the keyboard is not state (`leave` reset it), so only its commits are counted.
 pub fn observe<H: Host>(state: &mut H, input: &ZwpTextInputV3, request: &Request) {
+    use smithay::wayland::text_input::TextInputSeat;
     let id = input.id();
     if matches!(request, Request::Destroy) {
         state.text_fields().remove(&id);
@@ -480,6 +481,7 @@ pub fn enabled_field<H: Host>(state: &mut H) -> Option<EnabledField> {
 
 /// The enabled text input of the focused client and its caret.
 fn enabled_of_focus<H: Host>(state: &mut H) -> Option<(ZwpTextInputV3, Option<Caret>)> {
+    use smithay::wayland::text_input::TextInputSeat;
     let focus = state.seat().text_input().focus()?;
     let client = focus.id();
     state

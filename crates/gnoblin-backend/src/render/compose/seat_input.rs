@@ -73,22 +73,22 @@ impl Composer {
     }
 
     /// Publishes whether the window with the keyboard has an enabled text input and, if it told where its caret is,
-    /// the caret's rectangle `[x, y, width, height]` in the layout's logical pixels. Only a change is published.
+    /// the caret's rectangle `[x, y, width, height]` in the layout's logical pixels, else an empty list. Only a change is
+    /// published.
     pub fn publish_main_seat_text_input(&mut self, enabled: bool, caret: Option<[f64; 4]>) {
         let Some(seat) = self.main_seat else {
             return;
         };
-        let [x, y, width, height] = caret.unwrap_or([0.0; 4]);
-        for (key, value) in [
-            (member::seat::TEXT_INPUT, TreeValue::Bool(enabled)),
-            (member::seat::CARET, TreeValue::Bool(caret.is_some())),
-            (member::seat::CARET_X, TreeValue::Double(x)),
-            (member::seat::CARET_Y, TreeValue::Double(y)),
-            (member::seat::CARET_WIDTH, TreeValue::Double(width)),
-            (member::seat::CARET_HEIGHT, TreeValue::Double(height)),
+        let caret = caret.map_or_else(Vec::new, |rectangle| rectangle.to_vec());
+        // A seat nobody wrote a value on reads as the schema's default, which is every value's off state.
+        for (key, value, off) in [
+            (member::seat::TEXT_INPUT, TreeValue::Bool(enabled), !enabled),
+            (
+                member::seat::CARET,
+                TreeValue::ListDouble(caret.clone()),
+                caret.is_empty(),
+            ),
         ] {
-            // A seat nobody wrote a value on reads as the schema's default, which is every value's off state.
-            let off = matches!(value, TreeValue::Bool(false)) || matches!(value, TreeValue::Double(v) if v == 0.0);
             if off && self.scene.value(seat, key).is_none() {
                 continue;
             }
