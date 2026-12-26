@@ -503,6 +503,37 @@ fn the_maximise_motion_runs_for_the_duration_and_along_the_curve_a_plugin_sets()
     }
 }
 
+#[test]
+fn a_maximise_duration_outside_one_to_ten_thousand_milliseconds_is_refused_whoever_sets_it() {
+    let rig = Rig::scratch_policy(1);
+    let state = started_state(&rig);
+    veq!(state.get("maximise_duration"), d(250.0), "the default");
+    for refused in [0.0, 0.5, 10_001.0, 60_000.0, -5.0, f64::NAN, f64::INFINITY] {
+        let error = state
+            .try_set("maximise_duration", d(refused))
+            .expect_err("a duration outside the range is refused");
+        assert!(
+            error
+                .to_string()
+                .contains("takes a number of milliseconds from 1 to 10000"),
+            "{refused}: {error}"
+        );
+        veq!(
+            state.get("maximise_duration"),
+            d(250.0),
+            "a refused value changes nothing"
+        );
+    }
+    for accepted in [1.0, 10_000.0] {
+        state.set("maximise_duration", d(accepted));
+        veq!(
+            state.get("maximise_duration"),
+            d(accepted),
+            "the ends of the range are taken"
+        );
+    }
+}
+
 /// The state record of window `node`, as `client_state.of` gives it.
 fn client_state(rig: &Rig, node: u64) -> W {
     match rig.function("client_state", "of", &[rig.client(node)]) {

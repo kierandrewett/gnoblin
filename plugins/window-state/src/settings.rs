@@ -40,9 +40,6 @@ const TITLEBAR_ACTIONS: [&str; 7] = [
     "none",
 ];
 
-/// The longest `maximize-duration`, in milliseconds.
-const MAX_MAXIMIZE_DURATION: i64 = 10_000;
-
 /// The words of `maximize-easing`, in the order of [`motion_easing`].
 const MOTION_EASINGS: [&str; 4] = ["linear", "ease-out-quad", "ease-out-cubic", "ease-out-expo"];
 
@@ -134,15 +131,9 @@ fn apply(settings: &mut Settings, node: &Node) -> Result<(), Problem> {
         "action-right-click-titlebar" => settings.right_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
         "edge-tiling" => settings.edge_tiling = node.bool()?,
         "maximize-motion" => settings.maximize_motion = node.bool()?,
-        "maximize-duration" => {
-            let duration = node.int()?;
-            if !(1..=MAX_MAXIMIZE_DURATION).contains(&duration) {
-                return Err(node.problem(format!(
-                    "`maximize-duration` takes a number of milliseconds from 1 to {MAX_MAXIMIZE_DURATION}, got {duration}"
-                )));
-            }
-            settings.maximize_duration = duration as f64;
-        }
+        // Whether it is a duration the library takes is the library's to say (`window_state.maximise_duration`): one range for
+        // every caller, and `configure` reports its refusal at this key's line.
+        "maximize-duration" => settings.maximize_duration = node.int()? as f64,
         "maximize-easing" => settings.maximize_easing = motion_easing(choice(node, &MOTION_EASINGS)?),
         _ => {}
     }
@@ -294,25 +285,34 @@ mod tests {
     }
 
     #[test]
-    fn a_mistake_in_the_duration_or_the_curve_keeps_the_default_and_is_reported_at_its_line() {
-        let (settings, problems) = read_text(
-            "window-state {\n    maximize-duration 0\n    maximize-easing \"bounce\"\n    maximize-motion true\n}\n",
-        );
-        assert_eq!(problems.len(), 2, "{problems:?}");
+    fn a_mistake_in_the_curve_keeps_the_default_and_is_reported_at_its_line() {
+        let (settings, problems) =
+            read_text("window-state {\n    maximize-easing \"bounce\"\n    maximize-motion true\n}\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
-            problems
-                .iter()
-                .any(|problem| problem.contains("config.kdl:2") && problem.contains("from 1 to 10000, got 0")),
+            problems.iter().any(|problem| problem.contains("config.kdl:2")
+                && problem
+                    .contains("takes one of linear, ease-out-quad, ease-out-cubic, ease-out-expo, got \"bounce\"")),
             "{problems:?}"
         );
-        assert!(
-            problems.iter().any(|problem| problem.contains("config.kdl:3")
-                && problem.contains("takes one of linear, ease-out-quad, ease-out-cubic, ease-out-expo, got \"bounce\"")),
-            "{problems:?}"
-        );
-        assert!((settings.maximize_duration - 250.0).abs() < f64::EPSILON);
         assert_eq!(settings.maximize_easing, MotionEasing::EaseOutCubic);
         assert!(settings.maximize_motion, "the keys without a mistake still apply");
+    }
+
+    #[test]
+    fn the_range_of_the_duration_is_the_librarys_to_say_so_any_whole_number_is_passed_on() {
+        for (text, wanted) in [("0", 0.0), ("1", 1.0), ("10000", 10_000.0), ("20000", 20_000.0)] {
+            let (settings, problems) = read_text(&format!("window-state {{\n    maximize-duration {text}\n}}\n"));
+            assert!(problems.is_empty(), "{text}: {problems:?}");
+            assert!((settings.maximize_duration - wanted).abs() < f64::EPSILON, "{text}");
+        }
+        let (settings, problems) = read_text("window-state {\n    maximize-duration \"slow\"\n}\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("config.kdl:2"), "{problems:?}");
+        assert!(
+            (settings.maximize_duration - 250.0).abs() < f64::EPSILON,
+            "a word is no duration"
+        );
     }
 
     #[test]

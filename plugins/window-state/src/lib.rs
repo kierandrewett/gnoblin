@@ -77,7 +77,14 @@ fn configure(g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
     let state = WindowState::get(&objects)?;
     state.set_edge_tiling(settings.edge_tiling)?;
     state.set_maximise_motion(settings.maximize_motion)?;
-    state.set_maximise_duration(settings.maximize_duration)?;
+    if let Err(refused) = state.set_maximise_duration(settings.maximize_duration) {
+        // What a duration takes is the library's to say, the same for every caller: the key keeps its default, and the refusal is
+        // reported at the key's line.
+        if let Ok(Some(node)) = block.get("maximize-duration") {
+            g.report_config(&node.problem(format!("`maximize-duration` is refused: {refused}")));
+        }
+        state.set_maximise_duration(settings::Settings::default().maximize_duration)?;
+    }
     state.set_maximise_easing(settings.maximize_easing)?;
     state.set_titlebar_double_click(settings.double_click)?;
     state.set_titlebar_middle_click(settings.middle_click)?;

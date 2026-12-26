@@ -621,8 +621,29 @@ fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_
     );
     wait_state(&mut session, "stretch", true, "the motion ends");
     std::thread::sleep(Duration::from_millis(3000));
-    assert_eq!(rect_of(&session, "stretch"), Some(full), "it ends on the work area exactly");
+    assert_eq!(
+        rect_of(&session, "stretch"),
+        Some(full),
+        "it ends on the work area exactly"
+    );
     assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_duration_the_library_refuses_is_reported_at_its_key_and_the_default_applies() {
+    // The range of `maximize-duration` is the library's, the same for the config and for a plugin that sets the property: the
+    // plugin passes the number on and reports the library's refusal at the key's line.
+    let (_prefix, mut session, _bars) = barred(
+        1.0,
+        "window-state {\n    maximize-motion true\n    maximize-duration 20000\n}\n",
+    );
+    session.wait_for("the refusal is reported", |session| {
+        session.log_text().contains("`maximize-duration` is refused")
+    });
+    let log = session.log_text();
+    assert!(log.contains("from 1 to 10000, got 20000"), "{log}");
+    assert!(log.contains("config.kdl:"), "the refusal names the key's place\n{log}");
+    assert!(session.exited().is_none(), "{log}");
 }
 
 /// How many `xdg_toplevel.configure` events a client's `WAYLAND_DEBUG` log holds after `from` bytes, and the last one's size.

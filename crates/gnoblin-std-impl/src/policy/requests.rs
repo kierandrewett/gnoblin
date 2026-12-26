@@ -1037,9 +1037,11 @@ pub(super) fn register(builder: &mut Builder) {
         })
         .set("maximise_duration", |_, cx, value| {
             let ms = value.double()?;
-            if !ms.is_finite() || ms <= 0.0 {
+            if !glide::DURATION_RANGE_MS.contains(&ms) {
                 return Err(Fail::type_error(format!(
-                    "{ms} is not a duration: it takes a number of milliseconds above 0"
+                    "`maximise_duration` takes a number of milliseconds from {} to {}, got {ms}",
+                    glide::DURATION_RANGE_MS.start(),
+                    glide::DURATION_RANGE_MS.end()
                 )));
             }
             edit(cx.ctx(), |st| {

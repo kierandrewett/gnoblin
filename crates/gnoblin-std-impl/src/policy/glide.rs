@@ -30,6 +30,10 @@ use crate::state::find;
 /// How long a whole maximise or unmaximise takes when no plugin says, in milliseconds: the overview's motion.
 pub(crate) const DEFAULT_MS: f64 = 250.0;
 
+/// What `window_state.maximise_duration` takes, in milliseconds: the `range` of the property in `policy.toml`. The setter refuses a
+/// value outside it, whoever writes it.
+pub(crate) const DURATION_RANGE_MS: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
+
 /// The least time between two steps, in milliseconds: one frame at 60 Hz, the rate of a resize drag.
 const FRAME_MS: f64 = 16.0;
 
@@ -379,7 +383,12 @@ mod tests {
     #[test]
     fn each_curve_is_its_formula_and_exact_at_both_ends() {
         let at = |curve: Curve, t: f64| growing(0.0, curve).progress(t * FULL_MS);
-        for curve in [Curve::Linear, Curve::EaseOutQuad, Curve::EaseOutCubic, Curve::EaseOutExpo] {
+        for curve in [
+            Curve::Linear,
+            Curve::EaseOutQuad,
+            Curve::EaseOutCubic,
+            Curve::EaseOutExpo,
+        ] {
             assert_eq!(at(curve, 0.0), 0.0, "{curve:?} starts at 0");
             assert_eq!(at(curve, 1.0), 1.0, "{curve:?} ends at 1");
             assert_eq!(at(curve, 3.0), 1.0, "{curve:?} stays at 1 past its end");
@@ -393,12 +402,20 @@ mod tests {
         // The numbers a plugin that expects ease-out-quad can check by hand: 36 % of the way after a fifth of the time.
         assert!((at(Curve::EaseOutQuad, 0.2) - 0.36).abs() < 1e-12);
         assert!((at(Curve::EaseOutQuad, 0.5) - 0.75).abs() < 1e-12);
-        assert!(at(Curve::EaseOutQuad, 0.2) < at(Curve::EaseOutCubic, 0.2), "quad is the gentler start");
+        assert!(
+            at(Curve::EaseOutQuad, 0.2) < at(Curve::EaseOutCubic, 0.2),
+            "quad is the gentler start"
+        );
     }
 
     #[test]
     fn the_curves_are_the_values_of_the_motion_easing_enum_and_back() {
-        for curve in [Curve::Linear, Curve::EaseOutQuad, Curve::EaseOutCubic, Curve::EaseOutExpo] {
+        for curve in [
+            Curve::Linear,
+            Curve::EaseOutQuad,
+            Curve::EaseOutCubic,
+            Curve::EaseOutExpo,
+        ] {
             assert_eq!(Curve::from_enum(curve.to_enum()), Some(curve));
         }
         assert_eq!(Curve::from_enum(0), None);
@@ -443,6 +460,12 @@ mod tests {
             assert!((long.progress(t * 1000.0) - short.progress(t * FULL_MS)).abs() < 1e-12);
         }
         assert!(long.over(1000.0) && !long.over(999.0));
+    }
+
+    #[test]
+    fn the_default_duration_is_inside_the_range_the_setter_takes() {
+        assert!(DURATION_RANGE_MS.contains(&DEFAULT_MS));
+        assert_eq!((*DURATION_RANGE_MS.start(), *DURATION_RANGE_MS.end()), (1.0, 10_000.0));
     }
 
     #[test]

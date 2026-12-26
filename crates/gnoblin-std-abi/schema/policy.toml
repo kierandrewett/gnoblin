@@ -600,13 +600,14 @@ since = "0.2.0"
 default = false
 
 # How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it
-# that is left to cover. Under reduced motion there is none. One value for the session.
+# that is left to cover. Under reduced motion there is none. A value outside the range is refused. One value for the session.
 [[object.property]]
 name = "maximise_duration"
 type = "double"
 since = "0.2.0"
-unit = "ms"
 default = 250.0
+range = [1, 10000]
+unit = "ms"
 
 # The curve the maximise or unmaximise motion follows: how its progress goes with time. One value for the session.
 [[object.property]]

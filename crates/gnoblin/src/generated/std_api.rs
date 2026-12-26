@@ -35956,7 +35956,7 @@ impl WindowState {
         Ok(crate::Listener::new(self.objects.api, reg))
     }
 
-    /// How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it that is left to cover. Under reduced motion there is none. One value for the session. Unit: ms. Default: `250`.
+    /// How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it that is left to cover. Under reduced motion there is none. A value outside the range is refused. One value for the session. Range: 1 to 10000. Unit: ms. Default: `250`.
     ///
     /// # Errors
     ///
@@ -35973,7 +35973,7 @@ impl WindowState {
 
     /// Sets the property `maximise_duration`.
     ///
-    /// How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it that is left to cover. Under reduced motion there is none. One value for the session. Unit: ms. Default: `250`.
+    /// How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it that is left to cover. Under reduced motion there is none. A value outside the range is refused. One value for the session. Range: 1 to 10000. Unit: ms. Default: `250`.
     ///
     /// # Errors
     ///
