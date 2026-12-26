@@ -465,6 +465,44 @@ fn a_maximise_request_fills_the_work_area_and_unmaximise_returns_the_floating_re
     veq!(rect_of(&rig, 3), before);
 }
 
+#[test]
+fn the_maximise_motion_runs_for_the_duration_and_along_the_curve_a_plugin_sets() {
+    // `motion_easing`, counted from 1: linear, ease-out-quad, ease-out-cubic, ease-out-expo.
+    let curves: [(u32, &str, fn(f64) -> f64); 4] = [
+        (1, "linear", |t| t),
+        (2, "ease-out-quad", |t| 1.0 - (1.0 - t) * (1.0 - t)),
+        (3, "ease-out-cubic", |t| 1.0 - (1.0 - t).powi(3)),
+        (4, "ease-out-expo", |t| 1.0 - 2f64.powf(-10.0 * t)),
+    ];
+    for (value, name, curve) in curves {
+        let mut rig = Rig::scratch_policy(1);
+        let state = started_state(&rig);
+        state.set("maximise_motion", b(true));
+        state.set("maximise_duration", d(1000.0));
+        state.set("maximise_easing", en(value));
+        let (_, _, floating, _) = rect_of(&rig, 3);
+        request(&mut rig, 3, "maximize");
+        veq!(rig.comp.flag(3, "maximised"), Some(true));
+        let mut elapsed = 0u32;
+        for step in [100u32, 100, 200, 200, 200, 200] {
+            rig.advance(u64::from(step));
+            elapsed += step;
+            let (_, _, width, _) = rect_of(&rig, 3);
+            let wanted = floating + (1000.0 - floating) * curve(f64::from(elapsed) / 1000.0);
+            assert!(
+                (width - wanted).abs() <= 2.0,
+                "{name}: after {elapsed} ms of 1000 the window is {width} wide, the curve has {wanted:.1}"
+            );
+        }
+        rig.advance(300);
+        veq!(
+            rect_of(&rig, 3),
+            (0.0, 0.0, 1000.0, 800.0),
+            "{name}: the motion ends on the work area exactly, after its duration"
+        );
+    }
+}
+
 /// The state record of window `node`, as `client_state.of` gives it.
 fn client_state(rig: &Rig, node: u64) -> W {
     match rig.function("client_state", "of", &[rig.client(node)]) {

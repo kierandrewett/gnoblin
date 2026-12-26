@@ -38,6 +38,8 @@ window-state {
 
     // Maximise
     maximize-motion false
+    maximize-duration 250               // milliseconds
+    maximize-easing "ease-out-cubic"
 }
 
 window-management {
@@ -125,13 +127,19 @@ monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
 A maximised window fills the work area: the monitor, less the bars and docks when the [safe-areas](/guides/safe-areas)
 plugin is on. A window whose app asks for it to open maximised opens that way.
 
-| Setting           | Accepted values | Default |
-| ----------------- | --------------- | ------- |
-| `maximize-motion` | `true`, `false` | `false` |
+| Setting             | Accepted values                                                 | Default          |
+| ------------------- | --------------------------------------------------------------- | ---------------- |
+| `maximize-motion`   | `true`, `false`                                                 | `false`          |
+| `maximize-duration` | milliseconds, 1 to 10000                                        | `250`            |
+| `maximize-easing`   | `linear`, `ease-out-quad`, `ease-out-cubic`, `ease-out-expo`    | `ease-out-cubic` |
 
 With `maximize-motion true`, a window you maximise grows from where it is until it fills the work area, in a quarter
 of a second. A window you restore shrinks back to the size and place it had. With `false`, the window jumps to its new
 size.
+
+`maximize-duration` is how long the whole motion takes, and `maximize-easing` is how its progress follows the time. With
+`ease-out-quad` a window is 36% of the way after a fifth of the time and 75% after half of it; `ease-out-cubic` starts
+faster (49% and 88%), and `ease-out-expo` is nearly there after a third of the time. `linear` moves at one speed.
 
 - The motion plays however you maximise or restore the window: the titlebar button or a double click, the window menu,
   a key, or the app itself.
