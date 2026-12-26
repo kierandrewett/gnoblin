@@ -2701,6 +2701,18 @@ impl Composer {
         self.plugin_focus = None;
     }
 
+    /// Whether the plugin holds the main seat's focus on one of its nodes.
+    #[must_use]
+    pub fn plugin_holds_seat_focus(&self) -> bool {
+        self.plugin_focus.is_some()
+    }
+
+    /// Whether the node the plugin held the main seat's focus on no longer exists.
+    #[must_use]
+    pub fn plugin_focus_node_gone(&self) -> bool {
+        self.plugin_focus.is_some_and(|node| self.scene.node(node).is_none())
+    }
+
     /// The plugin's node that holds the main seat's focus and takes input, the target of the keys
     /// the router does not consume. A node that was destroyed or stopped taking input is not one.
     #[must_use]

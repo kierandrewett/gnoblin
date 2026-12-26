@@ -118,6 +118,15 @@ struct EffectsWrites {
     last: HashMap<NodeId, u64>,
 }
 
+/// The values of a seat that choose the cursor: a plugin that writes one has a say in what is drawn.
+pub(crate) const CURSOR_VALUES: [&str; 5] = [
+    "cursor_shape",
+    "cursor_image",
+    "cursor_hotspot_x",
+    "cursor_hotspot_y",
+    "cursor_hidden",
+];
+
 /// The plugin instance's state. See the module docs.
 pub(crate) struct Session {
     provider: Option<Box<dyn TreeLinkProvider>>,
@@ -142,6 +151,9 @@ pub(crate) struct Session {
     /// The nodes generations made without a name (`write_create`), by the generation that made each: with the named ones, what a
     /// plugin that stops takes with it ([`Session::leave_nodes`]).
     made: BTreeMap<NodeId, GenerationId>,
+    /// The generation that last wrote a cursor value of each seat ([`CURSOR_VALUES`]): the one whose cursor is drawn, and whose stopping
+    /// gives the cursor back ([`Session::leave_cursor`]).
+    cursor_of: BTreeMap<NodeId, GenerationId>,
     /// The stage in progress, if a generation is staged.
     stage: Option<SessionStageMark>,
     /// The plugin's writes of nodes' `effects`.
@@ -186,6 +198,7 @@ impl Default for Session {
             state_bytes: 0,
             named: BTreeMap::new(),
             made: BTreeMap::new(),
+            cursor_of: BTreeMap::new(),
             stage: None,
             effects: EffectsWrites::default(),
             clock: Arc::new(SystemClock),
@@ -842,6 +855,48 @@ impl Session {
         }
     }
 
+    /// Notes that generation `owner` wrote a cursor value of `seat`.
+    pub(crate) fn note_cursor_write(&mut self, owner: GenerationId, seat: NodeId) {
+        self.cursor_of.insert(seat, owner);
+    }
+
+    /// The generation `id` retired and no other generation of its plugin serves: the cursor it chose goes back to the client under
+    /// the pointer, on every seat where it was the last to choose one. A seat whose cursor another plugin chose after it keeps that.
+    fn leave_cursor(&mut self, id: GenerationId) {
+        let Some(plugin) = crate::registry::plugin_of(id) else {
+            return;
+        };
+        if crate::registry::serving_of_plugin_of(id).is_some() {
+            return;
+        }
+        let seats: Vec<NodeId> = self
+            .cursor_of
+            .iter()
+            .filter(|(_, generation)| crate::registry::plugin_of(**generation) == Some(plugin))
+            .map(|(seat, _)| *seat)
+            .collect();
+        for seat in seats {
+            self.cursor_of.remove(&seat);
+            let Some(tree) = self.tree.as_mut() else {
+                continue;
+            };
+            if !tree.exists(seat) {
+                continue;
+            }
+            for key in CURSOR_VALUES {
+                let value = match key {
+                    "cursor_shape" => MirrorValue::Text(String::new()),
+                    "cursor_image" => MirrorValue::Bytes(Arc::from(Vec::new())),
+                    "cursor_hidden" => MirrorValue::Bool(false),
+                    _ => MirrorValue::Int(0),
+                };
+                if let Err(error) = tree.set(seat, key, value, TxAnimation::default()) {
+                    log::warn!("cannot give the cursor back on seat {seat}: {key}: {error}");
+                }
+            }
+        }
+    }
+
     /// Notes that generation `owner` made `node` without a name.
     pub(crate) fn note_made(&mut self, owner: GenerationId, node: NodeId) {
         self.made.insert(node, owner);
@@ -900,10 +955,7 @@ impl Session {
             }
         }
         if !gone.is_empty() {
-            log::info!(
-                "the plugin stopped: {} node(s) it made were destroyed",
-                gone.len()
-            );
+            log::info!("the plugin stopped: {} node(s) it made were destroyed", gone.len());
         }
     }
 
@@ -1051,7 +1103,10 @@ impl LifecycleObserver for Lifecycle {
             // A generation that ended with none to follow it (the plugin stopped) takes what it made with it. After its objects went,
             // which may have destroyed nodes of their own: what is gone is not destroyed twice.
             if was == GenerationState::Active {
-                with(|session| session.leave_nodes(id));
+                with(|session| {
+                    session.leave_nodes(id);
+                    session.leave_cursor(id);
+                });
             }
         }
     }
