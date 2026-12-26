@@ -125,6 +125,15 @@ impl ContentTrack {
         self.refresh();
     }
 
+    /// Notes that the pixels were replaced by a new picture of the same size that differs from the last only inside
+    /// `damage` (a canvas the plugin repainted in part): a commit that names what it changed, so a renderer keeping the
+    /// last picture's texture writes those rectangles and nothing else.
+    pub(super) fn replaced_in_part(&mut self, damage: Arc<[Rect]>) {
+        self.replaced();
+        self.damage = Some(damage);
+        self.refresh();
+    }
+
     /// Makes the key of the commit the track is at.
     fn refresh(&mut self) {
         self.key = Arc::new(ContentKey {

@@ -3,7 +3,10 @@
 //!
 //! - `hang`: `<Super>h` runs a callback that never returns, so the program stops answering while the compositor goes on;
 //! - `refused`: it asks for each thing a program plugin may not have (the hooks, a served protocol, a provider, a write stage, a
-//!   tracker) and logs `fixture: refused WHAT: CODE` for each, or `fixture: allowed WHAT` when one is not refused.
+//!   tracker) and logs `fixture: refused WHAT: CODE` for each, or `fixture: allowed WHAT` when one is not refused;
+//! - `hover`: it makes a node at ([`HOVER`]) in the tree, listens to the pointer over it (`fixture: hover enter X Y`, `fixture: hover
+//!   leave`, `fixture: hover motion X Y`; the place is the node's own) and keeps its entry function open for [`HOLD`] after the
+//!   node is sent, as a program that is slow to start does.
 //!
 //! It logs `fixture: ready in mode MODE` when its entry function is done.
 #![allow(unsafe_code)]
@@ -20,6 +23,40 @@ const XML: &str = r#"<protocol name="fixture"><interface name="fixture_v1" versi
 #[gnoblin::export("fixture::ping")]
 fn ping(_g: &Gnoblin, _args: &[Val]) -> gnoblin::Result<Val> {
     Ok(Val::Text("pong".to_owned()))
+}
+
+/// The node of mode `hover` in the output's logical pixels: left, top, width, height.
+const HOVER: (f64, f64, f64, f64) = (100.0, 100.0, 200.0, 200.0);
+
+/// How long mode `hover` keeps its entry function open once the node is in the compositor: the generation is staged all that time.
+const HOLD: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Makes the node of mode `hover`, listens to the pointer over it and holds the entry function open.
+fn hover(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let node = host.create_node("buffer")?;
+    // The listener comes first: a program's writes reach the compositor while its entry function runs, and the node is
+    // pickable as soon as it is inserted.
+    let heard = host.on_node_event(&node, |host, event| -> gnoblin::Result<()> {
+        match event.kind.as_str() {
+            "enter" | "motion" => host.log(&format!("fixture: hover {} {} {}", event.kind, event.x, event.y)),
+            "leave" => host.log("fixture: hover leave"),
+            _ => {}
+        }
+        Ok(())
+    })?;
+    node.set("name", "fixture-hover")?;
+    node.set("x", HOVER.0)?;
+    node.set("y", HOVER.1)?;
+    node.set("width", HOVER.2)?;
+    node.set("height", HOVER.3)?;
+    host.insert_on_top(&node)?;
+    // The listener lives as long as the program does.
+    std::mem::forget(heard);
+    // Send the node now, so the compositor has it (and the pointer over it) while this generation is still staged.
+    host.flush(|_| {})?;
+    std::thread::sleep(HOLD);
+    Ok(())
 }
 
 /// Logs what became of the request `what`: the kind of error it was refused with.
@@ -115,6 +152,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             })?;
         }
         "refused" => ask_for_the_refused(g),
+        "hover" => hover(g)?,
         _ => {}
     }
     g.log(&format!("fixture: ready in mode {mode}"));

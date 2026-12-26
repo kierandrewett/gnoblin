@@ -766,6 +766,8 @@ pub struct Mapper {
     /// The decoration mode the windows ask for (`xdg-decoration`) before they first commit: server-side as a GTK or Qt
     /// client that wants the plugin's title bar does, client-side as foot does. None binds no decoration object.
     asks: Option<zxdg_toplevel_decoration_v1::Mode>,
+    /// Whether every window asks to be fullscreen (`xdg_toplevel.set_fullscreen`) before its first commit.
+    opens_fullscreen: bool,
     /// The window geometry (`xdg_surface.set_window_geometry`: x, y, width, height in surface coordinates) every window
     /// sets before its first buffer, as a client that draws a title bar outside its main surface does.
     geometry: Option<(i32, i32, i32, i32)>,
@@ -834,6 +836,7 @@ impl Mapper {
             seat: None,
             windows: Vec::new(),
             asks: None,
+            opens_fullscreen: false,
             geometry: None,
             margin: (0, 0),
             decorations: Vec::new(),
@@ -960,6 +963,14 @@ impl Mapper {
     #[must_use]
     pub fn requesting_server_side(mut self) -> Self {
         self.asks = Some(zxdg_toplevel_decoration_v1::Mode::ServerSide);
+        self
+    }
+
+    /// Makes every window this client maps from now on ask to be fullscreen before its first commit, as a video player or a game
+    /// that starts fullscreen does.
+    #[must_use]
+    pub fn opening_fullscreen(mut self) -> Self {
+        self.opens_fullscreen = true;
         self
     }
 
@@ -1197,6 +1208,9 @@ impl Mapper {
             decoration.set_mode(mode);
             decoration
         });
+        if self.opens_fullscreen {
+            toplevel.set_fullscreen(None);
+        }
         surface.commit();
         self.roundtrip();
         let id = toplevel.id().protocol_id();

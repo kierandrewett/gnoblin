@@ -43,13 +43,28 @@ impl Composer {
             {
                 continue;
             }
-            let image = self.buffer_image(buffer);
-            // The picture is new pixels, under the key the buffer has had since it was made.
+            let one_write = self
+                .canvases
+                .get(&buffer)
+                .is_some_and(|picture| picture.revision.checked_add(1) == Some(revision));
+            let before = self
+                .canvases
+                .get(&buffer)
+                .and_then(|picture| picture.image.as_deref().map(Image::size));
+            let (image, damage) = self.buffer_image(buffer);
+            // The picture is new pixels, under the key the buffer has had since it was made. What it names as changed
+            // holds only when it is the one write since the last picture (a skipped write's damage is not here) and
+            // keeps the picture's size.
             let mut track = self
                 .canvases
                 .get(&buffer)
                 .map_or_else(ContentTrack::new, |picture| picture.track.clone());
-            track.replaced();
+            let after = image.as_deref().map(Image::size);
+            if one_write && before.is_some() && before == after && !damage.is_empty() {
+                track.replaced_in_part(damage.into());
+            } else {
+                track.replaced();
+            }
             let opaque = image.as_deref().is_some_and(wholly_opaque);
             self.canvases.insert(
                 buffer,
@@ -80,22 +95,30 @@ impl Composer {
         best.unwrap_or(Scale::IDENTITY)
     }
 
-    /// The image of a `buffer`'s pixels, or `None` when it holds none. The tree checked the picture when it was written.
+    /// The image of a `buffer`'s pixels, or `None` when it holds none, and the rectangles the write that brought it
+    /// changed (empty when it names none, or brought no picture). The tree checked the picture when it was written.
     ///
     /// The picture is taken out of the scene, so the composer's image is the only copy of the rows: the renderers draw
     /// from it, and it is what a GPU reset, a renderer switch or a new output uploads again. A write that carried no
     /// picture (the revision moved for another bytes value) keeps the image it has.
-    pub(super) fn buffer_image(&mut self, buffer: NodeId) -> Option<Arc<Image>> {
+    pub(super) fn buffer_image(&mut self, buffer: NodeId) -> (Option<Arc<Image>>, Vec<Rect>) {
         match self.scene.take_pixels(buffer) {
-            PixelsUpdate::Unchanged => self.canvases.get(&buffer).and_then(|picture| picture.image.clone()),
-            PixelsUpdate::Cleared => None,
+            PixelsUpdate::Unchanged => (
+                self.canvases.get(&buffer).and_then(|picture| picture.image.clone()),
+                Vec::new(),
+            ),
+            PixelsUpdate::Cleared => (None, Vec::new()),
             PixelsUpdate::Picture(mut bytes) => {
-                let picture = gnoblin_render::pixels::decode(&bytes).ok()?;
+                let Ok(picture) = gnoblin_render::pixels::decode(&bytes) else {
+                    return (None, Vec::new());
+                };
                 let (width, height) = (picture.width, picture.height);
                 let rows_at = bytes.len() - picture.rows.len();
+                let damage = picture.damage;
                 // The header and the damage come off the front: the rows move up in the buffer they arrived in.
                 bytes.drain(..rows_at);
-                Image::new(Size::new(width, height), width as usize * 4, bytes).map(Arc::new)
+                let image = Image::new(Size::new(width, height), width as usize * 4, bytes).map(Arc::new);
+                (image, damage)
             }
         }
     }

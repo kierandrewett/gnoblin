@@ -132,6 +132,111 @@ fn a_published_signal_wakes_the_descriptor() {
     assert!(!readable(&fd, Duration::from_millis(20)));
 }
 
+/// Publishes one pointer event for `node`, as the tree link delivers it: the `tree` class's `event` signal, in the schema's field order.
+fn publish_node_event(node: u64, kind: &str) {
+    let values = vec![
+        registry::OwnedValue::Uint(0),
+        registry::OwnedValue::Uint(0),
+        registry::OwnedValue::Uint(node),
+        registry::OwnedValue::Text(kind.to_owned()),
+        registry::OwnedValue::Double(0.0),
+        registry::OwnedValue::Double(0.0),
+        registry::OwnedValue::Uint(0),
+        registry::OwnedValue::Text(String::new()),
+        registry::OwnedValue::Text(String::new()),
+        registry::OwnedValue::Double(0.0),
+        registry::OwnedValue::Double(0.0),
+        registry::OwnedValue::Text(String::new()),
+        registry::OwnedValue::Bool(false),
+        registry::OwnedValue::Text(String::new()),
+    ];
+    host::publish_named("tree", "event", node, values).unwrap();
+}
+
+/// What a generation's listeners on the node 7 run when the generation activates after the node's events `kinds` (and an enter of
+/// the node 8) were published while it was staged: `(the listener bound to the node 7, the listener bound to no node)`.
+fn heard_on_activation(kinds: &[&str]) -> (usize, usize) {
+    unsafe extern "C" fn counted(user: *mut c_void, _event: *const GnoblinEvent) -> i32 {
+        // SAFETY: `user` is an `AtomicUsize` the test keeps alive.
+        unsafe { &*user.cast::<AtomicUsize>() }.fetch_add(1, Ordering::SeqCst);
+        abi::E_OK
+    }
+    const NODE: u64 = 7;
+    let (on_node, on_any_node) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let serving = Gen::active();
+    let staged = Gen::staged();
+    let class = catalog::class_id("tree").unwrap();
+    let signal = catalog::signal_id(class, "event").unwrap();
+    for (node, seen) in [(NODE, &on_node), (0, &on_any_node)] {
+        // SAFETY: `on_signal` is a function of the core's table; the counters were declared before the generations, so they
+        // outlive the registrations (a generation retires when it drops).
+        let reg = unsafe {
+            (api().on_signal)(
+                staged.ctx,
+                node,
+                class,
+                signal,
+                counted,
+                core::ptr::from_ref(seen).cast_mut().cast(),
+                None,
+            )
+        };
+        assert_ne!(reg, 0);
+    }
+
+    for kind in kinds {
+        publish_node_event(NODE, kind);
+    }
+    publish_node_event(NODE + 1, "enter");
+    assert!(dispatch(&serving) >= 0);
+    assert_eq!(
+        host::queued_events(),
+        0,
+        "the serving generation took the events off the queue"
+    );
+    assert_eq!(
+        on_node.load(Ordering::SeqCst),
+        0,
+        "a staged generation hears nothing yet"
+    );
+
+    registry::activate(staged.ctx).unwrap();
+    assert!(dispatch(&staged) >= 0);
+    let heard = (on_node.load(Ordering::SeqCst), on_any_node.load(Ordering::SeqCst));
+    assert!(dispatch(&staged) >= 0);
+    assert_eq!(
+        (on_node.load(Ordering::SeqCst), on_any_node.load(Ordering::SeqCst)),
+        heard,
+        "what was replayed is delivered once"
+    );
+    heard
+}
+
+#[test]
+fn a_node_listener_of_a_staged_generation_is_told_of_the_pointer_that_entered_its_node_and_of_nothing_else() {
+    let _serial = serial();
+    assert_eq!(
+        heard_on_activation(&["enter", "motion", "press", "release"]),
+        (1, 0),
+        "the enter alone, and only to the listener bound to the node"
+    );
+    assert_eq!(
+        heard_on_activation(&["press", "release", "motion", "key"]),
+        (0, 0),
+        "input from before the plugin served is never delivered later"
+    );
+    assert_eq!(
+        heard_on_activation(&["enter", "leave"]),
+        (0, 0),
+        "a pointer that left again leaves no stale hover"
+    );
+    assert_eq!(
+        heard_on_activation(&["enter", "leave", "enter"]),
+        (1, 0),
+        "the pointer is in"
+    );
+}
+
 #[test]
 fn a_timer_wakes_the_descriptor_when_it_falls_due_and_not_before() {
     let _serial = serial();
