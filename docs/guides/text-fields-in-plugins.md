@@ -2,8 +2,10 @@
 
 A [plugin](/write-a-plugin) can see whether the window with the keyboard has a text field, find where its caret is, and
 type text into it. A picker for emoji or symbols needs all three: it opens next to the caret, and puts the choice in the
-field when it closes. Each example on this page is a whole `src/lib.rs`; [Write a plugin](/write-a-plugin) shows how to
-build it and load it into your session.
+field when it closes.
+
+Each example on this page is a whole `src/lib.rs`; [Write a plugin](/write-a-plugin) shows how to build it and load it
+into your session.
 
 ## Read the focused text field
 
@@ -15,14 +17,18 @@ compositor keeps what the field asked, with or without an input method running, 
 | `text_input` | bool              | The window with the keyboard has an enabled text field                              | `false` |
 | `caret`      | list of 4 numbers | The caret's rectangle: `x`, `y`, `width`, `height`, in logical pixels of the layout | empty   |
 
-Both are read-only and take effect at once: the compositor publishes them once a turn, so a plugin hears one change
-however many requests the application made. The rectangle is in the space a window's `x` and `y` are in, so it follows
-the window when it moves. A caret drawn as a bar may have a `width` of `0`. `caret` is empty when no field is enabled,
-when the enabled field has not said where its caret is, and when the field is in a popup or a subsurface of the window.
+Both are read-only: the compositor publishes them once a turn, so a plugin hears one change however many requests the
+application made. The rectangle is in the space a window's `x` and `y` are in, so it follows the window when it moves.
 
-`text_input` goes back to `false` when the application disables the field and when the window loses the keyboard. A
-plugin that takes the keyboard for its own card therefore sees `text_input` go `false`, and `true` again when the card
-closes and the application enables its field again.
+A caret drawn as a bar may have a `width` of `0`. `caret` is empty when no field is enabled, when the enabled field has
+not said where its caret is, and when the field belongs to a layer surface or to a popup of one.
+
+A field in a popup of a window, such as a popover or an address-bar popup that takes the keyboard, has its caret placed
+like a field in the window itself: the compositor adds the place of the popup. A plugin needs no case of its own for it.
+
+`text_input` goes back to `false` when the application disables the field and when the window loses the keyboard, and
+`caret` goes empty with it. A plugin that takes the keyboard for its own card therefore sees `text_input` go `false`, and
+`true` again when the card closes and the application enables its field again.
 
 This plugin logs the caret each time the focused field changes:
 
@@ -69,7 +75,8 @@ On success the answer has no error. The text never enters a batch of writes, bec
 This plugin types a smiley when you press `Super+e`, and logs why when it cannot:
 
 ```rust
-use gnoblin::{Gnoblin, Value};
+use gnoblin::Gnoblin;
+use gnoblin::tree::Value;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -87,10 +94,20 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Because the key binding holds `Super+e`, the keyboard stays with the application, and its field stays enabled. A plugin
-that opens a card and takes the keyboard waits for `text_input` to be `true` again before it calls `commit_text`; see
-[Read the focused text field](#read-the-focused-text-field). Give up after a time of your own and say so to the person,
-since an application that has no text field never enables one.
+A card of your own that takes the keyboard, such as an emoji picker, changes what the seat says, so the order of the steps
+matters:
+
+1. Read `text_input` and `caret` before the card takes the keyboard, because both change when it does. If `text_input`
+   is `false`, the window has no field to type into, and the plugin copies the choice instead.
+2. If `text_input` is `true`, open the card next to the `caret` you read, and remember which window has the keyboard (the
+   seat's `focus`).
+3. When the card gives the keyboard back, the application enables its field again and `text_input` turns `true`. Call
+   `commit_text` after that change; until then `text_input` is `false` and `commit_text` answers `no-text-input`.
+
+An application that never enables its field again would leave the plugin waiting, so the wait also ends on an event: the
+card gave the keyboard back and the seat's `focus` names another window than the one that had it when the card opened.
+
+Drop the choice, or copy it, at that point. It must not be typed into a window the person did not choose.
 
 ## Limits
 
