@@ -228,7 +228,8 @@ fn give_card_its_look(card: &Node) -> gnoblin::Result<()> {
     };
     effects.extend(blur::plan(&settings).as_ref().map(Effect::blur));
     effects.extend([fill, border]);
-    card.set_effects(&effects)
+    card.set_effects(&effects)?;
+    Ok(())
 }
 ```
 
