@@ -21,6 +21,7 @@ mod desktop_windows;
 mod exported_keys;
 mod idle;
 mod input_devices;
+mod launcher;
 mod layer_rules;
 mod maximise;
 mod move_requests;

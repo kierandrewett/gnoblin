@@ -53,6 +53,8 @@ With `allow-grabs true`, `grab-access-rules` says which apps may:
   an app send key presses and clicks as if they were yours.
 - `scaling-factor` is the scale X11 apps are drawn at. `0` follows the monitors; a fixed value such as `2` suits a monitor
   whose scale X11 apps do not follow.
+- The pointer over a GTK app is as large as over any other window, at any scale: the pointer size the apps read from the desktop's
+  settings is multiplied by the scale.
 
 ## Title bars that X11 apps draw
 
