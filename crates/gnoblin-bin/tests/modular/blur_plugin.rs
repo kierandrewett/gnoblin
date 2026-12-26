@@ -21,6 +21,11 @@ const QUIET: Duration = Duration::from_millis(1500);
 /// The log line the plugin writes each time it has read its block.
 const READ: &str = "blur: radius ";
 
+/// The `pad` of the blur the default block builds (`ceil(3.5 * 12 / 2 * sqrt(3))` of reach, five pixels for each of the four
+/// the picture is reduced by, and one), and of a block with `radius 6` (reduced by two).
+pub const DEFAULT_PAD: f64 = 58.0;
+pub const SMALL_PAD: f64 = 30.0;
+
 /// The `pad` of the program effect on the window node of `app`, or `None` when it has none (or no node).
 fn program_pad(ipc: &Path, app: &str) -> Option<f64> {
     let node = snapshot(ipc)
@@ -65,7 +70,7 @@ fn a_window_whose_client_asks_for_a_region_is_blurred_behind_it_only_unless_a_ru
     });
     assert_eq!(
         program_pad(&session.ipc(), "panel"),
-        Some(51.0),
+        Some(DEFAULT_PAD),
         "the look of the block"
     );
 
@@ -117,9 +122,9 @@ fn two_rules_each_blur_their_window_with_their_settings_and_a_saved_block_applie
     let _glass = open(&mut session, "glass", (400, 300));
     let _frost = open(&mut session, "frost", (400, 300));
     let _plain = open(&mut session, "plain", (400, 300));
-    // The block's look: three sweeps of ceil(12 * 4 / 3) + 1 pixels each; the rule `frost`: of ceil(6 * 4 / 3) + 1.
+    // The block's look, and the rule `frost`'s.
     session.wait_for("each rule's window has its rule's program", |session| {
-        program_pad(&session.ipc(), "glass") == Some(51.0) && program_pad(&session.ipc(), "frost") == Some(27.0)
+        program_pad(&session.ipc(), "glass") == Some(DEFAULT_PAD) && program_pad(&session.ipc(), "frost") == Some(SMALL_PAD)
     });
     std::thread::sleep(QUIET);
     assert_eq!(
@@ -134,7 +139,7 @@ fn two_rules_each_blur_their_window_with_their_settings_and_a_saved_block_applie
         "    radius 6\n    rule \"plain\" {\n        window {\n            app-id \"plain\"\n        }\n    }\n",
     );
     session.wait_for("the newly matched window has the smaller blur", |session| {
-        program_pad(&session.ipc(), "plain") == Some(27.0)
+        program_pad(&session.ipc(), "plain") == Some(SMALL_PAD)
     });
     session.wait_for("the windows no rule names any more have no program", |session| {
         program_pad(&session.ipc(), "glass").is_none() && program_pad(&session.ipc(), "frost").is_none()
