@@ -167,7 +167,7 @@ fn closure(shape: &Shape, method: Option<&str>) -> String {
         None => ("()".to_owned(), "|_, _| Ok(())".to_owned()),
     };
     format!(
-        "move |{}| -> ::gnoblin::Res<{returns}> {{ crate::glue::call({target}, |py| Ok({args}), {answer}) }}",
+        "move |{}| -> ::gnoblin::Result<{returns}> {{ crate::glue::call({target}, |py| Ok({args}), {answer}) }}",
         params.join(", ")
     )
 }
@@ -971,7 +971,7 @@ mod tests {
         );
         let std = &files[1].text;
         assert!(
-            std.contains("pub struct Workspace(pub ::gnoblin::std::objects::Workspace);"),
+            std.contains("pub struct Workspace(pub ::gnoblin::stdlib::objects::Workspace);"),
             "{std}"
         );
         assert!(

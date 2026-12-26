@@ -939,10 +939,8 @@ dependencies = [
 name = "gnoblin"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
  "gnoblin-macros",
- "gnoblin-services",
- "gnoblin-std",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -1302,7 +1300,6 @@ dependencies = [
  "gnoblin-bridge-client",
  "gnoblin-core-abi",
  "gnoblin-object",
- "gnoblin-sdkgen",
 ]
 
 [[package]]
@@ -1758,8 +1755,6 @@ name = "gnoblin-lang"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
- "gnoblin-bridge-client",
- "gnoblin-object",
 ]
 
 [[package]]
@@ -2029,6 +2024,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "epaint_default_fonts",
  "gnoblin",
+ "gnoblin-core",
  "gnoblin-dialog-api",
  "gnoblin-portal-core",
  "gnoblin-provider-wire",
@@ -2412,18 +2408,6 @@ name = "gnoblin-service-testkit"
 version = "0.2.0-alpha.0"
 
 [[package]]
-name = "gnoblin-services"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-bridge-client",
- "gnoblin-core",
- "gnoblin-core-abi",
- "gnoblin-object",
- "gnoblin-sdkgen",
- "gnoblin-services-abi",
-]
-
-[[package]]
 name = "gnoblin-services-abi"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2486,18 +2470,6 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "zbus",
-]
-
-[[package]]
-name = "gnoblin-std"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-bridge-client",
- "gnoblin-core",
- "gnoblin-core-abi",
- "gnoblin-object",
- "gnoblin-sdkgen",
- "gnoblin-std-abi",
 ]
 
 [[package]]

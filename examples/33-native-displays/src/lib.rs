@@ -14,8 +14,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     Display, DisplayManager, DisplaySelector, OutputMatch, OutputProfile, ProfileSettings, Viewport, Workspace,
     Workspaces,
 };

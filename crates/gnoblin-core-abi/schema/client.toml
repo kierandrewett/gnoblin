@@ -264,7 +264,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig, OutputQuery};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let outputs = model.outputs()?;
     let query = OutputQuery {
@@ -304,7 +304,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let outputs = model.outputs()?;
     if let Some(output) = outputs.at(1)? {
@@ -337,7 +337,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let outputs = model.outputs()?;
     if let Some(output) = outputs.at(1)? {
@@ -368,8 +368,8 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+t", |g| -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.bind("Super+t", |g| -> gnoblin::Result<()> {
         let clients = g.clients()?;
         for client in clients.to_list()? {
             if client.app_id()? == "foot" {
@@ -730,7 +730,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     for client in clients.to_list()? {
@@ -1194,7 +1194,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig, OutputQuery};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let outputs = g.outputs()?;
     let query = OutputQuery {
         name: Some("output-1".to_owned()),
@@ -1232,7 +1232,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let outputs = model.outputs()?;
     if let (Some(first), Some(second)) = (outputs.at(0)?, outputs.at(1)?) {
@@ -1400,7 +1400,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig, OutputTransaction};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let outputs = g.outputs()?;
     let (Some(left), Some(right)) = (outputs.at(0)?, outputs.at(1)?) else {
         return Ok(());
@@ -1594,7 +1594,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let duration = model.motion(300.0)?;
     Ok(())
@@ -1617,7 +1617,7 @@ example.rust = '''
 use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let input = g.input()?.primary()?;
     input.bind_with(
         "Super+f",
@@ -1653,7 +1653,7 @@ example.rust = '''
 use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let model = Gnoblin::get(&objects)?;
     let focused_notes = model.find_clients_with(&ClientQuery {
@@ -1684,7 +1684,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     for client in clients.to_list()? {
@@ -1714,7 +1714,7 @@ example.rust = '''
 use gnoblin::{BindingEvent, Gnoblin, SpawnOptions, StreamMode};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let primary = g.input()?.primary()?;
     primary.bind_with(
         "Super+c",

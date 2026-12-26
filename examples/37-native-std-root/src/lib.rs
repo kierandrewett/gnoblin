@@ -1,6 +1,6 @@
 //! Example 37: the members the std library adds to the `gnoblin` root of the core.
 //!
-//! `use gnoblin::std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
+//! `use gnoblin::stdlib::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
 //! `ClientCollectionStdExt` into scope, which give the core's typed root `workspaces`, `displays`, `scene`, `gestures` and
 //! `request_transition`, its output collections `profiles`, its input contexts `active_display` and its collections of windows `style`. A
 //! plugin that does not use the std prelude (`35-native-root`) has none of them, and links no std library. This plugin:
@@ -20,8 +20,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     Display, DisplaySelector, OutputMatch, OutputProfile, TransitionOptions, Workspace, WorkspaceQuery,
 };
 use gnoblin::{ClientCollection, ClientQuery, Gnoblin};

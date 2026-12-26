@@ -2,7 +2,7 @@
 //!
 //! The layout is the core ABI's (`gnoblin_core_abi::BUFFER_MAGIC` names it): a 16-byte header (the magic, the width, the
 //! height, the count of damage rectangles), the damage rectangles, then premultiplied RGBA8 rows packed at `width * 4`
-//! bytes. The plugin's SDK writes it (`gnoblin::host::Node::set_pixels`); the tree checks it when it is written
+//! bytes. The plugin's SDK writes it (`gnoblin::tree::Node::set_pixels`); the tree checks it when it is written
 //! ([`decode`], so a picture that does not decode is refused `bad-value` and never reaches a frame), and the composer
 //! reads it to draw.
 

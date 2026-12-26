@@ -612,8 +612,8 @@ type = "string"
 since = "0.2.0"
 optional = true
 example.rust = '''
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Shadow, StyleQuery};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -696,8 +696,8 @@ since = "0.2.0"
 kind = "record"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::StyleProperty;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::StyleProperty;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -773,8 +773,8 @@ since = "0.2.0"
 retained = true
 example.rust = '''
 use gnoblin::{ClientQuery, Gnoblin};
-use gnoblin::std::Shadow;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::Shadow;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -835,8 +835,8 @@ type = "object:corner_radius"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{Border, CornerRadius, Shadow};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Border, CornerRadius, Shadow};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -883,8 +883,8 @@ type = "list<object:shadow>"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::Shadow;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::Shadow;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -916,8 +916,8 @@ type = "list<object:filter>"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{BlurFilter, Filter, SaturateFilter};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{BlurFilter, Filter, SaturateFilter};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -948,8 +948,8 @@ name = "unset"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::StyleProperty;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::StyleProperty;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1104,8 +1104,8 @@ name = "style_list"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{Border, CornerRadius, Shadow};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Border, CornerRadius, Shadow};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

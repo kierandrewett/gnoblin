@@ -232,7 +232,7 @@ impl fmt::Display for LoadError {
             },
             LoadError::NotAPlugin { path } => write!(
                 f,
-                "{}: not a gnoblin plugin: the library exports no `gnoplugin_entry_v1` (was it built with gnoblin-core and #[gnoblin::main]?)",
+                "{}: not a gnoblin plugin: the library exports no `gnoplugin_entry_v1` (was it built with the `gnoblin` crate and #[gnoblin::main]?)",
                 path.display()
             ),
             LoadError::AbiMajor {

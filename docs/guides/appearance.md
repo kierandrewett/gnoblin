@@ -152,8 +152,8 @@ A [window style](/guides/window-effects) can select on the colour scheme, so it 
 changes and no code of yours runs. This gives windows a light shadow, and a deeper one while the session prefers dark:
 
 ```rust
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ClientStyle, Shadow, StyleQuery};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -260,9 +260,6 @@ The colour filters:
 | `tritanopia`   | Shows the screen as a person with no working blue cones sees it  |
 
 The last three simulate that vision, to check a design; they do not correct it.
-
-Keyboard accessibility, such as Sticky Keys and Slow Keys, is in the `input` block: see
-[Input devices](/guides/input-devices#keyboard-accessibility).
 
 ## Wallpaper
 

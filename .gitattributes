@@ -1,0 +1,2 @@
+# The typed API of the `gnoblin` crate, rendered by `cargo xtask sdk-render` and checked by `cargo xtask sdk-render --check`.
+crates/gnoblin/src/generated/*.rs linguist-generated=true

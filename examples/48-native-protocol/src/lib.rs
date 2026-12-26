@@ -40,7 +40,7 @@ const SPLIT: u32 = 1;
 const OVERFLOW: u32 = 0;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let poster = g.host().poster();
     let totals: Arc<Mutex<HashMap<u64, i32>>> = Arc::default();
     g.host()

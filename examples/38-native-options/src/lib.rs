@@ -12,8 +12,8 @@
 //! `native-options` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     Gaps, MasterStackLayout, OutputMatch, OutputProfile, OutputProfileOptions, ProfileSettings, Workspace,
     WorkspaceOptions,
 };

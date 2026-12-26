@@ -289,13 +289,15 @@ for a pull request, because a self-hosted runner must not run a fork's code.
 
 ## Release the Rust SDK
 
-The 13 crates of the Rust plugin SDK (`cargo xtask sdk-check --list`) go to crates.io together, at the Gnoblin version,
-pinned to each other exactly. `.github/workflows/publish-sdk.yml` uploads them. To release a version:
+The Rust plugin SDK is two crates on crates.io (`cargo xtask sdk-check --list`): `gnoblin`, which a plugin depends on, and
+`gnoblin-macros`, its attribute macros. They go to crates.io together, at the Gnoblin version, and `gnoblin` pins the macros
+exactly. The rest of the SDK's code is files of `gnoblin` that unpublished workspace crates compile too, and its generated
+part is committed (`cargo xtask sdk-render`). `.github/workflows/publish-sdk.yml` uploads them. To release a version:
 
 1. On a branch, set the version and check the set:
 
     ```sh
-    cargo xtask set-version 0.2.0-alpha.1   # the workspace version, the 13 pins, the separate workspaces, the lockfiles
+    cargo xtask set-version 0.2.0-alpha.1   # the workspace version, the 2 pins, the separate workspaces, the lockfiles
     just sdk-consumer                       # sdk-check, a dry-run publish, plugins built from the packages
     ```
 
@@ -329,7 +331,7 @@ for a crate that exists. Publish the first version by hand, once:
 
     ```sh
     cargo login   # paste the token
-    from=gnoblin-types   # the first crate to publish
+    from=gnoblin-macros   # the first crate to publish
     for crate in $(cargo xtask sdk-check --list | sed -n "/^$from\$/,\$p"); do
         cargo publish --locked -p "$crate" || break
     done
@@ -338,7 +340,7 @@ for a crate that exists. Publish the first version by hand, once:
     crates.io limits how many new crates an account creates in a short time. When it refuses a crate, wait for the
     time it names, set `from` to that crate and run the loop again.
 
-3. On crates.io, in each of the 13 crates' settings under Trusted Publishing, add a GitHub publisher: the owner and
+3. On crates.io, in both crates' settings under Trusted Publishing, add a GitHub publisher: the owner and
    repository of `[workspace.package] repository`, the workflow `publish-sdk.yml` and the environment `crates-io`.
 4. On GitHub, under Settings, Environments, create the environment `crates-io`. Make the maintainers its required
    reviewers, and allow only the branch `main` and the tags `gnoblin-v*` to deploy to it.

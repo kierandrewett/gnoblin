@@ -4,7 +4,7 @@
 //! which is reported with its place.
 
 use gnoblin::config::{Block, Node, Problem};
-use gnoblin::std::{FocusMode, FocusSettings, NewWindowPolicy, TitlebarAction};
+use gnoblin::stdlib::{FocusMode, FocusSettings, NewWindowPolicy, TitlebarAction};
 
 /// Every key of the block.
 pub(crate) const KEYS: &[&str] = &[
