@@ -11,7 +11,7 @@
 //! any table function, and the registry's release closures (which run while a generation retires) may reach back here.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -139,6 +139,9 @@ pub(crate) struct Session {
     state_bytes: usize,
     /// The nodes generations made under a name, by class and name: what `node_adopt` finds again.
     named: BTreeMap<(String, String), NamedNode>,
+    /// The nodes generations made without a name (`write_create`), by the generation that made each: with the named ones, what a
+    /// plugin that stops takes with it ([`Session::leave_nodes`]).
+    made: BTreeMap<NodeId, GenerationId>,
     /// The stage in progress, if a generation is staged.
     stage: Option<SessionStageMark>,
     /// The plugin's writes of nodes' `effects`.
@@ -182,6 +185,7 @@ impl Default for Session {
             state: BTreeMap::new(),
             state_bytes: 0,
             named: BTreeMap::new(),
+            made: BTreeMap::new(),
             stage: None,
             effects: EffectsWrites::default(),
             clock: Arc::new(SystemClock),
@@ -838,6 +842,71 @@ impl Session {
         }
     }
 
+    /// Notes that generation `owner` made `node` without a name.
+    pub(crate) fn note_made(&mut self, owner: GenerationId, node: NodeId) {
+        self.made.insert(node, owner);
+    }
+
+    /// The generation `id` retired and no other generation of its plugin serves: the plugin stopped (it was switched off, its block
+    /// was removed, it asked to exit, or it failed). What it drew goes with it: every node it made, under a name or not, ephemeral
+    /// or not, with the nodes beneath it. A node outlives a generation for the generation that takes over, and none does. A node of
+    /// the compositor's (a window) or of another plugin that sits inside one of them is put under the root first, so the window
+    /// stays and the plugin's nodes around it go.
+    fn leave_nodes(&mut self, id: GenerationId) {
+        let Some(plugin) = crate::registry::plugin_of(id) else {
+            return;
+        };
+        if crate::registry::serving_of_plugin_of(id).is_some() {
+            return;
+        }
+        let belongs = |generation: GenerationId| crate::registry::plugin_of(generation) == Some(plugin);
+        let mut mine: BTreeSet<NodeId> = BTreeSet::new();
+        self.named.retain(|_, named| {
+            let ours = belongs(named.made_by) || belongs(named.claimed_by);
+            if ours {
+                mine.insert(named.node);
+            }
+            !ours
+        });
+        self.made.retain(|node, generation| {
+            let ours = belongs(*generation);
+            if ours {
+                mine.insert(*node);
+            }
+            !ours
+        });
+        let Some(tree) = self.tree.as_mut() else {
+            return;
+        };
+        let root = tree.root();
+        let mut gone: BTreeSet<NodeId> = BTreeSet::new();
+        for node in mine.iter().copied() {
+            if gone.contains(&node) || !tree.exists(node) {
+                continue;
+            }
+            let mut pending = vec![node];
+            while let Some(parent) = pending.pop() {
+                for child in tree.children_of(parent).map(<[NodeId]>::to_vec).unwrap_or_default() {
+                    if mine.contains(&child) {
+                        pending.push(child);
+                    } else if let Err(error) = tree.insert(child, root, -1) {
+                        log::warn!("cannot move node {child} out of node {parent} before it goes: {error}");
+                    }
+                }
+            }
+            match tree.destroy(node) {
+                Ok(removed) => gone.extend(removed),
+                Err(error) => log::warn!("cannot destroy node {node}, which generation {id}'s plugin made: {error}"),
+            }
+        }
+        if !gone.is_empty() {
+            log::info!(
+                "the plugin stopped: {} node(s) it made were destroyed",
+                gone.len()
+            );
+        }
+    }
+
     // ---- the generation lifecycle ------------------------------------------------------------------------------------
 
     /// A generation was made and will run its `init` against the live instance: remember what that `init` can change, to put it
@@ -979,6 +1048,11 @@ impl LifecycleObserver for Lifecycle {
             with(|session| session.retired(id, was));
             // The objects and the model of a generation whose shutdown hook never ran (an abandoned one) go now.
             crate::object::retired_generation(id);
+            // A generation that ended with none to follow it (the plugin stopped) takes what it made with it. After its objects went,
+            // which may have destroyed nodes of their own: what is gone is not destroyed twice.
+            if was == GenerationState::Active {
+                with(|session| session.leave_nodes(id));
+            }
         }
     }
 

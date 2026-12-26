@@ -456,6 +456,17 @@ the new build does not bind reaches the focused app again.
 `g.kept_state(key)` gives the bytes and the version, or `None` when nothing is kept. When the new code finds a version it
 does not understand, it starts from nothing. The store is empty after Gnoblin restarts.
 
+## What stopping a plugin removes
+
+A plugin stops when `config.kdl` switches it off or removes its block, when it asks to exit, and when it is degraded or
+fails. Nothing takes over from it, so what it made goes with it:
+
+- Every node it made goes, with the nodes beneath it: from `adopt_node`, `adopt_ephemeral_node` or `create_node`.
+- A window, or a node of another plugin, that sits inside one of its nodes is put under the root first, so it stays.
+
+Start the plugin again and it makes its nodes again. A reload is not a stop: the nodes of the old generation stay for
+the new one to adopt.
+
 ## Run code in the compositor's path
 
 Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,

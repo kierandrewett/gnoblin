@@ -658,8 +658,9 @@ impl Host {
     /// property is `name`. An adopted node is exactly as it was: its children and its values are untouched, so a buffer keeps
     /// what it drew and the compositor sees no node come or go.
     ///
-    /// The node outlives the generation that made it. For one that should not, see
-    /// [`adopt_ephemeral_node`](Self::adopt_ephemeral_node).
+    /// The node outlives the generation that made it, so the next one finds it. It does not outlive the plugin: a plugin that
+    /// stops (switched off in `config.kdl`, removed, exited, degraded or failed) takes every node it made with it. For a node
+    /// that a reload should clear too, see [`adopt_ephemeral_node`](Self::adopt_ephemeral_node).
     pub fn adopt_node(&self, class: &str, name: &str) -> Result<Adoption> {
         self.adopt_with(class, name, 0)
     }

@@ -242,13 +242,15 @@ fn tree_class_name(class: u32, what: &str) -> Result<&'static str, i32> {
 
 /// `write_create`.
 pub(crate) fn create(ctx: GnoblinCtx, class: u32) -> Result<u64, i32> {
-    check_ctx(ctx, "write_create", true)?;
+    let owner = check_ctx(ctx, "write_create", true)?;
     let name = tree_class_name(class, "write_create")?;
     session::with(|session| {
-        session
+        let node = session
             .tree()?
             .create(name)
-            .map_err(|error| (abi::E_ERR, error.to_string()))
+            .map_err(|error| (abi::E_ERR, error.to_string()))?;
+        session.note_made(owner, node);
+        Ok(node)
     })
     .map_err(|error| fail("write_create", error))
 }

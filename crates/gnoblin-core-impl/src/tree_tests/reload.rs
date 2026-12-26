@@ -6,6 +6,7 @@
 //! generation runs its `init` against the live instance, the old one ends, the new one takes over, the old one retires.
 
 use super::*;
+use gnoblin_plugin_host::generation::PluginRef;
 use gnoblin_tree_client::tree_mirror::TxOp;
 
 fn adopt(ctx: GnoblinCtx, class_name: &str, name: &str, flags: u32) -> (i32, u64) {
@@ -423,4 +424,113 @@ fn the_serial_of_a_nodes_effects_numbers_the_plugins_writes_and_a_failed_stage_g
         "a node the tree does not hold has no serial"
     );
     registry::finish_retire(next.ctx);
+}
+
+/// An active generation of the plugin numbered `number`, as the loader makes one for a module. The generations the other tests make
+/// belong to plugin 0.
+fn generation_of_plugin(number: u64) -> Gen {
+    let ctx = registry::new_plugin_context(&PluginRef::new(number, "plugin"), "plugin", 0);
+    registry::activate(ctx).expect("a staged generation takes over");
+    Gen { ctx }
+}
+
+/// A node made with `write_create`, in no parent yet.
+fn make(ctx: GnoblinCtx, class_name: &str) -> u64 {
+    let mut node = 0;
+    // SAFETY: `write_create` is a function of the core's table and `node` a live local.
+    let rc = unsafe { (api().write_create)(ctx, class(class_name), &raw mut node) };
+    assert_eq!(rc, abi::E_OK, "{}", last_error());
+    node
+}
+
+/// `node` last in `parent`.
+fn put(ctx: GnoblinCtx, parent: u64, node: u64) {
+    // SAFETY: `write_insert` is a function of the core's table.
+    let rc = unsafe { (api().write_insert)(ctx, parent, node, -1) };
+    assert_eq!(rc, abi::E_OK, "{}", last_error());
+}
+
+#[test]
+fn a_plugin_that_stops_takes_every_node_it_made_with_it_and_leaves_what_is_not_its_own() {
+    let _serial = serial();
+    let rig = rig();
+    let survivor = make(rig.ctx(), "node");
+    put(rig.ctx(), ROOT, survivor);
+
+    let plugin = generation_of_plugin(7);
+    let other = generation_of_plugin(8);
+    let (_, toast) = adopt(plugin.ctx, "buffer", "toast", abi::NODE_FLAG_EPHEMERAL);
+    let (_, badge) = adopt(plugin.ctx, "buffer", "badge", 0);
+    let holder = make(plugin.ctx, "node");
+    let plain = make(plugin.ctx, "buffer");
+    for node in [toast, badge, holder] {
+        put(plugin.ctx, ROOT, node);
+    }
+    put(plugin.ctx, holder, plain);
+    // The compositor's window, and another plugin's node, sit inside the plugin's holder.
+    put(plugin.ctx, holder, WINDOW);
+    let guest = make(other.ctx, "node");
+    put(other.ctx, holder, guest);
+    rig.dispatch();
+    for node in [toast, badge, holder, plain, guest, survivor] {
+        assert!(rig.comp.exists(node), "node {node} is there while the plugin runs");
+    }
+    assert_eq!(rig.comp.parent_of(WINDOW), Some(holder));
+
+    registry::run_shutdown_hooks(plugin.ctx);
+    registry::finish_retire(plugin.ctx);
+    rig.dispatch();
+
+    for node in [toast, badge, holder, plain] {
+        assert!(
+            !rig.comp.exists(node),
+            "node {node}, which the plugin made, goes when it stops"
+        );
+    }
+    assert!(rig.comp.exists(WINDOW), "a window is the compositor's");
+    assert_eq!(rig.comp.parent_of(WINDOW), Some(ROOT), "and it is put under the root, where it lives");
+    assert!(rig.comp.exists(guest), "another plugin's node is that plugin's");
+    assert_eq!(rig.comp.parent_of(guest), Some(ROOT));
+    assert!(rig.comp.exists(survivor), "so is a node of a plugin that did not stop");
+    for node in [toast, badge, holder] {
+        assert_eq!(rig.comp.destroys_of(node), 1, "node {node} is destroyed once");
+    }
+    assert_eq!(
+        rig.comp.destroys_of(plain),
+        0,
+        "a node beneath one that goes needs no destroy of its own"
+    );
+
+    // A plugin that starts again finds nothing under its names: its nodes are made again.
+    let again = generation_of_plugin(7);
+    let (rc, fresh) = adopt(again.ctx, "buffer", "badge", 0);
+    assert_eq!(rc, abi::E_OK, "nothing is left to adopt: {}", last_error());
+    assert_ne!(fresh, badge);
+}
+
+#[test]
+fn a_reload_does_not_take_the_nodes_the_old_generation_made_and_the_last_generation_stopping_does() {
+    let _serial = serial();
+    let rig = rig();
+    let first = generation_of_plugin(7);
+    let (_, badge) = adopt(first.ctx, "buffer", "badge", 0);
+    let plain = make(first.ctx, "buffer");
+    put(first.ctx, ROOT, badge);
+    put(first.ctx, ROOT, plain);
+    rig.dispatch();
+
+    // The reload: a generation of the same plugin takes over, and the old one retires.
+    let next = Gen {
+        ctx: registry::new_plugin_context(&PluginRef::new(7, "plugin"), "plugin", 1),
+    };
+    assert_eq!(adopt(next.ctx, "buffer", "badge", 0), (abi::ADOPTED, badge));
+    commit(first.ctx, next.ctx);
+    rig.dispatch();
+    assert!(rig.comp.exists(badge) && rig.comp.exists(plain), "a reload keeps the nodes");
+
+    // The plugin that was reloaded stops: now they go.
+    registry::run_shutdown_hooks(next.ctx);
+    registry::finish_retire(next.ctx);
+    rig.dispatch();
+    assert!(!rig.comp.exists(badge) && !rig.comp.exists(plain), "a stop takes them");
 }
