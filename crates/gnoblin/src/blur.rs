@@ -274,9 +274,16 @@ pub fn plan(settings: &Settings) -> Option<Plan> {
     plan_over(settings, Input::Backdrop)
 }
 
-/// The program that blurs `source` (the backdrop, or the node's own pixels) with `settings`: [`plan`] for any first input.
+/// How far around a node the program of `settings` reads, in logical pixels: the `pad` of its [`Plan`], without building the
+/// program. `None` for a radius of 0, which blurs nothing.
 #[must_use]
-pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
+pub fn pad(settings: &Settings) -> Option<f64> {
+    let (radius, passes, _, reduction) = measured(settings)?;
+    Some(pad_of(radius, passes, reduction))
+}
+
+/// The settings' radius in range, passes in range, sweeps that fit and the reduction, or `None` when nothing is blurred.
+fn measured(settings: &Settings) -> Option<(f64, u32, u32, u32)> {
     let radius = if settings.radius.is_finite() {
         settings.radius.clamp(0.0, MAX_RADIUS)
     } else {
@@ -287,7 +294,17 @@ pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
     }
     let passes = settings.passes.clamp(1, MAX_PASSES);
     let (halvings, sweeps) = shape(radius, passes, settings.downscale);
-    let reduction = DOWNSCALES[halvings as usize];
+    Some((radius, passes, sweeps, DOWNSCALES[halvings as usize]))
+}
+
+fn pad_of(radius: f64, passes: u32, reduction: u32) -> f64 {
+    (3.5 * (radius / 2.0 * f64::from(passes).sqrt())).ceil() + 5.0 * f64::from(reduction) + 1.0
+}
+
+/// The program that blurs `source` (the backdrop, or the node's own pixels) with `settings`: [`plan`] for any first input.
+#[must_use]
+pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
+    let (radius, passes, sweeps, reduction) = measured(settings)?;
     let unit = |value: f64| if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
     let gain = |value: f64| if value.is_finite() { value.clamp(0.0, 2.0) } else { 1.0 };
     let mut passes_of: Vec<PassPlan> = Vec::new();
@@ -344,10 +361,9 @@ pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
             alpha,
         ],
     );
-    let whole = radius / 2.0 * f64::from(passes).sqrt();
     Some(Plan {
         passes: passes_of,
-        pad: (3.5 * whole).ceil() + 5.0 * reduction_param + 1.0,
+        pad: pad_of(radius, passes, reduction),
         reduction,
     })
 }
@@ -461,6 +477,21 @@ mod tests {
         assert_eq!(over.passes[0].first.spelling(), "content");
         assert_eq!(over.passes[1..], backdrop.passes[1..]);
         assert_eq!((over.pad, over.reduction), (backdrop.pad, backdrop.reduction));
+    }
+
+    #[test]
+    fn the_pad_is_the_plans_without_building_it() {
+        for radius in [0.5, 4.0, 12.0, 40.0, 100.0] {
+            for downscale in [1, 2, 8] {
+                let settings = Settings {
+                    radius,
+                    downscale,
+                    ..Settings::default()
+                };
+                assert_eq!(pad(&settings), plan(&settings).map(|plan| plan.pad), "radius {radius} downscale {downscale}");
+            }
+        }
+        assert_eq!(pad(&Settings { radius: 0.0, ..Settings::default() }), None);
     }
 
     #[test]
