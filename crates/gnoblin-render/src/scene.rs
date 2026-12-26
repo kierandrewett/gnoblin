@@ -1403,8 +1403,8 @@ impl Scene {
     /// empty). The node's `pixels` value is what the tree echoes ([`crate::pixels::echoed`]: the header and the damage);
     /// the rows are held for [`Scene::take_pixels`] until the composer takes them. It bumps the node's
     /// [`Scene::content_revision`] and damages what changed: only the picture's damage rectangles, mapped onto the
-    /// node's rectangle, when the picture keeps its size, names damage and the node is drawn flat with no effects; the
-    /// node's whole area otherwise.
+    /// node's rectangle and grown by how far the node's passes read around a pixel, when the picture keeps its size, names
+    /// damage and the node is drawn flat; the node's whole area otherwise.
     pub fn set_pixels(&mut self, id: NodeId, bytes: Vec<u8>) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
         let kept_size = match node.values.get("pixels") {
@@ -1437,16 +1437,27 @@ impl Scene {
     }
 
     /// The output-plane rectangles a picture's damage covers, or `None` when the whole node is to be damaged: the size
-    /// changed, the picture names no damage, the node has effects, or it is not drawn flat.
+    /// changed, the picture names no damage, the node or an ancestor draws through a mesh or a pass that reads pixels
+    /// around the one it draws without a known reach, or the node is not drawn flat. A node whose own passes read around
+    /// a pixel ([`crate::Effects::read_reach`]) has each rectangle grown by that reach.
     fn partial_damage(&self, id: NodeId, kept_size: bool) -> Option<Vec<Rect>> {
         let node = self.nodes.get(&id)?;
         let PendingPixels::Picture(bytes) = node.pixels.as_ref()? else {
             return None;
         };
         let picture = crate::pixels::decode(bytes).ok()?;
-        if !kept_size || picture.damage.is_empty() || !node.effects.is_empty() {
+        if !kept_size || picture.damage.is_empty() || node.mesh.is_some() {
             return None;
         }
+        // An ancestor's effects are in its own plane, not this node's: they must read each pixel in place.
+        let mut parent = node.parent;
+        while let Some(ancestor) = parent.and_then(|parent| self.nodes.get(&parent)) {
+            if ancestor.mesh.is_some() || !ancestor.effects.passes().iter().all(crate::Pass::reads_in_place) {
+                return None;
+            }
+            parent = ancestor.parent;
+        }
+        let reach = node.effects.read_reach()?;
         let world = self.world_matrix(id)?;
         if world.m[3] != [0.0, 0.0, 0.0, 1.0] {
             return None;
@@ -1459,12 +1470,12 @@ impl Scene {
             .damage
             .iter()
             .map(|rect| {
-                let local = RectF {
+                let local = reach.expand(RectF {
                     x: f64::from(node.bounds.x) + f64::from(rect.x) * sx,
                     y: f64::from(node.bounds.y) + f64::from(rect.y) * sy,
                     width: f64::from(rect.width) * sx,
                     height: f64::from(rect.height) * sy,
-                };
+                });
                 project_bounds(&world, local).map(|bounds| bounds.to_pixel())
             })
             .collect()

@@ -6,7 +6,7 @@
 //! | Kept for the surface                                 | The frame                                               |
 //! | ---------------------------------------------------- | ------------------------------------------------------- |
 //! | the same commit, of the same shape                   | nothing: the texture is drawn as it is                  |
-//! | the commit before, of the same shape, and its damage | writes the damaged rectangles of a shared-memory buffer |
+//! | the commit before, of the same shape, and its damage | writes the damaged rectangles of the buffer or picture  |
 //! | anything else, or nothing                            | uploads the whole buffer or picture into a new texture  |
 //!
 //! A layer without a key (a source nobody tracks), the overlay and the cursor are uploaded whole for the frame alone.
@@ -45,11 +45,21 @@ pub(crate) enum Shape {
     Picture(Size),
 }
 
+impl Shape {
+    /// The width and height of the pixels, in pixels.
+    fn dimensions(self) -> (u32, u32) {
+        match self {
+            Self::Shm(shape) => (shape.width, shape.height),
+            Self::Picture(size) => (size.width, size.height),
+        }
+    }
+}
+
 /// What a frame does for a keyed layer's pixels.
 pub(crate) enum Plan {
     /// The kept texture holds this commit: draw it.
     Keep(GlesTexture),
-    /// The kept texture holds the commit before: write these rectangles of the buffer into it, then draw it.
+    /// The kept texture holds the commit before: write these rectangles of the buffer or picture into it, then draw it.
     Write(GlesTexture, Arc<[Rect]>),
     /// Upload the pixels whole and keep the texture ([`Uploads::keep`]).
     Whole,
@@ -74,6 +84,9 @@ pub(crate) struct Uploads {
     /// How many commits were written into a kept texture as their damage, for the tests.
     #[cfg(test)]
     pub(crate) written: u64,
+    /// How many bytes of pixels the whole uploads and the written damage carried to the GPU, for the tests.
+    #[cfg(test)]
+    pub(crate) bytes: u64,
 }
 
 impl Uploads {
@@ -86,11 +99,9 @@ impl Uploads {
         if kept.commit == key.commit {
             return Plan::Keep(kept.texture.clone());
         }
-        let Shape::Shm(buffer) = shape else {
-            return Plan::Whole;
-        };
+        let (width, height) = shape.dimensions();
         match &key.damage {
-            Some(damage) if kept.commit.checked_add(1) == Some(key.commit) && small(damage, buffer) => {
+            Some(damage) if kept.commit.checked_add(1) == Some(key.commit) && small(damage, width, height) => {
                 Plan::Write(kept.texture.clone(), Arc::clone(damage))
             }
             _ => Plan::Whole,
@@ -102,6 +113,8 @@ impl Uploads {
         #[cfg(test)]
         {
             self.whole += 1;
+            let (width, height) = shape.dimensions();
+            self.bytes += u64::from(width) * u64::from(height) * 4;
         }
         self.kept.insert(
             key.surface,
@@ -118,6 +131,15 @@ impl Uploads {
         #[cfg(test)]
         {
             self.written += 1;
+            if let (Some(kept), Some(damage)) = (self.kept.get(&key.surface), &key.damage) {
+                let (width, height) = kept.shape.dimensions();
+                let buffer = Rect::new(0, 0, width, height);
+                self.bytes += damage
+                    .iter()
+                    .filter_map(|rect| rect.intersection(buffer))
+                    .map(|rect| u64::from(rect.width) * u64::from(rect.height) * 4)
+                    .sum::<u64>();
+            }
         }
         if let Some(kept) = self.kept.get_mut(&key.surface) {
             kept.commit = key.commit;
@@ -148,11 +170,12 @@ impl Uploads {
     }
 }
 
-/// Whether `damage` is few enough rectangles over little enough of `buffer` that writing them beats uploading it whole.
-fn small(damage: &[Rect], buffer: ShmShape) -> bool {
+/// Whether `damage` is few enough rectangles over little enough of a `width` by `height` buffer that writing them beats
+/// uploading it whole.
+fn small(damage: &[Rect], width: u32, height: u32) -> bool {
     let area: u64 = damage
         .iter()
         .map(|rect| u64::from(rect.width) * u64::from(rect.height))
         .sum();
-    damage.len() <= MAX_DAMAGE_RECTS && area.saturating_mul(2) < u64::from(buffer.width) * u64::from(buffer.height)
+    damage.len() <= MAX_DAMAGE_RECTS && area.saturating_mul(2) < u64::from(width) * u64::from(height)
 }

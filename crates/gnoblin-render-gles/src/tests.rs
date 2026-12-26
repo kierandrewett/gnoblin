@@ -1643,3 +1643,123 @@ fn a_kept_picture_is_uploaded_once_per_commit() {
         "a picture the frame no longer shows is given back"
     );
 }
+
+/// A premultiplied `side` by `side` picture of `base`, with each of `patches` (a rectangle and a colour) painted over it.
+fn patched_picture(side: u32, base: [u8; 4], patches: &[(Rect, [u8; 4])]) -> Arc<Image> {
+    let mut data = Vec::with_capacity(side as usize * side as usize * 4);
+    for y in 0..side as i32 {
+        for x in 0..side as i32 {
+            let patch = patches.iter().rev().find(|(rect, _)| {
+                (rect.x..rect.x + rect.width as i32).contains(&x) && (rect.y..rect.y + rect.height as i32).contains(&y)
+            });
+            data.extend_from_slice(&patch.map_or(base, |(_, colour)| *colour));
+        }
+    }
+    Arc::new(Image::new(Size::new(side, side), side as usize * 4, data).expect("a square picture"))
+}
+
+/// A frame that draws `picture` over the whole 16 by 16 output, under `key` when it has one.
+fn picture_frame(picture: &Arc<Image>, key: Option<Arc<ContentKey>>) -> OutputFrame {
+    let side = picture.size().width as f64;
+    let mut layer = picture_layer(Rect::new(0, 0, 16, 16), picture);
+    if let Some(key) = key {
+        layer = keyed(layer, key);
+    }
+    if let Layer::Surface(surface) = &mut layer {
+        surface.src = gnoblin_types::RectF::new(0.0, 0.0, side, side);
+    }
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::BLACK);
+    frame.push_damage(Rect::new(0, 0, 16, 16));
+    frame.push_layer(layer);
+    frame
+}
+
+#[test]
+fn a_kept_picture_is_written_where_the_next_commit_damaged_it() {
+    let size = Size::new(16, 16);
+    let (Some(mut renderer), Some(mut fresh)) = (gles(size), gles(size)) else {
+        return;
+    };
+    let (red, blue, green) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]);
+    let (top, side) = (Rect::new(4, 4, 4, 4), Rect::new(10, 0, 2, 2));
+    // What a full repaint of `picture` shows: a layer with no key is uploaded whole.
+    let mut repainted = |picture: &Arc<Image>| {
+        fresh
+            .draw(&picture_frame(picture, None), Scale::IDENTITY)
+            .expect("a full repaint");
+        fresh.screenshot().expect("a readback")
+    };
+    let draw = |renderer: &mut Gles, picture: &Arc<Image>, key: Arc<ContentKey>| {
+        renderer
+            .draw(&picture_frame(picture, Some(key)), Scale::IDENTITY)
+            .expect("the frame");
+        renderer.screenshot().expect("a readback")
+    };
+
+    let first = patched_picture(16, red, &[]);
+    draw(&mut renderer, &first, content_key(7, 1, None));
+    assert_eq!(
+        (renderer.uploads.whole, renderer.uploads.written, renderer.uploads.bytes),
+        (1, 0, 16 * 16 * 4),
+        "the first picture is uploaded whole"
+    );
+
+    // The plugin repainted two rectangles: only their bytes go to the GPU, and the frame is what a repaint shows.
+    let second = patched_picture(16, red, &[(top, blue), (side, green)]);
+    let image = draw(&mut renderer, &second, content_key(7, 2, Some(vec![top, side])));
+    assert_eq!(
+        (renderer.uploads.whole, renderer.uploads.written, renderer.uploads.bytes),
+        (1, 1, 16 * 16 * 4 + (4 * 4 + 2 * 2) * 4),
+        "the damaged rectangles are written into the kept texture"
+    );
+    assert_eq!(
+        (probe(&image, 5, 5), probe(&image, 10, 1), probe(&image, 0, 15)),
+        (blue, green, red)
+    );
+    assert_eq!(
+        image,
+        repainted(&second),
+        "a partial write shows what a full repaint shows"
+    );
+
+    // A commit that was not drawn in order is uploaded whole, whatever its damage says.
+    let third = patched_picture(16, blue, &[(side, red)]);
+    let image = draw(&mut renderer, &third, content_key(7, 4, Some(vec![side])));
+    assert_eq!(
+        (renderer.uploads.whole, renderer.uploads.written),
+        (2, 1),
+        "a skipped commit is uploaded whole"
+    );
+    assert_eq!(image, repainted(&third));
+
+    // A commit that names no damage is uploaded whole.
+    let fourth = patched_picture(16, green, &[]);
+    let image = draw(&mut renderer, &fourth, content_key(7, 5, None));
+    assert_eq!((renderer.uploads.whole, renderer.uploads.written), (3, 1), "no damage");
+    assert_eq!(image, repainted(&fourth));
+
+    // A picture of another size is a new texture, whatever its damage says.
+    let smaller = patched_picture(8, red, &[(Rect::new(0, 0, 2, 2), blue)]);
+    let image = draw(
+        &mut renderer,
+        &smaller,
+        content_key(7, 6, Some(vec![Rect::new(0, 0, 2, 2)])),
+    );
+    assert_eq!((renderer.uploads.whole, renderer.uploads.written), (4, 1), "a new size");
+    assert_eq!(image, repainted(&smaller));
+
+    // Damage over most of the picture is uploaded whole: writing it would cost more.
+    let after = patched_picture(8, red, &[(Rect::new(0, 0, 8, 6), green)]);
+    let image = draw(
+        &mut renderer,
+        &after,
+        content_key(7, 7, Some(vec![Rect::new(0, 0, 8, 6)])),
+    );
+    assert_eq!(
+        (renderer.uploads.whole, renderer.uploads.written),
+        (5, 1),
+        "damage over most of it"
+    );
+    assert_eq!(image, repainted(&after));
+}

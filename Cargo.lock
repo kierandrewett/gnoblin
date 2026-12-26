@@ -1904,6 +1904,7 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+ "shlex 2.0.1",
  "softbuffer",
 ]
 

@@ -47,6 +47,7 @@ use gnoblin_types::{Color, Rect, Size};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::COLOUR_BYTES_PER_PIXEL;
 use gnoblin_render_frame::identity::{RendererIdentity, gles_driver_info};
+use gnoblin_render_frame::image::{Image, READBACK_FORMAT};
 use gnoblin_render_frame::mesh::Cell;
 use gnoblin_render_frame::shader::Stage;
 use gnoblin_render_frame::shader::uniforms::{BLOCK_BYTES, Uniforms};
@@ -1370,6 +1371,64 @@ impl GlContext {
             log::debug!(area = "render", ?error, "a client buffer's pool could not be read");
             RenderError::Failed
         })?
+    }
+
+    /// Writes the `rects` of `image` into `texture`, which holds the picture before and has the image's size. The
+    /// rectangles are in the picture's pixels and are clipped to it.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when the image's size is not the texture's, its rows do not fit its bytes, or the context
+    /// is lost. Nothing was written then.
+    pub(crate) fn write_picture(
+        &mut self,
+        texture: &GlesTexture,
+        image: &Image,
+        rects: &[Rect],
+    ) -> Result<(), RenderError> {
+        let size = texture.size();
+        let (width, height) = (image.size().width, image.size().height);
+        let stride = image.stride();
+        let fits = (height as usize)
+            .checked_sub(1)
+            .and_then(|rows| rows.checked_mul(stride))
+            .and_then(|bytes| bytes.checked_add(width as usize * 4))
+            .is_some_and(|end| end <= image.data().len());
+        if (width as i32, height as i32) != (size.w, size.h) || !stride.is_multiple_of(4) || !fits {
+            return Err(RenderError::Failed);
+        }
+        let (_, format, kind) = fourcc_to_gl_formats(READBACK_FORMAT).ok_or(RenderError::Failed)?;
+        let renderer: &mut GlesRenderer = self.renderer.borrow_mut();
+        let buffer_rect = Rect::new(0, 0, width, height);
+        let data = image.data();
+        renderer
+            .with_context(|gl| unsafe {
+                // SAFETY: `texture` belongs to this context and the caller keeps it alive. The image's rows were checked
+                // above to lie inside its bytes, every rectangle is clipped to the picture, and the row length and skips
+                // make the driver read only those rows; it reads them before the call returns.
+                gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+                gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, (stride / 4) as i32);
+                for rect in rects.iter().filter_map(|rect| rect.intersection(buffer_rect)) {
+                    gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, rect.x);
+                    gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, rect.y);
+                    gl.TexSubImage2D(
+                        ffi::TEXTURE_2D,
+                        0,
+                        rect.x,
+                        rect.y,
+                        rect.width as i32,
+                        rect.height as i32,
+                        format,
+                        kind,
+                        data.as_ptr().cast(),
+                    );
+                }
+                gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, 0);
+                gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, 0);
+                gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
+                gl.BindTexture(ffi::TEXTURE_2D, 0);
+            })
+            .map_err(context_lost)
     }
 
     /// Reads a whole texture back as RGBA8, first storage row first.
