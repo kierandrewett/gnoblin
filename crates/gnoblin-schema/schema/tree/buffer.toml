@@ -16,7 +16,10 @@ base = "node"
 # One picture (`BUFFER_MAGIC` in `gnoblin-core-abi` describes the bytes): a header with the picture's width and height
 # in pixels and the rectangles that changed since the last picture, then premultiplied RGBA8 rows. Size, damage and
 # pixels arrive together, so a picture is never shown half written. A picture whose size equals the last one's and that
-# names damage repaints only those rectangles on the outputs; any other repaints the node's rectangle. Refused
+# names damage repaints only those rectangles on the outputs (grown by how far the node's effects read around a pixel;
+# a node with a shader repaints whole), and a renderer that kept the last picture writes only those rectangles into
+# it; any other repaints the node's rectangle and uploads the whole picture. Damage is relative to the picture written
+# just before, so name every rectangle that differs from it. Refused
 # `bad-value` when the length does not match the header, a side is 0 or over `BUFFER_MAX_SIDE`, there are more than
 # `BUFFER_MAX_DAMAGE` rectangles or one leaves the picture, and `too-large` over `BUFFER_MAX_BYTES`; the buffer then
 # keeps the picture it had. Empty bytes show nothing.

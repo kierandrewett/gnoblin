@@ -5,7 +5,10 @@
 //!
 //! - its own `0700` runtime directory (`$XDG_RUNTIME_DIR/gnoblin-devkit-<pid>-<n>`), which holds its IPC and Wayland
 //!   sockets, and its own state and cache directories under it, so its log, output profiles and caches are its own;
-//! - its own `dbus-daemon`, so its services own their names on a bus of their own and not on the desktop's;
+//! - its own `dbus-daemon`, so its services own their names on a bus of their own and not on the desktop's. The bus runs
+//!   in the session's environment (its runtime, state and cache directories, `PIPEWIRE_REMOTE`, the variables removed
+//!   from it, and [`LaunchOptions::env`]), so a service or application it starts on demand resolves the session's
+//!   Wayland socket and not one in the desktop's runtime directory;
 //! - the devkit link ([`crate::display`]): one end of a socket pair, inherited under
 //!   [`gnoblin_proto::devkit_link::LINK_VARIABLE`], which the guardian hands to the compositor and to nothing else. Its
 //!   headless backend shows each output's frames to the devkit over it and takes the devkit window's input from it; no
@@ -278,14 +281,19 @@ impl NestedSession {
                 path: directory.clone(),
                 error,
             })?;
-        let (bus, bus_address) = match start_bus() {
+        let pipewire = options.pipewire.clone().unwrap_or_else(|| host_pipewire(&host_runtime));
+        let environment = SessionEnvironment {
+            directory: &directory,
+            pipewire: &pipewire,
+            extra: &options.env,
+        };
+        let (bus, bus_address) = match start_bus(&environment) {
             Ok(bus) => bus,
             Err(reason) => {
                 let _ = std::fs::remove_dir_all(&directory);
                 return Err(LaunchError::Bus(reason));
             }
         };
-        let pipewire = options.pipewire.clone().unwrap_or_else(|| host_pipewire(&host_runtime));
         let (ours, theirs) = match devkit_link::pair() {
             Ok(pair) => pair,
             Err(error) => {
@@ -313,22 +321,14 @@ impl NestedSession {
         command
             .arg("--config")
             .arg(&session_config)
-            .env("XDG_RUNTIME_DIR", &directory)
-            .env("XDG_STATE_HOME", directory.join("state"))
-            .env("XDG_CACHE_HOME", directory.join("cache"))
             .env("GNOBLIN_IPC_SOCKET", &ipc)
             .env("GNOBLIN_BACKEND", "headless")
             .env("GNOBLIN_LOG_FORMAT", "plain")
             .env("DBUS_SESSION_BUS_ADDRESS", &bus_address)
-            .env("PIPEWIRE_REMOTE", &pipewire)
-            .env_remove("WAYLAND_DISPLAY")
-            .env_remove("WAYLAND_SOCKET")
-            .env_remove("DISPLAY")
-            .env_remove(CONFIG_VARIABLE)
-            .envs(options.env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        environment.apply(&mut command);
         // The session's end of the link is inheritable for this spawn alone, as the guardian hands descriptors on; the
         // devkit's copy closes once the session has it.
         let inheritable = rustix::io::fcntl_setfd(&theirs, rustix::io::FdFlags::empty());
@@ -674,17 +674,48 @@ pub fn start_with(options: &LaunchOptions, choice: RendererChoice) -> Result<Sta
     }
 }
 
-/// Starts a private `dbus-daemon` and answers it with its address.
-fn start_bus() -> Result<(Child, String), String> {
-    let mut bus = Command::new("dbus-daemon")
+/// The environment of a session's processes that is not the desktop's: its runtime, state and cache directories, its
+/// PipeWire daemon, the variables that name the desktop's displays removed, and [`LaunchOptions::env`] on top.
+///
+/// The session and its bus both get it ([`Self::apply`]), so what the bus starts on demand sees the session's
+/// `XDG_RUNTIME_DIR` and no display of the desktop's: the session publishes a `WAYLAND_DISPLAY` that is a file name in
+/// its runtime directory.
+struct SessionEnvironment<'a> {
+    /// The session's runtime directory.
+    directory: &'a Path,
+    /// The PipeWire daemon's socket.
+    pipewire: &'a Path,
+    /// [`LaunchOptions::env`], applied last.
+    extra: &'a [(OsString, OsString)],
+}
+
+impl SessionEnvironment<'_> {
+    fn apply(&self, command: &mut Command) {
+        command
+            .env("XDG_RUNTIME_DIR", self.directory)
+            .env("XDG_STATE_HOME", self.directory.join("state"))
+            .env("XDG_CACHE_HOME", self.directory.join("cache"))
+            .env("PIPEWIRE_REMOTE", self.pipewire)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("DISPLAY")
+            .env_remove(CONFIG_VARIABLE)
+            .envs(self.extra.iter().map(|(key, value)| (key, value)));
+    }
+}
+
+/// Starts a private `dbus-daemon` in the session's environment and answers it with its address.
+fn start_bus(environment: &SessionEnvironment<'_>) -> Result<(Child, String), String> {
+    let mut command = Command::new("dbus-daemon");
+    command
         .args(["--session", "--nofork", "--print-address"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| {
-            format!("dbus-daemon could not be run ({error}); the session's services need a bus of their own")
-        })?;
+        .stderr(Stdio::null());
+    environment.apply(&mut command);
+    let mut bus = command.spawn().map_err(|error| {
+        format!("dbus-daemon could not be run ({error}); the session's services need a bus of their own")
+    })?;
     let Some(stdout) = bus.stdout.take() else {
         stop_child(bus, Duration::ZERO);
         return Err("dbus-daemon's output could not be read".to_owned());

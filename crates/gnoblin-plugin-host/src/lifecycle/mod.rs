@@ -7,9 +7,10 @@
 //! and through the module's entry (`init`, `shutdown`).
 //!
 //! **Stage.** [`Lifecycle::stage`] loads the module into a new generation and runs its `init` while the old one serves. Its
-//! registrations receive nothing, its claims and programs wait, what it writes is held in a rollback mark. The result is a
-//! [`Staged`] token: [`Lifecycle::commit`] or [`Lifecycle::abandon`] consumes it, and a token that is dropped unconsumed abandons
-//! its generation, so a stage cannot leak.
+//! registrations receive nothing (a replaying listener has the events it matches held, to hear them once the generation
+//! activates: [`crate::generation`]), its claims and programs wait, what it writes is held in a rollback mark. The result
+//! is a [`Staged`] token: [`Lifecycle::commit`] or [`Lifecycle::abandon`] consumes it, and a token that is dropped
+//! unconsumed abandons its generation, so a stage cannot leak.
 //!
 //! **Commit.** The order lives in [`Lifecycle::commit`] and nowhere else:
 //!

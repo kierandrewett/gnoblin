@@ -101,6 +101,7 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
 - **Keyboard layout:** the session types with the host's keyboard layout and follows it when you switch layouts on the
   host. `input-sources` does not apply.
 - **Gamma and output power:** refused, because they belong to the host's monitor.
+- **Power off, restart, suspend and hibernate:** refused as `unavailable`, because they would act on the host.
 - **Portals:** apps in the session use the host's portals (file pickers, screenshots, appearance) unless you start the
   session with a D-Bus bus of its own, such as `dbus-run-session -- gnoblin`. A nested session never changes the host's
   bus.
@@ -119,7 +120,9 @@ What crosses the clipboard:
 
 `gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window, with a
 title bar, a menu of session actions and the session's input. It is the way to see Gnoblin draw with OpenGL ES or Vulkan
-in a window:
+in a window.
+
+It cannot power off, restart or suspend your machine, as a nested session cannot: its power verbs answer `unavailable`. Start it with:
 
 ```sh
 gnoblin-devkit --renderer gles -- foot
@@ -150,6 +153,8 @@ headless session. The log window says which renderer started and why each one be
 
 - The window shows what a monitor would show, the lock screen too while the session is locked.
 - It shows only the session it starts.
+- It has a D-Bus bus of its own. The services and programs that bus starts on demand, such as a portal, run in the
+  session and reach its display, not your desktop's.
 - While your desktop does not show the window, on another workspace for example, the session goes on at a few frames a
   second. The window shows the last frame it received once it is shown again.
 
