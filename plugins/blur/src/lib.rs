@@ -83,7 +83,7 @@ fn filter(plan: &Plan, resolve: Option<String>) -> Filter {
         .passes
         .iter()
         .map(|pass| ProgramPass {
-            source: pass.source.to_owned(),
+            source: pass.source.clone(),
             first: pass.first.spelling(),
             second: String::new(),
             downscale: u64::from(pass.downscale),
@@ -100,7 +100,7 @@ fn filter(plan: &Plan, resolve: Option<String>) -> Filter {
 fn filter_of(plan: &Plan, look: &Look) -> Filter {
     match look {
         Look::Whole(_) => filter(plan, None),
-        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects))),
+        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects, plan.reduction))),
     }
 }
 
@@ -274,7 +274,7 @@ fn node_effect(plan: &Plan, alpha: Option<f64>) -> Effect {
         .passes
         .iter()
         .map(|pass| NodePass {
-            source: pass.source.to_owned(),
+            source: pass.source.clone(),
             first: pass.first.spelling(),
             second: String::new(),
             downscale: pass.downscale,
@@ -282,7 +282,7 @@ fn node_effect(plan: &Plan, alpha: Option<f64>) -> Effect {
         })
         .collect();
     if let (Some(alpha), Some(last)) = (alpha, passes.last_mut()) {
-        last.source = program::alpha_masked_resolve(alpha);
+        last.source = program::alpha_masked_resolve(alpha, plan.reduction);
         last.second = "content".to_owned();
     }
     Effect::program(passes, plan.pad)
@@ -475,7 +475,10 @@ mod tests {
         };
         let last = masked.passes.len() - 1;
         assert_eq!(masked.passes[..last], whole.passes[..last]);
-        assert_eq!(masked.passes[last].source, program::masked_resolve(&rects));
+        assert_eq!(
+            masked.passes[last].source,
+            program::masked_resolve(&rects, plan.reduction)
+        );
         assert_eq!(masked.passes[last].params, whole.passes[last].params);
         assert_eq!(masked.pad, whole.pad);
     }
@@ -538,7 +541,10 @@ mod tests {
         let masked = node_effect(&plan, Some(0.25));
         let last = whole.program.len() - 1;
         assert_eq!(masked.program[..last], whole.program[..last]);
-        assert_eq!(masked.program[last].source, program::alpha_masked_resolve(0.25));
+        assert_eq!(
+            masked.program[last].source,
+            program::alpha_masked_resolve(0.25, plan.reduction)
+        );
         assert_eq!(
             masked.program[last].second, "content",
             "the resolve reads the node's own pixels"
