@@ -260,6 +260,35 @@ fn cases() -> Vec<(&'static str, Settings)> {
     ]
 }
 
+/// The most a case's blur may differ from the Gaussian it stands for, in levels of 255: the root mean square and the largest
+/// difference over the interior. A renderer measures about a third of these (GLES on llvmpipe: 0.4 to 1.0 and 1.7 to 4.4 for
+/// the first three cases); the blur this one replaced measured 45.8 for the defaults at scale 2 and 8.4 to 11.2 for a radius of
+/// 40. The widest blur works on a thirty-second of the picture and is looser, at about 11 (a spline of ten pixels is a coarse
+/// read of a Gaussian of 87).
+fn limits(name: &str) -> (f64, f64) {
+    match name {
+        "defaults" | "full" => (2.0, 6.0),
+        "radius40" => (2.5, 10.0),
+        _ => (16.0, 40.0),
+    }
+}
+
+/// Holds one case to its limits, and to the three signs of a comb: a step across a ramp that the reference does not have, a
+/// profile that turns back across the hard edge, and a picture rougher than the quantisation of eight bits.
+fn check(label: &str, name: &str, measured: &Measure) {
+    let (rms, worst) = limits(name);
+    assert!(measured.rms <= rms, "{label}: rms {:.2} over {rms}: {measured:?}", measured.rms);
+    assert!(measured.worst <= worst, "{label}: worst {:.2} over {worst}: {measured:?}", measured.worst);
+    assert_eq!(measured.reversals, 0, "{label}: the edge turns back: {measured:?}");
+    assert!(
+        measured.step <= measured.reference_step * 1.25 + 2.0,
+        "{label}: a step of {:.1} where the reference has {:.1}: {measured:?}",
+        measured.step,
+        measured.reference_step
+    );
+    assert!(measured.rough <= 1.2, "{label}: rough {:.2}: {measured:?}", measured.rough);
+}
+
 fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame, u32) -> Image) {
     for scale in [1_u32, 2] {
         let bare = Luma::of(&draw(&scene(None, scale), scale), scale);
@@ -271,6 +300,7 @@ fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame, u32) -> Image) {
             let measured = measure(&blurred, &reference, scale);
             println!("{renderer} scale {scale} {name}: {measured:.3?}");
             dump(&format!("{renderer}-scale{scale}-{name}"), scale, &[&bare, &blurred, &reference]);
+            check(&format!("{renderer} scale {scale} {name}"), name, &measured);
         }
     }
 }
