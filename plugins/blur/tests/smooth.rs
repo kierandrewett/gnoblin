@@ -8,9 +8,7 @@
 //! `GNOBLIN_BLUR_DUMP=DIR` writes each case's window as `DIR/RENDERER-scaleN-NAME.ppm` (the blur, the reference and the
 //! backdrop side by side) for looking at.
 
-#[path = "../src/program.rs"]
-#[allow(dead_code)]
-mod program;
+use gnoblin_blur as program;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -49,6 +47,7 @@ fn programmed(settings: &Settings) -> Pass {
         .map(|pass| {
             let first = match pass.first {
                 Input::Backdrop => PassInput::Backdrop,
+                Input::Content => PassInput::Content,
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();

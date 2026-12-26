@@ -11,9 +11,7 @@
 //! with the program masked to a region of two rectangles, the extra each costs over no blur, and the renderer's own timer of
 //! the program's passes (`ShaderTimings`: GPU timer queries where the driver has them).
 
-#[path = "../src/program.rs"]
-#[allow(dead_code)]
-mod program;
+use gnoblin_blur as program;
 
 use std::time::{Duration, Instant};
 
@@ -50,6 +48,7 @@ fn programmed(settings: &Settings, resolve: Option<&str>) -> Pass {
         .map(|(at, pass)| {
             let first = match pass.first {
                 Input::Backdrop => PassInput::Backdrop,
+                Input::Content => PassInput::Content,
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();

@@ -1,7 +1,10 @@
 //! The blur as an effect program: the passes, their WGSL and their numbers.
 //!
-//! This module reads nothing of the SDK, so the tests of the plugin (`tests/golden.rs`, `tests/smooth.rs`) build the same
-//! passes into the renderers' own `Program` and draw them on GLES and Vulkan.
+//! Every blur in Gnoblin is this program: the `blur` plugin's, for a window, a layer-shell surface or a node its tags ask for;
+//! a plugin's own card, which gives its node [`plan`]'s passes as a `program` effect beside the shadow and the border it also
+//! has; and the renderers' blur of a `filter`, which runs [`plan_over`] on the node's own picture. The module reads nothing
+//! of the SDK (it is compiled into the `gnoblin-blur` crate too, for the renderers and the tests), so the passes are plain data:
+//! a caller turns each [`PassPlan`] into the `program` effect of its own API.
 //!
 //! # The passes
 //!
@@ -193,6 +196,8 @@ impl Default for Settings {
 pub enum Input {
     /// The layers below the window.
     Backdrop,
+    /// The node's own pixels: what a `filter` blurs.
+    Content,
     /// The picture an earlier pass drew, by its index.
     Pass(u8),
 }
@@ -203,6 +208,7 @@ impl Input {
     pub fn spelling(self) -> String {
         match self {
             Self::Backdrop => "backdrop".to_owned(),
+            Self::Content => "content".to_owned(),
             Self::Pass(index) => format!("pass:{index}"),
         }
     }
@@ -261,10 +267,16 @@ fn shape(radius: f64, passes: u32, downscale: u32) -> (u32, u32) {
     (last as u32, 1)
 }
 
-/// The program that draws `settings`, or `None` for a radius of 0, which blurs nothing. Every value is brought into its range
-/// first; a downscale that is not one of [`DOWNSCALES`] is the largest of them below it.
+/// The program that blurs the layers below a node with `settings`, or `None` for a radius of 0, which blurs nothing. Every value
+/// is brought into its range first; a downscale that is not one of [`DOWNSCALES`] is the largest of them below it.
 #[must_use]
 pub fn plan(settings: &Settings) -> Option<Plan> {
+    plan_over(settings, Input::Backdrop)
+}
+
+/// The program that blurs `source` (the backdrop, or the node's own pixels) with `settings`: [`plan`] for any first input.
+#[must_use]
+pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
     let radius = if settings.radius.is_finite() {
         settings.radius.clamp(0.0, MAX_RADIUS)
     } else {
@@ -279,7 +291,7 @@ pub fn plan(settings: &Settings) -> Option<Plan> {
     let unit = |value: f64| if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
     let gain = |value: f64| if value.is_finite() { value.clamp(0.0, 2.0) } else { 1.0 };
     let mut passes_of: Vec<PassPlan> = Vec::new();
-    let mut last = Input::Backdrop;
+    let mut last = source;
     let push = |passes: &mut Vec<PassPlan>, source: String, first: Input, scale: u32, params: Vec<f64>| {
         passes.push(PassPlan {
             source,
@@ -438,6 +450,17 @@ mod tests {
             ]
         );
         assert_eq!(plan.pad, (3.5_f64 * 6.0 * 3.0_f64.sqrt()).ceil() + 5.0 * 4.0 + 1.0);
+    }
+
+    #[test]
+    fn a_blur_of_the_nodes_own_pixels_reads_them_first_and_is_otherwise_the_same_program() {
+        let settings = Settings::default();
+        let over = plan_over(&settings, Input::Content).expect("a blur");
+        let backdrop = plan(&settings).expect("a blur");
+        assert_eq!(over.passes[0].first, Input::Content);
+        assert_eq!(over.passes[0].first.spelling(), "content");
+        assert_eq!(over.passes[1..], backdrop.passes[1..]);
+        assert_eq!((over.pad, over.reduction), (backdrop.pad, backdrop.reduction));
     }
 
     #[test]

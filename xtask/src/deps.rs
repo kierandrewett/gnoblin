@@ -34,6 +34,7 @@ use crate::metadata::{Dep, DepKind, Graph, Lints, Package};
 /// its outputs without an engine-to-engine edge, which is the edge the plan forbids.
 const FOUNDATION: &[&str] = &[
     "gnoblin-authority",
+    "gnoblin-blur",
     "gnoblin-capture",
     "gnoblin-cli-style",
     "gnoblin-client",
@@ -143,6 +144,7 @@ const CLIENT_SIDE: &[&str] = &[
 /// linking the core.
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
+    "gnoblin-blur",
     "gnoblin-macros",
     "gnoblin-object",
     "gnoblin-bridge-client",
@@ -1107,6 +1109,7 @@ fn keyring_handoff_isolation(package: &Package, dep: &Dep) -> Option<String> {
 /// (not even as a build dependency), and nothing of the compositor can reach a plugin through them. The edges among them are the std
 /// and services ABIs', which build on the core ABI's handles, strings, error codes and declaration macros.
 const ABI_LEAVES: &[&str] = &[
+    "gnoblin-blur",
     "gnoblin-core-abi",
     "gnoblin-std-abi",
     "gnoblin-services-abi",

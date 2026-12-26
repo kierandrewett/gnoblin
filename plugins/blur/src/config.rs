@@ -31,7 +31,7 @@
 use gnoblin::config::{Block, Key, Node, Problem, Value};
 use gnoblin_window_match::Match;
 
-use crate::program::{DOWNSCALES, MAX_PASSES, MAX_RADIUS, Settings};
+use gnoblin::blur::{DOWNSCALES, MAX_PASSES, MAX_RADIUS, Settings};
 
 /// The keys of the block.
 const KEYS: &[&str] = &[

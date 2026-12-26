@@ -201,6 +201,23 @@ impl Effect {
         }
     }
 
+    /// The program effect of a blur: the passes of `plan` ([`crate::blur::plan`]) as they are, over the layers below the node. A
+    /// node gives it beside the shadow, background and border it also has, in the order it wants them painted.
+    pub fn blur(plan: &crate::blur::Plan) -> Effect {
+        let passes = plan
+            .passes
+            .iter()
+            .map(|pass| ProgramPass {
+                source: pass.source.clone(),
+                first: pass.first.spelling(),
+                second: String::new(),
+                downscale: pass.downscale,
+                params: pass.params.clone(),
+            })
+            .collect();
+        Effect::program(passes, plan.pad)
+    }
+
     /// The ABI record, borrowing this effect's text, and `passes` (this effect's [`ProgramPass::raw`] records), for as long as
     /// the record is read.
     fn raw(&self, passes: &[abi::GnoblinEffectPass]) -> GnoblinEffect {

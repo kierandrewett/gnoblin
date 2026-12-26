@@ -17,9 +17,7 @@
 //! `GNOBLIN_UPDATE_GOLDEN=gles` or `=vulkan` writes the files from the program on that renderer instead of comparing. Read
 //! the diff before committing it.
 
-#[path = "../src/program.rs"]
-#[allow(dead_code)]
-mod program;
+use gnoblin_blur as program;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -55,6 +53,7 @@ fn programmed(settings: &Settings, resolve: Option<&str>, second: Option<PassInp
         .map(|(at, pass)| {
             let first = match pass.first {
                 Input::Backdrop => PassInput::Backdrop,
+                Input::Content => PassInput::Content,
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
