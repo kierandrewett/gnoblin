@@ -175,7 +175,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 | `ProgramPass`   | `source`    | WGSL text with `fn draw`          | required | The pass's code                                 |
 | `ProgramPass`   | `first`     | `backdrop`, `content` or `pass:N` | required | The pass's first input                          |
 | `ProgramPass`   | `second`    | The same inputs, or empty text    | empty    | An optional second input                        |
-| `ProgramPass`   | `downscale` | `1`, `2`, `4`, `8`, `16` or `32`  | `1`      | Draws at one, a half, … or a thirty-second size |
+| `ProgramPass`   | `downscale` | `1`, `2`, `4`, `8`, `16` or `32`  | `1`      | Draws at 1/1, 1/2, 1/4, 1/8, 1/16 or 1/32 of full size |
 | `ProgramPass`   | `params`    | Up to 8 numbers                   | none     | Read by the pass as `p`                         |
 
 Each pass draws a picture of the window's rectangle grown by the `pad`, in logical pixels. The last pass draws the

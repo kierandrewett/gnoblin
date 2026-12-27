@@ -94,7 +94,7 @@ A filter list holds any of these types. Write one as a `Filter` with `.into()`, 
 
 | Type               | Field    | Accepted values                    | Default  | Effect                                                                                 |
 | ------------------ | -------- | ---------------------------------- | -------- | -------------------------------------------------------------------------------------- |
-| `BlurFilter`       | `radius` | `0` to `100` pixels                | `12`     | How far the blur spreads: a Gaussian of sigma `radius / 2`, as the `blur` plugin makes |
+| `BlurFilter`       | `radius` | `0` to `100` pixels                | `12`     | How far the blur spreads: a Gaussian of sigma `radius / 2`, one pass of the `blur` plugin's program |
 | `SaturateFilter`   | `amount` | `0` to `2`                         | `1`      | `0` is grey, `1` no change and `2` the most colour                                     |
 | `BrightnessFilter` | `amount` | `0` to `2`                         | `1`      | `1` is no change; lower is darker                                                      |
 | `ContrastFilter`   | `amount` | `0` to `2`                         | `1`      | Contrast about mid grey; `1` is no change                                              |
@@ -237,9 +237,9 @@ An effect that is not drawn stays in the window's style, and the window's `style
 - A shadow follows the window's frame, the titlebar included. An inset shadow follows the window's own shape.
 - A `filter` changes everything the window paints, its shadows and borders included, and its blur spills past the
   window's edge.
-- The blur is the program of the [blur guide](/guides/blur-and-layer-rules), over the window's own picture: no steps or
-  banding at any radius. Several blurs in one `filter` add up, and grades of one kind multiply, up to a blur of 100 and a
-  grade of 2.
+- The blur is the program of the [blur guide](/guides/blur-and-layer-rules), over the window's own picture, with one
+  pass: no steps or banding on an output of scale 1 or 2. Several blurs in one `filter` add up, and grades of one kind
+  multiply, up to a blur of 100 and a grade of 2.
 - Corners that differ are all drawn with the largest of the four radii.
 - A window draws at most 4 shaders and one program, and 16 effects in all.
 - On Vulkan an outer shadow fades with the window's opacity.

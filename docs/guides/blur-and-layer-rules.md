@@ -34,21 +34,20 @@ The capture shows `foot` with `alpha=0.7` under `[colors]` in its `foot.ini`, ma
 
 The settings of the block are the defaults:
 
-| Key         | Accepted values                                                 | Default  | Effect                                        |
-| ----------- | --------------------------------------------------------------- | -------- | --------------------------------------------- |
-| `radius`    | Logical pixels, `0` to `100`                                    | `12`     | How far the blur spreads; `0` blurs nothing   |
-| `passes`    | `1` to `8`                                                      | `3`      | How many times the blur runs over the picture |
-| `downscale` | `1`, `2`, `4`, `8`, `16` or `32`                                | `2`      | The least the picture is reduced to blur it   |
-| `noise`     | `0` to `1`                                                      | `0`      | Grain added over the blur                     |
-| `tint`      | `red`, `green`, `blue` and `alpha`, each `0` to `1`, all needed | none     | A colour laid over the blur                   |
-| `grade`     | `saturation`, `brightness` and `contrast`, each `0` to `2`      | `1` each | A gain on each; `1` is no change              |
+| Key         | Accepted values                                                 | Default  | Effect                                                              |
+| ----------- | --------------------------------------------------------------- | -------- | ------------------------------------------------------------------- |
+| `radius`    | Logical pixels, `0` to `100`                                    | `12`     | How far the blur spreads; `0` blurs nothing; lower is less strong   |
+| `passes`    | `1` to `8`                                                      | `3`      | How many times the blur runs over the picture; fewer is less strong |
+| `downscale` | `1`, `2`, `4`, `8`, `16` or `32`                                | `2`      | The least the picture is reduced to blur it                         |
+| `noise`     | `0` to `1`                                                      | `0`      | Grain added over the blur                                           |
+| `tint`      | `red`, `green`, `blue` and `alpha`, each `0` to `1`, all needed | none     | A colour laid over the blur                                         |
+| `grade`     | `saturation`, `brightness` and `contrast`, each `0` to `2`      | `1` each | A gain on each; `1` is no change                                    |
 
-The blur is a Gaussian of sigma `radius / 2 × √passes` logical pixels, the same on every output scale. It has no steps
-or banding at any radius.
+The blur is a Gaussian of sigma `radius / 2 × √passes` logical pixels, the same on output scales 1 and 2 (a higher scale
+softens it). It has no steps or banding; at a radius of `100` it follows the Gaussian more loosely.
 
 The blur is made on a reduced picture. `downscale` is the least reduction (`2` is half size), and a wide blur is
-reduced further: a radius of `100` works on a thirty-second of the picture. To make the blur less strong, lower `radius`
-or `passes`.
+reduced further: a radius of `100` works on a thirty-second of the picture.
 
 `tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
 
