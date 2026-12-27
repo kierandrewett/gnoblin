@@ -48,6 +48,20 @@ The plugin in `plugins/window-frames` is the starting point. It does four things
    when what that picture shows changes: the title's text, the window's focus, the `buffer_scale`, or a button's hover. A
    title wider than the room left of the buttons is painted at the width it shows.
 
+A part of the frame that must be as wide or as tall as the window in every frame the compositor draws pins itself to the
+window instead of following its size from the plugin:
+
+- Set the buffer's `pin` to the edges it keeps to, a list of `left`, `top`, `right` and `bottom`, and `pin_offset` to the
+  distance from each edge as `[left, top, right, bottom]`. A node pinned on both edges of an axis has the window's size
+  on it, less the offsets. The compositor places it from the size the window shows, in the frame that shows it, so the
+  bar never trails the window by a frame.
+- Set `repaint_on_resize` to `true` on a buffer whose picture depends on the window's size. The window's new size then
+  waits for a picture of that size, for 50 ms at most, so the content is never drawn under a bar of another width. A
+  plugin that paints no picture in time is waited out and the compositor logs it. Only a direct child of the window
+  counts.
+- A window publishes `minimise_target` when a dock knows where the window's item is; see
+  [window management](/guides/window-management#maximise).
+
 A border or a glow that should not count as frame is a buffer with `placement` `over` or `under`.
 
 A window only becomes maximised when something answers its request. The bundled `window-state` plugin starts

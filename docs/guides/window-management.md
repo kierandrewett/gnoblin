@@ -141,6 +141,15 @@ new size.
 duration outside 1 to 10000 is refused, whoever sets it: in `config.kdl` the key keeps its default and the mistake is
 logged with its line.
 
+Minimise and restore use the same three settings. A window you minimise shrinks and fades toward a point, and is
+minimised when it gets there. A window you restore grows back from that point.
+
+- The point is the rectangle a plugin publishes on the window as `minimise_target`. A dock sets it to where the window's
+  item is.
+- It is a list of four numbers: `x`, `y`, `width` and `height` in the plane of the output.
+- A window with no target shrinks toward the bottom centre of its output.
+- With `maximize-motion false`, or when the seat asks for reduced motion, the window is minimised or restored at once.
+
 How far along the window is, by easing:
 
 - `ease-out-quad`: 36% of the way after a fifth of the time, 75% after half of it.
