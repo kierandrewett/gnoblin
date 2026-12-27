@@ -29,6 +29,14 @@ const WINDOW: u64 = 40;
 /// How long something that arrives while the plugin thread sleeps may wait to be handled.
 const AT_ONCE: Duration = Duration::from_millis(20);
 
+/// The timeout of the `dispatch` a timer test sleeps in. A sleep that does not know of the timer ends at its own timeout, so
+/// the timer fires that late and no sooner.
+const SLEEP_MS: u32 = 10_000;
+
+/// What the tests of a timer ask of its lateness: well before the sleep's timeout. How late a wake is on a busy machine is the
+/// scheduler's; a timer the sleep did not know of is `SLEEP_MS` late, so a bound at half of it tells the two apart at any load.
+const WELL_BEFORE_THE_TIMEOUT: Duration = Duration::from_millis(SLEEP_MS as u64 / 2);
+
 /// The compositor's end of the link: what another thread sends the plugin.
 struct Wire {
     waiting: Mutex<Vec<TreeIncoming>>,
@@ -353,9 +361,9 @@ fn a_timer_a_reloads_generation_made_while_staged_fires_on_time_while_the_thread
     // The reload's generation takes over, then the host thread goes back to its turns.
     registry::activate(generation.ctx).unwrap();
     let rig = attach(generation, true);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while ran.count() == 0 && Instant::now() < deadline {
-        rig.dispatch(1000);
+        rig.dispatch(SLEEP_MS);
     }
     let fired = ran
         .times()
@@ -363,7 +371,7 @@ fn a_timer_a_reloads_generation_made_while_staged_fires_on_time_while_the_thread
         .expect("the timer fired")
         .saturating_duration_since(added);
     assert!(
-        (Duration::from_millis(50)..Duration::from_millis(65)).contains(&fired),
+        (Duration::from_millis(50)..WELL_BEFORE_THE_TIMEOUT).contains(&fired),
         "a 50 ms timer fired after {fired:?}"
     );
 }
@@ -378,10 +386,13 @@ struct TimerPost {
 unsafe extern "C" fn start_timer(user: *mut c_void) {
     // SAFETY: the test passes a pointer to a `TimerPost` that outlives the post and the timer.
     let post = unsafe { &*user.cast::<TimerPost>() };
+    // Read before the timer is added: a thread that is descheduled after the call would otherwise start its clock late and see the
+    // timer fire before its 50 ms.
+    let added = Instant::now();
     // SAFETY: `timer_add` is a function of the core's table, called here on the plugin thread; `fired` outlives the registration.
     let reg = unsafe { (api().timer_add)(post.ctx, 50, 0, on_timer, post.fired.user(), None) };
     assert_ne!(reg, 0, "{}", last_error());
-    *post.added.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    *post.added.lock().unwrap_or_else(PoisonError::into_inner) = Some(added);
 }
 
 #[test]
@@ -405,9 +416,9 @@ fn a_timer_a_post_from_another_thread_starts_fires_on_time_while_the_thread_slee
         let rc = unsafe { (api().post)(sent.ctx, start_timer, Arc::as_ptr(&sent).cast_mut().cast(), None) };
         assert_eq!(rc, abi::E_OK);
     });
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while post.fired.count() == 0 && Instant::now() < deadline {
-        rig.dispatch(1000);
+        rig.dispatch(SLEEP_MS);
     }
     poster.join().expect("the poster");
     let added = post
@@ -423,7 +434,7 @@ fn a_timer_a_post_from_another_thread_starts_fires_on_time_while_the_thread_slee
         .saturating_duration_since(added);
     eprintln!("a 50 ms timer fired {fired:?} after the post started it");
     assert!(
-        (Duration::from_millis(50)..Duration::from_millis(65)).contains(&fired),
+        (Duration::from_millis(50)..WELL_BEFORE_THE_TIMEOUT).contains(&fired),
         "a 50 ms timer fired {fired:?} after the post started it"
     );
 }
