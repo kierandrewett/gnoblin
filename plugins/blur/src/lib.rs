@@ -527,9 +527,7 @@ mod tests {
         let masked = node_effect(&plan, Some(0.25));
         let last = whole.program.len() - 1;
         assert_eq!(masked.program[..last], whole.program[..last]);
-        assert_eq!(
-            masked.program[last].source,
-        );
+        assert_eq!(masked.program[last].source, program::alpha_masked_resolve(0.25, &plan));
         assert_eq!(
             masked.program[last].second, "content",
             "the resolve reads the node's own pixels"
