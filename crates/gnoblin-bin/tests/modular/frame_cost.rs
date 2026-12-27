@@ -411,6 +411,8 @@ fn frame_cost() {
             "damage_rects_per_frame": (logged.rects as f64 / logged_frames * 10.0).round() / 10.0,
             "draw_ms_per_frame": (logged.draw_us as f64 / logged_frames / 10.0).round() / 100.0,
             "output_px": output_px,
+            // The machine's load average (1, 5 and 15 minutes) when the timed run ended: a figure taken under load says so.
+            "load": fs::read_to_string("/proc/loadavg").unwrap_or_default().split_whitespace().take(3).collect::<Vec<_>>(),
         });
         println!("frame-cost {line}");
         if let Ok(path) = std::env::var("GNOBLIN_FRAME_COST_OUT") {
