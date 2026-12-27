@@ -71,6 +71,26 @@ since = "0.2.0"
 default = [1.0, 1.0, 1.0]
 animated = true
 
+# The point of the node's rectangle that `scale` and `rotation` keep fixed, as a fraction of its width: 0 is the left edge, 1 the right
+# edge and 0.5 (the default) the centre. A value outside 0 to 1 puts the pivot outside the rectangle. It is a point of the node's own
+# box, so it follows the node when it resizes, and a node's `x` and `y` place the box, not the pivot. A popup that grows from the
+# edge it hangs from sets it to that edge and scales from there. Animated, so a timed `set` tweens it.
+[[object.property]]
+name = "pivot_x"
+type = "double"
+since = "0.2.0"
+default = 0.5
+animated = true
+
+# The point of the node's rectangle that `scale` and `rotation` keep fixed, as a fraction of its height: 0 is the top edge, 1 the
+# bottom edge and 0.5 (the default) the centre. See `pivot_x`.
+[[object.property]]
+name = "pivot_y"
+type = "double"
+since = "0.2.0"
+default = 0.5
+animated = true
+
 # The local rectangle. Animated, because a resize is a change of the rectangle. On a `window` it is the window geometry
 # (see `window`), not the size of the client's buffer.
 [[object.property]]

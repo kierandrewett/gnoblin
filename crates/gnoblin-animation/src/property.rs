@@ -124,6 +124,10 @@ pub enum VisualProperty {
     Tint,
     /// Corner radius in logical pixels.
     CornerRadius,
+    /// The point scale and rotation keep fixed, along the node's width: 0 is its left edge and 1 its right edge.
+    PivotX,
+    /// The point scale and rotation keep fixed, down the node's height: 0 is its top edge and 1 its bottom edge.
+    PivotY,
     /// The node's rectangle width in logical pixels, tweened as whole pixels.
     Width,
     /// The node's rectangle height in logical pixels, tweened as whole pixels.
@@ -131,8 +135,9 @@ pub enum VisualProperty {
 }
 
 impl VisualProperty {
-    /// Every transform property, in a fixed order the player and the model test use to
-    /// make a tie deterministic. The two size properties are not listed: a transform holds no size.
+    /// Every transform property the compositor's own window motion drives, in a fixed order the player and the model test
+    /// use to make a tie deterministic. The two size properties are not listed (a transform holds no size), and neither
+    /// are the two pivots (nothing of the compositor's own moves one, so a plugin's pivot on a window stays).
     pub const ALL: [Self; 13] = [
         Self::Opacity,
         Self::OffsetX,
@@ -166,6 +171,8 @@ impl VisualProperty {
             Self::ScaleZ => "scale_z",
             Self::Tint => "tint",
             Self::CornerRadius => "corner_radius",
+            Self::PivotX => "pivot_x",
+            Self::PivotY => "pivot_y",
             Self::Width => "width",
             Self::Height => "height",
         }
@@ -199,6 +206,8 @@ impl VisualProperty {
             Self::ScaleZ => PropertyValue::Number(transform.base.scale.z as f32),
             Self::Tint => PropertyValue::Color(transform.tint),
             Self::CornerRadius => PropertyValue::Number(transform.corner_radius),
+            Self::PivotX => PropertyValue::Number(transform.pivot_x),
+            Self::PivotY => PropertyValue::Number(transform.pivot_y),
             Self::Width | Self::Height => return None,
         })
     }
@@ -255,6 +264,8 @@ impl VisualProperty {
             (Self::ScaleZ, PropertyValue::Number(value)) => transform.base.scale.z = f64::from(value),
             (Self::Tint, PropertyValue::Color(value)) => transform.tint = value,
             (Self::CornerRadius, PropertyValue::Number(value)) => transform.corner_radius = value,
+            (Self::PivotX, PropertyValue::Number(value)) => transform.pivot_x = value,
+            (Self::PivotY, PropertyValue::Number(value)) => transform.pivot_y = value,
             (Self::Width | Self::Height, _) => return Err(PropertyError::NotTransform { property: self }),
             // `coerce` above has already matched the kind, so these arms are
             // unreachable; the wildcard keeps the match total without a panic.
@@ -303,6 +314,8 @@ impl VisualProperty {
                 | (Self::ScaleZ, Self::ScaleZ)
                 | (Self::Tint, Self::Tint)
                 | (Self::CornerRadius, Self::CornerRadius)
+                | (Self::PivotX, Self::PivotX)
+                | (Self::PivotY, Self::PivotY)
                 | (Self::Width, Self::Width)
                 | (Self::Height, Self::Height)
         )

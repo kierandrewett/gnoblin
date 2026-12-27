@@ -1222,6 +1222,10 @@ fn turn_until_done(
 ) -> Result<Turned, PluginError> {
     loop {
         if (watched.stopped)() {
+            // The compositor stops the host with events it delivered a moment ago still unread (a plugin thread that had no processor
+            // for a while has a backlog): the plugins hear them before they are stopped, as the mailbox's contract says, and not never.
+            // A key typed just before the session ends is one of them.
+            crate::registry::dispatch_waiting();
             return Ok(Turned::Stopped);
         }
         let wait = plugins.next_wake().unwrap_or(IDLE_CAP);
@@ -1615,5 +1619,52 @@ mod tests {
             .take()
             .expect("an answer");
         assert!(outcome.expect_err("an error").contains("did not answer within"));
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn what_the_compositor_delivered_before_it_stopped_the_host_is_heard_before_the_host_returns() {
+        use crate::tests::{Gen, api, serial};
+        use gnoblin_core_abi::{self as abi, GnoblinEvent};
+        use std::sync::atomic::AtomicUsize;
+
+        unsafe extern "C" fn counted(user: *mut core::ffi::c_void, _event: *const GnoblinEvent) -> i32 {
+            // SAFETY: `user` is the `AtomicUsize` the test keeps alive.
+            unsafe { &*user.cast::<AtomicUsize>() }.fetch_add(1, Ordering::SeqCst);
+            abi::E_OK
+        }
+
+        let _serial = serial();
+        let generation = Gen::active();
+        let seen = AtomicUsize::new(0);
+        let class = crate::catalog::class_id("lock").unwrap();
+        let signal = crate::catalog::signal_id(class, "requested").unwrap();
+        // SAFETY: `on_signal` is a function of the core's table; `seen` outlives the registration (the generation retires first).
+        let reg = unsafe {
+            (api().on_signal)(
+                generation.ctx,
+                0,
+                class,
+                signal,
+                counted,
+                core::ptr::from_ref(&seen).cast_mut().cast(),
+                None,
+            )
+        };
+        assert_ne!(reg, 0);
+        // The event is queued for the plugin, and the host is already stopped when its loop looks: a plugin thread that was behind.
+        host::publish_named("lock", "requested", 0, vec![]).unwrap();
+        let rows = Rows::default();
+        let watched = Watched {
+            stopped: &|| true,
+            let_go: &|| None,
+        };
+        let turned = turn_until_done(&mut HostThread::new(), &rows, &AtomicBool::new(false), &watched);
+        assert!(matches!(turned, Ok(Turned::Stopped)));
+        assert_eq!(
+            seen.load(Ordering::SeqCst),
+            1,
+            "the plugin heard what waited before the stop"
+        );
     }
 }

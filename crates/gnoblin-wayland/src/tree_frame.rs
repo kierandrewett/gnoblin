@@ -1353,6 +1353,7 @@ impl TreeFrame {
                                         | "send_motion"
                                         | "send_axis"
                                         | "commit_text"
+                                        | "select_input_source"
                                 )
                         });
                     let (auths, calls): (Vec<TreeCall>, Vec<TreeCall>) = rest
