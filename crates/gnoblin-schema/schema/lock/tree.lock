@@ -256,6 +256,7 @@ member | screen.colour_matrix | property list<double> rw | 0.2.0
 member | screen.connector | property string ro | 0.2.0
 member | screen.corner_radius | property double rw,animated | 0.2.0
 member | screen.destroyed | signal () | 0.2.0
+member | screen.effective_scale | property double ro | 0.2.0
 member | screen.effects | property list<object:effect> rw | 0.2.0
 member | screen.enabled | property bool ro | 0.2.0
 member | screen.fps | property uint rw | 0.2.0

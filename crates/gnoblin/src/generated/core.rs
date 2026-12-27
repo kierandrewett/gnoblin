@@ -2663,6 +2663,15 @@ pub(crate) mod classes {
             self.0.set("colour_matrix", Value::List(value.to_vec()))
         }
 
+        /// The `effective_scale` property (`double`, read-only).
+        ///
+        /// # Errors
+        ///
+        /// The node is gone (`NoSuchNode`) or the generation has retired (`Retired`).
+        pub fn effective_scale(&self) -> Result<f64> {
+            self.0.get_f64("effective_scale")
+        }
+
         /// Calls the `capture` method.
         ///
         /// # Errors
@@ -4767,6 +4776,8 @@ pub mod schema {
                 pub const AREA: &str = "area";
                 /// `colour_matrix`.
                 pub const COLOUR_MATRIX: &str = "colour_matrix";
+                /// `effective_scale`.
+                pub const EFFECTIVE_SCALE: &str = "effective_scale";
             }
             /// The class's methods.
             pub mod method {

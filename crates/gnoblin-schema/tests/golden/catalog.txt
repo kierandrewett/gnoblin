@@ -752,6 +752,7 @@ object screen since 0.2.0 secret false
   property reserve type list<double> since 0.2.0 secret false
   property area type list<double> since 0.2.0 secret false
   property colour_matrix type list<double> since 0.2.0 secret false
+  property effective_scale type double since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -2864,6 +2865,8 @@ message Screen {
     repeated double area = 76;
     // since 0.2.0; list
     repeated double colour_matrix = 77;
+    // since 0.2.0
+    double effective_scale = 78;
   }
 
   // Method `capture`, since 0.2.0.

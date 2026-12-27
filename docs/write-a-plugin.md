@@ -533,6 +533,71 @@ timing and mesh writer, and each protocol message. The examples `native-key-rema
 `native-frame-time` and `native-protocol` show one hook each: a key remapper, a hot corner, a frame-time logger and a
 protocol with its client.
 
+## Draw a picture
+
+Gnoblin draws no interface. A plugin that shows something renders it with a UI library and hands the pixels to a
+`buffer` node, which the compositor stretches over the node's rectangle. Draw the picture at the monitor's
+`effective_scale`, so that each pixel of the picture is one pixel the compositor composes.
+
+This plugin shows a checkerboard of squares one logical pixel wide. It stays sharp at any scale, supersampling included,
+and draws again when the monitor's scale changes:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::tree::{Node, Pixels};
+
+// The picture's side, in logical pixels.
+const SIDE: f64 = 32.0;
+
+// Draws the squares at `scale` pixels per logical pixel.
+fn draw(panel: &Node, scale: f64) -> gnoblin::Result<()> {
+    let side = (SIDE * scale).ceil() as u32;
+    let mut rows = Vec::with_capacity(side as usize * side as usize * 4);
+    for y in 0..side {
+        for x in 0..side {
+            // The logical pixel this pixel belongs to.
+            let (column, row) = ((f64::from(x) / scale) as u32, (f64::from(y) / scale) as u32);
+            let shade = if (column + row) % 2 == 0 { 255 } else { 0 };
+            rows.extend_from_slice(&[shade, shade, shade, 255]);
+        }
+    }
+    panel.set_pixels(&Pixels {
+        width: side,
+        height: side,
+        rows: &rows,
+        damage: &[],
+    })
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let panel = host.create_node("buffer")?;
+    panel.set("x", 40.0)?;
+    panel.set("y", 40.0)?;
+    panel.set("width", SIDE)?;
+    panel.set("height", SIDE)?;
+    panel.insert_into(&host.root()?, None)?;
+    // Draw at the first monitor's scale now...
+    if let Some(screen) = host.outputs()?.first() {
+        draw(&panel, screen.effective_scale()?)?;
+    }
+    // ...and again whenever a monitor's scale or supersample changes.
+    host.on_class_property_changed("screen", "effective_scale", move |_, screen, _| {
+        draw(&panel, screen.get_f64("effective_scale")?)
+    })?;
+    Ok(())
+}
+```
+
+A picture is `ceil(width * scale)` by `ceil(height * scale)` pixels for a node of `width` by `height` logical pixels. A
+node's `buffer_scale` is the same number for a node that is already on a monitor, so a plugin that redraws a shown
+picture can read that instead.
+
+Do not size pixels from `output_scale`. It is the scale the user set, without the supersample factor, so a picture drawn
+at it is stretched by the factor and shows soft. [Monitors in plugins](/guides/monitors-in-plugins#read-a-monitor-s-scales)
+compares the three numbers.
+
 ## Slow callbacks
 
 Every plugin's callbacks run on one thread, so a slow callback delays every plugin. The other plugins wait for it and run
