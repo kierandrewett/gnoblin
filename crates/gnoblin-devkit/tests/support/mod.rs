@@ -109,16 +109,22 @@ pub struct TestClient {
 impl TestClient {
     /// A client that draws its buffer once.
     pub fn start(socket: &Path, title: &str) -> Self {
-        Self::connect(socket, title, false)
+        Self::connect(socket, title, false, None)
     }
 
     /// A client that draws a new picture for every frame callback the session sends, as an animation does: its frame
     /// count grows while the session draws its output, and stops when the session stops.
     pub fn start_animated(socket: &Path, title: &str) -> Self {
-        Self::connect(socket, title, true)
+        Self::connect(socket, title, true, None)
     }
 
-    fn connect(socket: &Path, title: &str, animate: bool) -> Self {
+    /// [`TestClient::start_animated`] for a client that redraws only `region` (x, y, width, height) of its picture after
+    /// the first frame, and damages only that, as a clock or a progress bar does.
+    pub fn start_animated_region(socket: &Path, title: &str, region: (i32, i32, i32, i32)) -> Self {
+        Self::connect(socket, title, true, Some(region))
+    }
+
+    fn connect(socket: &Path, title: &str, animate: bool, region: Option<(i32, i32, i32, i32)>) -> Self {
         let stream = UnixStream::connect(socket).expect("the session's Wayland socket");
         let connection = Connection::from_socket(stream).expect("a Wayland connection");
         let mut queue: EventQueue<ClientState> = connection.new_event_queue();
@@ -136,6 +142,7 @@ impl TestClient {
             pointer: None,
             surface: None,
             buffers: Vec::new(),
+            region,
         };
         queue.roundtrip(&mut state).expect("the registry");
         let (Some(compositor), Some(shm), Some(wm_base)) = (&state.compositor, &state.shm, &state.wm_base) else {
@@ -147,7 +154,9 @@ impl TestClient {
         toplevel.set_title(title.to_owned());
         toplevel.set_app_id(title.to_owned());
         surface.commit();
-        state.buffers = vec![buffer(shm, &handle, 0x80), buffer(shm, &handle, 0x60)];
+        // A client that redraws a region has pictures that differ there only; any other differs everywhere.
+        let second = if region.is_some() { 0x80 } else { 0x60 };
+        state.buffers = vec![buffer(shm, &handle, 0x80, region, 0x80), buffer(shm, &handle, second, region, 0x60)];
         state.surface = Some(surface);
         std::thread::Builder::new()
             .name("devkit-test-client".to_owned())
@@ -173,18 +182,33 @@ impl TestClient {
     }
 }
 
-/// A `CLIENT_SIZE` opaque `argb8888` buffer of grey `level` in a temporary file.
-fn buffer(shm: &wl_shm::WlShm, handle: &QueueHandle<ClientState>, level: u8) -> wl_buffer::WlBuffer {
+/// A `CLIENT_SIZE` opaque `argb8888` buffer of grey `level` in a temporary file, with `region` (x, y, width, height) in
+/// grey `inside` when there is one.
+fn buffer(
+    shm: &wl_shm::WlShm,
+    handle: &QueueHandle<ClientState>,
+    level: u8,
+    region: Option<(i32, i32, i32, i32)>,
+    inside: u8,
+) -> wl_buffer::WlBuffer {
     use std::io::Write as _;
     let (width, height) = CLIENT_SIZE;
     let stride = width * 4;
     let size = stride * height;
     let mut file = tempfile::tempfile().expect("a buffer file");
-    let pixels: Vec<u8> = [level, level, level, 0xff]
+    let mut pixels: Vec<u8> = [level, level, level, 0xff]
         .into_iter()
         .cycle()
         .take(usize::try_from(size).expect("a small buffer"))
         .collect();
+    if let Some((x, y, region_width, region_height)) = region {
+        for row in y..y + region_height {
+            for column in x..x + region_width {
+                let at = usize::try_from((row * width + column) * 4).expect("a pixel of the buffer");
+                pixels[at..at + 3].fill(inside);
+            }
+        }
+    }
     file.write_all(&pixels).expect("the pixels");
     let pool = shm.create_pool(file.as_fd(), size, handle, ());
     let buffer = pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, handle, ());
@@ -204,6 +228,8 @@ struct ClientState {
     surface: Option<wl_surface::WlSurface>,
     /// The pictures it draws, in turn when it animates.
     buffers: Vec<wl_buffer::WlBuffer>,
+    /// The rectangle an animated client redraws after its first frame, when it redraws only part of its picture.
+    region: Option<(i32, i32, i32, i32)>,
 }
 
 impl ClientState {
@@ -213,7 +239,11 @@ impl ClientState {
             return;
         };
         surface.attach(Some(buffer), 0, 0);
-        surface.damage(0, 0, CLIENT_SIZE.0, CLIENT_SIZE.1);
+        // The first picture is damaged whole; a client that redraws a region damages only it from then on.
+        match self.region {
+            Some((x, y, width, height)) if index > 0 => surface.damage(x, y, width, height),
+            _ => surface.damage(0, 0, CLIENT_SIZE.0, CLIENT_SIZE.1),
+        }
         if self.frames.is_some() {
             surface.frame(handle, ());
         }
