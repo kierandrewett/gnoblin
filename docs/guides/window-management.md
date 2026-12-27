@@ -127,11 +127,11 @@ monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
 A maximised window fills the work area: the monitor, less the bars and docks when the [safe-areas](/guides/safe-areas)
 plugin is on. A window whose app asks for it to open maximised opens that way.
 
-| Setting             | Accepted values                                                 | Default          |
-| ------------------- | --------------------------------------------------------------- | ---------------- |
-| `maximize-motion`   | `true`, `false`                                                 | `false`          |
-| `maximize-duration` | milliseconds, 1 to 10000                                        | `250`            |
-| `maximize-easing`   | `linear`, `ease-out-quad`, `ease-out-cubic`, `ease-out-expo`    | `ease-out-cubic` |
+| Setting             | Accepted values                                              | Default          |
+| ------------------- | ------------------------------------------------------------ | ---------------- |
+| `maximize-motion`   | `true`, `false`                                              | `false`          |
+| `maximize-duration` | milliseconds, 1 to 10000                                     | `250`            |
+| `maximize-easing`   | `linear`, `ease-out-quad`, `ease-out-cubic`, `ease-out-expo` | `ease-out-cubic` |
 
 With `maximize-motion true`, a window you maximise grows from where it is until it fills the work area, over
 `maximize-duration`. A window you restore shrinks back to the size and place it had. With `false`, the window jumps to its
