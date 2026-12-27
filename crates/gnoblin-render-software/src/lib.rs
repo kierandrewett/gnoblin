@@ -951,17 +951,17 @@ fn tint_pixel(pixel: [u8; 4], matrix: &ColourMatrix) -> [u8; 4] {
     // value, so it is skipped.
     let straight = if pixel[3] == u8::MAX {
         [
-            f32::from(pixel[0]) / 255.0,
-            f32::from(pixel[1]) / 255.0,
-            f32::from(pixel[2]) / 255.0,
+            BYTE_UNIT[usize::from(pixel[0])],
+            BYTE_UNIT[usize::from(pixel[1])],
+            BYTE_UNIT[usize::from(pixel[2])],
             1.0,
         ]
     } else {
-        let alpha = f32::from(pixel[3]) / 255.0;
+        let alpha = BYTE_UNIT[usize::from(pixel[3])];
         [
-            (f32::from(pixel[0]) / 255.0 / alpha).min(1.0),
-            (f32::from(pixel[1]) / 255.0 / alpha).min(1.0),
-            (f32::from(pixel[2]) / 255.0 / alpha).min(1.0),
+            (BYTE_UNIT[usize::from(pixel[0])] / alpha).min(1.0),
+            (BYTE_UNIT[usize::from(pixel[1])] / alpha).min(1.0),
+            (BYTE_UNIT[usize::from(pixel[2])] / alpha).min(1.0),
             alpha,
         ]
     };
@@ -979,6 +979,18 @@ fn tint_pixel(pixel: [u8; 4], matrix: &ColourMatrix) -> [u8; 4] {
     ]
 }
 
+/// Every byte as a fraction of 255, worked out once: the quotient the filter would otherwise divide for each channel of
+/// each pixel. A division at compile time is the same division as at run time, so no value differs.
+static BYTE_UNIT: [f32; 256] = {
+    let mut table = [0.0_f32; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        table[byte] = byte as f32 / 255.0;
+        byte += 1;
+    }
+    table
+};
+
 /// [`f32::round`] of a value in `0..=255`, as a byte. `round` is a call into libm on a target without SSE 4.1, four of
 /// them a pixel; this truncates and compares the fraction instead, which is exact for a non-negative value this small.
 fn round_byte(value: f32) -> u8 {
@@ -991,9 +1003,21 @@ fn round_byte(value: f32) -> u8 {
 }
 
 /// [`tint_pixel`] over packed RGBA pixels, in place.
+///
+/// A pixel equal to the one before it is not worked out again: interface content is mostly runs of one colour, and the
+/// answer for a colour does not change.
 fn tint_pixels(pixels: &mut [u8], matrix: &ColourMatrix) {
+    let mut last: Option<([u8; 4], [u8; 4])> = None;
     for pixel in pixels.as_chunks_mut::<4>().0 {
-        *pixel = tint_pixel(*pixel, matrix);
+        let tinted = match last {
+            Some((from, to)) if from == *pixel => to,
+            _ => {
+                let to = tint_pixel(*pixel, matrix);
+                last = Some((*pixel, to));
+                to
+            }
+        };
+        *pixel = tinted;
     }
 }
 
@@ -1822,6 +1846,37 @@ mod tests {
         let mut rows = warm().rows;
         rows[2][2] = 0.4;
         ColourMatrix::new(rows).expect("a finite matrix")
+    }
+
+    /// A run of one colour (flat interface), a gradient, translucent pixels and empty ones: the cases the run cache and the
+    /// table of byte values go through.
+    fn varied_pixels() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for index in 0..4096_u32 {
+            let pixel = match index % 64 {
+                0..=19 => [0x40, 0x40, 0x48, 0xff],
+                20..=29 => [(index % 251) as u8, (index % 241) as u8, (index % 239) as u8, 0xff],
+                30..=39 => [0, 0, 0, 0],
+                40..=49 => [0x10, 0x20, 0x30, 0x80],
+                _ => [(index % 7) as u8, 0xff, (index % 13) as u8, (index % 255) as u8],
+            };
+            bytes.extend_from_slice(&pixel);
+        }
+        bytes
+    }
+
+    #[test]
+    fn tinting_a_buffer_gives_each_pixel_what_tinting_it_alone_gives() {
+        // Rule: the run cache and the table of byte values change the cost of the filter, never a pixel it gives.
+        for matrix in [warm(), warmer()] {
+            let mut buffer = varied_pixels();
+            let expected: Vec<u8> = varied_pixels()
+                .chunks_exact(4)
+                .flat_map(|pixel| tint_pixel([pixel[0], pixel[1], pixel[2], pixel[3]], &matrix))
+                .collect();
+            tint_pixels(&mut buffer, &matrix);
+            assert_eq!(buffer, expected);
+        }
     }
 
     /// Opaque and translucent pixels, so both ways through `tint_pixel` are drawn.

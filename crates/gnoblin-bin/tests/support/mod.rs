@@ -374,6 +374,48 @@ pub fn unlock_as_a_lock_screen(ipc: &Path, password: &str) {
     }
 }
 
+/// What an observer saw the compositor publish: how many values were set, by the class and the key of the node.
+pub type ChangeCounts = Arc<Mutex<BTreeMap<String, u64>>>;
+
+/// Attaches an observer that stays attached and counts what the compositor publishes from now on: each `set` by
+/// `class.key`, and each node created or destroyed by `class`. The counts are what every plugin of the session is sent too.
+pub fn count_changes(ipc: &Path) -> ChangeCounts {
+    let (stream, _nodes) = attach_observer(ipc);
+    stream.set_read_timeout(None).expect("no read deadline");
+    let counts: ChangeCounts = Arc::default();
+    let held = Arc::clone(&counts);
+    let mut reader = stream;
+    std::thread::Builder::new()
+        .name("change-counter".to_owned())
+        .spawn(move || {
+            while let Ok(Some(envelope)) = read_frame(&mut reader) {
+                if !matches!(envelope.kind, Some(Kind::Event(_))) || envelope.member != "changes" {
+                    // Every other message an observer is sent counts by its member: a plugin is sent them too.
+                    *held
+                        .lock()
+                        .expect("the change counts")
+                        .entry(format!("message {}", envelope.member))
+                        .or_insert(0) += 1;
+                    continue;
+                }
+                let Some(batch) = envelope.payload_as::<ChangesPayload>() else {
+                    continue;
+                };
+                let mut counts = held.lock().expect("the change counts");
+                *counts.entry("message changes".to_owned()).or_insert(0) += 1;
+                for change in batch.changes {
+                    let name = match change.kind.as_str() {
+                        "set" => format!("set {}.{}", change.class, change.key),
+                        other => format!("{other} {}", change.class),
+                    };
+                    *counts.entry(name).or_insert(0) += 1;
+                }
+            }
+        })
+        .expect("the change counter thread");
+    counts
+}
+
 /// Every rectangle a [`Watcher`] saw published, with the app id of its window, in order.
 type Shapes = Arc<Mutex<Vec<(String, (f64, f64, f64, f64))>>>;
 

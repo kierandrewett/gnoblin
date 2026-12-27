@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use crate::desktop_windows::{NO_PINGS, SCREEN, drag_titlebar, open, titlebar_of, window_of};
 use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Home, Launch, Pointer, Prefix, wait_plugin_state};
-use crate::support::{Canvas, Mapper, snapshot};
+use crate::support::{Canvas, Mapper, count_changes, snapshot};
 
 /// How long a scenario runs before its span, unmeasured.
 const WARM_UP: Duration = Duration::from_millis(2500);
@@ -326,6 +326,8 @@ fn field(text: &str, name: &str) -> Option<u64> {
 struct Reading {
     /// The CPU each kind of thread of the compositor used in the span, by name.
     threads: BTreeMap<String, u64>,
+    /// The values the compositor published in the span, by `class.key`; kept by the logged run.
+    changes: BTreeMap<String, u64>,
     /// Summed over the logged frames: the loop's work before the frames are drawn and after them.
     before_us: u64,
     after_us: u64,
@@ -382,6 +384,8 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
     }
     let mut step = prepare(scenario, &mut session);
     step(&mut session, WARM_UP);
+    // The logged run also counts what the compositor publishes in the span: each change goes to every plugin and observer.
+    let counts = logged.then(|| count_changes(&session.ipc()));
     let (frames_before, cpu_before, threads_before, started) =
         (presented(&session), cpu_ns(pid), thread_cpu_ns(pid), Instant::now());
     step(&mut session, span);
@@ -400,6 +404,9 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
                 (name, after.saturating_sub(before))
             })
             .collect(),
+        changes: counts
+            .map(|counts| counts.lock().expect("the change counts").clone())
+            .unwrap_or_default(),
         ..Reading::default()
     };
     if logged {
@@ -470,10 +477,25 @@ fn frame_cost() {
         // The threads that used the most CPU in the timed span, in milliseconds per frame.
         let mut threads: Vec<(&String, &u64)> = timed.threads.iter().collect();
         threads.sort_by(|a, b| b.1.cmp(a.1));
+        let mut changes: Vec<(&String, &u64)> = logged.changes.iter().collect();
+        changes.sort_by(|a, b| b.1.cmp(a.1));
+        let changes: serde_json::Map<String, serde_json::Value> = changes
+            .into_iter()
+            .take(8)
+            .map(|(name, count)| {
+                let per_frame = (*count as f64 / logged_frames * 100.0).round() / 100.0;
+                (name.clone(), serde_json::json!(per_frame))
+            })
+            .collect();
         let threads: serde_json::Map<String, serde_json::Value> = threads
             .into_iter()
             .take(6)
-            .map(|(name, ns)| (name.clone(), serde_json::json!((*ns as f64 / 1e4 / frames).round() / 100.0)))
+            .map(|(name, ns)| {
+                (
+                    name.clone(),
+                    serde_json::json!((*ns as f64 / 1e4 / frames).round() / 100.0),
+                )
+            })
             .collect();
         let line = serde_json::json!({
             "renderer": timed.renderer,
@@ -493,6 +515,7 @@ fn frame_cost() {
             "before_ms_per_frame": (logged.before_us as f64 / logged_frames / 10.0).round() / 100.0,
             "after_ms_per_frame": (logged.after_us as f64 / logged_frames / 10.0).round() / 100.0,
             "threads_ms_per_frame": threads,
+            "tree_changes_per_frame": changes,
             "output_px": output_px,
             // The machine's load average (1, 5 and 15 minutes) when the timed run ended: a figure taken under load says so.
             "load": fs::read_to_string("/proc/loadavg").unwrap_or_default().split_whitespace().take(3).collect::<Vec<_>>(),
