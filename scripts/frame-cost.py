@@ -133,8 +133,14 @@ def table(rows: list[dict]) -> str:
 
 
 def read(path: str) -> dict[tuple[str, str], dict]:
-    rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
-    return {(row["scenario"], row["renderer"]): row for row in rows}
+    """The rows of a file by scenario and renderer; of repeated runs, the one with the median CPU per frame."""
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for line in Path(path).read_text().splitlines():
+        if line.strip():
+            row = json.loads(line)
+            groups.setdefault((row["scenario"], row["renderer"]), []).append(row)
+    cost = lambda row: row.get("cpu_ms_per_frame", row.get("devkit_cpu_ms_per_frame", 0.0))  # noqa: E731
+    return {key: sorted(rows, key=cost)[len(rows) // 2] for key, rows in groups.items()}
 
 
 def compare(before: dict[tuple[str, str], dict], after: dict[tuple[str, str], dict]) -> str:

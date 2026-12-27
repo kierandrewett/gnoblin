@@ -239,7 +239,11 @@ fn compositor_pid(session: &mut Gnoblin) -> u32 {
 /// no schedstat.
 fn cpu_ns(pid: u32) -> u64 {
     let mut total = 0_u64;
-    for entry in fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
+    for entry in fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let Ok(text) = fs::read_to_string(entry.path().join("schedstat")) else {
             continue;
         };
@@ -254,8 +258,17 @@ fn cpu_ns(pid: u32) -> u64 {
     }
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     // The fields after the command's closing parenthesis: state is the first, `utime` the 12th and `stime` the 13th.
-    let fields: Vec<&str> = stat.rsplit_once(')').map_or("", |(_, rest)| rest).split_whitespace().collect();
-    let ticks = |index: usize| fields.get(index).and_then(|field| field.parse::<u64>().ok()).unwrap_or(0);
+    let fields: Vec<&str> = stat
+        .rsplit_once(')')
+        .map_or("", |(_, rest)| rest)
+        .split_whitespace()
+        .collect();
+    let ticks = |index: usize| {
+        fields
+            .get(index)
+            .and_then(|field| field.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
     // USER_HZ is 100 on every Linux architecture.
     (ticks(11) + ticks(12)) * 10_000_000
 }
