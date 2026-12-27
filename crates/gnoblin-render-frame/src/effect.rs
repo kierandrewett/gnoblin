@@ -2,13 +2,13 @@
 //!
 //! A renderer turns these numbers into GPU or CPU work and decides nothing about them: which filter a layer has and the
 //! grade it implies, where an outer shadow's quad is and how far it blurs, what an inset shadow's offset, spread and blur
-//! are, where a border's band of signed distance lies and how far its quad is grown, and how far a filter blur's taps reach. A
+//! are, where a border's band of signed distance lies and how far its quad is grown, and how far a filter blur reaches. A
 //! rounding or clamping rule changes here, once, and the GLES, Vulkan and software renderers change with it.
 //!
 //! Every function takes `factor`, the physical pixels to a logical one (the frame's scale), and answers in physical
 //! pixels.
 
-use gnoblin_render::{Border, Effects, FilterParams, Pass, ProgramPass, Shadow};
+use gnoblin_render::{Border, Effects, FilterParams, Pass, PassInput, Program, ProgramPass, Shadow};
 use gnoblin_types::{Rect, Size};
 
 use crate::shader::uniforms::ProgramBlock;
@@ -45,11 +45,20 @@ pub fn grade_of(filter: &FilterParams) -> Grade {
     }
 }
 
-/// How far one sweep of the blur shader reaches past the pixel it writes, for a blur of `radius` physical pixels: the
-/// taps are a third of the radius apart and reach four taps out, rounded up, and one pixel more for the bilinear tap.
+/// The blur settings of a filter: its radius in logical pixels, one sweep, no grade, tint or grain. The program of a filter
+/// blur is the one every blur in Gnoblin draws (`gnoblin_blur`), over the node's own picture instead of the layers below it.
 #[must_use]
-pub fn sweep_reach(radius: f32) -> u32 {
-    (radius / 3.0 * 4.0).ceil() as u32 + 1
+pub fn filter_settings(filter: &FilterParams) -> gnoblin_blur::Settings {
+    gnoblin_blur::Settings {
+        radius: f64::from(filter.blur),
+        passes: 1,
+        downscale: 1,
+        noise: 0.0,
+        tint: [0.0; 4],
+        saturation: 1.0,
+        brightness: 1.0,
+        contrast: 1.0,
+    }
 }
 
 /// A blur in physical pixels: its radius, and how far everything it does reaches past the pixel it writes.
@@ -57,20 +66,59 @@ pub fn sweep_reach(radius: f32) -> u32 {
 pub struct BlurReach {
     /// The radius, clamped to what a renderer draws.
     pub radius: f32,
-    /// How far the result of a pixel depends on the pixels around it: every sweep reaches [`sweep_reach`] again.
+    /// How far the result of a pixel depends on the pixels around it: the program's `pad` in physical pixels, rounded up.
     pub reach: u32,
 }
 
 impl BlurReach {
-    /// A filter's blur of the picture of everything the layer paints: one pass, and no reach when it does not blur.
+    /// A filter's blur of the picture of everything the layer paints, and no reach when it does not blur.
     #[must_use]
     pub fn filter(filter: &FilterParams, factor: f32) -> Self {
         let radius = (filter.blur * factor).clamp(0.0, MAX_RADIUS);
-        Self {
-            radius,
-            reach: if radius > 0.0 { sweep_reach(radius) } else { 0 },
-        }
+        let reach = gnoblin_blur::pad(&filter_settings(filter)).map_or(0, |pad| (pad as f32 * factor).ceil() as u32);
+        Self { radius, reach }
     }
+}
+
+/// The program that blurs a filter's picture, which its first pass reads as `content`, or `None` when the filter does not blur.
+///
+/// Every renderer that draws programs draws a filter's blur with it; the picture is the layer's pieces over a transparent
+/// target grown by [`BlurReach::reach`], and the last pass's picture, drawn at full resolution, is the blurred picture.
+#[must_use]
+pub fn filter_program(filter: &FilterParams) -> Option<Program> {
+    // The program is made again only when the radius changes: building its sources and keys is work a frame does not repeat.
+    static MADE: std::sync::Mutex<Vec<(u32, Program)>> = std::sync::Mutex::new(Vec::new());
+    /// The radii kept, for the frames of a layer whose blur animates.
+    const KEPT: usize = 16;
+    let bits = filter.blur.to_bits();
+    let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, program)) = made.iter().find(|(held, _)| *held == bits) {
+        return Some(program.clone());
+    }
+    let program = build_filter_program(filter)?;
+    if made.len() == KEPT {
+        made.remove(0);
+    }
+    made.push((bits, program.clone()));
+    Some(program)
+}
+
+fn build_filter_program(filter: &FilterParams) -> Option<Program> {
+    let plan = gnoblin_blur::plan_over(&filter_settings(filter), gnoblin_blur::Input::Content)?;
+    let input = |input: gnoblin_blur::Input| match input {
+        gnoblin_blur::Input::Backdrop => PassInput::Backdrop,
+        gnoblin_blur::Input::Content => PassInput::Content,
+        gnoblin_blur::Input::Pass(index) => PassInput::Pass(index),
+    };
+    let passes = plan
+        .passes
+        .iter()
+        .map(|pass| {
+            let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
+            ProgramPass::new(&pass.source, input(pass.first), None, pass.downscale, &params)
+        })
+        .collect();
+    Some(Program::new(passes, plan.pad as f32))
 }
 
 /// Whether a shadow is an outer one that draws anything.
@@ -367,19 +415,68 @@ mod tests {
     }
 
     #[test]
-    fn a_blur_reaches_four_taps_a_third_of_its_radius_apart_per_sweep() {
-        // A radius of 6 spreads the taps 2 pixels, so a sweep reaches 4 * 2 + 1 = 9 (rounded up from 8.33).
-        assert_eq!(sweep_reach(6.0), 9);
+    fn a_filter_blur_reaches_as_far_as_its_program_reads() {
         let filter = FilterParams {
             blur: 3.0,
             ..FilterParams::IDENTITY
         };
-        assert_eq!(BlurReach::filter(&filter, 2.0), BlurReach { radius: 6.0, reach: 9 });
+        let pad = gnoblin_blur::pad(&filter_settings(&filter)).expect("a blur");
+        assert_eq!(
+            BlurReach::filter(&filter, 2.0),
+            BlurReach {
+                radius: 6.0,
+                reach: (pad as f32 * 2.0).ceil() as u32
+            }
+        );
         // A filter that does not blur reaches nothing.
         assert_eq!(
             BlurReach::filter(&FilterParams::IDENTITY, 2.0),
             BlurReach { radius: 0.0, reach: 0 }
         );
+        assert!(filter_program(&FilterParams::IDENTITY).is_none());
+    }
+
+    #[test]
+    fn a_filter_blur_is_the_blur_program_over_the_layers_own_picture() {
+        let filter = FilterParams {
+            blur: 8.0,
+            ..FilterParams::IDENTITY
+        };
+        let program = filter_program(&filter).expect("a program");
+        assert!(program.reads(PassInput::Content));
+        assert!(!program.reads(PassInput::Backdrop));
+        let last = program.passes().last().expect("a pass");
+        assert_eq!(last.downscale(), 1, "the blurred picture is at full resolution");
+        let plan = gnoblin_blur::plan_over(&filter_settings(&filter), gnoblin_blur::Input::Content).expect("a plan");
+        assert_eq!(program.passes().len(), plan.passes.len());
+        assert_eq!(program.pad(), plan.pad as f32);
+        // One sweep of sigma `radius / 2`: the same strength as the two sweeps of the nine taps it replaces.
+        assert_eq!(plan.passes.iter().filter(|pass| pass.params.len() == 5).count(), 2);
+        assert_eq!(plan.passes.last().expect("a resolve").params[..4], [1.0, 1.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn every_pass_of_every_blur_the_plan_makes_is_a_valid_program_pass() {
+        use crate::shader::program::validate;
+        for (radius, downscale, passes) in [(1.0, 1, 1), (8.0, 1, 1), (12.0, 2, 3), (40.0, 2, 3), (100.0, 1, 8)] {
+            let settings = gnoblin_blur::Settings {
+                radius,
+                downscale,
+                passes,
+                ..gnoblin_blur::Settings::default()
+            };
+            let plan = gnoblin_blur::plan(&settings).expect("a plan");
+            for pass in &plan.passes {
+                validate(&pass.source).unwrap_or_else(|error| panic!("radius {radius}: {error}"));
+            }
+            let resolves = [
+                gnoblin_blur::masked_resolve(&[[0.0, 0.0, 40.0, 20.0], [50.0, 0.0, 10.0, 20.0]], plan.reduction),
+                gnoblin_blur::alpha_masked_resolve(0.25, plan.reduction),
+            ];
+            for source in resolves {
+                validate(&source).unwrap_or_else(|error| panic!("radius {radius}: {error}"));
+            }
+        }
     }
 
     #[test]

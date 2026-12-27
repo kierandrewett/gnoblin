@@ -83,6 +83,7 @@
 
 // The core API. Its files are shared with the workspace crate `gnoblin-core`, which the core's guest libraries build on (see
 // `core_api.rs`); they name the parts below by the aliases at the end of this file.
+pub mod blur;
 mod callback;
 pub mod config;
 mod core_api;

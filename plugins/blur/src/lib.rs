@@ -1,6 +1,6 @@
 //! Bundled plugin `blur`: the blur behind windows, drawn as an effect program.
 //!
-//! The plugin builds one program from its settings (`program.rs`: halvings, Gaussian sweeps and a graded, tinted, grained resolve)
+//! The plugin builds one program from its settings (`gnoblin::blur`, which every blur in Gnoblin draws: halvings, Gaussian sweeps and a graded, tinted, grained resolve)
 //! and gives it to windows as a `ProgramFilter` in the `backdrop_filter` of a std style selection: one selection for each blurred
 //! window, by its id, made when the window is first blurred and kept until it closes. Two kinds of window get it:
 //!
@@ -26,21 +26,20 @@
 //! or app id changes, and when its client commits another region; a tagged node when its tags change.
 
 mod config;
-mod program;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use gnoblin::blur::{self as program, Plan};
 use gnoblin::config::Block;
 use gnoblin::stdlib::prelude::*;
 use gnoblin::stdlib::{ClientStyle, Filter, ProgramFilter, ProgramPass, StyleQuery};
-use gnoblin::tree::{Effect, Node, NodeId, ProgramPass as NodePass, Value as NodeValue};
+use gnoblin::tree::{Effect, Node, NodeId, Value as NodeValue};
 use gnoblin::{Client, Gnoblin, LogLevel};
 use gnoblin_window_match::Facts;
 
 use crate::config::Config;
-use crate::program::Plan;
 
 /// What a window is given.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,7 +82,7 @@ fn filter(plan: &Plan, resolve: Option<String>) -> Filter {
         .passes
         .iter()
         .map(|pass| ProgramPass {
-            source: pass.source.to_owned(),
+            source: pass.source.clone(),
             first: pass.first.spelling(),
             second: String::new(),
             downscale: u64::from(pass.downscale),
@@ -100,7 +99,7 @@ fn filter(plan: &Plan, resolve: Option<String>) -> Filter {
 fn filter_of(plan: &Plan, look: &Look) -> Filter {
     match look {
         Look::Whole(_) => filter(plan, None),
-        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects))),
+        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects, plan.reduction))),
     }
 }
 
@@ -270,22 +269,12 @@ fn wish(tags: &[String]) -> Option<Option<f64>> {
 
 /// The program effect of `plan` for a node that asks for the blur; `alpha` masks its resolve by the node's own pixels.
 fn node_effect(plan: &Plan, alpha: Option<f64>) -> Effect {
-    let mut passes: Vec<NodePass> = plan
-        .passes
-        .iter()
-        .map(|pass| NodePass {
-            source: pass.source.to_owned(),
-            first: pass.first.spelling(),
-            second: String::new(),
-            downscale: pass.downscale,
-            params: pass.params.clone(),
-        })
-        .collect();
-    if let (Some(alpha), Some(last)) = (alpha, passes.last_mut()) {
-        last.source = program::alpha_masked_resolve(alpha);
+    let mut effect = Effect::blur(plan);
+    if let (Some(alpha), Some(last)) = (alpha, effect.program.last_mut()) {
+        last.source = program::alpha_masked_resolve(alpha, plan.reduction);
         last.second = "content".to_owned();
     }
-    Effect::program(passes, plan.pad)
+    effect
 }
 
 /// Gives `node` the blur its tags ask for, with the block's settings, and takes it away when they no longer do (or the block
@@ -444,7 +433,7 @@ fn closed(shared: &Shared, client: &Client) -> gnoblin::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program::Settings;
+    use gnoblin::blur::Settings;
 
     #[test]
     fn the_filter_is_the_plan_pass_for_pass() {
@@ -475,7 +464,10 @@ mod tests {
         };
         let last = masked.passes.len() - 1;
         assert_eq!(masked.passes[..last], whole.passes[..last]);
-        assert_eq!(masked.passes[last].source, program::masked_resolve(&rects));
+        assert_eq!(
+            masked.passes[last].source,
+            program::masked_resolve(&rects, plan.reduction)
+        );
         assert_eq!(masked.passes[last].params, whole.passes[last].params);
         assert_eq!(masked.pad, whole.pad);
     }
@@ -538,7 +530,10 @@ mod tests {
         let masked = node_effect(&plan, Some(0.25));
         let last = whole.program.len() - 1;
         assert_eq!(masked.program[..last], whole.program[..last]);
-        assert_eq!(masked.program[last].source, program::alpha_masked_resolve(0.25));
+        assert_eq!(
+            masked.program[last].source,
+            program::alpha_masked_resolve(0.25, plan.reduction)
+        );
         assert_eq!(
             masked.program[last].second, "content",
             "the resolve reads the node's own pixels"

@@ -50,7 +50,6 @@
 //! | surface | [`shaders::SURFACE`]   | a client buffer, tinted and corner-clipped    |
 //! | shadow  | [`shaders::SHADOW`]    | a [`Pass::Shadow`], behind its layer          |
 //! | inset shadow | [`shaders::INSET_SHADOW`] | a [`Pass::Shadow`] with `inset`, inside its layer |
-//! | blur    | [`shaders::BLUR`]      | one axis of a Gaussian over a filtered layer's picture |
 //! | downsample | [`shaders::DOWNSAMPLE`] | a supersampled target, averaged to the mode |
 //! | yuv     | [`shaders::YUV`]       | a client's NV12 or P010 buffer, converted once per commit into an RGBA picture (`dmabuf.rs`) |
 //! | shader  | a plugin's source        | a [`Pass::Shader`], in place of the layer's pixels |
@@ -286,7 +285,6 @@ struct Passes {
     shadow: Program,
     border: Program,
     inset_shadow: Program,
-    blur: Program,
     /// The whole-output view pass, run only when the frame has a view or a matrix.
     view: Program,
     /// The whole-output downsample pass of a supersampled output.
@@ -2168,7 +2166,6 @@ impl Passes {
             shadow: program::link(device, shaders::VERTEX, shaders::SHADOW)?,
             border: program::link(device, shaders::VERTEX, shaders::BORDER)?,
             inset_shadow: program::link(device, shaders::VERTEX, shaders::INSET_SHADOW)?,
-            blur: program::link(device, shaders::VERTEX, shaders::BLUR)?,
             view: program::link(device, shaders::VERTEX, shaders::VIEW)?,
             downsample: program::link(device, shaders::VERTEX, shaders::DOWNSAMPLE)?,
             yuv: program::link_blocks(device, shaders::VERTEX, shaders::YUV, 2)?,
@@ -2465,6 +2462,8 @@ mod timing;
 mod uploads;
 mod view;
 
+#[cfg(test)]
+mod blur_budget_tests;
 #[cfg(test)]
 mod downsample_tests;
 #[cfg(test)]

@@ -54,7 +54,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ash::vk;
-use gnoblin_render::{Pass, ShaderKey};
+use gnoblin_render::{Pass, Program, ShaderKey};
 use gnoblin_types::{Color, Rect, Scale, Size};
 
 use super::Vulkan;
@@ -63,7 +63,7 @@ use super::colour::{Converted, Picture, sdr_bytes, texel_bytes};
 use super::context::VkContext;
 use super::error::classify;
 use super::memory::{VkBuffer, VkImage, colour_range};
-use super::pipeline::{BLOCK_RANGE, PassSet, RetiredPipeline, USER_BLOCK_RANGE, UserPipeline};
+use super::pipeline::{BLOCK_RANGE, PassSet, RetiredPipeline, ShaderPipelines, USER_BLOCK_RANGE, UserPipeline};
 use super::plan::{
     ChainStep, DrawBatch, FramePlan, PassKind, PlanTarget, PlannedDraw, ShaderUse, Shaders, TextureSizes, TextureSlot,
     UNIFORM_STRIDE, chain, damage_of, overlay_of, plan, plan_into, quad_of,
@@ -73,6 +73,7 @@ use super::subtree::{EnsureOutcome, SceneTextures, ViewRequest, plan_scene, scen
 use super::sync::{InFlightFrame, STAMP_QUERIES, TimestampQuery};
 use super::textures::{CacheFrame, Prepared, TextureSource, Wanted, colour_layers, write_texture_set};
 use super::view::{self, WholePass};
+use gnoblin_render_frame::effect;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{BackdropInput, ColourMatrix, Layer, OutputFrame, Surface, SurfaceSource};
 use gnoblin_render_frame::image::Image;
@@ -264,6 +265,31 @@ impl Job {
 /// The passes of the Views, the shader layers and the blurs of a frame in one list: the Views first, since any layer's pixels
 /// may be a View's picture, then the rest by layer from the bottom. A blur's passes come before the shader passes of the same
 /// layer: they read only what is below it.
+/// Makes the pipeline of every pass of `program` the cache and `found` do not hold, and answers why the program cannot be
+/// drawn this frame (the code of the first pass that has no pipeline), or `None` when every pass has one.
+fn resolve_program(
+    cache: &mut ShaderPipelines,
+    found: &mut Vec<(ShaderKey, Result<UserPipeline, &'static str>)>,
+    program: &Program,
+) -> Option<&'static str> {
+    let mut refused = None;
+    for pass in program.passes() {
+        let key = pass.key();
+        let outcome = match found.iter().find(|(held, _)| *held == key) {
+            Some((_, outcome)) => *outcome,
+            None => {
+                let outcome = cache.resolve_program(pass);
+                found.push((key, outcome));
+                outcome
+            }
+        };
+        if let Err(code) = outcome {
+            refused.get_or_insert(code);
+        }
+    }
+    refused
+}
+
 fn merge(shader: Vec<Job>, blur: Vec<BlurJob>) -> Vec<Job> {
     let mut jobs = Vec::with_capacity(shader.len() + blur.len());
     let mut shader = shader.into_iter().peekable();
@@ -913,24 +939,23 @@ impl Vulkan {
             // A program is drawn only when every pass has its pipeline; until then (or when one is refused) its layer is
             // drawn without it, reported under the program's key as the first pass's reason.
             if let Some(program) = effects.program() {
-                let mut refused = None;
-                for pass in program.passes() {
-                    let key = pass.key();
-                    let outcome = match found.iter().find(|(held, _)| *held == key) {
-                        Some((_, outcome)) => *outcome,
-                        None => {
-                            let outcome = cache.resolve_program(pass);
-                            found.push((key, outcome));
-                            outcome
-                        }
-                    };
-                    if let Err(code) = outcome {
-                        refused.get_or_insert(code);
-                    }
-                }
-                match refused {
+                match resolve_program(&mut cache, &mut found, program) {
                     None => {
                         shaders.programs.insert(index);
+                    }
+                    Some(code) => frame.shader_timings().record_refused(program.key(), code),
+                }
+            }
+            // A filter that blurs is blurred by the blur program over its picture, drawn the same way once every pass has its
+            // pipeline; until then (or when one is refused) the picture is composed unblurred.
+            let blurring = effects.passes().iter().find_map(|pass| match pass {
+                Pass::Filter(filter) if filter.blur > 0.0 => Some(*filter),
+                _ => None,
+            });
+            if let Some(program) = blurring.and_then(|filter| effect::filter_program(&filter)) {
+                match resolve_program(&mut cache, &mut found, &program) {
+                    None => {
+                        shaders.filters.insert(index, program);
                     }
                     Some(code) => frame.shader_timings().record_refused(program.key(), code),
                 }
@@ -1678,7 +1703,6 @@ impl Vulkan {
                         (PassKind::Solid, None) => passes.solid,
                         (PassKind::Surface, None) => passes.surface,
                         (PassKind::Shadow, None) => passes.shadow,
-                        (PassKind::Blur, None) => passes.blur,
                         (PassKind::InsetShadow, None) => passes.inset_shadow,
                         (PassKind::Border, None) => passes.border,
                         (PassKind::Solid, Some(extras)) => extras.placed(pipelines, QuadBase::Solid, class),
@@ -1687,8 +1711,6 @@ impl Vulkan {
                         (PassKind::Shadow, Some(extras)) => extras.placed(pipelines, QuadBase::Shadow, class),
                         (PassKind::InsetShadow, Some(extras)) => extras.placed(pipelines, QuadBase::InsetShadow, class),
                         (PassKind::Border, Some(extras)) => extras.placed(pipelines, QuadBase::Border, class),
-                        // A blur is drawn into images of the flat output, never in the pass with a depth buffer.
-                        (PassKind::Blur, Some(_)) => continue,
                         (PassKind::User(key) | PassKind::Program { pass: key, .. }, None) => {
                             match bindings.pipelines.iter().find(|(held, _)| *held == key) {
                                 Some((_, pipeline)) => *pipeline,
@@ -1762,8 +1784,7 @@ impl Vulkan {
                     | PassKind::Surface
                     | PassKind::Shadow
                     | PassKind::InsetShadow
-                    | PassKind::Border
-                    | PassKind::Blur => None,
+                    | PassKind::Border => None,
                 };
                 // The draw is covered by this block's contract: the buffers, sets and scissor are the ones bound above.
                 stamps.bracket(device, cmd, slot.query.as_ref(), key, || {

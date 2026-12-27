@@ -2,8 +2,8 @@
 //! The render pass, the pipelines, the samplers and the descriptor pools.
 //!
 //! One render pass per target format draws into the target and keeps what is already there (`LOAD`), because a
-//! frame repaints only its damage. Six pipelines per format ([`PassSet`]) share a layout and a vertex stage: `solid`,
-//! `surface`, `shadow`, `inset_shadow`, `border` and `blur`, which are the GLES renderer's passes of the same names. All blend
+//! frame repaints only its damage. Five pipelines per format ([`PassSet`]) share a layout and a vertex stage: `solid`,
+//! `surface`, `shadow`, `inset_shadow` and `border`, which are the GLES renderer's passes of the same names. All blend
 //! premultiplied colour (`ONE`, `ONE_MINUS_SRC_ALPHA`, for colour and for alpha), which is
 //! what the software renderer's compositing and every GLES pass agree on.
 //!
@@ -88,14 +88,12 @@ pub(super) struct ShaderSources<'a> {
     pub inset_shadow: &'a str,
     /// The border's fragment stage.
     pub border: &'a str,
-    /// One sweep of the blur, which also grades, tints and grains what it writes.
-    pub blur: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The sources the GLES renderer draws with.
     pub(super) fn shared() -> Self {
-        use gnoblin_render_frame::shader::sources::{BLUR, BORDER, INSET_SHADOW, SHADOW, SOLID, SURFACE, VERTEX};
+        use gnoblin_render_frame::shader::sources::{BORDER, INSET_SHADOW, SHADOW, SOLID, SURFACE, VERTEX};
         Self {
             vertex: VERTEX,
             solid: SOLID,
@@ -103,7 +101,6 @@ impl ShaderSources<'static> {
             shadow: SHADOW,
             inset_shadow: INSET_SHADOW,
             border: BORDER,
-            blur: BLUR,
         }
     }
 }
@@ -119,7 +116,6 @@ pub(super) struct Compiled {
     shadow: Vec<u32>,
     inset_shadow: Vec<u32>,
     border: Vec<u32>,
-    blur: Vec<u32>,
 }
 
 impl Compiled {
@@ -136,7 +132,6 @@ impl Compiled {
             shadow: compile("shadow", sources.shadow, StageKind::Fragment)?,
             inset_shadow: compile("inset-shadow", sources.inset_shadow, StageKind::Fragment)?,
             border: compile("border", sources.border, StageKind::Fragment)?,
-            blur: compile("blur", sources.blur, StageKind::Fragment)?,
         })
     }
 }
@@ -295,7 +290,6 @@ impl Pipelines {
             shadow: vk::Pipeline::null(),
             inset_shadow: vk::Pipeline::null(),
             border: vk::Pipeline::null(),
-            blur: vk::Pipeline::null(),
         };
         made.render_pass = colour_pass(&self.context.device, format)?;
         let built = self.graphics_context(made.render_pass).build(&self.modules.fragments)?;
@@ -304,7 +298,6 @@ impl Pipelines {
         made.shadow = built[2];
         made.inset_shadow = built[3];
         made.border = built[4];
-        made.blur = built[5];
         Ok(made)
     }
 
@@ -383,8 +376,8 @@ fn colour_pass(device: &ash::Device, format: vk::Format) -> Result<vk::RenderPas
         .map_err(|result| VulkanError::driver("vkCreateRenderPass", result))
 }
 
-/// The render pass of one target format and the six shipped pipelines made for it: `solid`, `surface`, `shadow`,
-/// `inset_shadow`, `border` and `blur`.
+/// The render pass of one target format and the five shipped pipelines made for it: `solid`, `surface`, `shadow`,
+/// `inset_shadow` and `border`.
 pub(super) struct PassSet {
     context: Rc<VkContext>,
     /// The format of the images the pass draws into.
@@ -395,7 +388,6 @@ pub(super) struct PassSet {
     pub(super) shadow: vk::Pipeline,
     pub(super) inset_shadow: vk::Pipeline,
     pub(super) border: vk::Pipeline,
-    pub(super) blur: vk::Pipeline,
 }
 
 impl Drop for PassSet {
@@ -404,14 +396,7 @@ impl Drop for PassSet {
         // SAFETY: the device waited for its last frame before its drawings were dropped, and every handle is null or was
         // made on it. Destroying a null handle is a no-op.
         unsafe {
-            for pipeline in [
-                self.solid,
-                self.surface,
-                self.shadow,
-                self.inset_shadow,
-                self.border,
-                self.blur,
-            ] {
+            for pipeline in [self.solid, self.surface, self.shadow, self.inset_shadow, self.border] {
                 device.destroy_pipeline(pipeline, None);
             }
             device.destroy_render_pass(self.render_pass, None);
@@ -708,15 +693,15 @@ impl Drop for Pipelines {
 /// The fragment modules of the shipped passes, kept for the pass set of each format.
 struct ShaderModules {
     context: Rc<VkContext>,
-    /// Solid, surface, shadow, inset shadow, border and blur, in the order [`Pipelines::pass_set`] makes pipelines from them.
-    fragments: [vk::ShaderModule; 6],
+    /// Solid, surface, shadow, inset shadow and border, in the order [`Pipelines::pass_set`] makes pipelines from them.
+    fragments: [vk::ShaderModule; 5],
 }
 
 impl ShaderModules {
     fn new(context: &Rc<VkContext>, compiled: &Compiled) -> Result<Self, VulkanError> {
         let mut made = Self {
             context: Rc::clone(context),
-            fragments: [vk::ShaderModule::null(); 6],
+            fragments: [vk::ShaderModule::null(); 5],
         };
         for (slot, (name, words)) in made.fragments.iter_mut().zip([
             ("solid", &compiled.solid),
@@ -724,7 +709,6 @@ impl ShaderModules {
             ("shadow", &compiled.shadow),
             ("inset-shadow", &compiled.inset_shadow),
             ("border", &compiled.border),
-            ("blur", &compiled.blur),
         ]) {
             *slot = module(context, name, words)?;
         }

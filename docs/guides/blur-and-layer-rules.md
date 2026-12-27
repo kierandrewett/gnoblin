@@ -38,10 +38,17 @@ The settings of the block are the defaults:
 | ----------- | --------------------------------------------------------------- | -------- | --------------------------------------------- |
 | `radius`    | Logical pixels, `0` to `100`                                    | `12`     | How far the blur spreads; `0` blurs nothing   |
 | `passes`    | `1` to `8`                                                      | `3`      | How many times the blur runs over the picture |
-| `downscale` | `1`, `2`, `4` or `8`                                            | `2`      | Blur at full, half, quarter or eighth size    |
+| `downscale` | `1`, `2`, `4`, `8`, `16` or `32`                                | `2`      | The least the picture is reduced to blur it   |
 | `noise`     | `0` to `1`                                                      | `0`      | Grain added over the blur                     |
 | `tint`      | `red`, `green`, `blue` and `alpha`, each `0` to `1`, all needed | none     | A colour laid over the blur                   |
 | `grade`     | `saturation`, `brightness` and `contrast`, each `0` to `2`      | `1` each | A gain on each; `1` is no change              |
+
+The blur is a Gaussian of sigma `radius / 2 × √passes` logical pixels, the same on every output scale. It has no steps
+or banding at any radius.
+
+The blur is made on a reduced picture. `downscale` is the least reduction (`2` is half size), and a wide blur is
+reduced further: a radius of `100` works on a thirty-second of the picture. To make the blur less strong, lower `radius`
+or `passes`.
 
 `tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
 
@@ -186,9 +193,60 @@ The tags a node can carry:
   and a saved change applies to the node at once. A `rule` names windows, so it does not reach a node.
 - Taking the tag away takes the blur away. A node that has no tag keeps its own `effects`.
 - While the tag is on, the blur is the node's only effect: the plugin sets the node's `effects`, and replaces what any
-  other plugin wrote there. Put a shadow or a border on another node under or over it.
+  other plugin wrote there. A node that also needs a shadow or a border
+  [writes its own list](#blur-behind-a-card-with-its-own-shadow-and-border).
 - The `blur` plugin must be on. The GLES and Vulkan renderers draw the blur. The software renderer does not draw it, and
   names `program: unsupported-by-renderer` in the node's `skipped`.
+
+## Blur behind a card with its own shadow and border
+
+The tags give a node the blur and nothing else, and the blur is then its only effect. A node that also has a shadow, a
+background or a border (a card, a popup) writes its own `effects` and puts the blur in the list itself.
+
+The blur is `gnoblin::blur`. The `blur` plugin and the blur of a window's `filter` draw the same program, so the blur
+is the same whoever asks.
+
+```rust
+use gnoblin::blur::{self, Settings};
+use gnoblin::tree::{Effect, EffectKind, Node};
+
+/// A card: a shadow, a blur of the picture behind it, a translucent fill and a border, in the order they paint.
+fn give_card_its_look(card: &Node) -> gnoblin::Result<()> {
+    let mut shadow = Effect::new(EffectKind::Shadow);
+    shadow.blur_radius = 24.0;
+    let mut fill = Effect::new(EffectKind::Background);
+    fill.colour = "#20202090".to_owned();
+    let mut border = Effect::new(EffectKind::Border);
+    border.width = 1.0;
+    border.colour = "#ffffff30".to_owned();
+
+    let mut effects = vec![shadow];
+    // `None` when the radius is 0: nothing is blurred.
+    let settings = Settings {
+        radius: 16.0,
+        ..Settings::default()
+    };
+    effects.extend(blur::plan(&settings).as_ref().map(Effect::blur));
+    effects.extend([fill, border]);
+    card.set_effects(&effects)?;
+    Ok(())
+}
+```
+
+`blur::Settings` takes the keys of the [`blur` block](#blur-behind-windows) as fields, with the same ranges and defaults.
+A value out of range is brought into range. Its fields are:
+
+- `radius`, `passes` and `downscale`: how wide the blur is and how far the picture is reduced.
+- `noise`, `tint`: the grain and the colour laid over the blur.
+- `saturation`, `brightness` and `contrast`: the grade.
+
+`blur::plan` returns the passes the compositor runs, and `Effect::blur` writes them as the node's `program` effect.
+
+- The blur is the node's glass: drawn under its `background`, `inset` shadows and content, and cut to its corners.
+- The settings are the card's own and do not follow the `blur` block, so the `blur` plugin need not be on.
+- The same limits as any `program` hold: the GLES and Vulkan renderers draw it, the software renderer does not and names
+  `program: unsupported-by-renderer` in `skipped`, and the compositor refuses the whole list when `compositor.user-shaders` is
+  off. Read `seat.effect_kinds` to leave the blur out where it would not be drawn.
 
 ## Next: animations
 

@@ -17,9 +17,7 @@
 //! `GNOBLIN_UPDATE_GOLDEN=gles` or `=vulkan` writes the files from the program on that renderer instead of comparing. Read
 //! the diff before committing it.
 
-#[path = "../src/program.rs"]
-#[allow(dead_code)]
-mod program;
+use gnoblin_blur as program;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -55,10 +53,11 @@ fn programmed(settings: &Settings, resolve: Option<&str>, second: Option<PassInp
         .map(|(at, pass)| {
             let first = match pass.first {
                 Input::Backdrop => PassInput::Backdrop,
+                Input::Content => PassInput::Content,
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
-            let source = resolve.filter(|_| at == last).unwrap_or(pass.source);
+            let source = resolve.filter(|_| at == last).unwrap_or(pass.source.as_str());
             let second = second.filter(|_| at == last);
             ProgramPass::new(source, first, second, pass.downscale, &params)
         })
@@ -234,7 +233,8 @@ fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
     let update = std::env::var("GNOBLIN_UPDATE_GOLDEN").is_ok_and(|name| name.eq_ignore_ascii_case(renderer));
     let bare = draw(&scene(None, Color::TRANSPARENT));
     for case in cases() {
-        let resolve = case.masked.then(|| program::masked_resolve(&REGION));
+        let reduction = program::plan(&case.settings).expect("a blur").reduction;
+        let resolve = case.masked.then(|| program::masked_resolve(&REGION, reduction));
         let image = draw(&scene(
             Some(programmed(&case.settings, resolve.as_deref(), None)),
             Color::TRANSPARENT,
@@ -282,7 +282,7 @@ fn check_alpha_mask(renderer: &str, draw: &mut impl FnMut(&OutputFrame) -> Image
     let whole = window_of(&draw(&scene(Some(programmed(&settings, None, None)), grey)));
     let unblurred = window_of(&draw(&scene(None, grey)));
     let masked = |alpha: f64, draw: &mut dyn FnMut(&OutputFrame) -> Image| {
-        let resolve = program::alpha_masked_resolve(alpha);
+        let resolve = program::alpha_masked_resolve(alpha, program::plan(&settings).expect("a blur").reduction);
         window_of(&draw(&scene(
             Some(programmed(&settings, Some(&resolve), Some(PassInput::Content))),
             grey,
