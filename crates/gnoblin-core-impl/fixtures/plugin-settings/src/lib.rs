@@ -7,7 +7,7 @@
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<(), gnoblin::CoreError> {
     let g = root.host();
     let model = root.clone();
     let compositor = model.compositor()?;

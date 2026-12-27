@@ -359,7 +359,7 @@ impl.Bind(ref.interface("plugin_c_abi")) {
         impl.file("crates/gnoblin-core-abi/abi.lock", "the checked core ABI manifest")
         impl.file("crates/gnoblin-std-abi/abi.lock", "the checked std ABI manifest")
         impl.file("crates/gnoblin-services-abi/abi.lock", "the checked services ABI manifest")
-        impl.file("crates/gnoblin-core-abi/exports.txt", "the core library's exported symbols")
+        impl.file("crates/gnoblin/src/__private/abi/exports.txt", "the core library's exported symbols")
     ]
 }
 impl.Bind(ref.decision("abi_append_only_after_release")) {

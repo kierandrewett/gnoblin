@@ -79,6 +79,8 @@ signal-hook = "0.3.18"
 gnoblin-testkit = { path = "../gnoblin-testkit", optional = true }
 
 [dev-dependencies]
+# The power tests build a nested backend's `NestedConfig`, with the features the compositor takes it with.
+gnoblin-backend = { path = "../gnoblin-backend", default-features = false, features = ["vulkan"] }
 # The unit tests of the table's tree functions run over the fake compositor.
 gnoblin-testkit = { path = "../gnoblin-testkit" }
 # The provider registration tests register `NullWm` as the window manager.

@@ -14,8 +14,12 @@
 //!   come where the old one's did, before every plugin later in the order.
 //! - A retired generation's calls are refused with [`CtxError::Retired`] and do nothing. Its record is kept so the answer
 //!   stays "retired" rather than becoming "no such generation".
-//! - A registration of a generation that is not active (staged for a reload) receives nothing, and abandoning the stage
-//!   discards it without a call.
+//! - A registration of a generation that is not active (staged for a reload) receives nothing while it is staged, and abandoning
+//!   the stage discards it without a call. A listener made with [`GenerationHost::register_replaying_listener`] has one
+//!   exception: it is told when its generation activates whether what it listens to was entered meanwhile (an event that
+//!   [`Crossing`] says is an enter, not yet followed by a leave), and then hears that one event, before any event published
+//!   later. Every other event it matched while staged is dropped, as for any staged listener. Abandoning the stage drops all of it
+//!   with the registration.
 //! - Plugin code never runs with the lock held. A callback may remove registrations, including its own: removing the running
 //!   one defers its release until the callback returns.
 //! - An event is delivered to a registration only if the registration still exists, is not marked dead, and its generation
@@ -62,7 +66,8 @@ impl PluginRef {
 /// Where a generation is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenerationState {
-    /// Loaded and initialising, or waiting for its reload to commit: its registrations receive nothing yet.
+    /// Loaded and initialising, or waiting for its reload to commit: its registrations receive nothing yet (a replaying listener
+    /// is told at activation of the one enter it missed).
     Staged,
     /// LiveProcess: its registrations receive events.
     Active,
@@ -153,6 +158,28 @@ pub struct Listener<E> {
     pub call: Arc<dyn Fn(&E) -> CallbackOutcome + Send + Sync>,
 }
 
+/// What an event does to whether something is entered, for a listener that hears the crossing events of one thing (the pointer
+/// entering and leaving a node).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Crossing {
+    /// The event enters it.
+    Enter,
+    /// The event leaves it.
+    Leave,
+}
+
+/// Tells whether an event crosses into or out of what a replaying listener listens to, `None` for any other event. Called with the
+/// host's lock held, and only for an event the listener matches: keep it to a comparison.
+pub type CrossingOf<E> = Box<dyn Fn(&E) -> Option<Crossing> + Send + Sync>;
+
+/// What a replaying listener keeps while its generation is staged: the enter it has not yet seen a leave for.
+struct Replay<E> {
+    crossing: CrossingOf<E>,
+    /// The latest event that entered, cleared by a leave: what the listener is told when its generation activates. It goes with the
+    /// registration: removing it, or retiring its generation, drops it.
+    entered: Option<Arc<E>>,
+}
+
 enum Recipient<E> {
     Listener(Listener<E>),
     /// A hook that runs once, when the generation retires. `None` once it has run.
@@ -166,6 +193,15 @@ struct OwnedRegistration<E> {
     release: Option<Release>,
     /// Removed while its callback was running: it is deleted, and its release runs, when the callback returns.
     dead: bool,
+    /// `Some` for a listener made by [`GenerationHost::register_replaying_listener`].
+    replay: Option<Replay<E>>,
+}
+
+impl<E> OwnedRegistration<E> {
+    /// Whether an enter is held for this registration.
+    fn has_held(&self) -> bool {
+        self.replay.as_ref().is_some_and(|replay| replay.entered.is_some())
+    }
 }
 
 struct Generation {
@@ -207,6 +243,37 @@ impl<E> HostTables<E> {
         self.generations
             .get(&owner)
             .is_some_and(|generation| generation.state == GenerationState::Active)
+    }
+
+    fn owner_is_staged(&self, owner: GenerationId) -> bool {
+        self.generations
+            .get(&owner)
+            .is_some_and(|generation| generation.state == GenerationState::Staged)
+    }
+
+    /// The registrations of active generations that hold events to replay, in delivery order: the plugins in load order, and each
+    /// plugin's registrations in the order they were made.
+    fn replays_due(&self) -> Vec<RegistrationId> {
+        let mut due: Vec<(u64, PluginId, RegistrationId)> = self
+            .registrations
+            .iter()
+            .filter(|(_, registration)| {
+                registration.has_held() && !registration.dead && self.owner_is_active(registration.owner)
+            })
+            .map(|(key, registration)| {
+                let (rank, plugin) = self.rank_of(registration.owner);
+                (rank, plugin, *key)
+            })
+            .collect();
+        due.sort_unstable();
+        due.into_iter().map(|(_, _, key)| key).collect()
+    }
+
+    /// Whether an active generation's registration has held events waiting.
+    fn replay_pending(&self) -> bool {
+        self.registrations.values().any(|registration| {
+            registration.has_held() && !registration.dead && self.owner_is_active(registration.owner)
+        })
     }
 
     /// Where the registrations of the generation `owner` come in delivery: its plugin's place in the load order.
@@ -460,6 +527,8 @@ impl<E> GenerationHost<E> {
                 None => return Err("no such context".to_owned()),
             }
         };
+        // A replaying listener's held enter is due now: a dispatch that waits for work must see it.
+        self.wake.notify_all();
         if let Some(observer) = self.observer {
             contained((), "lifecycle observer", || observer.activated(id, on_host_thread));
         }
@@ -618,7 +687,29 @@ impl<E> GenerationHost<E> {
         listener: Listener<E>,
         release: Option<Release>,
     ) -> Result<RegistrationId, (CtxError, Option<Release>)> {
-        self.register(owner, Recipient::Listener(listener), release)
+        self.register(owner, Recipient::Listener(listener), release, None)
+    }
+
+    /// Registers `listener` for `owner` as [`register_listener`](Self::register_listener) does, for a listener that must not miss
+    /// that what it listens to was entered before its generation began to serve (a node under a resting pointer has been sent its
+    /// `enter` already, and the compositor sends it once). While `owner` is staged, `crossing` classifies each event the listener
+    /// matches and the host keeps only whether the last crossing was an enter; every other event is dropped, a press included.
+    /// When `owner` activates, the next dispatch delivers that enter, if the thing is still entered, to this listener alone and
+    /// before any event published after it. An enter followed by a leave while staged leaves nothing to deliver. Removing the
+    /// listener, or retiring the generation before it activates, drops it unheard. Only the events a dispatch of an active
+    /// generation takes off the queue are looked at.
+    ///
+    /// # Errors
+    ///
+    /// As [`register_listener`](Self::register_listener).
+    pub fn register_replaying_listener(
+        &self,
+        owner: GenerationId,
+        listener: Listener<E>,
+        crossing: CrossingOf<E>,
+        release: Option<Release>,
+    ) -> Result<RegistrationId, (CtxError, Option<Release>)> {
+        self.register(owner, Recipient::Listener(listener), release, Some(crossing))
     }
 
     /// Registers a hook that runs once when `owner` retires, adopting `release`.
@@ -632,7 +723,7 @@ impl<E> GenerationHost<E> {
         hook: Work,
         release: Option<Release>,
     ) -> Result<RegistrationId, (CtxError, Option<Release>)> {
-        self.register(owner, Recipient::Shutdown(Some(hook)), release)
+        self.register(owner, Recipient::Shutdown(Some(hook)), release, None)
     }
 
     fn register(
@@ -640,6 +731,7 @@ impl<E> GenerationHost<E> {
         owner: GenerationId,
         target: Recipient<E>,
         release: Option<Release>,
+        replay: Option<CrossingOf<E>>,
     ) -> Result<RegistrationId, (CtxError, Option<Release>)> {
         if let Err(error) = self.check(owner, true) {
             return Err((error, release));
@@ -654,6 +746,10 @@ impl<E> GenerationHost<E> {
                 target,
                 release,
                 dead: false,
+                replay: replay.map(|crossing| Replay {
+                    crossing,
+                    entered: None,
+                }),
             },
         );
         Ok(id)
@@ -735,28 +831,36 @@ impl<E> GenerationHost<E> {
     }
 
     /// Whether a dispatch of `owner` has something to run now: a post of `owner` or of a generation active on the calling thread, or
-    /// an event queued for the plugins (when `owner` is active).
+    /// an event queued for the plugins or an enter held for an activated generation's replaying listener (when `owner` is active).
     pub fn has_work(&self, owner: GenerationId) -> bool {
         let state = self.lock();
         state
             .posts
             .iter()
             .any(|post| post.owner == owner || state.active_here(post.owner))
-            || (state.owner_is_active(owner) && !state.events.is_empty())
+            || (state.owner_is_active(owner) && (!state.events.is_empty() || state.replay_pending()))
     }
 
-    /// Drops every event still queued and returns how many there were. Events belong to the host whose connections queued them: when
-    /// it ends, nothing of it may reach a later generation to dispatch. Posts stay: they belong to a generation.
+    /// Drops every event still queued or held for a replaying listener and returns how many there were. Events belong to the host
+    /// whose connections queued them: when it ends, nothing of it may reach a later generation to dispatch. Posts stay: they belong
+    /// to a generation.
     pub fn discard_events(&self) -> usize {
         let mut state = self.lock();
-        let dropped = state.events.len();
+        let mut dropped = state.events.len();
         state.events.clear();
+        for replay in state
+            .registrations
+            .values_mut()
+            .filter_map(|registration| registration.replay.as_mut())
+        {
+            dropped += usize::from(replay.entered.take().is_some());
+        }
         dropped
     }
 
     /// Runs the posts of `owner` and of every other active generation of the calling thread (the plugins of one host share their
-    /// thread, so one dispatch serves them all), then delivers every queued event, waiting up to `timeout_ms` for the first.
-    /// Returns the number of callbacks run.
+    /// thread, so one dispatch serves them all), then delivers the enters that an activated generation's replaying listeners held,
+    /// then every queued event, waiting up to `timeout_ms` for the first. Returns the number of callbacks run.
     ///
     /// # Errors
     ///
@@ -764,13 +868,13 @@ impl<E> GenerationHost<E> {
     pub fn dispatch(&self, owner: GenerationId, timeout_ms: u32) -> Result<usize, CtxError> {
         self.check(owner, true)?;
         let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
-        let (posts, events) = {
+        let (posts, events, active) = {
             let mut state = self.lock();
             let runs = |state: &HostTables<E>, post: &Post| post.owner == owner || state.active_here(post.owner);
             loop {
                 let active = state.owner_is_active(owner);
                 let has_posts = state.posts.iter().any(|post| runs(&state, post));
-                if has_posts || (active && !state.events.is_empty()) || state.nudged {
+                if has_posts || (active && (!state.events.is_empty() || state.replay_pending())) || state.nudged {
                     break;
                 }
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -794,7 +898,7 @@ impl<E> GenerationHost<E> {
             } else {
                 Vec::new()
             };
-            (mine, events)
+            (mine, events, active)
         };
         let mut called = 0;
         for post in posts {
@@ -803,17 +907,91 @@ impl<E> GenerationHost<E> {
             self.callbacks.fetch_add(1, Ordering::Relaxed);
             called += 1;
         }
-        for event in &events {
+        let served = !events.is_empty();
+        if active {
+            called += self.replay();
+        }
+        for event in events {
             called += self.deliver(event);
+        }
+        if served {
+            // A callback of the batch may have activated a generation after an event it holds had passed.
+            called += self.replay();
         }
         Ok(called)
     }
 
+    /// Delivers the enters that the replaying listeners of activated generations held: the plugins in load order, and each
+    /// plugin's registrations in the order they were made.
+    fn replay(&self) -> usize {
+        let due = self.lock().replays_due();
+        due.into_iter().map(|id| self.replay_entered(id)).sum()
+    }
+
+    /// Delivers to the registration `id` the enter it held, if it still exists and its generation is active.
+    fn replay_entered(&self, id: RegistrationId) -> usize {
+        let entered = {
+            let mut state = self.lock();
+            let owner = state
+                .registrations
+                .get(&id)
+                .filter(|registration| !registration.dead)
+                .map(|registration| registration.owner);
+            if !owner.is_some_and(|owner| state.owner_is_active(owner)) {
+                return 0;
+            }
+            state
+                .registrations
+                .get_mut(&id)
+                .and_then(|registration| registration.replay.as_mut()?.entered.take())
+        };
+        entered.map_or(0, |event| self.call(id, &event))
+    }
+
     /// Delivers one event to every matching registration of every active generation: the plugins in load order, and each plugin's
-    /// registrations in the order they were made.
-    fn deliver(&self, event: &E) -> usize {
-        let matching: Vec<RegistrationId> = {
-            let state = self.lock();
+    /// registrations in the order they were made. A replaying listener of a staged generation that matches it only has its
+    /// crossing state updated, and one that has activated since hears the enter it held first, so it never hears an event before
+    /// an older one.
+    fn deliver(&self, event: E) -> usize {
+        let owned;
+        let shared;
+        let (event, matching): (&E, Vec<RegistrationId>) = {
+            let mut state = self.lock();
+            let crossings: Vec<(RegistrationId, Crossing)> = state
+                .registrations
+                .iter()
+                .filter_map(|(key, registration)| {
+                    let replay = registration.replay.as_ref()?;
+                    if registration.dead || !state.owner_is_staged(registration.owner) {
+                        return None;
+                    }
+                    match &registration.target {
+                        Recipient::Listener(listener) if (listener.matches)(&event) => {
+                            (replay.crossing)(&event).map(|crossing| (*key, crossing))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect();
+            let event: &E = if crossings.is_empty() {
+                owned = event;
+                &owned
+            } else {
+                shared = Arc::new(event);
+                for (id, crossing) in crossings {
+                    if let Some(replay) = state
+                        .registrations
+                        .get_mut(&id)
+                        .and_then(|registration| registration.replay.as_mut())
+                    {
+                        replay.entered = match crossing {
+                            Crossing::Enter => Some(Arc::clone(&shared)),
+                            Crossing::Leave => None,
+                        };
+                    }
+                }
+                &shared
+            };
             let mut matching: Vec<(u64, PluginId, RegistrationId)> = state
                 .registrations
                 .iter()
@@ -828,44 +1006,51 @@ impl<E> GenerationHost<E> {
                 })
                 .collect();
             matching.sort_unstable();
-            matching.into_iter().map(|(_, _, key)| key).collect()
+            (event, matching.into_iter().map(|(_, _, key)| key).collect())
         };
         let mut called = 0;
         for id in matching {
-            let call = {
-                let mut state = self.lock();
-                let call = match state.registrations.get(&id) {
-                    Some(registration) if !registration.dead && state.owner_is_active(registration.owner) => {
-                        match &registration.target {
-                            Recipient::Listener(listener) => Arc::clone(&listener.call),
-                            Recipient::Shutdown(_) => continue,
-                        }
-                    }
-                    _ => continue,
-                };
-                state.in_flight = Some(id);
-                call
-            };
-            let delivery = contained(CallbackOutcome::Panicked, "callback", || call(event));
-            self.callbacks.fetch_add(1, Ordering::Relaxed);
-            called += 1;
-            if delivery == CallbackOutcome::Panicked {
-                PANICS.fetch_add(1, Ordering::Relaxed);
-                log::error!("callback of registration {id} panicked; contained, the next event is still delivered");
-            }
-            let finished = {
-                let mut state = self.lock();
-                state.in_flight = None;
-                match state.registrations.get(&id) {
-                    Some(registration) if registration.dead => state.registrations.remove(&id),
-                    _ => None,
-                }
-            };
-            if let Some(registration) = finished {
-                Self::run_release(registration.release, "release");
-            }
+            called += self.replay_entered(id);
+            called += self.call(id, event);
         }
         called
+    }
+
+    /// Runs the callback of the registration `id` for `event`, if the registration still exists, is not dead and its generation is
+    /// active, containing a panic. Returns how many callbacks ran (0 or 1).
+    fn call(&self, id: RegistrationId, event: &E) -> usize {
+        let call = {
+            let mut state = self.lock();
+            let call = match state.registrations.get(&id) {
+                Some(registration) if !registration.dead && state.owner_is_active(registration.owner) => {
+                    match &registration.target {
+                        Recipient::Listener(listener) => Arc::clone(&listener.call),
+                        Recipient::Shutdown(_) => return 0,
+                    }
+                }
+                _ => return 0,
+            };
+            state.in_flight = Some(id);
+            call
+        };
+        let delivery = contained(CallbackOutcome::Panicked, "callback", || call(event));
+        self.callbacks.fetch_add(1, Ordering::Relaxed);
+        if delivery == CallbackOutcome::Panicked {
+            PANICS.fetch_add(1, Ordering::Relaxed);
+            log::error!("callback of registration {id} panicked; contained, the next event is still delivered");
+        }
+        let finished = {
+            let mut state = self.lock();
+            state.in_flight = None;
+            match state.registrations.get(&id) {
+                Some(registration) if registration.dead => state.registrations.remove(&id),
+                _ => None,
+            }
+        };
+        if let Some(registration) = finished {
+            Self::run_release(registration.release, "release");
+        }
+        1
     }
 
     // ---- numbers -------------------------------------------------------------------------------------------------

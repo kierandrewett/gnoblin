@@ -3,16 +3,27 @@
 //! The protocol crate (`gnoblin-wayland-zxdg-decoration-v1`) holds the global and the answer's rule. This module is the
 //! compositor's side: it records what a toplevel's client asked for on the window record, and sends each window the
 //! decoration the session draws for it now, publishing it on the window's node. With no plugin drawing decorations
-//! every client that asked is told server-side and nobody draws a frame (`none`).
+//! every client that asked is told server-side and nobody draws a frame (`none`). An X11 window has no protocol to ask
+//! with: it is `server` while a plugin draws decorations, unless its `_MOTIF_WM_HINTS` say it has none of its own to
+//! want, which makes it `client`.
 
 use gnoblin_types::WindowId;
 use gnoblin_wayland_protocols::zxdg_decoration_v1::{is_server_side, negotiated, send_mode};
 use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
 use smithay::wayland::shell::xdg::ToplevelSurface;
+use smithay::xwayland::xwm::X11Surface;
 
 use crate::State;
 use crate::log;
 use crate::state::Managed;
+
+/// Whether an X11 client drew its own frame and asked for none: its `_MOTIF_WM_HINTS` name no decoration at all, which is
+/// what GTK and Qt set on a window that has its own header bar (and `_GTK_FRAME_EXTENTS` for its shadow). X11 has no
+/// decoration protocol, so this is how such a client says "I draw the frame": a window manager that framed it anyway would
+/// put a second title bar over the client's own.
+fn draws_its_own_frame(surface: &X11Surface) -> bool {
+    surface.is_decorated()
+}
 
 impl State {
     /// Records what a toplevel's client asked for with `xdg-decoration` and answers it.
@@ -35,9 +46,11 @@ impl State {
             return;
         };
         let (wanted, decoration) = match &entry.surface {
-            Managed::X11(_) => (
+            Managed::X11(surface) => (
                 DecorationWanted::Unset,
-                if available {
+                if draws_its_own_frame(surface) {
+                    WindowDecoration::Client
+                } else if available {
                     WindowDecoration::Server
                 } else {
                     WindowDecoration::None

@@ -1,34 +1,26 @@
 [package]
 name = "gnoblin-core"
-description = "The core half of the Rust SDK for Gnoblin plugins: safe wrappers over the installed libgnoblin-core, which the `gnoblin` crate re-exports. It links the library and never contains a copy of it."
+description = "The core API of the Rust plugin SDK, compiled from the gnoblin crate's source for the core library's guests (libgnoblin-std, libgnoblin-services) in the workspace. Never published: a plugin depends on gnoblin."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
-# Gnoblin is GPL-2.0-or-later.
+# The files are the `gnoblin` crate's, which a plugin compiles, so they keep its licence.
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-homepage.workspace = true
-documentation = "https://docs.rs/gnoblin-core"
-readme = "README.md"
-keywords.workspace = true
-categories.workspace = true
-# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
-publish = true
+publish.workspace = true
 build = "build.rs"
 
-# docs.rs documents every feature except the test-only ones.
-[package.metadata.docs.rs]
-features = ["program"]
+[lib]
+# The examples in the shared files name `gnoblin`, and run as that crate's doctests.
+doctest = false
 
 [features]
 # Test only: the SDK of a hypothetical ABI 1.1 (one more function in the table). See `gnoblin-core-abi`.
 next-minor = ["gnoblin-core-abi/next-minor", "gnoblin-bridge-client?/next-minor"]
 # Test only: the SDK of a hypothetical ABI 2.0, to build a plugin the 1.x core must refuse. See `gnoblin-core-abi`.
 next-major = ["gnoblin-core-abi/next-major"]
-# A program plugin: a process of its own that the compositor starts, instead of a library it loads. The plugin API is served over
-# the socket the compositor hands the program (`gnoblin-bridge-client`), nothing links `libgnoblin-core`, and `program::run`
-# starts the plugin. A crate that turns it on must not share a build with native plugins: Cargo unifies features.
+# The program bridge in place of `libgnoblin-core` (`gnoblin`'s feature `program`). No guest library turns it on; it keeps the
+# shared files compiling the way they do in `gnoblin`.
 program = ["dep:gnoblin-bridge-client"]
 
 [dependencies]
@@ -39,10 +31,8 @@ gnoblin-object.workspace = true
 gnoblin-bridge-client = { workspace = true, optional = true }
 
 [build-dependencies]
-# The link stub and the `panic = "abort"` check run in build.rs, so the helper code is a build dependency only.
+# The link stub runs in build.rs, so the helper code is a build dependency only.
 gnoblin-core-abi = { workspace = true, features = ["build-support"] }
-# The schema's names, the typed node classes and the error kinds are generated at build time and never committed.
-gnoblin-sdkgen.workspace = true
 
 # The workspace table forbids unsafe code; the SDK's FFI modules need it. Only the modules that open with
 # `#![allow(unsafe_code)]` and a SAFETY note use it.

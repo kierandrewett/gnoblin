@@ -162,7 +162,7 @@ example.rust = '''
 use gnoblin::{DialogListenerHandlers, DialogRequest, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {
@@ -208,7 +208,7 @@ example.rust = '''
 use gnoblin::{DialogListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {
@@ -251,7 +251,7 @@ example.rust = '''
 use gnoblin::{AuthenticationListenerHandlers, AuthenticationRequest, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let authentication = g.authentication()?;
     let listener = AuthenticationListenerHandlers {

@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-fixture-program"
-description = "A program plugin for the tests of program plugins: an export that answers, a key that hangs the program, and the calls a program may not make."
+description = "A program plugin for the tests of program plugins: an export that answers, a key that hangs the program, the calls a program may not make, and a node that listens to the pointer."
 version = "0.2.0-alpha.0"
 edition = "2024"
 rust-version = "1.97.0"

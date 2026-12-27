@@ -380,6 +380,21 @@ values = [
     "bottom_right",
 ]
 
+# The curve of a motion: its progress, from 0 to 1, as a function of its time, from 0 to 1. Each is exact at both ends.
+[[enum]]
+name = "motion_easing"
+since = "0.2.0"
+values = [
+    # Constant speed.
+    "linear",
+    # `1 - (1 - t)^2`: fast away, slow into place.
+    "ease-out-quad",
+    # `1 - (1 - t)^3`: faster away and slower into place than `ease-out-quad`.
+    "ease-out-cubic",
+    # `1 - 2^(-10 t)`, and 1 at the end: nearly all of the way in the first third.
+    "ease-out-expo",
+]
+
 # What a click on a titlebar does: a plugin's titlebar, and a window's own titlebar through the requests `titlebar_double_click`,
 # `titlebar_middle_click` and `titlebar_right_click`.
 [[enum]]
@@ -574,15 +589,32 @@ since = "0.2.0"
 default = true
 
 # Whether `maximise` and `unmaximise` play a short motion: the window's rectangle grows from where it is to the work area, or shrinks back
-# to the rectangle it floated at, over 250 ms on an ease-out curve, written once a frame so the client draws each size. A maximise or
-# unmaximise while one plays turns it round from where it is. It lands at once under reduced motion, and when the move binding or a
-# titlebar drag takes a maximised window away. A plugin sets it (the bundled `window-state` plugin, from its block of `config.kdl`); one
-# value for the session.
+# to the rectangle it floated at, over `maximise_duration` along `maximise_easing`, written once a frame so the client draws each size. A
+# maximise or unmaximise while one plays turns it round from where it is. It lands at once under reduced motion, and when the move binding
+# or a titlebar drag takes a maximised window away. A plugin sets it (the bundled `window-state` plugin, from its block of `config.kdl`);
+# one value for the session.
 [[object.property]]
 name = "maximise_motion"
 type = "bool"
 since = "0.2.0"
 default = false
+
+# How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it
+# that is left to cover. Under reduced motion there is none. A value outside the range is refused. One value for the session.
+[[object.property]]
+name = "maximise_duration"
+type = "double"
+since = "0.2.0"
+default = 250.0
+range = [1, 10000]
+unit = "ms"
+
+# The curve the maximise or unmaximise motion follows: how its progress goes with time. One value for the session.
+[[object.property]]
+name = "maximise_easing"
+type = "enum:motion_easing"
+since = "0.2.0"
+default = "ease-out-cubic"
 
 # Where a move may put a window, as a plugin says. Every move the library makes (a move binding's drag, a drag that a request started, and the
 # keyboard mode's arrow keys) asks it with the rectangle the move would write, before it writes it, and writes the rectangle the function
@@ -959,7 +991,7 @@ since = "0.2.0"
 kind = "service"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -1273,9 +1305,9 @@ since = "0.2.0"
 base = "policy_binding"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     MasterStackLayout, MasterStackLayoutOptions, SplitResizeBinding, SplitResizeBindingOptions,
     SwapBinding, SwapBindingOptions, Workspace, WorkspaceOptions,
 };
@@ -1518,10 +1550,10 @@ name = "swipe_action_binding"
 since = "0.2.0"
 base = "policy_binding"
 example.rust = '''
-use gnoblin::std::{
+use gnoblin::stdlib::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

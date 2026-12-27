@@ -56,7 +56,7 @@ fn tiles(area: &Rect, count: usize) -> Vec<Rect> {
 
 /// The primary screen's rectangle: the first output, or a default when the compositor has none yet.
 fn work_area(g: &Gnoblin) -> Rect {
-    let area = || -> gnoblin::Res<Option<Rect>> {
+    let area = || -> gnoblin::Result<Option<Rect>> {
         let Some(output) = g.outputs()?.to_list()?.into_iter().next() else {
             return Ok(None);
         };
@@ -67,7 +67,7 @@ fn work_area(g: &Gnoblin) -> Rect {
 
 /// Tiles every window again: the master first, then the others in the order they opened.
 fn retile(g: &Gnoblin, master: &RefCell<Option<String>>) {
-    let result = (|| -> gnoblin::Res<()> {
+    let result = (|| -> gnoblin::Result<()> {
         let mut windows = g.clients()?.to_list()?;
         let chosen = master.borrow().clone();
         if let Some(index) = windows.iter().position(|window| window.id().ok() == chosen)
@@ -97,7 +97,7 @@ fn focused(g: &Gnoblin) -> Option<Client> {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // The window the user chose as the master, if one; a closed one is simply not found and the oldest leads again.
     let master: Rc<RefCell<Option<String>>> = Rc::default();
     retile(g, &master);

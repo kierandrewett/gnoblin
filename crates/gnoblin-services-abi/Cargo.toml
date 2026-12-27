@@ -4,21 +4,12 @@ description = "The C ABI of libgnoblin-services: the versioned function table, t
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
-# Gnoblin is GPL-2.0-or-later.
+# The table's files are the `gnoblin` crate's (`crates/gnoblin/src/__private/services_abi`), which a plugin compiles, so they keep its
+# licence.
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-homepage.workspace = true
-documentation = "https://docs.rs/gnoblin-services-abi"
-readme = "README.md"
-keywords.workspace = true
-categories.workspace = true
-# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
-publish = true
-
-# docs.rs documents every feature except the test-only ones.
-[package.metadata.docs.rs]
-features = ["build-support"]
+# Never published: a plugin compiles these declarations as part of `gnoblin`.
+publish.workspace = true
 
 [features]
 # The link-stub helper a `build.rs` calls (`build_support`). The services SDK turns it on for its build dependency only, so no plugin

@@ -12,7 +12,7 @@ name = "native_workspaces"
 crate-type = ["cdylib"]
 
 # The plugin depends on the SDK (`gnoblin`) and nothing else. The workspaces, the layouts and the divider go through the typed
-# classes of the library's catalog (in `gnoblin::std`); the chords and the drag are bindings on the seat's input context of the core.
+# classes of the library's catalog (in `gnoblin::stdlib`); the chords and the drag are bindings on the seat's input context of the core.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
 

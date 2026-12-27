@@ -16,9 +16,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{ArcLayout, Carousel3dLayout, DwindleLayout, GridLayout, MonocleLayout, StripLayout};
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{ArcLayout, Carousel3dLayout, DwindleLayout, GridLayout, MonocleLayout, StripLayout};
+use gnoblin::stdlib::{
     Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, MasterStackLayout, SplitAxis, Workspace, Workspaces,
 };
 use gnoblin::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
@@ -62,10 +62,10 @@ const NAMES: [&str; 8] = [
 
 /// Gives `workspace` the layout the number `which` names. The layout objects the workspace takes stay alive in `keep`.
 fn give_layout(
-    objects: &gnoblin::std::Objects,
+    objects: &gnoblin::stdlib::Objects,
     workspace: &Workspace,
     which: usize,
-    keep: &RefCell<Vec<gnoblin::std::Layout>>,
+    keep: &RefCell<Vec<gnoblin::stdlib::Layout>>,
 ) -> gnoblin::Result<()> {
     let layout = match which {
         0 => MasterStackLayout::new(objects)?.as_layout()?,

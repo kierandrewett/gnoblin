@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin::{Fail, Res, Val};
+use gnoblin::{Fail, Result as Res, Val};
 use napi::bindgen_prelude::{
     Buffer, ClassInstance, FromNapiValue, Function, FunctionRef, JsValuesTupleIntoVec, Null, Object, ObjectRef,
     ToNapiValue, TypeName, Unknown, ValidateNapiValue,
@@ -489,8 +489,8 @@ pub fn objects_model() -> JsResult<gnoblin::objects::Objects> {
 }
 
 /// The std library's classes for the running generation.
-pub fn objects_std() -> JsResult<gnoblin::std::objects::Objects> {
-    use gnoblin::std::objects::ObjectsStdExt as _;
+pub fn objects_std() -> JsResult<gnoblin::stdlib::objects::Objects> {
+    use gnoblin::stdlib::objects::ObjectsStdExt as _;
     objects_model()?.std().map_err(err)
 }
 

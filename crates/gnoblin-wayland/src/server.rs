@@ -948,6 +948,8 @@ impl Server {
                 // What a capture may be written into on the GPU is learnt as outputs appear, so a session made in
                 // the next turn offers `dma_buf` exactly when the backend can fill one.
                 state.refresh_dmabuf_capture(backend.as_mut(), None);
+                // What a plugin reads of the focused text field is published after the turn's tree work moved the windows.
+                state.publish_text_input();
                 crate::frame::render(backend.as_mut(), state, &frames, &control.screenshots);
                 // What the GPU has finished with is released to the clients that named a release point for it.
                 state.retire_syncobj(backend.as_mut());

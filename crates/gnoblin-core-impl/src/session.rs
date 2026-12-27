@@ -1059,6 +1059,10 @@ fn node_notices(change: NodeEvent) -> Vec<NodeNotice> {
     }
 }
 
+/// Where the `kind` of an event ("enter", "press", "key") is among the values of the `tree` class's `event` signal: the schema's
+/// field order, which [`plugin_event`] builds the values in.
+pub(crate) const TREE_EVENT_KIND: usize = 3;
+
 /// The event a message of the tree link is, or `None` for one nobody listens to.
 fn plugin_event(message: TreeIncoming) -> Option<PluginEvent> {
     Some(match message {

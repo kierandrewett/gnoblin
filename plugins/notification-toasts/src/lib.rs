@@ -16,9 +16,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
-use gnoblin::host::{Node, NodeId};
 use gnoblin::services::notifications::{Notifications, ServerOptions};
 use gnoblin::services::prelude::ObjectsServicesExt as _;
+use gnoblin::tree::{Node, NodeId};
 use iced_core::alignment::Vertical;
 use iced_core::{Background, Border, Color, Element, Length, Theme};
 use iced_renderer::Renderer;

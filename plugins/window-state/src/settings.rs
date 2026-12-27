@@ -4,7 +4,7 @@
 //! which is reported with its place.
 
 use gnoblin::config::{Block, Node, Problem};
-use gnoblin::std::{FocusMode, FocusSettings, NewWindowPolicy, TitlebarAction};
+use gnoblin::stdlib::{FocusMode, FocusSettings, MotionEasing, NewWindowPolicy, TitlebarAction};
 
 /// Every key of the block.
 pub(crate) const KEYS: &[&str] = &[
@@ -19,6 +19,8 @@ pub(crate) const KEYS: &[&str] = &[
     "action-right-click-titlebar",
     "edge-tiling",
     "maximize-motion",
+    "maximize-duration",
+    "maximize-easing",
 ];
 
 /// The longest `auto-raise-delay`, in milliseconds.
@@ -38,6 +40,9 @@ const TITLEBAR_ACTIONS: [&str; 7] = [
     "none",
 ];
 
+/// The words of `maximize-easing`, in the order of [`motion_easing`].
+const MOTION_EASINGS: [&str; 4] = ["linear", "ease-out-quad", "ease-out-cubic", "ease-out-expo"];
+
 /// What the block says.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Settings {
@@ -47,6 +52,10 @@ pub(crate) struct Settings {
     pub(crate) edge_tiling: bool,
     /// `maximize-motion`.
     pub(crate) maximize_motion: bool,
+    /// `maximize-duration`, in milliseconds.
+    pub(crate) maximize_duration: f64,
+    /// `maximize-easing`.
+    pub(crate) maximize_easing: MotionEasing,
     /// `action-double-click-titlebar`.
     pub(crate) double_click: TitlebarAction,
     /// `action-middle-click-titlebar`.
@@ -69,6 +78,8 @@ impl Default for Settings {
             },
             edge_tiling: true,
             maximize_motion: false,
+            maximize_duration: 250.0,
+            maximize_easing: MotionEasing::EaseOutCubic,
             double_click: TitlebarAction::ToggleMaximize,
             middle_click: TitlebarAction::Lower,
             right_click: TitlebarAction::Menu,
@@ -120,6 +131,10 @@ fn apply(settings: &mut Settings, node: &Node) -> Result<(), Problem> {
         "action-right-click-titlebar" => settings.right_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
         "edge-tiling" => settings.edge_tiling = node.bool()?,
         "maximize-motion" => settings.maximize_motion = node.bool()?,
+        // Whether it is a duration the library takes is the library's to say (`window_state.maximise_duration`): one range for
+        // every caller, and `configure` reports its refusal at this key's line.
+        "maximize-duration" => settings.maximize_duration = node.int()? as f64,
+        "maximize-easing" => settings.maximize_easing = motion_easing(choice(node, &MOTION_EASINGS)?),
         _ => {}
     }
     Ok(())
@@ -156,6 +171,16 @@ fn titlebar_action(index: usize) -> TitlebarAction {
         4 => TitlebarAction::Lower,
         5 => TitlebarAction::Menu,
         _ => TitlebarAction::None,
+    }
+}
+
+/// The curve for a word of [`MOTION_EASINGS`].
+fn motion_easing(index: usize) -> MotionEasing {
+    match index {
+        0 => MotionEasing::Linear,
+        1 => MotionEasing::EaseOutQuad,
+        2 => MotionEasing::EaseOutCubic,
+        _ => MotionEasing::EaseOutExpo,
     }
 }
 
@@ -231,10 +256,62 @@ mod tests {
                 },
                 edge_tiling: false,
                 maximize_motion: true,
+                maximize_duration: 250.0,
+                maximize_easing: MotionEasing::EaseOutCubic,
                 double_click: TitlebarAction::Minimize,
                 middle_click: TitlebarAction::None,
                 right_click: TitlebarAction::ToggleMaximizeVertically,
             }
+        );
+    }
+
+    #[test]
+    fn the_motion_takes_a_duration_and_a_curve() {
+        let (settings, problems) = read_text(
+            "window-state {\n    maximize-motion true\n    maximize-duration 400\n    maximize-easing \"ease-out-quad\"\n}\n",
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!((settings.maximize_duration - 400.0).abs() < f64::EPSILON);
+        assert_eq!(settings.maximize_easing, MotionEasing::EaseOutQuad);
+        for (word, curve) in [
+            ("linear", MotionEasing::Linear),
+            ("ease-out-cubic", MotionEasing::EaseOutCubic),
+            ("ease-out-expo", MotionEasing::EaseOutExpo),
+        ] {
+            let (settings, problems) = read_text(&format!("window-state {{\n    maximize-easing \"{word}\"\n}}\n"));
+            assert!(problems.is_empty(), "{word}: {problems:?}");
+            assert_eq!(settings.maximize_easing, curve);
+        }
+    }
+
+    #[test]
+    fn a_mistake_in_the_curve_keeps_the_default_and_is_reported_at_its_line() {
+        let (settings, problems) =
+            read_text("window-state {\n    maximize-easing \"bounce\"\n    maximize-motion true\n}\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems.iter().any(|problem| problem.contains("config.kdl:2")
+                && problem
+                    .contains("takes one of linear, ease-out-quad, ease-out-cubic, ease-out-expo, got \"bounce\"")),
+            "{problems:?}"
+        );
+        assert_eq!(settings.maximize_easing, MotionEasing::EaseOutCubic);
+        assert!(settings.maximize_motion, "the keys without a mistake still apply");
+    }
+
+    #[test]
+    fn the_range_of_the_duration_is_the_librarys_to_say_so_any_whole_number_is_passed_on() {
+        for (text, wanted) in [("0", 0.0), ("1", 1.0), ("10000", 10_000.0), ("20000", 20_000.0)] {
+            let (settings, problems) = read_text(&format!("window-state {{\n    maximize-duration {text}\n}}\n"));
+            assert!(problems.is_empty(), "{text}: {problems:?}");
+            assert!((settings.maximize_duration - wanted).abs() < f64::EPSILON, "{text}");
+        }
+        let (settings, problems) = read_text("window-state {\n    maximize-duration \"slow\"\n}\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("config.kdl:2"), "{problems:?}");
+        assert!(
+            (settings.maximize_duration - 250.0).abs() < f64::EPSILON,
+            "a word is no duration"
         );
     }
 

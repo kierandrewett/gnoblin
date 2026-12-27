@@ -206,8 +206,8 @@ tiles its windows as a master and a stack, 12 pixels apart and 8 pixels from the
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{Gaps, MasterStackLayout, MasterStackLayoutOptions, Workspace, WorkspaceOptions, Workspaces};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{Gaps, MasterStackLayout, MasterStackLayoutOptions, Workspace, WorkspaceOptions, Workspaces};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

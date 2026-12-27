@@ -30,7 +30,7 @@ struct Remap {
 }
 
 /// A key code an export argument names.
-fn code(value: &Val) -> gnoblin::Res<u32> {
+fn code(value: &Val) -> gnoblin::Result<u32> {
     match value {
         Val::Int(code) => {
             u32::try_from(*code).map_err(|_| gnoblin::Fail::type_error(format!("{code} is not a key code")))
@@ -40,7 +40,7 @@ fn code(value: &Val) -> gnoblin::Res<u32> {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let remap = Arc::new(Mutex::new(Remap::default()));
     remap
         .lock()

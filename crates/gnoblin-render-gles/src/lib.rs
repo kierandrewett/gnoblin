@@ -1474,14 +1474,24 @@ impl Gles {
         Some(texture)
     }
 
-    /// The texture of a snapshot or a picture: with a `key`, the one kept for its surface when it holds the commit;
-    /// otherwise the picture copied whole, and kept when there is a key.
+    /// The texture of a snapshot or a picture: with a `key`, the one kept for its surface, as it is when it holds the
+    /// commit and with the commit's damage written into it when it holds the commit before; otherwise the picture
+    /// copied whole, and kept when there is a key.
     fn picture_texture(&mut self, image: &Image, key: Option<&ContentKey>) -> Option<GlesTexture> {
         let shape = Shape::Picture(image.size());
-        if let Some(key) = key
-            && let Plan::Keep(texture) = self.uploads.plan(key, shape)
-        {
-            return Some(texture);
+        if let Some(key) = key {
+            match self.uploads.plan(key, shape) {
+                Plan::Keep(texture) => return Some(texture),
+                Plan::Write(texture, damage) => {
+                    if self.device.write_picture(&texture, image, &damage).is_ok() {
+                        self.uploads.written(key);
+                        return Some(texture);
+                    }
+                    // What the texture holds is not known: the picture is uploaded whole below.
+                    self.uploads.forget(key.surface);
+                }
+                Plan::Whole => {}
+            }
         }
         let texture = self.import_overlay(image)?;
         if let Some(key) = key {

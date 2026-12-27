@@ -116,13 +116,14 @@ pub fn assert_plugin_dependencies(plugin: &Path, uses_std: bool) {
         "{} defines only the plugin entry",
         plugin.display()
     );
-    let core_exports: BTreeSet<String> = fs::read_to_string(repo_root().join("crates/gnoblin-core-abi/exports.txt"))
-        .expect("the core's export list")
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let core_exports: BTreeSet<String> =
+        fs::read_to_string(repo_root().join("crates/gnoblin/src/__private/abi/exports.txt"))
+            .expect("the core's export list")
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
     for name in symbols(plugin, "--undefined-only")
         .into_iter()
         .filter(|name| name.starts_with("gnoblin_"))

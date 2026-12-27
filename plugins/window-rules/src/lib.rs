@@ -23,15 +23,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::{LogLevel, NodeId, Value as NodeValue};
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     Border as StyleBorder, ClientStyle, CornerRadius, LayoutRect, Shadow as StyleShadow, StyleQuery, WindowState,
     Workspaces,
 };
-use gnoblin::{Client, IdleInhibitor, Val};
+use gnoblin::tree::{NodeId, Value as NodeValue};
+use gnoblin::{Client, Gnoblin, IdleInhibitor, LogLevel, Val};
 
 use rules::{Facts, Frame, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
 
@@ -393,7 +392,7 @@ fn follow(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
 
 /// Sets the look of the window `id` to what `wanted` says, through the window's one selection in std's cascade, made at its first
 /// look and kept: a selection of std is there until it is released, so a new one for each change would leave the old look on.
-fn style(shared: &Shared, std: &gnoblin::std::Objects, id: &str, wanted: &WhileMatched) -> gnoblin::Result<()> {
+fn style(shared: &Shared, std: &gnoblin::stdlib::Objects, id: &str, wanted: &WhileMatched) -> gnoblin::Result<()> {
     let kept = shared.borrow().selections.get(id).cloned();
     let selection = match kept {
         Some(selection) => selection,

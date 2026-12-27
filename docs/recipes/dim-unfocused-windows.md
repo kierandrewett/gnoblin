@@ -7,12 +7,12 @@ Set the opacity of windows that do not have the keyboard. This is the `src/lib.r
 use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let clients = g.clients()?;
     let listener = ClientCollectionListenerHandlers {
         on_focus_changed: Some(Box::new(|_, client, focused| {
-            client.set_opacity(if focused { 1.0 } else { 0.95 })?;
+            client.set_opacity(if focused { 1.0 } else { 0.7 })?;
             Ok(())
         })),
         ..Default::default()
@@ -24,14 +24,16 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 ```
 
 `on_focus_changed` runs each time a window gains or loses the keyboard. `opacity` is a number from `0` (transparent) to `1`
-(opaque); both examples use `0.95` for an unfocused window. The listener hears windows, not layer surfaces.
+(opaque); both examples use `0.7` for an unfocused window. The listener hears windows, not layer surfaces.
+
+![Two terminals over a patterned wallpaper: the one with the keyboard is opaque, and the other shows the wallpaper through it](../images/gnoblin-dim-unfocused-windows.png)
 
 To fade the change instead of cutting it, set the opacity inside a transition that lasts 180 ms:
 
 ```rust
 use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
-use gnoblin::std::{Easing, TransitionOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Easing, TransitionOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -47,7 +49,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             };
             g.request_transition_with(
                 move |_| {
-                    client.set_opacity(if focused { 1.0 } else { 0.95 })?;
+                    client.set_opacity(if focused { 1.0 } else { 0.7 })?;
                     Ok(())
                 },
                 Some(&options),

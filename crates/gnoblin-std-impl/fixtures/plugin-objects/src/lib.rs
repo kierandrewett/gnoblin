@@ -1,5 +1,5 @@
 //! A std plugin for the replay of the tiling fixtures through the object protocol: one workspace with gaps and a chord for each of the
-//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin::std`
+//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin::stdlib`
 //! (`workspace`, the built-in layout classes, `client_state`) and not over the std table.
 //!
 //! `plugin-policy` has the same chords with the pointer drags each layout brings; this plugin has no drag bindings (a
@@ -22,8 +22,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     ArcLayout, CarouselLayout, ClientState, DwindleDirection, DwindleForceSplit, DwindleLayout, DwindlePointer,
     DwindleSplit, DwindleSplitBias, FloatingLayout, GridLayout, Layout, MasterStackLayout, MasterStackOrientation,
     Objects, SizeLimit, StripLayout, Workspace, Workspaces,
@@ -67,7 +67,7 @@ const CHORDS: &[&str] = &[
 const FIRST: &str = "40";
 
 /// The answer of a call of a class, as the plugin's own result type holds it.
-fn done<T, E: Into<gnoblin::std::Error>>(result: Result<T, E>) -> gnoblin::std::Result<()> {
+fn done<T, E: Into<gnoblin::stdlib::Error>>(result: Result<T, E>) -> gnoblin::stdlib::Result<()> {
     result.map(drop).map_err(Into::into)
 }
 
@@ -90,7 +90,7 @@ struct ObjectsPlugin {
 
 impl ObjectsPlugin {
     /// Gives the workspace `layout`; the actions work on the layout it has.
-    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin::std::Result<()> {
+    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin::stdlib::Result<()> {
         self.main.set_layout(&layout)?;
         *self.current.borrow_mut() = Current {
             _held: Some(layout),
@@ -99,7 +99,7 @@ impl ObjectsPlugin {
         Ok(())
     }
 
-    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin::std::Result<()>) -> gnoblin::std::Result<()> {
+    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin::stdlib::Result<()>) -> gnoblin::stdlib::Result<()> {
         let layout = DwindleLayout::new(&self.objects)?;
         set(&layout)?;
         self.use_layout(
@@ -111,7 +111,7 @@ impl ObjectsPlugin {
         )
     }
 
-    fn strip(&self, column: f64) -> gnoblin::std::Result<()> {
+    fn strip(&self, column: f64) -> gnoblin::stdlib::Result<()> {
         let layout = StripLayout::new(&self.objects)?;
         layout.set_column(column)?;
         self.use_layout(
@@ -123,7 +123,7 @@ impl ObjectsPlugin {
         )
     }
 
-    fn run(&self, chord: &str) -> gnoblin::std::Result<()> {
+    fn run(&self, chord: &str) -> gnoblin::stdlib::Result<()> {
         // The layout's actions work on the layout the workspace has: a chord of a kind it does not have does nothing.
         let current = self.current.borrow();
         let dwindle = current.dwindle.as_ref();
@@ -265,10 +265,10 @@ impl ObjectsPlugin {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::stdlib::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new(&objects, "main")?;
-    main.set_gaps(&gnoblin::std::Gaps {
+    main.set_gaps(&gnoblin::stdlib::Gaps {
         inner: 6.0,
         outer: 12.0,
     })?;
