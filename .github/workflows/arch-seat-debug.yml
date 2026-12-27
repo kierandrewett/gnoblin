@@ -21,10 +21,14 @@ defaults:
     shell: bash
 
 jobs:
-  arch:
-    name: Arch DRM harness
+  drm:
+    name: DRM harness ${{ matrix.distro }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [arch, fedora-43, debian-13, opensuse-tumbleweed]
     steps:
       - name: Check out the tree without submodules
         uses: actions/checkout@v7
@@ -52,13 +56,13 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/vm-dist" && tar -C "$RUNNER_TEMP/vm-dist" -xzf "$RUNNER_TEMP/vm-dist.tar.gz"
       - name: Boot the distribution and check gnoblin on DRM
         run: >-
-          scripts/ci/vm/run.sh arch
+          scripts/ci/vm/run.sh ${{ matrix.distro }}
           "$RUNNER_TEMP/vm-dist/prefix" "$RUNNER_TEMP/vm-dist/plugin/libstd_prelude.so"
           "$RUNNER_TEMP/vm-out"
       - name: Keep the captures and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: arch-seat-debug-${{ github.run_number }}
+          name: seat-debug-${{ matrix.distro }}-${{ github.run_number }}
           path: ${{ runner.temp }}/vm-out
           retention-days: 7
