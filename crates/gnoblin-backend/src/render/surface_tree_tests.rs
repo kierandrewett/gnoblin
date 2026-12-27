@@ -1314,7 +1314,7 @@ fn a_maximised_frame_fills_the_output_with_the_geometry_and_the_shadow_is_off_sc
 }
 
 #[test]
-fn a_view_of_a_window_shows_the_window_geometry_not_the_shadow() {
+fn a_view_of_a_window_shows_the_whole_surface_the_client_drew_where_its_camera_frames_it() {
     let (mut composer, output, window) = csd_window(
         Size::new(124, 124),
         Some(Rect::new(12, 12, 100, 100)),
@@ -1326,13 +1326,17 @@ fn a_view_of_a_window_shows_the_window_geometry_not_the_shadow() {
     let picture = captured(&composer, view);
     assert_eq!(probe(&picture, 0, 0), RED, "the window's corner is the picture's");
     assert_eq!(probe(&picture, 99, 99), RED);
-    for past in [probe(&picture, 100, 100), probe(&picture, 105, 50)] {
-        assert_ne!(past, BLUE, "past the geometry the View shows nothing of the shadow");
-        assert_ne!(
-            past, RED,
-            "and the geometry's picture is not stretched over more than the geometry"
+    for shadow in [probe(&picture, 100, 100), probe(&picture, 105, 50)] {
+        assert_eq!(
+            shadow, BLUE,
+            "the shadow the client drew past the geometry is part of the window"
         );
     }
+    assert_eq!(
+        probe(&picture, 115, 50),
+        BACKGROUND,
+        "and past the surface the View shows nothing of the window"
+    );
 }
 
 // The plugin host places, restacks and hides the surfaces of a window (`placement_override`, `stack` and
