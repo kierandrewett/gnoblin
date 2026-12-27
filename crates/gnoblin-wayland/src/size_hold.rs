@@ -13,13 +13,18 @@
 //! there goes out (the plugin paints some sizes of a quick motion, and not each). A motion that writes a size every frame is
 //! delayed by the plugin's answer, a few frames, and keeps its pace.
 //!
-//! The position of the window is not held: a move is drawn at once, and the frame round the window moves with it.
+//! The position of the window is not held: a move is drawn at once, and the frame round the window moves with it. An X11 window's
+//! configure is one rectangle, so a move that comes while its size waits goes out with the size.
+//!
+//! Wayland toplevels and X11 windows are held the same way: the compositor's one rule for a window's size does not depend on the
+//! protocol the window speaks.
 //!
 //! # Failure modes
 //!
 //! 1. **The plugin paints no picture for a size.** The window waits [`SIZE_HOLD`] and shows the size, as the plugin's own
 //!    picture is not what the window waits for in the end; the compositor logs that it did, with the window and the size.
-//!    Covered by gnoblin-bin's `window_frames::a_window_shows_its_new_size_when_the_plugin_paints_no_picture_for_it_in_time`.
+//!    Covered by gnoblin-bin's `pinned_frames::a_window_shows_its_new_size_when_the_plugin_paints_no_picture_for_it_in_time`, and
+//!    for an X11 window by `pinned_frames::an_x11_window_shows_its_new_size_when_the_plugin_paints_no_picture_for_it_in_time`.
 //! 2. **No node waits any more.** A node hidden or taken away while a size waits ends the wait: the next configure the window
 //!    gets goes out at once and the queue is dropped.
 //! 3. **The window closes or unmaps while it waits.** Its queue goes with it ([`State::forget_size_holds`]).

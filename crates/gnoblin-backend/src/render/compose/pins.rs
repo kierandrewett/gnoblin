@@ -25,6 +25,11 @@
 //! whether every such node has a picture of a window size; `gnoblin-wayland`'s `size_hold` keeps the window's configure for the
 //! size until it does, for a short time at most.
 //!
+//! Only a direct child of the window counts (`Composer::sized_nodes`). A node deeper in the tree sits under a parent that the
+//! window's size already moves (a pinned bar), so its size is the parent's to decide, not the window's; following the pins up
+//! to the window for every deeper node would make a window wait for pictures whose size no frame plugin ties to it. A frame
+//! that wants its window to wait puts the picture that depends on the window's width in a direct child.
+//!
 //! # Failure modes
 //!
 //! 1. **A pin is cleared.** The node stays where it was last worked out, and the plugin's next write moves it.
@@ -85,9 +90,23 @@ impl Pins {
     }
 }
 
-/// What the tree holds for `key` of `node`, 0 when it holds none.
+/// What the node holds for `key` (`x`, `y`, `width` or `height`): the tree's value, else what the scene draws it with, which is
+/// what a node that was never written has.
 fn held(scene: &Scene, node: NodeId, key: &str) -> f64 {
-    scene.number(node, key).unwrap_or(0.0)
+    if let Some(number) = scene.number(node, key) {
+        return number;
+    }
+    let drawn = match key {
+        "x" => scene.property(node, VisualProperty::OffsetX).ok(),
+        "y" => scene.property(node, VisualProperty::OffsetY).ok(),
+        "width" => scene.property(node, VisualProperty::Width).ok(),
+        "height" => scene.property(node, VisualProperty::Height).ok(),
+        _ => None,
+    };
+    match drawn {
+        Some(PropertyValue::Number(number)) => f64::from(number),
+        _ => 0.0,
+    }
 }
 
 /// How many parents `node` has.
