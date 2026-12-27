@@ -152,14 +152,14 @@ The order is fixed by kind. Within one kind, list order is paint order, later on
 
 ### What each effect means
 
-| Effect        | Shape it follows                  | Meaning                                                                          |
-| ------------- | --------------------------------- | -------------------------------------------------------------------------------- |
-| Outer shadow  | silhouette or the layer           | full strength at the edge, fading outwards over `blur`; `spread` grows the shape |
-| Inset shadow  | inside the layer's rounded shape  | the outer falloff mirrored: full at the edge, fading inwards over `blur`         |
-| Border        | silhouette                        | a band of signed distance, inside or outside                                     |
-| Program glass | the layer's rounded shape         | the program's last pass, drawn from what is below and the passes before it       |
-| Background    | the layer's rounded shape         | one colour under the content                                                     |
-| Filter grade  | the layer's own pixels            | saturate, brightness, contrast of everything the layer paints                    |
+| Effect        | Shape it follows                  | Meaning                                                                                    |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------------------------ |
+| Outer shadow  | silhouette or the layer           | full strength at the edge, fading outwards over `blur`; `spread` grows the shape           |
+| Inset shadow  | inside the layer's rounded shape  | the outer falloff mirrored: full at the edge, fading inwards over `blur`                   |
+| Border        | silhouette                        | a band of signed distance, inside or outside                                               |
+| Program glass | the layer's rounded shape         | the program's last pass, drawn from what is below and the passes before it                 |
+| Background    | the layer's rounded shape         | one colour under the content                                                               |
+| Filter grade  | the layer's own pixels            | saturate, brightness, contrast of everything the layer paints                              |
 | Filter blur   | the layer's own pixels and margin | the blur program (`gnoblin_blur`) over everything the layer paints, spilling past its edge |
 
 The corner radius applies to every shape. Neither shadow is a CSS Gaussian (CSS reaches half strength at the edge);
@@ -173,9 +173,9 @@ its grade down to each layer as it passes opacity, with the same limit where tra
 Grain is a PCG hash of the pixel's physical position relative to the layer's top-left, so it moves with the window and
 is the same on every renderer and every frame.
 
-A filter blur draws the layer's pieces into a picture grown by the blur's reach, blurs it with the program every blur in
-Gnoblin draws (`gnoblin_blur`, with the picture as its `content`, drawn as a layer's own program is), and composes it
-unclipped, so it spills past the edge as in CSS. A program's glass on the same layer stays outside that picture.
+A filter blur draws the layer's pieces into a picture grown by the blur's reach, then blurs it with the program every
+blur in Gnoblin draws (`gnoblin_blur`, reading the picture as its `content`). The blurred picture is composed unclipped,
+so it spills past the edge as in CSS. A program's glass on the same layer stays outside that picture.
 
 A renderer that does not draw a kind names it in the node's `skipped` list as `unsupported-by-renderer`. One corner
 radius per node: four radii need a node schema change first.
