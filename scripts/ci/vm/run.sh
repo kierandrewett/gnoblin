@@ -179,7 +179,8 @@ qemu-system-x86_64 -name "gnoblin-ci-$distro" -enable-kvm -machine q35 -cpu host
     -qmp "unix:$qmp,server=on,wait=off" \
     -serial "file:$out/serial.log" &
 qemu_pid=$!
-trap 'kill "$qemu_pid" 2>/dev/null || true' EXIT
+# The disk is removed on every exit: a run that stops early would otherwise upload gigabytes with its logs.
+trap 'kill "$qemu_pid" 2>/dev/null || true; rm -f "$disk"' EXIT
 
 guest() {
     ssh -i "$out/run/key" -p "$port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
@@ -314,7 +315,6 @@ for _ in $(seq 1 30); do
     kill -0 "$qemu_pid" 2>/dev/null || break
     sleep 1
 done
-rm -f "$disk"
 
 {
     echo "### DRM on $(cat "$out/os.txt") ($mode display)"
