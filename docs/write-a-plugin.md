@@ -566,7 +566,8 @@ fn draw(panel: &Node, scale: f64) -> gnoblin::Result<()> {
         height: side,
         rows: &rows,
         damage: &[],
-    })
+    })?;
+    Ok(())
 }
 
 #[gnoblin::main]
