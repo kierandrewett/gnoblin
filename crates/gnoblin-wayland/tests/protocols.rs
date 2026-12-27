@@ -2781,6 +2781,7 @@ impl gnoblin_render::transaction::ClassInfo for ClaimClasses {
                     | "grab"
                     | "ungrab"
                     | "unclaim"
+                    | "select_input_source"
             )
     }
 }
@@ -6401,6 +6402,122 @@ fn an_observation_hears_the_seats_input_takes_none_of_it_and_names_no_key_while_
                 keysym: None
             }),
             "a key typed at the locked session is observed as an edge with no symbol"
+        );
+    });
+}
+
+/// `KEY_Z`, which the German layout types as `y`.
+const KEY_Z: u32 = 44;
+
+/// The layouts the main seat's node holds now: its `input_sources` and its `active_input_source`.
+fn seat_layouts(queue: &gnoblin_wayland::TreeQueue, seat: NodeId) -> (Vec<String>, i64) {
+    use gnoblin_render::transaction::TreeValue;
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    queue.read(move |scene, _| {
+        let sources = match scene.value(seat, "input_sources") {
+            Some(TreeValue::ListText(items)) => items.clone(),
+            _ => Vec::new(),
+        };
+        let active = match scene.value(seat, "active_input_source") {
+            Some(TreeValue::Int(index)) => *index,
+            _ => 0,
+        };
+        let _ = sender.send((sources, active));
+    });
+    receiver.recv_timeout(TIMEOUT).expect("the scene is read")
+}
+
+/// Waits until the seat node's layouts satisfy `done`, and returns them.
+fn wait_layouts(
+    queue: &gnoblin_wayland::TreeQueue,
+    seat: NodeId,
+    done: impl Fn(&[String], i64) -> bool,
+) -> (Vec<String>, i64) {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let (sources, active) = seat_layouts(queue, seat);
+        if done(&sources, active) {
+            return (sources, active);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the seat never published the layouts: {sources:?}, active {active}"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_plugin_reads_the_layouts_switches_them_and_typed_keys_follow() {
+    use gnoblin_wayland::ObservedInput;
+
+    let (queue, batches, mut config) = claim_session();
+    let source = |id: &str| gnoblin_config::InputSource {
+        r#type: Some(gnoblin_config::InputSourceType::Xkb),
+        id: Some(id.to_owned()),
+    };
+    config.input_sources = Some(gnoblin_config::InputSources {
+        sources: Some(vec![source("us"), source("de")]),
+        per_window: Some(false),
+    });
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        let keymaps = rig.client.wait_for(|state| !state.keymaps.is_empty()).keymaps.len();
+        assert_eq!(
+            wait_layouts(&queue, rig.seat, |sources, _| !sources.is_empty()),
+            (vec!["xkb:us".to_owned(), "xkb:de".to_owned()], 0),
+            "the configured layouts, with the first in use"
+        );
+        call_on_plugin(&queue, &batches, rig.seat, "observe", vec![1], "keys");
+
+        // The keysyms of the keys pressed so far, as the layout in use made them, after `presses` of them were typed.
+        let typed = |presses: usize| -> Vec<Option<gnoblin_types::Keysym>> {
+            session.key(KEY_Z, true);
+            session.key(KEY_Z, false);
+            wait_observed(&batches, rig.seat, |heard| {
+                heard
+                    .iter()
+                    .filter(|observed| matches!(observed, ObservedInput::Key { pressed: true, .. }))
+                    .count()
+                    >= presses
+            })
+            .iter()
+            .filter_map(|observed| match observed {
+                ObservedInput::Key { pressed: true, keysym } => Some(*keysym),
+                _ => None,
+            })
+            .collect()
+        };
+        let keysym = |symbol: u32| Some(gnoblin_types::Keysym::new(symbol));
+        let (z, y) = (0x7a, 0x79);
+        assert_eq!(typed(1), vec![keysym(z)], "the first layout types z");
+
+        call_on_plugin(&queue, &batches, rig.seat, "select_input_source", vec![1], "");
+        wait_layouts(&queue, rig.seat, |_, active| active == 1);
+        rig.client.wait_for(|state| state.keymaps.len() > keymaps);
+        assert_eq!(
+            typed(2),
+            vec![keysym(z), keysym(y)],
+            "the second layout types the same key as y"
+        );
+
+        // An index outside the list changes nothing: the next key still follows the second layout.
+        call_on_plugin(&queue, &batches, rig.seat, "select_input_source", vec![5], "");
+        assert_eq!(
+            typed(3),
+            vec![keysym(z), keysym(y), keysym(y)],
+            "a refused index leaves the layout"
+        );
+        assert_eq!(seat_layouts(&queue, rig.seat).1, 1, "and the active index");
+
+        call_on_plugin(&queue, &batches, rig.seat, "select_input_source", vec![0], "");
+        wait_layouts(&queue, rig.seat, |_, active| active == 0);
+        assert_eq!(
+            typed(4),
+            vec![keysym(z), keysym(y), keysym(y), keysym(z)],
+            "the first layout is back"
         );
     });
 }

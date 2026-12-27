@@ -30,7 +30,7 @@ use gnoblin_proto::{Envelope, Kind};
 use gnoblin_secret::SecretText;
 use gnoblin_tree_client::tree_mirror::{MirrorChangeKind, TreeIncoming, TxOp};
 use support::lock::{KEYBOARD, lock, start, start_with, the_right_password_unlocks_nothing};
-use support::plugin::{Driven, Plugin, Recorder, claim as seat_claim, make, set_bool, set_double, set_node};
+use support::plugin::{Driven, Plugin, Recorder, claim as seat_claim, end_hold, make, set_bool, set_double, set_node};
 use support::{Client, Session, Wire};
 
 /// A latch a test holds a plugin thread on, and opens to let it go.
@@ -297,6 +297,7 @@ fn script(session: &Session, mut plugin: Plugin) -> Observed {
             set_double(node, "y", 120.0),
             set_double(node, "width", 400.0),
             set_double(node, "height", 300.0),
+            end_hold(node),
         ]);
         (reply.applied, reply.failed_op, reply.code)
     });
