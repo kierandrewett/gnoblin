@@ -213,6 +213,17 @@ guest "sudo usermod -aG $seat_group ci && sudo systemctl enable --now seatd && l
         tail -20 "$out/install.log"
         exit 1
     }
+# seatd.service is Type=simple, so `enable --now` also succeeds for a daemon that dies a moment later, and every session then fails
+# with "no seat session". The sessions take the seat through the socket, so the socket is what is waited for, and seatd.txt keeps
+# what the unit, the daemon and systemd said, on every distribution.
+seat_served=1
+guest 'for _ in $(seq 1 20); do [ -S /run/seatd.sock ] && exit 0; sleep 0.5; done; exit 1' || seat_served=0
+guest '{ systemctl --version | head -1; echo; systemctl cat seatd --no-pager; echo; systemctl status seatd --no-pager --full; echo; sudo journalctl -u seatd --no-pager -n 40; echo; ls -l /run/seatd.sock; } 2>&1' >"$out/seatd.txt" || true
+if [ "$seat_served" -eq 0 ]; then
+    log "seatd does not serve /run/seatd.sock (see seatd.txt)"
+    tail -30 "$out/seatd.txt"
+    exit 1
+fi
 
 log "copying the installed gnoblin to /opt/gnoblin"
 tar -C "$prefix" -cf - . | guest 'sudo mkdir -p /opt/gnoblin && sudo tar -C /opt/gnoblin -xf -'
