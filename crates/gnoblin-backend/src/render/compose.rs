@@ -3033,6 +3033,8 @@ impl Composer {
             return;
         }
         self.sync(window, true);
+        // The nodes that follow the window's size are placed for the size it shows now, not from the next frame.
+        self.resolve_pins();
     }
 
     /// Stops a window's hide fade because the window is shown again, so its node takes the content

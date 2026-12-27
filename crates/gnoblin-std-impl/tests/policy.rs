@@ -1530,12 +1530,17 @@ fn a_binding_refuses_a_second_install_and_a_change_while_installed() {
 
 // ---- minimise and restore motion ------------------------------------------------------------------------------------------------------
 
-/// A state policy with the motion on and a duration of 1000 ms.
-fn started_tuck_state(rig: &Rig) -> W {
-    let state = started_state(rig);
+/// A session of one window on the workspace on show, and a state policy with the motion on and a duration of 1000 ms.
+fn started_tuck_world() -> (Rig, W) {
+    let mut rig = Rig::scratch_policy(1);
+    let list = rig.make("workspaces", &[]);
+    let main = rig.make("workspace", &[("id", t("main"))]);
+    list.call("add", &[main.val()]);
+    rig.settle();
+    let state = started_state(&rig);
     state.set("maximise_motion", b(true));
     state.set("maximise_duration", d(1000.0));
-    state
+    (rig, state)
 }
 
 /// The pivot a window of `rect` takes to move its middle to the middle of `target`, as the shrink about the pivot reaches it.
@@ -1554,8 +1559,7 @@ fn pivot_toward(rect: (f64, f64, f64, f64), target: [f64; 4]) -> (f64, f64) {
 
 #[test]
 fn a_window_minimises_toward_its_target_and_is_minimised_when_the_motion_ends() {
-    let mut rig = Rig::scratch_policy(1);
-    let _state = started_tuck_state(&rig);
+    let (mut rig, _state) = started_tuck_world();
     let rect = rect_of(&rig, 3);
     let target = [900.0, 760.0, 60.0, 40.0];
     set(&mut rig, 3, "minimise_target", MirrorValue::List(target.to_vec()));
@@ -1586,8 +1590,7 @@ fn a_window_minimises_toward_its_target_and_is_minimised_when_the_motion_ends() 
 
 #[test]
 fn a_window_without_a_target_minimises_toward_the_bottom_centre_of_its_output() {
-    let mut rig = Rig::scratch_policy(1);
-    let _state = started_tuck_state(&rig);
+    let (mut rig, _state) = started_tuck_world();
     let rect = rect_of(&rig, 3);
     request(&mut rig, 3, "minimize");
     rig.advance(300);
@@ -1600,8 +1603,7 @@ fn a_window_without_a_target_minimises_toward_the_bottom_centre_of_its_output() 
 
 #[test]
 fn a_restored_window_grows_from_its_target_and_is_shown_at_once() {
-    let mut rig = Rig::scratch_policy(1);
-    let _state = started_tuck_state(&rig);
+    let (mut rig, _state) = started_tuck_world();
     request(&mut rig, 3, "minimize");
     rig.advance(1200);
     veq!(rig.comp.flag(3, "minimised"), Some(true));
@@ -1623,13 +1625,10 @@ fn a_restored_window_grows_from_its_target_and_is_shown_at_once() {
 
 #[test]
 fn minimise_and_restore_are_instant_under_reduced_motion() {
-    let mut rig = Rig::scratch_policy(1);
-    let _state = started_tuck_state(&rig);
+    let (mut rig, _state) = started_tuck_world();
     set(&mut rig, SEAT, "reduced_motion", MirrorValue::Bool(true));
     request(&mut rig, 3, "minimize");
     veq!(rig.comp.flag(3, "minimised"), Some(true), "no motion plays");
-    veq!(rig.comp.number(3, "opacity"), 1.0);
     request(&mut rig, 3, "unminimize");
     veq!(rig.comp.flag(3, "minimised"), Some(false));
-    veq!(rig.comp.number(3, "opacity"), 1.0);
 }

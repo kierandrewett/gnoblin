@@ -36,6 +36,11 @@ pub struct Shot<'a> {
     data: &'a [u8],
 }
 
+/// Whether two colours (without alpha) differ by at most 6 on each channel.
+fn near(a: u32, b: u32) -> bool {
+    (0..3).all(|channel| ((a >> (8 * channel)) & 0xff).abs_diff((b >> (8 * channel)) & 0xff) <= 6)
+}
+
 impl Shot<'_> {
     /// The colour at (`x`, `y`) without its alpha, or `None` off the output.
     pub fn pixel(&self, x: i32, y: i32) -> Option<u32> {
@@ -55,7 +60,8 @@ impl Shot<'_> {
         (from.0..i32::try_from(self.width).ok()?).find(|x| self.pixel(*x, from.1) != Some(colour))
     }
 
-    /// The columns, as the first one and one past the last, that hold a pixel of one of `colours` in any row; `None` when none does.
+    /// The columns, as the first one and one past the last, that hold a pixel within 6 per channel of one of `colours` in any row
+    /// (a renderer that blends in another colour space differs by a little); `None` when none does.
     pub fn columns_of(&self, colours: &[u32]) -> Option<(i32, i32)> {
         let (mut first, mut last): (Option<u32>, u32) = (None, 0);
         for row in 0..self.height {
@@ -68,7 +74,8 @@ impl Shot<'_> {
                 else {
                     continue;
                 };
-                if colours.contains(&(u32::from_le_bytes(bytes) & 0x00ff_ffff)) {
+                let pixel = u32::from_le_bytes(bytes) & 0x00ff_ffff;
+                if colours.iter().any(|colour| near(pixel, *colour)) {
                     first = Some(first.map_or(column, |first| first.min(column)));
                     last = last.max(column + 1);
                 }
