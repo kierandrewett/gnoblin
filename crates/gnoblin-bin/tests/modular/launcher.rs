@@ -212,13 +212,16 @@ fn switching_the_launcher_off_while_it_is_open_takes_its_entry_and_gives_the_key
         keys.holding()
     });
 
-    // The launcher's entry takes the keyboard from the window.
+    // The launcher's entry takes the keyboard from the window: a key typed now is the entry's text, and the window never gets it.
     let mut typist = Typist::connect(&session.wayland());
     open(&mut session, &mut typist);
-    session.wait_for("the entry holds the keyboard", |_| {
-        client.roundtrip();
-        !keys.holding()
-    });
+    type_and_wait(&mut session, &mut typist, "a", ENTRY);
+    client.roundtrip();
+    assert!(
+        !keys.pressed().contains(&code_of('a')),
+        "the entry has the keyboard, so the window heard no key: {:?}",
+        keys.pressed()
+    );
 
     // `enabled false` stops the plugin: the entry it made with `create_node` goes, and the keyboard is the window's again.
     save_over(&config, "launcher {\n    enabled false\n}\n");
@@ -230,10 +233,10 @@ fn switching_the_launcher_off_while_it_is_open_takes_its_entry_and_gives_the_key
         client.roundtrip();
         keys.holding()
     });
-    typist.tap(KEY_ENTER);
+    typist.tap(code_of('b'));
     session.wait_for("a key reaches the window, not the stopped plugin", |_| {
         client.roundtrip();
-        keys.pressed().contains(&KEY_ENTER)
+        keys.pressed().contains(&code_of('b'))
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
