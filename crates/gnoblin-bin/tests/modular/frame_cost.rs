@@ -22,6 +22,7 @@
 //! | `GNOBLIN_FRAME_COST_SECONDS`  | the length of the measured span                                   | `8`        |
 //! | `GNOBLIN_FRAME_COST_OUT`      | a file to append the JSON lines to                                | none       |
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::time::{Duration, Instant};
@@ -273,6 +274,25 @@ fn cpu_ns(pid: u32) -> u64 {
     (ticks(11) + ticks(12)) * 10_000_000
 }
 
+/// The nanoseconds each kind of thread of process `pid` has run on a CPU, by the thread's name (threads that share a name are
+/// added): which part of the compositor spends the time.
+fn thread_cpu_ns(pid: u32) -> BTreeMap<String, u64> {
+    let mut by_name = BTreeMap::new();
+    for entry in fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+        let nanoseconds = fs::read_to_string(entry.path().join("schedstat"))
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse::<u64>().ok())
+            .unwrap_or(0);
+        *by_name.entry(name.trim().to_owned()).or_insert(0) += nanoseconds;
+    }
+    by_name
+}
+
 /// The `key` property of the first screen of the tree, read through `read`. The property's own type is the protocol's, which a
 /// closure over its three value fields names without spelling it.
 macro_rules! screen_property {
@@ -304,6 +324,11 @@ fn field(text: &str, name: &str) -> Option<u64> {
 /// What one run of a scenario came to.
 #[derive(Clone, Default)]
 struct Reading {
+    /// The CPU each kind of thread of the compositor used in the span, by name.
+    threads: BTreeMap<String, u64>,
+    /// Summed over the logged frames: the loop's work before the frames are drawn and after them.
+    before_us: u64,
+    after_us: u64,
     seconds: f64,
     cpu_ns: u64,
     frames: u64,
@@ -357,15 +382,24 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
     }
     let mut step = prepare(scenario, &mut session);
     step(&mut session, WARM_UP);
-    let (frames_before, cpu_before, started) = (presented(&session), cpu_ns(pid), Instant::now());
+    let (frames_before, cpu_before, threads_before, started) =
+        (presented(&session), cpu_ns(pid), thread_cpu_ns(pid), Instant::now());
     step(&mut session, span);
-    let (frames_after, cpu_after, ended) = (presented(&session), cpu_ns(pid), Instant::now());
+    let (frames_after, cpu_after, threads_after, ended) =
+        (presented(&session), cpu_ns(pid), thread_cpu_ns(pid), Instant::now());
     assert!(session.exited().is_none(), "the session ended\n{}", session.log_text());
     let mut reading = Reading {
         seconds: ended.duration_since(started).as_secs_f64(),
         cpu_ns: cpu_after.saturating_sub(cpu_before),
         frames: frames_after.saturating_sub(frames_before),
         renderer: kind,
+        threads: threads_after
+            .into_iter()
+            .map(|(name, after)| {
+                let before = threads_before.get(&name).copied().unwrap_or(0);
+                (name, after.saturating_sub(before))
+            })
+            .collect(),
         ..Reading::default()
     };
     if logged {
@@ -375,7 +409,10 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
             if line.at < started || line.at > until {
                 continue;
             }
-            if line.text.contains("a frame was composed, painted and handed over") {
+            if line.text.contains("a frame loop iteration drew") {
+                reading.before_us += field(&line.text, "before_us").unwrap_or(0);
+                reading.after_us += field(&line.text, "after_us").unwrap_or(0);
+            } else if line.text.contains("a frame was composed, painted and handed over") {
                 reading.compose_us += field(&line.text, "compose_us").unwrap_or(0);
                 reading.paint_us += field(&line.text, "paint_us").unwrap_or(0);
                 reading.hand_over_us += field(&line.text, "hand_over_us").unwrap_or(0);
@@ -430,6 +467,14 @@ fn frame_cost() {
         };
         let frames = timed.frames.max(1) as f64;
         let logged_frames = logged.logged_frames.max(1) as f64;
+        // The threads that used the most CPU in the timed span, in milliseconds per frame.
+        let mut threads: Vec<(&String, &u64)> = timed.threads.iter().collect();
+        threads.sort_by(|a, b| b.1.cmp(a.1));
+        let threads: serde_json::Map<String, serde_json::Value> = threads
+            .into_iter()
+            .take(6)
+            .map(|(name, ns)| (name.clone(), serde_json::json!((*ns as f64 / 1e4 / frames).round() / 100.0)))
+            .collect();
         let line = serde_json::json!({
             "renderer": timed.renderer,
             "scenario": scenario.name(),
@@ -445,6 +490,9 @@ fn frame_cost() {
             "compose_ms_per_frame": (logged.compose_us as f64 / logged_frames / 10.0).round() / 100.0,
             "paint_ms_per_frame": (logged.paint_us as f64 / logged_frames / 10.0).round() / 100.0,
             "hand_over_ms_per_frame": (logged.hand_over_us as f64 / logged_frames / 10.0).round() / 100.0,
+            "before_ms_per_frame": (logged.before_us as f64 / logged_frames / 10.0).round() / 100.0,
+            "after_ms_per_frame": (logged.after_us as f64 / logged_frames / 10.0).round() / 100.0,
+            "threads_ms_per_frame": threads,
             "output_px": output_px,
             // The machine's load average (1, 5 and 15 minutes) when the timed run ended: a figure taken under load says so.
             "load": fs::read_to_string("/proc/loadavg").unwrap_or_default().split_whitespace().take(3).collect::<Vec<_>>(),
