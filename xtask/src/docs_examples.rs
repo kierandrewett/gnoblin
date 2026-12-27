@@ -26,16 +26,18 @@ const REFERENCE_SRC: &str = "infra/site/reference-src";
 
 /// The paths a plugin author must not be taught. The closer a name is to the root of a package, the more public it is: the classes of the
 /// object model are written in `objects` modules and re-exported at the root, and the pages and the examples name the root. The rest is
-/// plumbing: the host layer (`gnoblin::host`), the entry macro's support module and the library handle the std library attaches with. A
-/// plugin names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate re-exports.
+/// plumbing: the one path of every host-layer item the core's guest libraries use (`gnoblin::host`; a plugin names `gnoblin::Host`,
+/// `gnoblin::tree`, `gnoblin::input` and `gnoblin::process`), the entry macro's support module and the library handle the std library
+/// attaches with. A plugin names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate
+/// re-exports.
 const INTERNAL_PATHS: &[&str] = &[
     "gnoblin_core",
     "gnoblin_std",
     "gnoblin::host",
     "gnoblin::__private",
     "gnoblin::objects",
-    "gnoblin::std::objects",
-    "gnoblin::std::Std",
+    "gnoblin::stdlib::objects",
+    "gnoblin::stdlib::Std",
 ];
 
 /// Whether `line` names `path` as a whole path: `gnoblin_std::Std` is named by `gnoblin_std::Std::open` and not by
@@ -442,8 +444,8 @@ mod tests {
         for line in [
             "use gnoblin::__private::entry;",
             "use gnoblin::objects::Client;",
-            "use gnoblin::std::objects::Workspace;",
-            "let std = gnoblin::std::Std::open(host)?;",
+            "use gnoblin::stdlib::objects::Workspace;",
+            "let std = gnoblin::stdlib::Std::open(host)?;",
             "use gnoblin_core::Gnoblin;",
             "use gnoblin_core as gnoblin;",
             "use gnoblin_std::prelude::*;",
@@ -456,7 +458,7 @@ mod tests {
     #[test]
     fn the_root_paths_are_not_refused() {
         // The root paths, prose that merely says `host`, and a longer name that starts like an internal one, are fine.
-        let rust = "use gnoblin::{Client, Gnoblin};\n// the host of the session\nuse gnoblin::std::StdError;\nuse gnoblin::std::prelude::*;\nuse gnoblin_core_abi::ABI_MAJOR;";
+        let rust = "use gnoblin::{Client, Gnoblin};\n// the host of the session\nuse gnoblin::stdlib::StdError;\nuse gnoblin::stdlib::prelude::*;\nuse gnoblin_core_abi::ABI_MAJOR;";
         assert!(internal_lines("a.rs", rust).is_empty());
     }
 

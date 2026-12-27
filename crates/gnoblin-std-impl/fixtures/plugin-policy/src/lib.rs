@@ -1,5 +1,5 @@
 //! A std plugin for the replay of the tiling fixtures through the object protocol: one workspace with gaps and a chord for each of the
-//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin::std`
+//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin::stdlib`
 //! (`workspace`, the built-in layout classes, `client_state`) and not over the std table.
 //!
 //! It also binds the pointer drags each layout brings, through the classes of the policy catalog (`swap_binding` and `split_resize_binding`
@@ -23,14 +23,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin::host::NodeId;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     ArcLayout, CarouselLayout, ClientState, DwindleDirection, DwindleForceSplit, DwindleLayout, DwindlePointer,
     DwindleSplit, DwindleSplitBias, FloatingLayout, GridLayout, Layout, MasterStackLayout, MasterStackOrientation,
     MoveBinding, Objects, ResizeBinding, SizeLimit, SplitResizeBinding, StripLayout, SwapBinding, WindowState,
     Workspace, Workspaces,
 };
+use gnoblin::tree::NodeId;
 use gnoblin::{BindingEvent, BindingOptions, GestureBindingHandlers, Gnoblin, PointerDragBindingHandlers};
 
 const CHORDS: &[&str] = &[
@@ -72,7 +72,7 @@ const CHORDS: &[&str] = &[
 const FIRST: &str = "40";
 
 /// The answer of a call of a class, as the plugin's own result type holds it.
-fn done<T, E: Into<gnoblin::std::Error>>(result: Result<T, E>) -> gnoblin::std::Result<()> {
+fn done<T, E: Into<gnoblin::stdlib::Error>>(result: Result<T, E>) -> gnoblin::stdlib::Result<()> {
     result.map(drop).map_err(Into::into)
 }
 
@@ -104,7 +104,7 @@ struct DragBindings {
 }
 
 impl DragBindings {
-    fn uninstall(self) -> gnoblin::std::Result<()> {
+    fn uninstall(self) -> gnoblin::stdlib::Result<()> {
         if let Some(binding) = self.moving {
             binding.uninstall()?;
         }
@@ -131,7 +131,7 @@ struct ObjectsPlugin {
 
 impl ObjectsPlugin {
     /// Gives the workspace `layout`; the actions work on the layout it has.
-    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin::std::Result<()> {
+    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin::stdlib::Result<()> {
         self.main.set_layout(&layout)?;
         *self.current.borrow_mut() = Current {
             _held: Some(layout),
@@ -140,7 +140,7 @@ impl ObjectsPlugin {
         Ok(())
     }
 
-    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin::std::Result<()>) -> gnoblin::std::Result<()> {
+    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin::stdlib::Result<()>) -> gnoblin::stdlib::Result<()> {
         let layout = DwindleLayout::new(&self.objects)?;
         set(&layout)?;
         self.use_layout(
@@ -152,7 +152,7 @@ impl ObjectsPlugin {
         )
     }
 
-    fn strip(&self, column: f64) -> gnoblin::std::Result<()> {
+    fn strip(&self, column: f64) -> gnoblin::stdlib::Result<()> {
         let layout = StripLayout::new(&self.objects)?;
         layout.set_column(column)?;
         self.use_layout(
@@ -165,7 +165,7 @@ impl ObjectsPlugin {
     }
 
     /// Binds the pointer drags a layout brings: a tile swap and a split resize, a move and a resize, or none.
-    fn bind(&self, drags: DragSet) -> gnoblin::std::Result<()> {
+    fn bind(&self, drags: DragSet) -> gnoblin::stdlib::Result<()> {
         std::mem::take(&mut *self.held.borrow_mut()).uninstall()?;
         let objects = &self.objects;
         let mut held = DragBindings::default();
@@ -193,7 +193,7 @@ impl ObjectsPlugin {
     }
 
     /// Runs a chord, then binds the drags its layout brings.
-    fn run(&self, chord: &str) -> gnoblin::std::Result<()> {
+    fn run(&self, chord: &str) -> gnoblin::stdlib::Result<()> {
         self.run_chord(chord)?;
         match chord {
             "Super+1" | "Super+2" | "Super+3" | "Super+4" | "Super+5" | "Super+6" | "Super+minus" | "Super+equal"
@@ -204,7 +204,7 @@ impl ObjectsPlugin {
         }
     }
 
-    fn run_chord(&self, chord: &str) -> gnoblin::std::Result<()> {
+    fn run_chord(&self, chord: &str) -> gnoblin::stdlib::Result<()> {
         // The layout's actions work on the layout the workspace has: a chord of a kind it does not have does nothing.
         let current = self.current.borrow();
         let dwindle = current.dwindle.as_ref();
@@ -347,10 +347,10 @@ impl ObjectsPlugin {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::stdlib::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new(&objects, "main")?;
-    main.set_gaps(&gnoblin::std::Gaps {
+    main.set_gaps(&gnoblin::stdlib::Gaps {
         inner: 6.0,
         outer: 12.0,
     })?;
@@ -413,7 +413,7 @@ struct Counter {
 /// The probes of the bindings of the plugin's own: three gestures, and two drags of `Super+MouseMiddle` that the matcher chooses between
 /// by priority and by decline. `A` has the higher priority and declines a window titled `B`; `B` takes what is left. `A` moves the window it
 /// pressed along x, `B` along y.
-fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
+fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::stdlib::Result<()> {
     let core = g.objects()?;
     let _ = objects;
     let model = Gnoblin::get(&core)?;

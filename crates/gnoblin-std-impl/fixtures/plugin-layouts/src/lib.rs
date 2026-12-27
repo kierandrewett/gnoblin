@@ -5,17 +5,17 @@
 //! master on top.
 
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     Gaps, GridFill, GridLayout, GridLayoutOptions, Layout, MasterStackLayout, MasterStackLayoutOptions,
     MasterStackOrientation, MonocleLayout, Objects, SwapBinding, Workspace, WorkspaceOptions, Workspaces,
 };
 
 /// What a chord does to the workspace: the layout it gives it.
-type Make = Box<dyn Fn(&Objects) -> gnoblin::std::Result<Layout>>;
+type Make = Box<dyn Fn(&Objects) -> gnoblin::stdlib::Result<Layout>>;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::stdlib::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new_with(
         &objects,

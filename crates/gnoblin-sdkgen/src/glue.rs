@@ -50,7 +50,7 @@ impl Ns {
     pub(super) fn sdk(self) -> &'static str {
         match self {
             Ns::Model => "::gnoblin::objects",
-            Ns::Std => "::gnoblin::std::objects",
+            Ns::Std => "::gnoblin::stdlib::objects",
             Ns::Services => "::gnoblin::services::objects",
         }
     }

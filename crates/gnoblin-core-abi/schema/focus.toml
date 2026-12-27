@@ -50,7 +50,7 @@ example.rust = '''
 use gnoblin::{FocusFilter, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let focus = model.focus()?;
     let filter = FocusFilter {

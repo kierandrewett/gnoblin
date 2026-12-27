@@ -2576,6 +2576,36 @@ fn the_main_seat_publishes_its_devices_only_when_the_list_changes() {
 }
 
 #[test]
+fn the_main_seat_publishes_its_input_sources_and_the_active_one_only_when_they_change() {
+    let mut composer = stock_composer();
+    let seat = composer.add_main_seat("seat0").expect("a seat node");
+    composer.take_tree_changes();
+    let sources = vec!["xkb:us".to_owned(), "xkb:gb+dvorak".to_owned()];
+    composer.publish_main_seat_input_sources(sources.clone(), 1);
+    let changes = composer.take_tree_changes();
+    assert!(changes.iter().any(|change| matches!(
+        change,
+        TreeChange::Set { node, key, value: TreeValue::ListText(items) }
+            if *node == seat && key == "input_sources" && *items == sources
+    )));
+    assert!(changes.iter().any(|change| matches!(
+        change,
+        TreeChange::Set { node, key, value: TreeValue::Int(1) } if *node == seat && key == "active_input_source"
+    )));
+    composer.publish_main_seat_input_sources(sources.clone(), 1);
+    assert!(
+        composer.take_tree_changes().is_empty(),
+        "an unchanged list and index are not republished"
+    );
+    composer.publish_main_seat_input_sources(sources, 0);
+    assert_eq!(
+        composer.take_tree_changes().len(),
+        1,
+        "a switch publishes only the index"
+    );
+}
+
+#[test]
 fn the_main_seat_publishes_the_screen_under_the_pointer() {
     let mut composer = stock_composer();
     let seat = composer.add_main_seat("seat0").expect("a seat node");
@@ -6555,40 +6585,46 @@ fn a_window_made_with_no_plugin_holding_the_tree_is_drawn_at_once() {
     assert_eq!(surfaces_drawn(&mut composer, output), 1);
 }
 
+/// No clock ends a hold: a plugin host that stalls for a minute, in the steps of a loop that turns at 60 Hz, still has its window kept
+/// out of the picture, and it is drawn where it stays in the frame that follows the host's word.
 #[test]
-fn a_held_window_appears_when_the_wait_for_the_plugin_runs_out() {
-    let (mut composer, output, window, _) = window_made_while(true, false);
-    composer.advance_motion(u32::try_from(PLACEMENT_HOLD_MS - 1).expect("a short wait"));
+fn a_held_window_stays_out_of_the_picture_however_long_the_plugin_host_takes_to_place_it() {
+    let (mut composer, output, window, node) = window_made_while(true, false);
+    for _ in 0..3600 {
+        composer.advance_motion_from_turn(16);
+    }
     assert!(
         composer.window_placing(window),
-        "one millisecond before the end it is still held"
+        "a minute on the composer's clock does not place it"
     );
-    assert_eq!(composer.next_placing_end_ms(), Some(1));
-    composer.advance_motion(1);
+    assert_eq!(surfaces_drawn(&mut composer, output), 0, "and nothing of it is drawn");
+    assert!(
+        composer.window_at(PointF::new(30.0, 40.0), &|_, _| true).is_none(),
+        "or takes the pointer"
+    );
+    composer.release_placed(&[node]);
     assert!(!composer.window_placing(window));
-    assert_eq!(composer.next_placing_end_ms(), None);
-    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        1,
+        "the host's word draws it in the next frame"
+    );
 }
 
+/// A window made after an idle stretch of the loop is no different: the turn that reads its commit spans the stretch, and the
+/// stretch is no time the window waited.
 #[test]
-fn a_window_made_after_an_idle_stretch_waits_the_whole_wait_from_its_request() {
-    let (mut composer, _output, window, _) = window_made_while(true, false);
-    // The loop slept for seconds and the client's commit that made the node was read before the turn advanced the clock, so
-    // the turn's step spans the stretch. Only its first frame counts against the wait, as for an animation started in it.
+fn a_window_made_after_an_idle_stretch_is_held_for_as_long_as_a_window_made_in_a_busy_turn() {
+    let (mut composer, _output, window, node) = window_made_while(true, false);
     composer.advance_motion_from_turn(5000);
     assert!(
         composer.window_placing(window),
-        "the stretch before the request does not end the wait"
+        "the stretch before the request does not place it"
     );
-    let first = u64::from(motion::FIRST_STEP_MS);
-    assert_eq!(composer.next_placing_end_ms(), Some(PLACEMENT_HOLD_MS - first));
-    composer.advance_motion_from_turn(u32::try_from(PLACEMENT_HOLD_MS - first - 1).expect("a short wait"));
-    assert!(
-        composer.window_placing(window),
-        "one millisecond before the end it is still held"
-    );
-    composer.advance_motion_from_turn(1);
-    assert!(!composer.window_placing(window), "and the wait runs out at its end");
+    composer.advance_motion_from_turn(1000);
+    assert!(composer.window_placing(window), "nor does a second after it");
+    composer.release_placed(&[node]);
+    assert!(!composer.window_placing(window));
 }
 
 #[test]
@@ -6868,5 +6904,116 @@ fn a_frame_value_on_another_output_is_drawn_in_the_next_iteration() {
     assert!(
         damage_of(&mut composer, output).is_some(),
         "the canvas's output draws it next"
+    );
+}
+
+/// A `pixels` value of `width` by `height` pixels, each `rgba`, that names `damage` as what changed.
+fn picture_with_damage(width: u32, height: u32, rgba: [u8; 4], damage: &[[u32; 4]]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), width, height, damage.len() as u32]
+        .into_iter()
+        .chain(damage.iter().flatten().copied())
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    for _ in 0..width * height {
+        bytes.extend_from_slice(&rgba);
+    }
+    bytes
+}
+
+/// The key of the one buffer layer of the next frame for `output`.
+fn buffer_key(composer: &mut Composer, output: OutputId) -> Arc<ContentKey> {
+    let keys = keys_of(composer, output);
+    assert_eq!(keys.len(), 1, "one buffer, one layer");
+    keys[0].clone().expect("a buffer's picture has a key")
+}
+
+#[test]
+fn a_buffer_picture_that_names_its_damage_carries_it_in_the_layers_key() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let first = buffer_key(&mut composer, output);
+    assert_eq!(first.damage, None, "the first picture is whole");
+
+    composer.with_scene(|scene| {
+        scene
+            .set_pixels(
+                buffer,
+                picture_with_damage(40, 20, [1, 2, 3, 255], &[[4, 2, 8, 6], [30, 10, 2, 2]]),
+            )
+            .expect("a picture that names its damage")
+    });
+    let second = buffer_key(&mut composer, output);
+    assert_eq!(
+        (second.surface, second.commit),
+        (first.surface, first.commit + 1),
+        "the same surface, the next commit"
+    );
+    assert_eq!(
+        second.damage.as_deref(),
+        Some([Rect::new(4, 2, 8, 6), Rect::new(30, 10, 2, 2)].as_slice()),
+        "a renderer that kept the last picture writes these and nothing else"
+    );
+}
+
+#[test]
+fn a_buffer_picture_whose_damage_cannot_be_trusted_is_reported_whole() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let _ = buffer_key(&mut composer, output);
+    let damaged = |composer: &mut Composer, width: u32, height: u32| {
+        composer.with_scene(|scene| {
+            scene
+                .set_pixels(
+                    buffer,
+                    picture_with_damage(width, height, [9, 9, 9, 255], &[[0, 0, 2, 2]]),
+                )
+                .expect("a picture")
+        });
+    };
+
+    // Two writes between frames: the damage of the first is not in the second.
+    damaged(&mut composer, 40, 20);
+    damaged(&mut composer, 40, 20);
+    assert_eq!(buffer_key(&mut composer, output).damage, None, "a skipped write");
+
+    // A new size: the damage is of a picture that is gone.
+    damaged(&mut composer, 20, 10);
+    assert_eq!(buffer_key(&mut composer, output).damage, None, "a new size");
+
+    // Damage on the write after a cleared picture: nothing is kept to write into.
+    composer.with_scene(|scene| scene.set_pixels(buffer, Vec::new()).expect("cleared"));
+    let _ = keys_of(&mut composer, output);
+    damaged(&mut composer, 20, 10);
+    assert_eq!(
+        buffer_key(&mut composer, output).damage,
+        None,
+        "after a cleared picture"
+    );
+
+    // A write that names no damage means every pixel.
+    composer.with_scene(|scene| {
+        scene
+            .set_pixels(buffer, picture_of(20, 10, [5, 5, 5, 255]))
+            .expect("a whole picture")
+    });
+    assert_eq!(buffer_key(&mut composer, output).damage, None, "no damage named");
+
+    // And a partial one after all that is trusted again.
+    damaged(&mut composer, 20, 10);
+    assert_eq!(
+        buffer_key(&mut composer, output).damage.as_deref(),
+        Some([Rect::new(0, 0, 2, 2)].as_slice())
     );
 }

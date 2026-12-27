@@ -2,7 +2,7 @@
 //!
 //! Gnoblin draws nothing: this plugin builds its parts as iced widgets, renders them here and hands the compositor the picture.
 
-use gnoblin::host::{Node, Pixels};
+use gnoblin::tree::{Node, Pixels};
 use iced_core::alignment::Vertical;
 use iced_core::renderer::{Headless as _, Style};
 use iced_core::text::{Alignment, LineHeight, Paragraph as _, Shaping, Text, Wrapping};

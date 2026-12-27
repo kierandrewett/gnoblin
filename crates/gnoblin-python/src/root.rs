@@ -21,7 +21,7 @@ const WAIT: Timespec = Timespec {
 };
 
 /// Registers `f` as the export `name` of the generation `g`.
-fn register(g: &'static gnoblin::Gnoblin, name: &str, f: Py<PyAny>) -> gnoblin::Res<()> {
+fn register(g: &'static gnoblin::Gnoblin, name: &str, f: Py<PyAny>) -> gnoblin::Result<()> {
     g.host()
         .export(name, move |args| {
             crate::glue::call(

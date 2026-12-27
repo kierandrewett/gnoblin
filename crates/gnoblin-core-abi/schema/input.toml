@@ -464,7 +464,7 @@ use gnoblin::Gnoblin;
 use gnoblin::{BindingEvent, BindingOptions, Client, InputManager, PointerDragBindingHandlers};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let primary = InputManager::get(&objects)?.primary()?;
     let grab: Rc<RefCell<Option<(Client, f64, f64)>>> = Rc::new(RefCell::new(None));
@@ -520,7 +520,7 @@ use gnoblin::Gnoblin;
 use gnoblin::{BindingEvent, InputManager, PointerDragBindingHandlers};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let primary = InputManager::get(&objects)?.primary()?;
     let handler = PointerDragBindingHandlers::new(|_, _event: BindingEvent| Ok(false)).implement(&objects)?;
@@ -691,7 +691,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let context = g.input()?.primary()?;
     let binding = context.bind_with(
         "Super+x",
@@ -1042,7 +1042,7 @@ example.rust = '''
 use gnoblin::{AccelerationProfile, Keyboard, Gnoblin, Mouse, Touchpad};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     for device in Gnoblin::get(&objects)?.input()?.devices()? {
         if let Some(mouse) = Mouse::downcast(&objects, &device)? {
@@ -1128,7 +1128,7 @@ example.rust = '''
 use gnoblin::{BindingOptions, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let input = g.input()?;
     let options = BindingOptions {
         id: None,
@@ -1247,7 +1247,7 @@ example.rust = '''
 use gnoblin::{BindingOptions, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let input = g.input()?;
     for device in input.devices()? {
         if !device.name()?.contains("Macro") {
@@ -1321,7 +1321,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, Mouse};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     for device in Gnoblin::get(&objects)?.input()?.devices()? {
         if let Some(mouse) = Mouse::downcast(&objects, &device)? {
@@ -1437,7 +1437,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let context = g.input()?.primary()?;
     context.bind_with(
         "Super+Return",
@@ -1549,7 +1549,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let context = g.input()?.primary()?;
     context.bind_with(
         "Super+Return",
@@ -1798,7 +1798,7 @@ example.rust = '''
 use gnoblin::{InputContext, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let input = g.input()?;
     let other = InputContext::new(&g.objects()?, "secondary")?;
     input.add_context(&other)?;
@@ -1909,7 +1909,7 @@ example.rust = '''
 use gnoblin::{DeviceSettings, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let settings = DeviceSettings {
         speed: Some(0.3),
         natural_scroll: Some(true),

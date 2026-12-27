@@ -10,7 +10,7 @@ path = "crates/gnoblin-wlcs"
 reason = "gnoblin-wlcs is a plugin the wlcs executable loads: its stderr is the only channel to the person running the suite, and it reports a session that did not start or a window it could not place, which no log sink is configured to show inside that process"
 
 [[allow]]
-path = "crates/gnoblin-core/src/program.rs"
+path = "crates/gnoblin/src/program.rs"
 reason = "the start failure of a program plugin: a program is a process of its own that the compositor starts with its standard error inherited, which the session log keeps; this crate links no gnoblin-log sink, so the one line goes to that stream"
 
 [[allow]]

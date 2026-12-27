@@ -33,7 +33,7 @@ fn cascade(n: usize) -> Rect {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // Every window takes the next place of the cascade.
     let placed = Rc::new(Cell::new(0usize));
     let place = {

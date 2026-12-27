@@ -13,6 +13,7 @@
 mod support;
 
 mod blur_plugin;
+mod blur_tagged_nodes;
 mod bundled_clients;
 mod bundled_plugins;
 mod client_dnd;
@@ -21,6 +22,7 @@ mod desktop_windows;
 mod exported_keys;
 mod idle;
 mod input_devices;
+mod launcher;
 mod layer_rules;
 mod maximise;
 mod move_requests;
@@ -73,6 +75,8 @@ mod window_frames;
 mod window_open;
 mod window_remap;
 mod window_rules;
+mod x11_decorations;
+mod x11_dialogs;
 mod x11_move_requests;
 mod x11_popups;
 mod xdnd;

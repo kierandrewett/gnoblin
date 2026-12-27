@@ -20,7 +20,7 @@ use gnoblin::hooks::Hit;
 const SIZE: f64 = 2.0;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let poster = g.host().poster();
     let inside = Arc::new(AtomicBool::new(false));
     let fired = Arc::new(AtomicU64::new(0));

@@ -414,7 +414,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let context = g.input()?.primary()?;
     context.bind_with(
         "Super+l",
@@ -471,7 +471,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     g.session()?.suspend()?.catch(|g, error, code| {
         g.spawn(["notify-send", &format!("Suspend failed: {code}: {error}")])?;
         Ok(())
@@ -531,7 +531,7 @@ fn unlocked(session: &Session) -> bool {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let session = g.session()?;
     let delay: Delay = Rc::default();
     follow(&session, &delay, unlocked(&session));
@@ -604,7 +604,7 @@ since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
 
-fn watch(g: &Gnoblin) -> gnoblin::Res<()> {
+fn watch(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let session = Gnoblin::get(&objects)?.session()?;
     session.on_bell(|_, _session, count| println!("Bell number {count}"))?.keep();
@@ -790,7 +790,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     model.compositor()?.set_user_shaders(false)?;
     Ok(())

@@ -16,7 +16,7 @@
 use gnoblin::{Client, ClientQuery, Finds, Gnoblin, Output};
 
 /// What the plugin logs about a window that appeared: what each member of the root answers now.
-fn report(g: &Gnoblin, client: &Client) -> gnoblin::Res<()> {
+fn report(g: &Gnoblin, client: &Client) -> gnoblin::Result<()> {
     let windows = g.find::<Client>(None)?.len();
     let foot = g
         .find::<Client>(Some(&ClientQuery {
@@ -41,7 +41,7 @@ fn report(g: &Gnoblin, client: &Client) -> gnoblin::Res<()> {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let model = Gnoblin::get(&objects)?;
 

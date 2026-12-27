@@ -225,7 +225,7 @@ window:
 
 ```rust
 use gnoblin::{Client, ClientCollection, Gnoblin};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -268,8 +268,8 @@ To send a window to a workspace, look the workspace up by ID and handle the case
 
 ```rust
 use gnoblin::{Client, ClientCollection, Gnoblin};
-use gnoblin::std::{Workspace, Workspaces};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Workspace, Workspaces};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

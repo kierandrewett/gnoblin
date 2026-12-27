@@ -11,8 +11,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin::std::prelude::*;
-use gnoblin::std::{
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{
     BlurFilter, Border, BrightnessFilter, ClientStyle, ContrastFilter, CornerRadius, Filter, SaturateFilter, SceneNode,
     ShaderFilter, Shadow, StyleProperty, Transition, TransitionOptions, TransitionValue,
 };

@@ -858,7 +858,7 @@ example.rust = '''
 use gnoblin::{Gnoblin, Output, OutputCollectionListenerHandlers};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let outputs = g.outputs()?;
     let listener = OutputCollectionListenerHandlers {
@@ -999,7 +999,7 @@ kind = "handle"
 example.rust = '''
 use gnoblin::Gnoblin;
 
-fn watch(g: &Gnoblin) -> gnoblin::Res<()> {
+fn watch(g: &Gnoblin) -> gnoblin::Result<()> {
     let clients = g.clients()?;
     clients
         .on_title_changed(|_, client, title| {
@@ -1118,7 +1118,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let mut terminals = Vec::new();
     let mut titles = Vec::new();
@@ -1225,7 +1225,7 @@ since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
 
-fn count(g: &Gnoblin) -> gnoblin::Res<()> {
+fn count(g: &Gnoblin) -> gnoblin::Result<()> {
     g.clients()?
         .on_added(|_, client, _collection| {
             println!("{} opened", client.app_id().unwrap_or_default());
@@ -1387,7 +1387,7 @@ since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
 
-fn watch_focus(g: &Gnoblin) -> gnoblin::Res<()> {
+fn watch_focus(g: &Gnoblin) -> gnoblin::Result<()> {
     let focus = g.clients()?.on_focus_changed(|_, client, focused| {
         if focused {
             println!("{}", client.app_id().unwrap_or_default());
@@ -1649,7 +1649,7 @@ since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
 
-fn watch_outputs(g: &Gnoblin) -> gnoblin::Res<()> {
+fn watch_outputs(g: &Gnoblin) -> gnoblin::Result<()> {
     g.outputs()?
         .on_connected(|_, output| {
             println!("{} connected", output.connector().unwrap_or_default());

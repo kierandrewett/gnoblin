@@ -1,20 +1,24 @@
 //! `cargo xtask sdk-check`: the Rust plugin SDK is one set of crates that crates.io takes as it is.
 //!
-//! The SDK crates are compiled into every plugin and published to crates.io together, at the Gnoblin version, in the order
-//! of [`PUBLISHED`]. A plugin author names `gnoblin` alone, so the set must resolve as one: each crate pins the others
-//! exactly (`=`), or Cargo could pair `gnoblin` of one release with the macro, the generator or the schema of another. The
-//! check reads `cargo metadata` and the root manifest, and fails on:
+//! Two crates are published, in the order of [`PUBLISHED`]: `gnoblin-macros` (the attribute macros: a proc-macro must be a crate of
+//! its own) and `gnoblin`, the crate a plugin names, which holds everything else a plugin compiles. The rest of the SDK's code
+//! is files of `gnoblin` that workspace crates (`gnoblin-core`, the ABI crates, `gnoblin-object`, `gnoblin-bridge-client`) compile
+//! for the libraries and tools; they are `publish = false` and never in a plugin's dependency graph. `gnoblin` pins the macros
+//! exactly (`=`), or Cargo could pair it with the macros of another release. The check reads `cargo metadata` and the root manifest,
+//! and fails on:
 //!
 //! - a crate that sets `publish = true` and is not in [`PUBLISHED`], or one in it that does not;
 //! - a version other than the workspace version, or an entry of `[workspace.dependencies]` that does not pin it exactly;
 //! - a normal or build dependency on another SDK crate that is not `=<version>`, or that comes later in the release order;
-//! - any other normal or build dependency that is not a crates.io release: a path-only or git dependency, or `*`.
-//!   Dev-dependencies do not count, because Cargo leaves them out of the package;
+//! - any other normal or build dependency that is not a crates.io release: a path-only or git dependency (an unpublished workspace
+//!   crate), or `*`. Dev-dependencies do not count, because Cargo leaves them out of the package;
 //! - missing crates.io metadata (description, repository, homepage, documentation, README, keywords, categories), a licence
 //!   other than [`LICENSE`], or a licence text that is missing or differs from the other crates';
 //! - a docs.rs feature list that is not every feature except the test-only ones;
 //! - an `ABI_MAJOR` of the core, std or services ABI that the breaking line of the version is not built for
-//!   ([`ABI_MAJORS`]).
+//!   ([`ABI_MAJORS`]);
+//! - generated files of `gnoblin` (`crates/gnoblin/src/generated`) that differ from what the generator renders now
+//!   (`cargo xtask sdk-render`).
 //!
 //! With `--crates DIR` it also checks the packages that `cargo publish --dry-run` wrote to DIR: one `.crate` per SDK crate at
 //! the workspace version, each within the crates.io upload limit. `--list` prints the crates in release order, one per line,
@@ -30,21 +34,7 @@ use serde_json::Value;
 use crate::metadata;
 
 /// The published SDK crates, in release order: each depends only on crates above it.
-pub const PUBLISHED: &[&str] = &[
-    "gnoblin-types",
-    "gnoblin-schema",
-    "gnoblin-core-abi",
-    "gnoblin-std-abi",
-    "gnoblin-services-abi",
-    "gnoblin-object",
-    "gnoblin-macros",
-    "gnoblin-sdkgen",
-    "gnoblin-bridge-client",
-    "gnoblin-core",
-    "gnoblin-std",
-    "gnoblin-services",
-    "gnoblin",
-];
+pub const PUBLISHED: &[&str] = &["gnoblin-macros", "gnoblin"];
 
 /// The licence of every SDK crate. The rest of the workspace is GPL-2.0-or-later.
 pub const LICENSE: &str = "MIT OR Apache-2.0";
@@ -100,6 +90,15 @@ fn report(crates: Option<&Path>) -> ExitCode {
     let mut problems = check(&packages, &manifest, &abi);
     if let (Some(dir), Some(version)) = (crates, workspace_version(&manifest)) {
         problems.extend(check_crate_files(dir, version));
+    }
+    // The generated files `gnoblin` ships are committed, so a package built from stale ones would describe another catalog.
+    match crate::sdk_render::check(Path::new(".")) {
+        Ok(stale) => problems.extend(
+            stale
+                .into_iter()
+                .map(|line| format!("{line}; run `cargo xtask sdk-render` and commit")),
+        ),
+        Err(error) => problems.push(format!("the generator does not render: {error}")),
     }
     if problems.is_empty() {
         let version = workspace_version(&manifest).unwrap_or_default();
@@ -416,7 +415,7 @@ mod tests {
 
     const VERSION: &str = "0.2.0-alpha.3";
 
-    /// The 13 SDK crates as `cargo metadata` reports them, each a chain on the one before it, with their files in `root`.
+    /// The SDK crates as `cargo metadata` reports them, each a chain on the one before it, with their files in `root`.
     fn workspace(root: &Path) -> Vec<Value> {
         PUBLISHED
             .iter()
@@ -499,18 +498,16 @@ mod tests {
     fn a_loose_workspace_entry_is_reported() {
         let root = tempfile::tempdir().unwrap();
         let mut manifest = manifest();
-        manifest["workspace"]["dependencies"]["gnoblin-core"]["version"] = toml::Value::from(VERSION);
+        manifest["workspace"]["dependencies"]["gnoblin-macros"]["version"] = toml::Value::from(VERSION);
         let problems = check(&workspace(root.path()), &manifest, ABI_ONE);
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("`gnoblin-core`"), "{problems:?}");
+        assert!(problems[0].contains("`gnoblin-macros`"), "{problems:?}");
     }
 
     #[test]
     fn a_path_only_or_git_dependency_is_reported() {
         let problems = problems_with(|packages| {
-            let dependencies = package(packages, "gnoblin-core")["dependencies"]
-                .as_array_mut()
-                .unwrap();
+            let dependencies = package(packages, "gnoblin")["dependencies"].as_array_mut().unwrap();
             dependencies
                 .push(json!({"name": "gnoblin-secret", "req": "*", "kind": null, "source": null, "path": "/x"}));
             dependencies
@@ -531,7 +528,7 @@ mod tests {
     #[test]
     fn a_dependency_later_in_the_release_order_is_reported() {
         let problems = problems_with(|packages| {
-            package(packages, "gnoblin-types")["dependencies"] =
+            package(packages, "gnoblin-macros")["dependencies"] =
                 json!([{"name": "gnoblin", "req": format!("={VERSION}"), "kind": null, "source": null, "path": "/g"}]);
         });
         assert_eq!(problems.len(), 1, "{problems:?}");
@@ -557,7 +554,7 @@ mod tests {
     #[test]
     fn a_version_licence_or_metadata_gap_is_reported() {
         let problems = problems_with(|packages| {
-            let core = package(packages, "gnoblin-core");
+            let core = package(packages, "gnoblin-macros");
             core["version"] = json!("0.2.0-alpha.2");
             core["license"] = json!("GPL-2.0-or-later");
             core["homepage"] = Value::Null;
@@ -570,25 +567,24 @@ mod tests {
     fn a_licence_text_that_differs_is_reported() {
         let root = tempfile::tempdir().unwrap();
         let packages = workspace(root.path());
-        fs::write(root.path().join("gnoblin-std/LICENSE-MIT"), "other\n").unwrap();
-        fs::remove_file(root.path().join("gnoblin/LICENSE-APACHE")).unwrap();
+        fs::write(root.path().join("gnoblin/LICENSE-MIT"), "other\n").unwrap();
+        fs::remove_file(root.path().join("gnoblin-macros/LICENSE-APACHE")).unwrap();
         let problems = check(&packages, &manifest(), ABI_ONE);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(
-            problems[0].contains("LICENSE-MIT of `gnoblin-std` differs"),
+            problems[0].contains("`gnoblin-macros` has no LICENSE-APACHE"),
             "{problems:?}"
         );
-        assert!(problems[1].contains("`gnoblin` has no LICENSE-APACHE"), "{problems:?}");
+        assert!(problems[1].contains("LICENSE-MIT of `gnoblin` differs"), "{problems:?}");
     }
 
     #[test]
     fn docs_rs_features_must_be_every_feature_but_the_test_only_ones() {
         let problems = problems_with(|packages| {
             package(packages, "gnoblin")["metadata"]["docs"]["rs"]["features"] = json!(["program", "next-minor"]);
-            package(packages, "gnoblin-std")["metadata"] = Value::Null;
-            package(packages, "gnoblin-core")["metadata"]["docs"]["rs"]["all-features"] = json!(true);
+            package(packages, "gnoblin-macros")["metadata"]["docs"]["rs"]["all-features"] = json!(true);
         });
-        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert_eq!(problems.len(), 2, "{problems:?}");
     }
 
     #[test]
@@ -623,7 +619,7 @@ mod tests {
         }
         assert_eq!(check_crate_files(dir.path(), VERSION), Vec::<String>::new());
         fs::remove_file(dir.path().join(format!("gnoblin-{VERSION}.crate"))).unwrap();
-        let big = fs::File::create(dir.path().join(format!("gnoblin-core-{VERSION}.crate"))).unwrap();
+        let big = fs::File::create(dir.path().join(format!("gnoblin-macros-{VERSION}.crate"))).unwrap();
         big.set_len(MAX_CRATE_BYTES + 1).unwrap();
         assert_eq!(check_crate_files(dir.path(), VERSION).len(), 2);
     }

@@ -36,8 +36,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gnoblin::config::{Block, Node, Problem};
-use gnoblin::host::{Host, LogLevel};
-use gnoblin::{Gnoblin, Session, SessionStatus};
+use gnoblin::{Gnoblin, Host, LogLevel, Session, SessionStatus};
 use rustix::process::Signal;
 
 mod marker;

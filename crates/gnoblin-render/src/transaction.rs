@@ -1465,6 +1465,8 @@ pub fn visual_property(key: &str) -> Option<VisualProperty> {
         "x" => VisualProperty::OffsetX,
         "y" => VisualProperty::OffsetY,
         "z" => VisualProperty::OffsetZ,
+        "pivot_x" => VisualProperty::PivotX,
+        "pivot_y" => VisualProperty::PivotY,
         _ => return None,
     })
 }
@@ -1481,6 +1483,8 @@ pub fn animated_properties(key: &str) -> &'static [VisualProperty] {
         "x" => &[VisualProperty::OffsetX],
         "y" => &[VisualProperty::OffsetY],
         "z" => &[VisualProperty::OffsetZ],
+        "pivot_x" => &[VisualProperty::PivotX],
+        "pivot_y" => &[VisualProperty::PivotY],
         "width" => &[VisualProperty::Width],
         "height" => &[VisualProperty::Height],
         "rotation" => &[

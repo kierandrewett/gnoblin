@@ -57,7 +57,7 @@ compiler), `deny.toml` (dependency policy) and `.pre-commit-config.yaml` (the li
 | A configuration key, its default or its validation    | `crates/gnoblin-config/schema/config.toml`, then the crate that reads it |
 | How `config.kdl` is parsed, included or merged        | `crates/gnoblin-kdl`                                                     |
 | A class, property, method or signal plugins use       | the schema of `crates/gnoblin-{core,std,services}-abi`, then its `-impl` |
-| The Rust API a plugin author writes against           | `crates/gnoblin` and its parts (`gnoblin-core`, `gnoblin-std`, ...)      |
+| The Rust API a plugin author writes against           | `crates/gnoblin` (`src/stdlib`, `src/services`, `src/__private`)         |
 | How plugins load, reload, fail or call each other     | `crates/gnoblin-plugin-host`, `crates/gnoblin-core-impl`                 |
 | A Wayland protocol                                    | `crates/protocols/<protocol>` and `crates/gnoblin-wayland`               |
 | Drawing, effects or a renderer                        | `crates/gnoblin-render*`                                                 |
@@ -110,14 +110,17 @@ compiler), `deny.toml` (dependency policy) and `.pre-commit-config.yaml` (the li
 
 ### The SDK
 
-- `crates/gnoblin`: the Rust SDK a plugin depends on: `gnoblin-core` re-exported at its root, `gnoblin-std` as
-  `gnoblin::std` (feature `std`), `gnoblin-services` as `gnoblin::services` (feature `services`) and
-  `#[gnoblin::main]`. `crates/gnoblin-core`, `crates/gnoblin-std`, `crates/gnoblin-services` and
-  `crates/gnoblin-macros` are its parts: safe wrappers that link the installed libraries through a stub and never
-  contain a copy of them.
-- `crates/gnoblin-object`, `crates/gnoblin-provider-wire`: the object protocol and the provider vtables.
-- `crates/gnoblin-sdkgen`: generates the Rust binding, the API reference data and the ABI files from the schema catalog
-  at build time. Nothing it writes is committed (`crates/gnoblin-sdkgen/DESIGN.md`).
+- `crates/gnoblin`: the Rust SDK a plugin depends on, one of the two crates published to crates.io: the core API at its root,
+  `gnoblin::stdlib` (feature `stdlib`), `gnoblin::services` (feature `services`) and, under the hidden `__private`, the ABI
+  declarations, the client of the object protocol and the program bridge. Its build script links the installed libraries
+  through a stub and the crate never contains a copy of them. `crates/gnoblin-macros` (`#[gnoblin::main]`) is the other
+  published crate. `crates/gnoblin-core`, `crates/gnoblin-{core,std,services}-abi`, `crates/gnoblin-object` and
+  `crates/gnoblin-bridge-client` are unpublished workspace crates that compile the same files for the libraries and
+  tools, which must never depend on `gnoblin`.
+- `crates/gnoblin-object` (its server half), `crates/gnoblin-provider-wire`: the object protocol and the provider vtables.
+- `crates/gnoblin-sdkgen`: generates the Rust binding, the API reference data and the ABI files from the schema catalog.
+  The part of `gnoblin` is rendered once and committed (`cargo xtask sdk-render`); the rest is rendered by the build that
+  needs it (`crates/gnoblin-sdkgen/DESIGN.md`).
 - `crates/gnoblin-schema`: the classes, properties, methods, signals and error codes of the tree, with the version that
   added each member. The ABI is addressed by these names.
 - `crates/gnoblin-tree-client`: the client side of the tree: the mirror of the object graph, its transaction builder and

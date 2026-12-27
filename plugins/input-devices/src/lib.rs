@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::{AccelerationProfile, DeviceSettings, Gnoblin};
+use gnoblin::{AccelerationProfile, DeviceSettings, Gnoblin, LogLevel};
 
 use config::{Device, Settings};
 
@@ -33,8 +33,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let shared = Rc::clone(&shared);
     g.on_config(move |g, block| {
         if let Err(error) = take(&shared, g, block) {
-            g.host()
-                .log_at(gnoblin::host::LogLevel::Warn, &format!("input-devices: {error}"));
+            g.host().log_at(LogLevel::Warn, &format!("input-devices: {error}"));
         }
     })?;
     Ok(())

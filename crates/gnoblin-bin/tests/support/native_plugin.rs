@@ -372,6 +372,8 @@ pub struct StdPlugins {
     pub options: PathBuf,
     /// The fixture whose own bar reserves the room its block of `config.kdl` names along the edges of every output.
     pub reserve: PathBuf,
+    /// The fixture that makes nodes asking for the blur behind them by tag.
+    pub glass: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -422,6 +424,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-example-native-options",
             "-p",
             "gnoblin-fixture-plugin-reserve",
+            "-p",
+            "gnoblin-fixture-plugin-glass",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -449,6 +453,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         std_root: debug.join("libnative_std_root.so"),
         options: debug.join("libnative_options.so"),
         reserve: debug.join("libplugin_reserve.so"),
+        glass: debug.join("libplugin_glass.so"),
     })
 }
 
@@ -1272,6 +1277,24 @@ impl Gnoblin {
         );
     }
 
+    /// Waits until the compositor holds a seat claim on each of `chords`, written in either spelling and in any order of modifiers: the
+    /// line `a seat claim holds the chord X` it logs when a claim is in force. The plugin's own log of a bind comes before that, and a
+    /// chord pressed in between reaches the client instead.
+    #[track_caller]
+    pub fn wait_chords_held(&mut self, chords: &[String]) {
+        for chord in chords {
+            let wanted = chord_tokens(chord);
+            self.wait_log(&format!("the compositor holds the chord {chord}"), |line| {
+                line.split_once("a seat claim holds the chord ")
+                    .is_some_and(|(_, held)| {
+                        held.split_whitespace()
+                            .next()
+                            .is_some_and(|held| chord_tokens(held) == wanted)
+                    })
+            });
+        }
+    }
+
     /// Waits until the tree's socket accepts a connection, which is when the compositor serves.
     #[track_caller]
     pub fn wait_serving(&mut self) {
@@ -1779,4 +1802,31 @@ impl Pointer {
         self.pointer.frame();
         self.queue.roundtrip(&mut Typing).expect("the button is delivered");
     }
+}
+
+/// The words of a chord, lowercase and sorted, so two spellings of one chord compare equal.
+fn chord_tokens(chord: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = chord
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    tokens.sort();
+    tokens
+}
+
+/// The chords a `config.kdl` text binds in `shortcuts` entries: each `binding="X"` property and `binding "X"` child.
+pub fn bindings_of(config: &str) -> Vec<String> {
+    let mut chords = Vec::new();
+    let mut rest = config;
+    while let Some(at) = rest.find("binding") {
+        rest = &rest[at + "binding".len()..];
+        let value = rest.trim_start_matches(['=', ' ']);
+        if let Some(quoted) = value.strip_prefix('"')
+            && let Some(end) = quoted.find('"')
+        {
+            chords.push(quoted[..end].to_owned());
+        }
+    }
+    chords
 }

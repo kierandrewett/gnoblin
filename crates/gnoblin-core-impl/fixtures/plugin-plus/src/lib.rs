@@ -7,7 +7,7 @@
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<(), gnoblin::CoreError> {
     let g = root.host();
     g.bind("Super+Return", |g| {
         if let Err(error) = g.spawn("foot") {

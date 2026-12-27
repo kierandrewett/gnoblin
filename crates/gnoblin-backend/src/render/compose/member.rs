@@ -252,6 +252,10 @@ pub mod seat {
         FOCUS = "focus";
         /// The input devices.
         DEVICE = "device";
+        /// The keyboard layouts the session switches between.
+        INPUT_SOURCES = "input_sources";
+        /// The index of the layout in use.
+        ACTIVE_INPUT_SOURCE = "active_input_source";
         /// Whether motion is reduced.
         REDUCED_MOTION = "reduced_motion";
         /// The effect kinds the renderer draws.
@@ -280,6 +284,10 @@ pub mod seat {
         DESKTOP_WORKSPACES = "desktop_workspaces";
         /// Which workspace each output shows.
         SHOWN_WORKSPACES = "shown_workspaces";
+        /// Whether the focused window has an enabled text input.
+        TEXT_INPUT = "text_input";
+        /// The enabled text input's caret: x, y, width, height, or none.
+        CARET = "caret";
     }
 }
 

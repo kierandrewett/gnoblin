@@ -495,8 +495,8 @@ name = "place"
 since = "0.2.0"
 raises = ["not_found"]
 example.rust = '''
-use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -542,8 +542,8 @@ base = "scene_node"
 retained = true
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{Camera3D, ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{Camera3D, ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -684,8 +684,8 @@ example.rust = '''
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
-use gnoblin::std::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -739,9 +739,9 @@ example.rust = '''
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
-use gnoblin::std::GnoblinStdExt;
-use gnoblin::std::ObjectsStdExt;
-use gnoblin::std::{
+use gnoblin::stdlib::GnoblinStdExt;
+use gnoblin::stdlib::ObjectsStdExt;
+use gnoblin::stdlib::{
     Camera2D, Camera3D, Camera3DOptions, InputContextStdExt, Projection, TransitionOptions, Vec3,
 };
 
@@ -903,11 +903,11 @@ since = "0.2.0"
 kind = "service"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{
+use gnoblin::stdlib::{
     ArcLayout, ArcLayoutOptions, Scene, SceneNode, SceneNodeOptions, SceneSize, View, ViewOptions, Workspace,
     WorkspaceOptions, Workspaces,
 };
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

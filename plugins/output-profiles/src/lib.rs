@@ -20,8 +20,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::host::LogLevel;
-use gnoblin::{Gnoblin, Output, OutputConfig, OutputTransaction, OutputTransform};
+use gnoblin::{Gnoblin, LogLevel, Output, OutputConfig, OutputTransaction, OutputTransform};
 
 use config::{Facts, Profile, Settings};
 

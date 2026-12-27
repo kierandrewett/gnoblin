@@ -25,7 +25,7 @@ mod picture;
 
 use std::sync::{Arc, Mutex};
 
-use gnoblin::__private::{abi, api_of, ctx_of, last_error};
+use gnoblin::__private::{abi, ctx_of, last_error};
 use gnoblin::Gnoblin;
 use gnoblin_dialog_api::queue::DialogQueue;
 use gnoblin_provider_wire::{export_ui, register};
@@ -53,8 +53,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             .keep();
     }
     let provider = DialogQueue::new(picture::Iced::following(fallback), FIRST_BOUNDS.0, FIRST_BOUNDS.1);
+    // The provider ABI takes the core's table as `gnoblin-core-abi` declares it, which the workspace's twin of the core API holds.
+    let core = gnoblin_core::private::gnoblin_for(ctx_of(host))
+        .map_err(|error| gnoblin::Fail::new(abi::E_ERR, error.to_string()))?;
     match register(
-        api_of(host),
+        gnoblin_core::private::api_of(&core),
         ctx_of(host),
         abi::PROVIDER_UI,
         "system-dialogs",

@@ -4,17 +4,12 @@ description = "The object protocol of Gnoblin's libraries, written once: the val
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# The SDK is compiled into every plugin, so it is MIT OR Apache-2.0 and a plugin may use any licence. The rest of
-# Gnoblin is GPL-2.0-or-later.
+# The client half is the `gnoblin` crate's (`crates/gnoblin/src/__private/object`), which a plugin compiles, so the crate keeps its
+# licence.
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-homepage.workspace = true
-documentation = "https://docs.rs/gnoblin-object"
-readme = "README.md"
-keywords.workspace = true
-categories.workspace = true
-# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
-publish = true
+# Never published: a plugin compiles the client half as part of `gnoblin`.
+publish.workspace = true
 
 [dependencies]
 # The value, the handles and the function table of the object protocol.

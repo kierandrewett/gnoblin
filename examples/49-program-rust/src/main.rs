@@ -38,12 +38,12 @@ thread_local! {
 
 /// The export: how many times the key was pressed.
 #[gnoblin::export("program-rust::count")]
-fn count(_g: &Gnoblin, _args: &[Val]) -> gnoblin::Res<Val> {
+fn count(_g: &Gnoblin, _args: &[Val]) -> gnoblin::Result<Val> {
     Ok(Val::Int(PRESSES.with(Cell::get)))
 }
 
 /// Puts every window in a row of 400 by 300 rectangles, in the order they opened, and says how many there were.
-fn line_up(g: &Gnoblin) -> gnoblin::Res<usize> {
+fn line_up(g: &Gnoblin) -> gnoblin::Result<usize> {
     let windows = g.clients()?.to_list()?;
     for (index, window) in windows.iter().enumerate() {
         window.set_bounds(&Rect {
@@ -91,7 +91,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     g.export(count)?;
 
     let pressed = key.clone();
-    g.bind(&key, move |g| -> gnoblin::Res<()> {
+    g.bind(&key, move |g| -> gnoblin::Result<()> {
         let presses = PRESSES.with(|presses| {
             presses.set(presses.get() + 1);
             presses.get()

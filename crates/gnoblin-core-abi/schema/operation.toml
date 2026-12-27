@@ -67,7 +67,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let session = g.session()?;
     let context = g.input()?.primary()?;
     context.bind_with(
@@ -163,7 +163,7 @@ use std::rc::Rc;
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let sleep = g.process()?.spawn(["sleep", "30"])?;
     let label = Rc::new(sleep.wait()?.timeout(5000.0)?.map(|_, _value| Ok("sleep ended".into()))?);
     let answer = Rc::clone(&label);
@@ -264,13 +264,13 @@ use std::rc::Rc;
 
 use gnoblin::Gnoblin;
 
-fn notify(model: &Gnoblin, text: &str) -> gnoblin::Res<()> {
+fn notify(model: &Gnoblin, text: &str) -> gnoblin::Result<()> {
     model.spawn(["notify-send", text])?;
     Ok(())
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let timers = g.timers()?;
     let sleep = Rc::new(g.process()?.spawn(["sleep", "30"])?);
     sleep.wait()?.then(|g| {

@@ -247,7 +247,7 @@
         "xtask::src::deps::tests::an_sdk_crate_names_only_sdk_crates_among_the_workspace_crates": {
           "file": "xtask/src/deps.rs",
           "signature_hash": "59dcc4fc9f0fdddbbde8db47792db07c0d2b8560b29eb13c0480c6c4b772322b",
-          "body_hash": "c6eeba2a74b98ec9dba9d54953120e37fb0e521e62ee05296ac149de7df12745"
+          "body_hash": "37ec85730fe179e9e17f4bdc2331dbb0d422aa5208c6be8a41bf3604646e3978"
         }
       }
     },
@@ -256,7 +256,7 @@
         "xtask::src::deps::tests::the_generator_names_the_schema_and_the_abi_crates_and_no_consumer_of_its_output": {
           "file": "xtask/src/deps.rs",
           "signature_hash": "4896e05733e482994add9b49915c20bbc1142d71c4332b79b08f9aaf0a873377",
-          "body_hash": "28ca1e43175addaf07959389c2142658e49cbcf8da46a724ab039b289fd05188"
+          "body_hash": "bf03002d5393432432d8c186841bdff8d9c1e9a8652a0412dfc83ed7b82b19ee"
         }
       }
     },
@@ -274,7 +274,7 @@
         "xtask::src::deps::tests::nothing_below_std_names_a_std_crate": {
           "file": "xtask/src/deps.rs",
           "signature_hash": "5245a5a3c829c01dfb4142206ef38a8b1fd6fe8600324c98c9c01a6ac78215a5",
-          "body_hash": "662865dffc5735b2e1bbcabe5bcffff08ca89f2b2c150dd96a410d88a0d17a9c"
+          "body_hash": "c5992bd685a7a8fd7cafaffd21a4deed60fc7248a1514ec2e4900b79134e35ac"
         },
         "xtask::src::deps::tests::the_fallback_window_manager_names_the_provider_trait_and_the_primitives_only": {
           "file": "xtask/src/deps.rs",
@@ -356,18 +356,18 @@
     },
     "invariant.bridge_frames_are_bounded": {
       "verifier_symbols": {
-        "crates::gnoblin-bridge-client::src::wire::tests::a_frame_over_the_limit_and_a_forged_count_are_refused_without_allocating": {
-          "file": "crates/gnoblin-bridge-client/src/wire.rs",
+        "crates::gnoblin::src::__private::bridge::wire::tests::a_frame_over_the_limit_and_a_forged_count_are_refused_without_allocating": {
+          "file": "crates/gnoblin/src/__private/bridge/wire.rs",
           "signature_hash": "bfafdc2ea276c94c96d2f261a665c80362ed4d2df60adfba4c8346e4bf06f17e",
           "body_hash": "166daca23efac551c17e915c43a16486b9e6845074db972da9e77023303baeb3"
         },
-        "crates::gnoblin-bridge-client::src::wire::tests::every_message_reads_back_as_it_was_written": {
-          "file": "crates/gnoblin-bridge-client/src/wire.rs",
+        "crates::gnoblin::src::__private::bridge::wire::tests::every_message_reads_back_as_it_was_written": {
+          "file": "crates/gnoblin/src/__private/bridge/wire.rs",
           "signature_hash": "64bdef2e50c0f7836fa0c809597ccc81468fdd81aedabab170454cd170f332ed",
           "body_hash": "d6cda815d15a953a7acdc912f28f8d10fa2694930a264199119ccc15a1e3dcc0"
         },
-        "crates::gnoblin-bridge-client::src::wire::tests::nesting_deeper_than_the_limit_is_an_error_not_a_crash": {
-          "file": "crates/gnoblin-bridge-client/src/wire.rs",
+        "crates::gnoblin::src::__private::bridge::wire::tests::nesting_deeper_than_the_limit_is_an_error_not_a_crash": {
+          "file": "crates/gnoblin/src/__private/bridge/wire.rs",
           "signature_hash": "04481f74ab2428937ebd7f6825fc3c65619a0b4373408f68335b685053162ec0",
           "body_hash": "a0365119727ac5e8b41f0fdd33ca5300444118a113b15021c5657f9e34560a4d"
         }
@@ -1509,12 +1509,12 @@
     },
     "interface.program_bridge": {
       "signatures": {
-        "crates::gnoblin-bridge-client::src::client::connect": {
-          "file": "crates/gnoblin-bridge-client/src/client.rs",
+        "crates::gnoblin::src::__private::bridge::client::connect": {
+          "file": "crates/gnoblin/src/__private/bridge/client.rs",
           "signature_hash": "77f33f2def0c17a7f08de6d5b2c6cdb24de63a07d550022f28eeeab7f41445f5"
         },
-        "crates::gnoblin-bridge-client::src::wire::MAX_FRAME": {
-          "file": "crates/gnoblin-bridge-client/src/wire.rs",
+        "crates::gnoblin::src::__private::bridge::wire::MAX_FRAME": {
+          "file": "crates/gnoblin/src/__private/bridge/wire.rs",
           "signature_hash": "e600c69378e8d171666c1a3658310930e75320544773af9f6ce4d87e22b685df"
         }
       }

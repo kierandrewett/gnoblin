@@ -1,7 +1,7 @@
 //! Example 20: the typed object API of `libgnoblin-std`.
 //!
 //! The classes of `gnoblin.std` (an output profile, the profiles the session keeps, the focus policy, the records and enums they take)
-//! are not functions of the library's table: they are served through one object table, and `gnoblin::std` has them as typed Rust classes
+//! are not functions of the library's table: they are served through one object table, and `gnoblin::stdlib` has them as typed Rust classes
 //! written from the library's catalog. This plugin uses them the way a settings plugin would:
 //!
 //! - makes an [`OutputProfile`] from a record, sets its `id` and reads its properties back;
@@ -18,8 +18,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-use gnoblin::std::{FocusEvent, FocusEventKind, FocusMode, FocusPolicy, FocusSettings, OutputMatch, OutputProfile};
+use gnoblin::stdlib::prelude::*;
+use gnoblin::stdlib::{FocusEvent, FocusEventKind, FocusMode, FocusPolicy, FocusSettings, OutputMatch, OutputProfile};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {

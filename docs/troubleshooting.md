@@ -38,13 +38,13 @@ is not where the session file points. Install again with `cargo xtask dist insta
 Run `cargo xtask dist-check --prefix PREFIX` to see which file or library is wrong. Do not copy an executable out of
 `target/` by hand: it finds its libraries beside the build tree and can fail under the login manager.
 
-GDM logs “Session never registered” when a session ends before it registers. Gnoblin's login entry sets
-`X-GDM-SessionRegisters=false`, so GDM's session wrapper registers the session itself about 10 seconds after it starts.
+GDM logs "Session never registered" when a session ends before it registers. Gnoblin's login entry sets
+`X-GDM-SessionRegisters=false`, so GDM's session wrapper registers the session itself shortly after it starts.
 
 Check which case applies:
 
-- The session ended within 10 seconds of starting. The warning is expected, and reinstalling does not prevent it.
-- The session ran longer than 10 seconds. Check that the entry says `X-GDM-SessionRegisters=false`, and install again if
+- The session ended right after it started. The warning is expected, and reinstalling does not prevent it.
+- The session ran for longer. Check that the entry says `X-GDM-SessionRegisters=false`, and install again if
   it does not. If the message still appears, include the output of `journalctl -b -u gdm` in your bug report.
 
 ## The screen is black after login
@@ -116,13 +116,18 @@ Specific causes:
   plugins that use neither. Install the library the message names.
 - **A plugin names a different ABI version.** It was built against another Gnoblin release. Install a build of the plugin
   that matches your Gnoblin.
-- **A reload is refused because 32 retired libraries are still mapped.** Each reload keeps the old library in memory,
-  because code that may still run is never unloaded. After 32 reloads the running generation keeps serving. Log out and
+- **A reload is refused because too many retired libraries are still mapped.** Each reload keeps the old library in
+  memory, because code that may still run is never unloaded. Once the limit is reached the running generation keeps
+  serving. Log out and
   back in to reload again.
 - **A plugin is `missing`.** No file was found for its block. The error lists the directories Gnoblin searched; give the
   block a `path`, or turn the plugin off with `NAME false`.
 - **Two files for one plugin in one place.** `libwindow_menu.so` and `window-menu.so` in one directory are the same
   plugin, and the error names both. Remove one.
+- **No `.so` after `cargo build`:** the crate's `Cargo.toml` lacks `crate-type = ["cdylib"]` under `[lib]`, so Cargo
+  writes a Rust library that Gnoblin cannot load. Add the line and build again.
+- **"not a gnoblin plugin":** the library exports no `gnoplugin_entry_v1`. Build it with the `gnoblin` crate and mark the
+  entry function with `#[gnoblin::main]`.
 
 If you wrote the plugin, [When a call fails](/write-a-plugin#when-a-call-fails) and
 [Read your plugin's log](/write-a-plugin#read-your-plugin-s-log) help you find the cause.
@@ -203,7 +208,7 @@ systemctl --user status pipewire xdg-desktop-portal-gnoblin
 A log that names a screenshot interface other than Gnoblin's means another portal backend is still running. Log out and
 back in to start the Gnoblin backend.
 
-A separate screenshot tool works as it does on sway. Run it from a terminal in the session:
+A separate screenshot tool such as `grim` works in the session. Run it from a terminal:
 
 ```sh
 grim ~/screenshot.png
@@ -212,17 +217,21 @@ grim ~/screenshot.png
 Every program on `WAYLAND_DISPLAY` can capture the screen. A Flatpak app cannot, because it runs in a sandbox; it uses
 the screenshot portal instead.
 
-## Apps reach gnome-keyring instead
+## Apps cannot reach Gnoblin's keyring
 
 Another program took `org.freedesktop.secrets` before Gnoblin's keyring did. Find which one:
 
 ```sh
-journalctl -b --no-pager | rg 'held by another program|already owned by|gnome-keyring'
+journalctl -b --no-pager | rg 'held by another program|already owned by'
 ```
 
-[Apps reach gnome-keyring instead](/guides/desktop-services#apps-reach-gnome-keyring-instead) lists every way gnome-keyring
-starts and how to stop each one. To use gnome-keyring on purpose, turn Gnoblin's keyring off with `keyring { enabled false }`
-in `config.kdl`.
+::: details If the other program is gnome-keyring
+
+[Apps reach gnome-keyring instead](/guides/desktop-services#apps-reach-gnome-keyring-instead) lists every way
+gnome-keyring starts and how to stop each one. To use it on purpose, turn Gnoblin's keyring off with
+`keyring { enabled false }` in `config.kdl`.
+
+:::
 
 ## A Wi-Fi network asks for a password
 
@@ -243,7 +252,7 @@ is then `SCHED_IDLE`, and the session misses its frame and input deadlines.
 
 ### Ananicy-cpp rules {#ananicy-cpp-rules}
 
-Gnoblin ships no `ananicy-cpp` rules. Give the `gnoblin` process and the programs it starts a rule of your own that does
+Give the `gnoblin` process and the programs it starts a rule of your own that does
 not use `SCHED_IDLE`, in `/etc/ananicy.d/`, then run `sudo systemctl restart ananicy-cpp`. Log out and back in, then
 check the policy again. To go back to the daemon's defaults, remove the rule.
 
@@ -286,7 +295,7 @@ Use the display name from the session, shown by `ls $XDG_RUNTIME_DIR | rg waylan
 ## Blur is invisible
 
 The application or panel must draw a translucent background. A window's opacity fades its text too; it does not replace a
-transparent background drawn by the app. See [Blur behind a panel or popup](/guides/window-effects#blur-behind-a-panel-or-popup).
+transparent background drawn by the app. See [Blur behind a panel or popup](/guides/blur-and-layer-rules#blur-behind-a-panel-or-popup).
 
 ## A Wayland client cannot bind a Gnoblin interface
 

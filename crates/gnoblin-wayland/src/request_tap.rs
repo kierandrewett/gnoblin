@@ -62,6 +62,7 @@ where
         if matches!(request, zwp_text_input_v3::Request::Destroy) {
             text_input::end_if_active(state, input, dhandle, data_init);
         }
+        text_input::observe(state, input, &request);
         let held = text_input::hold(state, input, request);
         return held.map(same);
     }

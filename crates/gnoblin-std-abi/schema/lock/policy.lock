@@ -18,6 +18,7 @@ callback | move_limit | (client:string, source:string, rect:object:layout_rect) 
 enum | client_request_kind | values maximize unmaximize fullscreen unfullscreen minimize unminimize close raise lower activate move resize menu titlebar_double_click titlebar_middle_click titlebar_right_click | 0.2.0
 enum | focus_event_kind | values added enter motion leave press | 0.2.0
 enum | focus_mode | values click sloppy follow-mouse | 0.2.0
+enum | motion_easing | values linear ease-out-quad ease-out-cubic ease-out-expo | 0.2.0
 enum | new_window_policy | values allow prevent | 0.2.0
 enum | pinch_way | values in out | 0.2.0
 enum | reposition_mode | values move resize | 0.2.0
@@ -161,6 +162,8 @@ member | window_state.kept | method (client:object:gnoblin.model.client) -> obje
 member | window_state.leave_fullscreen | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.lower | method (client:object:gnoblin.model.client) | 0.2.0
 member | window_state.maximise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
+member | window_state.maximise_duration | property double rw | 0.2.0
+member | window_state.maximise_easing | property enum:motion_easing rw | 0.2.0
 member | window_state.maximise_motion | property bool rw | 0.2.0
 member | window_state.minimise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.move_limit | property callback:move_limit rw | 0.2.0

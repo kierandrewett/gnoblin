@@ -178,17 +178,22 @@ A new window is not drawn until the plugins have run what its arrival started: t
 posts and `g.host().after(0, ...)` timers they make. A place you write in one of those is the place of the window's first
 frame.
 
-A place you write later, such as from `after` with a delay above `0` ms, moves a window that is already on screen. A
-window waits for the plugins for 300 ms at most, then appears where the tree has it.
+A place you write later, such as from `after` with a delay above `0` ms, moves a window that is already on screen.
+
+No clock ends the wait: the window is drawn when the plugins are done with it, however long that takes. A plugin that keeps
+the host from ever idling (a timer due at once that arms itself again, a post that posts itself again) keeps every new
+window from being drawn.
+
+With no plugin running, or when the last one stops, nothing waits.
 
 ## Use workspaces, layouts and styles
 
-The desktop model is in `gnoblin::std`: workspaces, layouts, window styles, transitions and the window policies. Bring it
+The desktop model is in `gnoblin::stdlib`: workspaces, layouts, window styles, transitions and the window policies. Bring it
 into scope with the prelude. It also adds members to the core's classes, such as `client.workspace()`:
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
+use gnoblin::stdlib::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
@@ -208,27 +213,25 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Write `use gnoblin::std::prelude::*;`, never `use gnoblin::std;`, which hides Rust's own `std`.
-
 Every plugin sees the same model: the workspaces the bundled `workspace-switcher` made are the ones your plugin reads. A
-plugin with rules of its own, such as a tiler, can use the core alone and turn the `std` feature off (see
+plugin with rules of its own, such as a tiler, can use the core alone and turn the `stdlib` feature off (see
 [Use services](#use-services)).
 
 The guides show one task each:
 
 - [Workspaces](/guides/workspaces#workspaces-in-a-plugin) and [Window rules](/guides/window-rules)
 - [Window effects](/guides/window-effects) and [Animations](/guides/animations#animate-a-window)
-- [Bind a key in a plugin](/guides/shortcuts#bind-a-key-in-a-plugin)
+- [Shortcuts in a plugin](/guides/shortcuts-in-plugins)
 
 ## Use services
 
 The services library reads the battery, sound, media players and notifications from the system. The `gnoblin` crate
 has a Cargo feature for each library above the core, and a plugin never loads a library whose feature is off:
 
-| Feature    | Default | Adds                                                                           |
-| ---------- | ------- | ------------------------------------------------------------------------------ |
-| `std`      | on      | `gnoblin::std`: workspaces, layouts, styles, the scene and the window policies |
-| `services` | off     | `gnoblin::services`: the battery, sound, media players and notifications       |
+| Feature    | Default | Adds                                                                              |
+| ---------- | ------- | --------------------------------------------------------------------------------- |
+| `stdlib`   | on      | `gnoblin::stdlib`: workspaces, layouts, styles, the scene and the window policies |
+| `services` | off     | `gnoblin::services`: the battery, sound, media players and notifications          |
 
 Change them from the plugin's folder:
 
