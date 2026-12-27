@@ -30,7 +30,7 @@ use gnoblin::stdlib::{
     DwindleLayout, FloatingLayout, Gaps, GridLayout, Layout, MasterStackLayout, MonocleLayout, Objects, ShowOptions,
     StripLayout, Workspace, WorkspaceOptions, Workspaces,
 };
-use gnoblin::{Client, Fail, Gnoblin, LogLevel, Result as Res, Val};
+use gnoblin::{Client, Fail, Gnoblin, LogLevel, Val};
 
 use crate::config::{Declared, LayoutKind};
 
@@ -253,7 +253,7 @@ fn shown_here(g: &Gnoblin) -> gnoblin::Result<Option<Workspace>> {
 }
 
 /// Shows the declared workspace `step` from the one the output under the pointer shows.
-fn show_beside(g: &Gnoblin, step: isize) -> Res<Val> {
+fn show_beside(g: &Gnoblin, step: isize) -> gnoblin::Result<Val> {
     let Some(here) = shown_here(g)? else {
         return Ok(Val::Text("the output under the pointer shows no workspace".to_owned()));
     };
@@ -271,7 +271,7 @@ fn show_beside(g: &Gnoblin, step: isize) -> Res<Val> {
 }
 
 /// Reads the 1-based position of a declared workspace from `arg`.
-fn position_of(name: &str, arg: Option<&Val>) -> Res<usize> {
+fn position_of(name: &str, arg: Option<&Val>) -> gnoblin::Result<usize> {
     let position = match arg {
         Some(Val::Int(n)) => usize::try_from(*n).ok(),
         Some(Val::Uint(n)) => usize::try_from(*n).ok(),
@@ -283,7 +283,7 @@ fn position_of(name: &str, arg: Option<&Val>) -> Res<usize> {
 }
 
 /// Whether `args` is empty or the one word `follow`.
-fn follows(name: &str, args: &[Val]) -> Res<bool> {
+fn follows(name: &str, args: &[Val]) -> gnoblin::Result<bool> {
     match args {
         [] => Ok(false),
         [Val::Text(word)] if word == "follow" => Ok(true),
@@ -294,7 +294,7 @@ fn follows(name: &str, args: &[Val]) -> Res<bool> {
 }
 
 /// Refuses arguments for an export that takes none.
-fn no_arguments(name: &str, args: &[Val]) -> Res<()> {
+fn no_arguments(name: &str, args: &[Val]) -> gnoblin::Result<()> {
     if args.is_empty() {
         Ok(())
     } else {
@@ -311,7 +311,7 @@ fn move_focused(
     g: &Gnoblin,
     follow: bool,
     pick: impl FnOnce(&Gnoblin, Option<&Workspace>) -> gnoblin::Result<Option<Workspace>>,
-) -> Res<Val> {
+) -> gnoblin::Result<Val> {
     let Some(client): Option<Client> = g.input()?.primary()?.focused_client()? else {
         return Ok(Val::Text("no window has the keyboard".to_owned()));
     };
@@ -337,7 +337,7 @@ fn move_focused(
 }
 
 /// Moves the focus one strip column left or right on the display under the pointer; nothing on another layout.
-fn focus_column(g: &Gnoblin, right: bool) -> Res<Val> {
+fn focus_column(g: &Gnoblin, right: bool) -> gnoblin::Result<Val> {
     let objects = g.objects()?.std()?;
     let layout = shown_here(g)?
         .map(|workspace| workspace.layout())
@@ -359,19 +359,19 @@ fn focus_column(g: &Gnoblin, right: bool) -> Res<Val> {
 }
 
 #[gnoblin::export("workspace-switcher::next")]
-fn next(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn next(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("workspace-switcher::next", args)?;
     show_beside(g, 1)
 }
 
 #[gnoblin::export("workspace-switcher::previous")]
-fn previous(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn previous(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("workspace-switcher::previous", args)?;
     show_beside(g, -1)
 }
 
 #[gnoblin::export("workspace-switcher::go-to")]
-fn go_to(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn go_to(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     const NAME: &str = "workspace-switcher::go-to";
     let position = position_of(NAME, args.first())?;
     no_arguments(NAME, &args[1..])?;
@@ -385,7 +385,7 @@ fn go_to(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("workspace-switcher::move-to")]
-fn move_to(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn move_to(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     const NAME: &str = "workspace-switcher::move-to";
     let position = position_of(NAME, args.first())?;
     let follow = follows(NAME, &args[1..])?;
@@ -393,7 +393,7 @@ fn move_to(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("workspace-switcher::move-next")]
-fn move_next(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn move_next(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     let follow = follows("workspace-switcher::move-next", args)?;
     move_focused(g, follow, |g, from| match from {
         Some(from) => declared_beside(g, from, 1),
@@ -402,7 +402,7 @@ fn move_next(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("workspace-switcher::move-previous")]
-fn move_previous(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn move_previous(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     let follow = follows("workspace-switcher::move-previous", args)?;
     move_focused(g, follow, |g, from| match from {
         Some(from) => declared_beside(g, from, -1),
@@ -411,13 +411,13 @@ fn move_previous(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("workspace-switcher::focus-left")]
-fn focus_left(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn focus_left(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("workspace-switcher::focus-left", args)?;
     focus_column(g, false)
 }
 
 #[gnoblin::export("workspace-switcher::focus-right")]
-fn focus_right(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn focus_right(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("workspace-switcher::focus-right", args)?;
     focus_column(g, true)
 }
