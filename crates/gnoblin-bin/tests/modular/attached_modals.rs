@@ -237,7 +237,7 @@ fn a_modal_of_a_maximised_window_is_held_by_it(renderer: &str) {
     client.maximize(0);
     let (width, _) = screen_of(&session);
     session.wait_for("the parent is maximised", |session| {
-        window_of(session, "parent").is_some_and(|window| window.width >= width as f64 - 2.0)
+        window_of(session, "parent").is_some_and(|window| window.width >= width - 2.0)
     });
     // The dialog follows its parent to the new place; it then holds there.
     let (parent, dialog) = (placed(&mut session, "parent"), placed(&mut session, "dialog"));
