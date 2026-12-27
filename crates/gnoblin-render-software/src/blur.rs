@@ -14,6 +14,7 @@
 use gnoblin_blur::{REDUCE, SWEEP};
 use gnoblin_render::{PassInput, Program};
 
+use crate::log;
 use crate::raster::Patch;
 
 /// The three kinds of pass the blur program is made of.
