@@ -278,8 +278,9 @@ distribution reproduces on your machine.
 
 `scripts/ci/vm/run.sh DISTRO PREFIX PLUGIN OUTDIR` boots a cloud image under KVM, installs the tree from
 `just vm-dist`, starts a session per client and sends pointer and tablet input through QMP. Each check leaves a capture
-in OUTDIR. A known bug is an expected failure in the script, named by its bead. When the bug is fixed the run fails
-until you remove the entry.
+in OUTDIR. A run that cannot take a seat stops before the first check, and `seatd.txt` in OUTDIR holds the seat daemon's
+unit, status and journal, which say why. A known bug is an expected failure in the script, named by its bead. When the bug
+is fixed the run fails until you remove the entry.
 
 ### The GPU runner
 
