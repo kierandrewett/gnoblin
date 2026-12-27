@@ -181,8 +181,10 @@ frame.
 A place you write later, such as from `after` with a delay above `0` ms, moves a window that is already on screen.
 
 No clock ends the wait: the window is drawn when the plugins are done with it, however long that takes. A plugin that keeps
-the host from ever idling (a timer due at once that arms itself again, a post that posts itself again) keeps every new window
-from being drawn. With no plugin running, or when the last one stops, nothing waits.
+the host from ever idling (a timer due at once that arms itself again, a post that posts itself again) keeps every new
+window from being drawn.
+
+With no plugin running, or when the last one stops, nothing waits.
 
 ## Use workspaces, layouts and styles
 
