@@ -466,12 +466,17 @@ mod tests {
                 ..gnoblin_blur::Settings::default()
             };
             let plan = gnoblin_blur::plan(&settings).expect("a plan");
+            assert!(
+                plan.passes.len() <= gnoblin_render::MAX_PROGRAM_PASSES,
+                "radius {radius}: {} passes make a program the renderers accept",
+                plan.passes.len()
+            );
             for pass in &plan.passes {
                 validate(&pass.source).unwrap_or_else(|error| panic!("radius {radius}: {error}"));
             }
             let resolves = [
-                gnoblin_blur::masked_resolve(&[[0.0, 0.0, 40.0, 20.0], [50.0, 0.0, 10.0, 20.0]], plan.reduction),
-                gnoblin_blur::alpha_masked_resolve(0.25, plan.reduction),
+                gnoblin_blur::masked_resolve(&[[0.0, 0.0, 40.0, 20.0], [50.0, 0.0, 10.0, 20.0]], &plan),
+                gnoblin_blur::alpha_masked_resolve(0.25, &plan),
             ];
             for source in resolves {
                 validate(&source).unwrap_or_else(|error| panic!("radius {radius}: {error}"));

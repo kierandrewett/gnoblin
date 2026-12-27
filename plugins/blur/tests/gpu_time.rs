@@ -169,7 +169,7 @@ fn measure(effect: Option<&Pass>, draw: &mut impl FnMut(&OutputFrame) -> ShaderR
 
 /// Measures every case with `draw` and prints the table.
 fn table(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> ShaderReport) {
-    let region = program::masked_resolve(&REGION, program::plan(&Settings::default()).expect("a blur").reduction);
+    let region = program::masked_resolve(&REGION, &program::plan(&Settings::default()).expect("a blur"));
     let bare = measure(None, &mut draw);
     println!(
         "{renderer}: {}x{} output, {}x{} window, median of {FRAMES} frames (draw and read back); no blur {:.3} ms",

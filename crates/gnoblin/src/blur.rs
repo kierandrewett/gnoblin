@@ -1,10 +1,9 @@
 //! The blur as an effect program: the passes, their WGSL and their numbers.
 //!
-//! Every blur in Gnoblin is this program: the `blur` plugin's, for a window, a layer-shell surface or a node its tags ask for;
+//! Every blur in Gnoblin is this program: the `blur` plugin's, for a window, a layer-shell surface or a node its tags ask for,
 //! a plugin's own card, which gives its node [`plan`]'s passes as a `program` effect beside the shadow and the border it also
-//! has; and the renderers' blur of a `filter`, which runs [`plan_over`] on the node's own picture. The module reads nothing
-//! of the SDK (it is compiled into the `gnoblin-blur` crate too, for the renderers and the tests), so the passes are plain data:
-//! a caller turns each [`PassPlan`] into the `program` effect of its own API.
+//! has, and a window's `filter` blur. The passes are plain data: a caller turns each [`PassPlan`] into the `program` effect of
+//! its own API.
 //!
 //! # The passes
 //!
@@ -32,6 +31,9 @@
 //! The program reads as far around the window as its passes reach, which is its `pad`: `3.5 * sigma + 5 * reduction + 1`
 //! logical pixels.
 
+// This file reads nothing of the SDK, so the `gnoblin-blur` crate compiles the same source (with `#[path]`) for the renderers
+// and the tools: one program, no copy.
+
 /// The most sweeps (each a horizontal and a vertical pass) a blur makes.
 pub const MAX_PASSES: u32 = 8;
 
@@ -55,6 +57,7 @@ const REFERENCE_SCALE: f64 = 2.0;
 /// One halving of the picture: a filter of 13 linear reads over a 6 by 6 pixel square of the picture being reduced, weighted
 /// as a tent. Each read at a whole pixel offset from the middle of four pixels takes the average of those four, so the taps
 /// overlap and no pixel is skipped.
+#[doc(hidden)]
 pub const REDUCE: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
     let o = first_texel();
     let centre = first(uv) * 0.125;
@@ -72,6 +75,7 @@ pub const REDUCE: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> ve
 /// each pair of neighbours folded into one linear read. `p[0]` is the sigma of the sweep in logical pixels, `p[1]` the variance in
 /// physical pixels squared that the filters around the sweeps already spend (taken off before the sweep spends its own), and
 /// `p[4]` the reduction.
+#[doc(hidden)]
 pub const SWEEP: &str = "fn gauss(x: f32, sigma: f32) -> f32 {
     return exp(-0.5 * x * x / (sigma * sigma));
 }
@@ -196,7 +200,8 @@ impl Default for Settings {
 pub enum Input {
     /// The layers below the window.
     Backdrop,
-    /// The node's own pixels: what a `filter` blurs.
+    /// The node's own pixels: what a `filter` blur reads. Only the renderers' filter blur uses it.
+    #[doc(hidden)]
     Content,
     /// The picture an earlier pass drew, by its index.
     Pass(u8),
@@ -224,12 +229,14 @@ pub struct PassPlan {
     pub params: Vec<f64>,
 }
 
-/// The program of a blur: its passes, how far around the window they read in logical pixels, and how many times smaller than the
-/// output the sweeps' picture is.
+/// The program of a blur: its passes and how far around the window they read in logical pixels. Pass it to
+/// [`masked_resolve`] or [`alpha_masked_resolve`] to replace the last pass with one that draws only part of the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub passes: Vec<PassPlan>,
     pub pad: f64,
+    /// How many times smaller than the output the sweeps' picture is: the resolve at the end of the program is made for it.
+    #[doc(hidden)]
     pub reduction: u32,
 }
 
@@ -305,6 +312,8 @@ fn pad_of(radius: f64, passes: u32, reduction: u32) -> f64 {
 }
 
 /// The program that blurs `source` (the backdrop, or the node's own pixels) with `settings`: [`plan`] for any first input.
+/// The renderers' filter blur is the one caller that reads the node's own pixels.
+#[doc(hidden)]
 #[must_use]
 pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
     let (radius, passes, sweeps, reduction) = measured(settings)?;
@@ -374,12 +383,11 @@ pub fn plan_over(settings: &Settings, source: Input) -> Option<Plan> {
 /// The most rectangles a masked resolve tests; a region of more is drawn as the one rectangle that holds them all.
 pub const MAX_MASK_RECTS: usize = 32;
 
-/// The resolve of a blur whose picture is `reduction` times smaller than the output, drawn only inside `rects`: each
-/// `[x, y, width, height]` in logical pixels from the window's top-left, as a window's `blur_region` gives them. It is
-/// [`RESOLVE`] behind a test of the pixel's place, and draws nothing outside the rectangles. More than [`MAX_MASK_RECTS`] are
-/// tested as the one rectangle that holds them all.
+/// The resolve of `plan`, drawn only inside `rects`: each `[x, y, width, height]` in logical pixels from the window's
+/// top-left, as a window's `blur_region` gives them. It is the plan's own resolve behind a test of the pixel's place, and
+/// draws nothing outside the rectangles. More than [`MAX_MASK_RECTS`] are tested as the one rectangle that holds them all.
 #[must_use]
-pub fn masked_resolve(rects: &[[f64; 4]], reduction: u32) -> String {
+pub fn masked_resolve(rects: &[[f64; 4]], plan: &Plan) -> String {
     let bounded;
     let rects = if rects.len() > MAX_MASK_RECTS {
         let left = rects.iter().map(|rect| rect[0]).fold(f64::INFINITY, f64::min);
@@ -402,7 +410,7 @@ pub fn masked_resolve(rects: &[[f64; 4]], reduction: u32) -> String {
         .map(|[x, y, width, height]| format!("vec4<f32>({x:.3}, {y:.3}, {:.3}, {:.3})", x + width, y + height))
         .collect();
     let count = corners.len();
-    let resolve = resolve_source(reduction).replacen("fn draw(", "fn resolve(", 1);
+    let resolve = resolve_source(plan.reduction).replacen("fn draw(", "fn resolve(", 1);
     format!(
         "{resolve}
 fn inside(uv: vec2<f32>) -> bool {{
@@ -427,12 +435,12 @@ fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {{
     )
 }
 
-/// The resolve of a blur whose picture is `reduction` times smaller than the output, drawn only where the node's own pixels are
-/// more opaque than `alpha` (0 to 1): [`RESOLVE`] behind a test of `second(uv)`, which the pass reads as `content`. A layer
-/// surface with transparent gaps (`layer-rules`'s `ignore-alpha`) is not blurred in them.
+/// The resolve of `plan`, drawn only where the node's own pixels are more opaque than `alpha` (0 to 1): the plan's own
+/// resolve behind a test of `second(uv)`, which the pass reads as `content`. A layer surface with transparent gaps
+/// (`layer-rules`'s `ignore-alpha`) is not blurred in them.
 #[must_use]
-pub fn alpha_masked_resolve(alpha: f64, reduction: u32) -> String {
-    let resolve = resolve_source(reduction).replacen("fn draw(", "fn resolve(", 1);
+pub fn alpha_masked_resolve(alpha: f64, plan: &Plan) -> String {
+    let resolve = resolve_source(plan.reduction).replacen("fn draw(", "fn resolve(", 1);
     format!(
         "{resolve}
 fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {{
@@ -596,7 +604,12 @@ mod tests {
 
     #[test]
     fn a_masked_resolve_tests_each_rectangle_and_more_than_the_most_as_one() {
-        let source = masked_resolve(&[[0.0, 10.0, 40.0, 20.0], [-10.0, 0.0, 5.5, 5.0]], 2);
+        let plan = plan(&Settings {
+            radius: 4.0,
+            ..Settings::default()
+        })
+        .expect("a blur");
+        let source = masked_resolve(&[[0.0, 10.0, 40.0, 20.0], [-10.0, 0.0, 5.5, 5.0]], &plan);
         assert!(source.contains("fn resolve(uv: vec2<f32>"), "{source}");
         assert_eq!(source.matches("fn draw(").count(), 1, "{source}");
         assert!(
@@ -608,7 +621,7 @@ mod tests {
         let comb: Vec<[f64; 4]> = (0..=MAX_MASK_RECTS)
             .map(|at| [at as f64 * 2.0, 4.0, 1.0, 3.0])
             .collect();
-        let source = masked_resolve(&comb, 2);
+        let source = masked_resolve(&comb, &plan);
         assert!(
             source.contains("array<vec4<f32>, 1>(vec4<f32>(0.000, 4.000, 65.000, 7.000))"),
             "{source}"
@@ -617,7 +630,12 @@ mod tests {
 
     #[test]
     fn an_alpha_masked_resolve_tests_the_contents_alpha_against_the_threshold() {
-        let source = alpha_masked_resolve(0.25, 2);
+        let plan = plan(&Settings {
+            radius: 4.0,
+            ..Settings::default()
+        })
+        .expect("a blur");
+        let source = alpha_masked_resolve(0.25, &plan);
         assert!(source.contains("fn resolve(uv: vec2<f32>"), "{source}");
         assert_eq!(source.matches("fn draw(").count(), 1, "{source}");
         assert!(source.contains("if (second(uv).a <= 0.250) {"), "{source}");

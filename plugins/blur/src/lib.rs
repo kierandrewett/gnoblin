@@ -99,7 +99,7 @@ fn filter(plan: &Plan, resolve: Option<String>) -> Filter {
 fn filter_of(plan: &Plan, look: &Look) -> Filter {
     match look {
         Look::Whole(_) => filter(plan, None),
-        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects, plan.reduction))),
+        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects, plan))),
     }
 }
 
@@ -271,7 +271,7 @@ fn wish(tags: &[String]) -> Option<Option<f64>> {
 fn node_effect(plan: &Plan, alpha: Option<f64>) -> Effect {
     let mut effect = Effect::blur(plan);
     if let (Some(alpha), Some(last)) = (alpha, effect.program.last_mut()) {
-        last.source = program::alpha_masked_resolve(alpha, plan.reduction);
+        last.source = program::alpha_masked_resolve(alpha, plan);
         last.second = "content".to_owned();
     }
     effect
@@ -464,10 +464,7 @@ mod tests {
         };
         let last = masked.passes.len() - 1;
         assert_eq!(masked.passes[..last], whole.passes[..last]);
-        assert_eq!(
-            masked.passes[last].source,
-            program::masked_resolve(&rects, plan.reduction)
-        );
+        assert_eq!(masked.passes[last].source, program::masked_resolve(&rects, &plan));
         assert_eq!(masked.passes[last].params, whole.passes[last].params);
         assert_eq!(masked.pad, whole.pad);
     }
@@ -532,7 +529,6 @@ mod tests {
         assert_eq!(masked.program[..last], whole.program[..last]);
         assert_eq!(
             masked.program[last].source,
-            program::alpha_masked_resolve(0.25, plan.reduction)
         );
         assert_eq!(
             masked.program[last].second, "content",

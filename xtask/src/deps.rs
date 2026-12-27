@@ -1107,7 +1107,8 @@ fn keyring_handoff_isolation(package: &Package, dep: &Dep) -> Option<String> {
 
 /// The ABI crates and the macro crate are the leaves of the plugin SDK: a plugin compiles them, so they name no workspace crate
 /// (not even as a build dependency), and nothing of the compositor can reach a plugin through them. The edges among them are the std
-/// and services ABIs', which build on the core ABI's handles, strings, error codes and declaration macros.
+/// and services ABIs', which build on the core ABI's handles, strings, error codes and declaration macros. `gnoblin-blur`
+/// compiles the SDK's blur program for the renderers, and reads nothing of the SDK, so it is a leaf too.
 const ABI_LEAVES: &[&str] = &[
     "gnoblin-blur",
     "gnoblin-core-abi",
