@@ -20,7 +20,7 @@ pub use crate::callback::CallbackResult;
 pub use crate::error::{CoreError, ErrorKind};
 pub use crate::gnoblin::{CoreStats, Host, LogLevel, ModuleInfo, Poster, ScopedSubscription, Subscription};
 pub use crate::object::typed::{Listener, Octets};
-pub use crate::object::{Fail, Timing, Val};
+pub use crate::object::{ErrorCode, Fail, FailKind, Timing, Val};
 pub use crate::objects::*;
 
 /// Not public API: every item of the host layer under one path, for the core's guest libraries, which reach it through the

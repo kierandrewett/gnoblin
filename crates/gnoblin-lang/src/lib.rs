@@ -14,7 +14,7 @@ use std::os::fd::BorrowedFd;
 
 use gnoblin::{Fail, Gnoblin, Result as Res};
 
-pub use gnoblin::__private::object::{ErrorCode, FailKind};
+pub use gnoblin::{ErrorCode, FailKind};
 
 #[cfg(feature = "program")]
 mod program;
