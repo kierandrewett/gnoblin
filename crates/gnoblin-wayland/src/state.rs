@@ -5200,7 +5200,10 @@ impl Host for State {
         // A window those transactions or the placement moved or resized has its reactive popups placed again.
         self.follow_popup_parents();
         // Placement may have moved, made or removed what is under a pointer that has not moved (a window the plugin
-        // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter.
+        // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter. The nodes
+        // that follow a window's size are placed for the size the window shows first, so a handle that moved with a resize is under
+        // the pointer it moved to.
+        self.composer.resolve_pins();
         self.refresh_pointer_focus();
         self.refresh_plugin_hover();
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
@@ -5232,6 +5235,8 @@ impl Host for State {
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
+        // The frame placed the nodes that follow a window's size and their extents: a still pointer is over the node that is there now.
+        self.refresh_plugin_hover();
         // The plugin's lock screen is drawn over the cover, so a change to it describes the cover again.
         if self.composer.take_lock_ui_changed() && self.lock.state() != LockState::Unlocked {
             self.lock_tables.forget_painted();

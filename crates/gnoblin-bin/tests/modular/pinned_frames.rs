@@ -413,7 +413,7 @@ fn an_x11_window_shows_its_new_size_when_the_plugin_paints_no_picture_for_it_in_
 #[test]
 fn an_x11_window_is_told_its_new_size_once_the_plugin_has_painted_the_picture_for_it() {
     // `x11_maximised` returns once the X server holds the maximised size: a window whose frame waits for pictures still arrives.
-    let Some((_prefix, session, _x11)) = x11_maximised(true) else {
+    let Some((_prefix, mut session, _x11)) = x11_maximised(true) else {
         return;
     };
     assert!(session.exited().is_none(), "{}", session.log_text());

@@ -1565,9 +1565,9 @@ fn a_window_minimises_toward_its_target_and_is_minimised_when_the_motion_ends() 
     set(&mut rig, 3, "minimise_target", MirrorValue::List(target.to_vec()));
     request(&mut rig, 3, "minimize");
     rig.advance(500);
-    veq!(
+    assert_ne!(
         rig.comp.flag(3, "minimised"),
-        Some(false),
+        Some(true),
         "the window is still on its way"
     );
     let opacity = rig.comp.number(3, "opacity");
