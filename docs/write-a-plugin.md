@@ -178,9 +178,10 @@ A new window is not drawn until the plugins have run what its arrival started: t
 posts and `g.host().after(0, ...)` timers they make. A place you write in one of those is the place of the window's first
 frame.
 
-A place you write later, such as from `after` with a delay above `0` ms, moves a window that is already on screen. No clock
-ends the wait: the window is drawn when the plugins are done with it, however long that takes, and a plugin that keeps the
-host from ever idling (a timer due at once that arms itself again, a post that posts itself again) keeps every new window
+A place you write later, such as from `after` with a delay above `0` ms, moves a window that is already on screen.
+
+No clock ends the wait: the window is drawn when the plugins are done with it, however long that takes. A plugin that keeps
+the host from ever idling (a timer due at once that arms itself again, a post that posts itself again) keeps every new window
 from being drawn. With no plugin running, or when the last one stops, nothing waits.
 
 ## Use workspaces, layouts and styles
