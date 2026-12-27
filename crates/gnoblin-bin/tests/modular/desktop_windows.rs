@@ -802,13 +802,16 @@ fn titlebar_under(session: &Gnoblin, app: &str, at: (u32, u32)) -> bool {
     (window.x..=window.x + window.width).contains(&x) && (bar.1..=bar.1 + bar.3).contains(&y)
 }
 
-/// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
+/// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps. Returns the origin the
+/// window ends at if it follows the pointer all the way (a drop on a screen edge tiles it instead). The plugin applies the ten
+/// moves one after another, after this returns: a test that reads the window's place waits until it is there.
 ///
 /// A new window is drawn where it mapped before the window policy places it, and the window and its titlebar's buttons are read in
 /// two snapshots, so the place is taken only from a read whose maximise (or restore) button lies across the window's width, above
 /// it and on the output: a read across the placement would press where the window no longer is.
-pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
+pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) -> (f64, f64) {
     let mut from = None;
+    let mut origin = (0.0, 0.0);
     session.wait_for(&format!("{app} has a titlebar on the output"), |session| {
         let Some(window) = window_of(session, app) else {
             return false;
@@ -820,6 +823,7 @@ pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &
         };
         let (x, y) = (window.x + 40.0, button.1 + button.3 / 2.0);
         from = Some((x, y));
+        origin = (window.x, window.y);
         button.0 >= window.x && button.0 + button.2 <= window.x + window.width && y < window.y && y >= 4.0
     });
     let (x, y) = from.expect("the titlebar");
@@ -831,6 +835,10 @@ pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &
         pointer.move_to(along(x, to.0), along(y, to.1));
     }
     pointer.button(BUTTON_LEFT, false);
+    (
+        origin.0 + f64::from(to.0) - f64::from(x),
+        origin.1 + f64::from(to.1) - f64::from(y),
+    )
 }
 
 #[test]
