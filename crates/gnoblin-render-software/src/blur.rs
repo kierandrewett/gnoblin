@@ -48,7 +48,8 @@ impl Kind {
 struct Picture {
     width: usize,
     height: usize,
-    pixels: Vec<f32>,
+    /// The pixels row by row: red, green, blue and alpha of each.
+    pixels: Vec<[f32; 4]>,
 }
 
 impl Picture {
@@ -56,7 +57,13 @@ impl Picture {
         Self {
             width: patch.rect.size.w.max(0) as usize,
             height: patch.rect.size.h.max(0) as usize,
-            pixels: patch.bytes.iter().map(|byte| f32::from(*byte)).collect(),
+            pixels: patch
+                .bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|pixel| pixel.map(f32::from))
+                .collect(),
         }
     }
 
@@ -64,44 +71,29 @@ impl Picture {
         Self {
             width,
             height,
-            pixels: vec![0.0; width * height * 4],
+            pixels: vec![[0.0; 4]; width * height],
         }
+    }
+
+    /// The pixels of row `y`.
+    fn row(&self, y: usize) -> &[[f32; 4]] {
+        &self.pixels[y * self.width..(y + 1) * self.width]
+    }
+
+    fn row_mut(&mut self, y: usize) -> &mut [[f32; 4]] {
+        &mut self.pixels[y * self.width..(y + 1) * self.width]
     }
 
     /// The texel at (`x`, `y`), the edge clamped.
     fn texel(&self, x: i64, y: i64) -> [f32; 4] {
         let x = x.clamp(0, self.width as i64 - 1) as usize;
         let y = y.clamp(0, self.height as i64 - 1) as usize;
-        let at = (y * self.width + x) * 4;
-        [
-            self.pixels[at],
-            self.pixels[at + 1],
-            self.pixels[at + 2],
-            self.pixels[at + 3],
-        ]
-    }
-
-    /// A linear read at (`x`, `y`) in texel units where a texel's centre is a whole number, as a GPU's sampler reads: the
-    /// fractions are kept to 1/256.
-    fn linear(&self, x: f32, y: f32) -> [f32; 4] {
-        let (left, top) = (x.floor(), y.floor());
-        let fx = ((x - left) * 256.0).round() / 256.0;
-        let fy = ((y - top) * 256.0).round() / 256.0;
-        let (left, top) = (left as i64, top as i64);
-        let (a, b) = (self.texel(left, top), self.texel(left + 1, top));
-        let (c, d) = (self.texel(left, top + 1), self.texel(left + 1, top + 1));
-        let mut out = [0.0; 4];
-        for channel in 0..4 {
-            let upper = a[channel] + (b[channel] - a[channel]) * fx;
-            let lower = c[channel] + (d[channel] - c[channel]) * fx;
-            out[channel] = upper + (lower - upper) * fy;
-        }
-        out
+        self.pixels[y * self.width + x]
     }
 
     /// Stores every value as the GPU's eight-bit target would.
     fn store(&mut self) {
-        for value in &mut self.pixels {
+        for value in self.pixels.iter_mut().flatten() {
             *value = (*value + 0.5).floor().clamp(0.0, 255.0);
         }
     }
@@ -129,6 +121,13 @@ pub(crate) fn blur_picture(picture: &mut Patch, program: &Program, factor: f32) 
         let size = (width.div_ceil(divisor).max(1), height.div_ceil(divisor).max(1));
         let mut made = match Kind::of(pass.source()) {
             Some(Kind::Reduce) => reduce(first, size),
+            Some(Kind::Sweep) if (first.width, first.height) != size => {
+                log::warn!(
+                    area = "render",
+                    "a sweep of a filter's blur reads a picture of another size than it draws; the layer is drawn unblurred"
+                );
+                return;
+            }
             Some(Kind::Sweep) => sweep(first, size, pass.params(), factor, (width, height)),
             Some(Kind::Resolve { reduced }) => resolve(first, size, reduced),
             None => {
@@ -143,10 +142,62 @@ pub(crate) fn blur_picture(picture: &mut Patch, program: &Program, factor: f32) 
         pictures.push(made);
     }
     if let Some(last) = pictures.last() {
-        for (byte, value) in picture.bytes.iter_mut().zip(&last.pixels) {
+        for (byte, value) in picture.bytes.iter_mut().zip(last.pixels.iter().flatten()) {
             *byte = *value as u8;
         }
     }
+}
+
+/// The offsets, in texels of the picture being reduced, of the five rows and columns the 13 taps of a halving lie on.
+const REDUCE_OFFSETS: [f32; 5] = [-2.0, -1.0, 0.0, 1.0, 2.0];
+
+/// The 13 taps of a halving, in the order `REDUCE` adds them: the column and the row of [`REDUCE_OFFSETS`], and the weight.
+const REDUCE_TAPS: [(usize, usize, f32); 13] = [
+    (2, 2, 0.125),
+    (0, 0, 0.031_25),
+    (4, 0, 0.031_25),
+    (0, 4, 0.031_25),
+    (4, 4, 0.031_25),
+    (2, 0, 0.062_5),
+    (0, 2, 0.062_5),
+    (4, 2, 0.062_5),
+    (2, 4, 0.062_5),
+    (1, 1, 0.125),
+    (3, 1, 0.125),
+    (1, 3, 0.125),
+    (3, 3, 0.125),
+];
+
+/// A linear read along one axis, as a GPU's sampler makes it: the texel before the point, the texel after it (the edge clamped),
+/// and how far from the first to the second the point is, kept to 1/256.
+#[derive(Clone, Copy)]
+struct Read {
+    near: usize,
+    far: usize,
+    fraction: f32,
+}
+
+/// The five reads a halving makes along one axis from each of `count` positions of the reduced picture, whose centres lie
+/// `scale` texels apart on a picture of `length` texels. The reads of a position are the same for every pixel in its column
+/// (or row), so they are worked out once for the whole picture.
+fn reduce_reads(count: usize, scale: f32, length: usize) -> Vec<[Read; 5]> {
+    let last = length as i64 - 1;
+    (0..count)
+        .map(|position| {
+            let centre = (position as f32 + 0.5) * scale - 0.5;
+            REDUCE_OFFSETS.map(|offset| {
+                let at = centre + offset;
+                let left = at.floor();
+                let fraction = ((at - left) * 256.0).round() / 256.0;
+                let left = left as i64;
+                Read {
+                    near: left.clamp(0, last) as usize,
+                    far: (left + 1).clamp(0, last) as usize,
+                    fraction,
+                }
+            })
+        })
+        .collect()
 }
 
 /// One halving: each pixel is 13 linear reads of `first` weighted as a tent, at whole texel offsets from the point of `first`
@@ -154,41 +205,37 @@ pub(crate) fn blur_picture(picture: &mut Patch, program: &Program, factor: f32) 
 fn reduce(first: &Picture, size: (usize, usize)) -> Picture {
     let mut out = Picture::empty(size.0, size.1);
     let scale = (first.width as f32 / size.0 as f32, first.height as f32 / size.1 as f32);
-    let taps: [(f32, f32, f32); 13] = [
-        (0.0, 0.0, 0.125),
-        (-2.0, -2.0, 0.031_25),
-        (2.0, -2.0, 0.031_25),
-        (-2.0, 2.0, 0.031_25),
-        (2.0, 2.0, 0.031_25),
-        (0.0, -2.0, 0.062_5),
-        (-2.0, 0.0, 0.062_5),
-        (2.0, 0.0, 0.062_5),
-        (0.0, 2.0, 0.062_5),
-        (-1.0, -1.0, 0.125),
-        (1.0, -1.0, 0.125),
-        (-1.0, 1.0, 0.125),
-        (1.0, 1.0, 0.125),
-    ];
-    for y in 0..size.1 {
-        for x in 0..size.0 {
-            let (cx, cy) = ((x as f32 + 0.5) * scale.0 - 0.5, (y as f32 + 0.5) * scale.1 - 0.5);
+    let columns = reduce_reads(size.0, scale.0, first.width);
+    let rows = reduce_reads(size.1, scale.1, first.height);
+    for (y, row_reads) in rows.iter().enumerate() {
+        // The pairs of rows the five vertical offsets read between, with the blend of each.
+        let lines = row_reads.map(|read| (first.row(read.near), first.row(read.far), read.fraction));
+        for (pixel, column_reads) in out.row_mut(y).iter_mut().zip(&columns) {
             let mut total = [0.0_f32; 4];
-            for (dx, dy, weight) in taps {
-                let read = first.linear(cx + dx, cy + dy);
+            for (column, row, weight) in REDUCE_TAPS {
+                let (upper_row, lower_row, vertical) = lines[row];
+                let read = column_reads[column];
+                let (a, b) = (upper_row[read.near], upper_row[read.far]);
+                let (c, d) = (lower_row[read.near], lower_row[read.far]);
                 for channel in 0..4 {
-                    total[channel] += read[channel] * weight;
+                    let upper = a[channel] + (b[channel] - a[channel]) * read.fraction;
+                    let lower = c[channel] + (d[channel] - c[channel]) * read.fraction;
+                    total[channel] += (upper + (lower - upper) * vertical) * weight;
                 }
             }
-            let at = (y * size.0 + x) * 4;
-            out.pixels[at..at + 4].copy_from_slice(&total);
+            *pixel = total;
         }
     }
     out
 }
 
+/// A sweep's tap: the whole texel and the fraction (kept to 1/256) of the read ahead along the axis and of the one behind, and
+/// the weight of the pair.
+type Tap = ((isize, f32), (isize, f32), f32);
+
 /// One sweep of the Gaussian along an axis, as `SWEEP` in `gnoblin_blur` draws it: its sigma is `params[0]` logical pixels less
 /// the variance `params[1]` the filters around the sweeps spend, in pixels of the reduced picture, and each pair of neighbouring
-/// taps is one linear read.
+/// taps is one linear read. `first` is a picture of `size`.
 fn sweep(first: &Picture, size: (usize, usize), params: &[f32], factor: f32, full: (usize, usize)) -> Picture {
     let horizontal = params[2] > 0.5;
     let (along, whole) = if horizontal { (size.0, full.0) } else { (size.1, full.1) };
@@ -198,84 +245,180 @@ fn sweep(first: &Picture, size: (usize, usize), params: &[f32], factor: f32, ful
     let sigma = (variance.sqrt() / reduction).max(0.05);
     let spacing = (sigma / 4.0).max(1.0);
     let gauss = |at: f32| (-0.5 * at * at / (sigma * sigma)).exp();
-    let mut taps: Vec<(f32, f32)> = Vec::with_capacity(7);
+    let mut offsets: Vec<(f32, f32)> = Vec::with_capacity(7);
     let mut weight = 1.0_f32;
     for i in 1..=7 {
         let near = (2 * i - 1) as f32 * spacing;
         let far = near + spacing;
         let (near_weight, far_weight) = (gauss(near), gauss(far));
         let both = near_weight + far_weight;
-        taps.push((near + far_weight / both.max(1e-20) * spacing, both));
+        offsets.push((near + far_weight / both.max(1e-20) * spacing, both));
         weight += 2.0 * both;
     }
     // Every pixel reads the same offsets from its own place, so a tap's whole texel and its fraction (kept to 1/256, as
-    // `Picture::linear` keeps it) are the same for all of them, and a read along the axis blends two texels.
+    // a linear read keeps it) are the same for all of them, and a read along the axis blends two texels.
     let split = |offset: f32| {
         let left = offset.floor();
-        (left as i64, ((offset - left) * 256.0).round() / 256.0)
+        (left as isize, ((offset - left) * 256.0).round() / 256.0)
     };
-    let taps: Vec<_> = taps
+    let taps: Vec<Tap> = offsets
         .iter()
         .map(|(offset, both)| (split(*offset), split(-*offset), *both))
         .collect();
-    let along_axis = |x: i64, y: i64, (step, fraction): (i64, f32)| {
-        let (a, b) = if horizontal {
-            (first.texel(x + step, y), first.texel(x + step + 1, y))
-        } else {
-            (first.texel(x, y + step), first.texel(x, y + step + 1))
-        };
-        let mut out = [0.0; 4];
-        for channel in 0..4 {
-            out[channel] = a[channel] + (b[channel] - a[channel]) * fraction;
-        }
-        out
-    };
     let mut out = Picture::empty(size.0, size.1);
-    for y in 0..size.1 {
-        for x in 0..size.0 {
-            let mut total = first.texel(x as i64, y as i64);
-            for (ahead, behind, both) in &taps {
-                let (ahead, behind) = (
-                    along_axis(x as i64, y as i64, *ahead),
-                    along_axis(x as i64, y as i64, *behind),
-                );
-                for channel in 0..4 {
-                    total[channel] += (ahead[channel] + behind[channel]) * both;
-                }
-            }
-            let at = (y * size.0 + x) * 4;
-            for (slot, sum) in out.pixels[at..at + 4].iter_mut().zip(total) {
-                *slot = sum / weight;
-            }
-        }
+    if horizontal {
+        sweep_along_rows(first, &mut out, &taps, weight);
+    } else {
+        sweep_along_columns(first, &mut out, &taps, weight);
     }
     out
 }
 
-/// The write at full resolution: the picture as it is, or, when `reduced`, read back through a cubic B-spline.
-fn resolve(first: &Picture, size: (usize, usize), reduced: bool) -> Picture {
-    let mut out = Picture::empty(size.0, size.1);
-    let scale = (first.width as f32 / size.0 as f32, first.height as f32 / size.1 as f32);
-    for y in 0..size.1 {
-        for x in 0..size.0 {
-            let at = (y * size.0 + x) * 4;
-            if !reduced {
-                out.pixels[at..at + 4].copy_from_slice(&first.texel(x as i64, y as i64));
-                continue;
-            }
-            let (px, py) = ((x as f32 + 0.5) * scale.0 - 0.5, (y as f32 + 0.5) * scale.1 - 0.5);
-            let (bx, by) = (px.floor(), py.floor());
-            let (wx, wy) = (spline(px - bx), spline(py - by));
-            let mut total = [0.0_f32; 4];
-            for (j, row) in wy.iter().enumerate() {
-                for (i, column) in wx.iter().enumerate() {
-                    let read = first.texel(bx as i64 + i as i64 - 1, by as i64 + j as i64 - 1);
+/// A linear blend of two pixels.
+fn blend(a: [f32; 4], b: [f32; 4], fraction: f32) -> [f32; 4] {
+    [
+        a[0] + (b[0] - a[0]) * fraction,
+        a[1] + (b[1] - a[1]) * fraction,
+        a[2] + (b[2] - a[2]) * fraction,
+        a[3] + (b[3] - a[3]) * fraction,
+    ]
+}
+
+/// A horizontal sweep, a row at a time. The pixels whose taps all lie inside the row read it with no clamping; the few at
+/// its two ends clamp each read.
+fn sweep_along_rows(first: &Picture, out: &mut Picture, taps: &[Tap], weight: f32) {
+    let width = out.width;
+    let behind = taps
+        .iter()
+        .map(|(ahead, behind, _)| ahead.0.min(behind.0))
+        .min()
+        .unwrap_or(0);
+    let ahead = taps
+        .iter()
+        .map(|(ahead, behind, _)| ahead.0.max(behind.0) + 1)
+        .max()
+        .unwrap_or(0);
+    let start = ((-behind).max(0) as usize).min(width);
+    let end = (width as isize - ahead).clamp(start as isize, width as isize) as usize;
+    let read = |x: usize, y: usize, (step, fraction): (isize, f32)| {
+        let at = x as i64 + step as i64;
+        blend(first.texel(at, y as i64), first.texel(at + 1, y as i64), fraction)
+    };
+    for y in 0..out.height {
+        let source = first.row(y);
+        let line = out.row_mut(y);
+        for (x, pixel) in line.iter_mut().enumerate() {
+            let mut total = source[x];
+            if (start..end).contains(&x) {
+                for (front, back, both) in taps {
+                    let (a, b) = (
+                        blend(
+                            source[x.wrapping_add_signed(front.0)],
+                            source[x.wrapping_add_signed(front.0 + 1)],
+                            front.1,
+                        ),
+                        blend(
+                            source[x.wrapping_add_signed(back.0)],
+                            source[x.wrapping_add_signed(back.0 + 1)],
+                            back.1,
+                        ),
+                    );
                     for channel in 0..4 {
-                        total[channel] += read[channel] * column * row;
+                        total[channel] += (a[channel] + b[channel]) * both;
+                    }
+                }
+            } else {
+                for (front, back, both) in taps {
+                    let (a, b) = (read(x, y, *front), read(x, y, *back));
+                    for channel in 0..4 {
+                        total[channel] += (a[channel] + b[channel]) * both;
                     }
                 }
             }
-            out.pixels[at..at + 4].copy_from_slice(&total);
+            *pixel = total.map(|sum| sum / weight);
+        }
+    }
+}
+
+/// A vertical sweep, a row at a time: each tap adds one blend of two whole rows to the row being made.
+fn sweep_along_columns(first: &Picture, out: &mut Picture, taps: &[Tap], weight: f32) {
+    let last = out.height as isize - 1;
+    for y in 0..out.height {
+        let row = |step: isize| first.row((y as isize + step).clamp(0, last) as usize);
+        let line = out.row_mut(y);
+        line.copy_from_slice(first.row(y));
+        for (front, back, both) in taps {
+            let (a0, a1) = (row(front.0), row(front.0 + 1));
+            let (b0, b1) = (row(back.0), row(back.0 + 1));
+            for (x, pixel) in line.iter_mut().enumerate() {
+                let a = blend(a0[x], a1[x], front.1);
+                let b = blend(b0[x], b1[x], back.1);
+                for channel in 0..4 {
+                    pixel[channel] += (a[channel] + b[channel]) * both;
+                }
+            }
+        }
+        for pixel in line {
+            *pixel = pixel.map(|sum| sum / weight);
+        }
+    }
+}
+
+/// The four texels a cubic B-spline read at each of `count` positions of a picture `scale` texels apart, on `length`
+/// texels, takes, and their weights.
+fn spline_reads(count: usize, scale: f32, length: usize) -> Vec<([usize; 4], [f32; 4])> {
+    let last = length as i64 - 1;
+    (0..count)
+        .map(|position| {
+            let at = (position as f32 + 0.5) * scale - 0.5;
+            let base = at.floor();
+            let first = base as i64;
+            (
+                [0, 1, 2, 3].map(|k| (first + k - 1).clamp(0, last) as usize),
+                spline(at - base),
+            )
+        })
+        .collect()
+}
+
+/// The write at full resolution: the picture as it is, or, when `reduced`, read back through a cubic B-spline. The spline is
+/// separable, so it is made in two sweeps (each row of the reduced picture widened to the output, then the rows blended
+/// down the picture) rather than as sixteen reads of each pixel.
+fn resolve(first: &Picture, size: (usize, usize), reduced: bool) -> Picture {
+    let mut out = Picture::empty(size.0, size.1);
+    if !reduced {
+        for y in 0..size.1 {
+            for (x, pixel) in out.row_mut(y).iter_mut().enumerate() {
+                *pixel = first.texel(x as i64, y as i64);
+            }
+        }
+        return out;
+    }
+    let scale = (first.width as f32 / size.0 as f32, first.height as f32 / size.1 as f32);
+    let columns = spline_reads(size.0, scale.0, first.width);
+    let rows = spline_reads(size.1, scale.1, first.height);
+    let mut across = Picture::empty(size.0, first.height);
+    for y in 0..first.height {
+        let source = first.row(y);
+        for (pixel, (at, weights)) in across.row_mut(y).iter_mut().zip(&columns) {
+            let mut total = [0.0_f32; 4];
+            for (index, weight) in at.iter().zip(weights) {
+                let read = source[*index];
+                for channel in 0..4 {
+                    total[channel] += read[channel] * weight;
+                }
+            }
+            *pixel = total;
+        }
+    }
+    for (y, (at, weights)) in rows.iter().enumerate() {
+        let line = out.row_mut(y);
+        for (index, weight) in at.iter().zip(weights) {
+            for (pixel, read) in line.iter_mut().zip(across.row(*index)) {
+                for channel in 0..4 {
+                    pixel[channel] += read[channel] * weight;
+                }
+            }
         }
     }
     out
