@@ -59,7 +59,8 @@ fn paint(bar: &Node, width: f64) -> gnoblin::Result<()> {
         height: BAR_HEIGHT,
         rows: &rows,
         damage: &[],
-    })
+    })?;
+    Ok(())
 }
 
 /// The model's client of the window `id`: the std library's window calls take it.
