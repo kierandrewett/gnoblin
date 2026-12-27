@@ -12,6 +12,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod attached_modals;
 mod blur_plugin;
 mod blur_tagged_nodes;
 mod bundled_clients;
