@@ -110,10 +110,17 @@ fn a_popup_over_the_titlebar_of_a_window_beneath_takes_the_pointer() {
     let (width, height) = screen_of(&session);
     let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
     let _below = open(&mut session, "below", (400, 200));
-    drag_titlebar(&mut session, &mut pointer, "below", (150, 450));
+    let below_at = drag_titlebar(&mut session, &mut pointer, "below", (150, 450));
     let mut above = open(&mut session, "above", (300, 200));
     // The window dragged last is raised: it is drawn above the other and its titlebar.
-    drag_titlebar(&mut session, &mut pointer, "above", (650, 150));
+    let above_at = drag_titlebar(&mut session, &mut pointer, "above", (650, 150));
+    // Both drags are still being applied when they return: the popup is placed from where the windows end.
+    for (app, at) in [("below", below_at), ("above", above_at)] {
+        session.wait_for(&format!("{app} is where its drag put it"), |session| {
+            window_of(session, app)
+                .is_some_and(|window| (window.x - at.0).abs() <= 1.0 && (window.y - at.1).abs() <= 1.0)
+        });
+    }
     let (bar_x, bar_y) = titlebar_of(&session, "below").expect("the lower window's titlebar");
     let window = window_of(&session, "above").expect("the upper window");
     // The popup covers the point of the titlebar, 20 pixels in from its left and 10 down from its top.
