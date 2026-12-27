@@ -144,6 +144,50 @@ pub(crate) fn limit_move(
     rect
 }
 
+/// [`limit_move`] for a move of `client` that takes the windows it is attached to along (`attached.rs`): each of them is limited to
+/// where the move would put it, and the move is cut to the shortest of the answers on each axis, so no window of the pair goes where the
+/// limit would not have it. For a window that is attached to nothing it is `limit_move`. Call it outside any borrow of the library's state.
+pub(crate) fn limit_move_attached(
+    ctx: gnoblin_core_abi::GnoblinCtx,
+    client: u64,
+    source: &str,
+    rect: gnoblin_core::host::Rect,
+) -> gnoblin_core::host::Rect {
+    use gnoblin_core::host::Rect;
+    let limited = limit_move(ctx, client, source, rect);
+    let held = crate::object::record::look(ctx, |st| {
+        let attached = st
+            .attachments_of(client)
+            .into_iter()
+            .map(|window| (window, crate::nodes::rect_of(&st.g, window)))
+            .collect::<Vec<_>>();
+        Ok((crate::nodes::rect_of(&st.g, client), attached))
+    });
+    let Ok((at, attached)) = held else {
+        return limited;
+    };
+    // The distance the limit allows a window along one axis: none that turns back, and none that is longer than the move asks.
+    let shorter = |asked: f64, allowed: f64| {
+        if asked * allowed > 0.0 {
+            asked.abs().min(allowed.abs()).copysign(asked)
+        } else {
+            0.0
+        }
+    };
+    let (mut dx, mut dy) = (limited.x - at.x, limited.y - at.y);
+    for (window, own) in attached {
+        let allowed = limit_move(
+            ctx,
+            window,
+            source,
+            Rect::new(own.x + dx, own.y + dy, own.width, own.height),
+        );
+        dx = shorter(dx, allowed.x - own.x);
+        dy = shorter(dy, allowed.y - own.y);
+    }
+    Rect::new(at.x + dx, at.y + dy, limited.width, limited.height)
+}
+
 /// Implements the classes of the policy.
 pub(crate) fn register(builder: &mut Builder) {
     focus::register(builder);
