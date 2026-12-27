@@ -55,6 +55,28 @@ impl Shot<'_> {
         (from.0..i32::try_from(self.width).ok()?).find(|x| self.pixel(*x, from.1) != Some(colour))
     }
 
+    /// The columns, as the first one and one past the last, that hold a pixel of one of `colours` in any row; `None` when none does.
+    pub fn columns_of(&self, colours: &[u32]) -> Option<(i32, i32)> {
+        let (mut first, mut last): (Option<u32>, u32) = (None, 0);
+        for row in 0..self.height {
+            for column in 0..self.width {
+                let at = row as usize * self.stride as usize + column as usize * 4;
+                let Some(bytes) = self
+                    .data
+                    .get(at..at + 4)
+                    .and_then(|bytes| <[u8; 4]>::try_from(bytes).ok())
+                else {
+                    continue;
+                };
+                if colours.contains(&(u32::from_le_bytes(bytes) & 0x00ff_ffff)) {
+                    first = Some(first.map_or(column, |first| first.min(column)));
+                    last = last.max(column + 1);
+                }
+            }
+        }
+        Some((i32::try_from(first?).ok()?, i32::try_from(last).ok()?))
+    }
+
     /// The first row below `from` in its column whose colour is not the colour at `from`: the bottom edge of what is drawn
     /// there.
     pub fn edge_down(&self, from: (i32, i32)) -> Option<i32> {
