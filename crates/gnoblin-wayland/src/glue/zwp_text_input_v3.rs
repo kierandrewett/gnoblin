@@ -24,6 +24,10 @@ impl text_input::Host for State {
     fn held_text_inputs(&mut self) -> &mut HashMap<ObjectId, text_input::HeldTextInput> {
         &mut self.held_text_inputs
     }
+
+    fn text_fields(&mut self) -> &mut HashMap<ObjectId, text_input::TextField> {
+        &mut self.text_fields
+    }
 }
 
 impl TextInputActivation for State {
