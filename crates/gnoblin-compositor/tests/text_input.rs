@@ -22,8 +22,7 @@ fn told(plugin: &Driven, node: u64, key: &str) -> Option<MirrorValue> {
             _ => None,
         })
         .flatten()
-        .filter(|change| change.kind == MirrorChangeKind::Set && change.node == node && change.key == key)
-        .next_back()
+        .rfind(|change| change.kind == MirrorChangeKind::Set && change.node == node && change.key == key)
         .and_then(|change| change.value.clone())
 }
 
