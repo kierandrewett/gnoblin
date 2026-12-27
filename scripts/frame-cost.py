@@ -30,18 +30,28 @@ RENDERERS = ("software", "gles", "vulkan")
 SESSION_PREFIX = "frame-cost "
 DEVKIT_PREFIX = "frame-cost-devkit "
 
+# Where each renderer's rows are appended as soon as it has finished, and the renderers whose run failed.
+OUT: list[Path] = []
+FAILED: list[str] = []
+
 
 def run_test(command: list[str], env: dict[str, str], prefix: str, renderer: str) -> list[dict]:
     print(f"frame-cost: {renderer}", file=sys.stderr)
     run = subprocess.run(command, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, check=False)
     rows = []
     for line in run.stdout.splitlines():
-        if line.startswith(prefix):
-            rows.append(json.loads(line[len(prefix) :]))
+        # The test harness may print its own "test name ... " before the line, on the same one.
+        at = line.find(prefix)
+        if at >= 0:
+            rows.append(json.loads(line[at + len(prefix) :]))
         else:
             print(line, file=sys.stderr)
     if run.returncode != 0 or not rows:
-        sys.exit(f"frame-cost: the {renderer} run failed (exit {run.returncode}, {len(rows)} scenarios measured)")
+        print(f"frame-cost: the {renderer} run failed (exit {run.returncode}, {len(rows)} measured)", file=sys.stderr)
+        FAILED.append(renderer)
+    for path in OUT:
+        with open(path, "a", encoding="utf-8") as out:
+            out.writelines(json.dumps(row) + "\n" for row in rows)
     return rows
 
 
@@ -187,11 +197,12 @@ def main() -> None:
     if args.command == "compare":
         print(compare(read(args.before), read(args.after)))
         return
-    rows = (measure if args.command == "measure" else devkit)(args.renderers, args.scenarios, args.seconds)
     if args.out:
-        with open(args.out, "a", encoding="utf-8") as out:
-            out.writelines(json.dumps(row) + "\n" for row in rows)
+        OUT.append(Path(args.out))
+    rows = (measure if args.command == "measure" else devkit)(args.renderers, args.scenarios, args.seconds)
     print(table(rows))
+    if FAILED:
+        sys.exit(f"frame-cost: no figures for {', '.join(FAILED)}")
 
 
 if __name__ == "__main__":
