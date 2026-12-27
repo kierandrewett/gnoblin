@@ -195,8 +195,8 @@ fn sweep(first: &Picture, size: (usize, usize), params: &[f32], factor: f32, ful
                 }
             }
             let at = (y * size.0 + x) * 4;
-            for channel in 0..4 {
-                out.pixels[at + channel] = total[channel] / weight;
+            for (slot, sum) in out.pixels[at..at + 4].iter_mut().zip(total) {
+                *slot = sum / weight;
             }
         }
     }
