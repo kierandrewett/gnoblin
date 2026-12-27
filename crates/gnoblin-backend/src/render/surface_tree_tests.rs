@@ -933,7 +933,9 @@ fn a_window_that_shows_a_dmabuf_leaves_at_once_when_motion_is_reduced() {
 fn a_view_masks_a_window_that_shows_a_dmabuf_when_nothing_can_read_it() {
     let (mut composer, _output, window) = drawing();
     composer.set_window_source(window, Some(dmabuf_source(Size::new(100, 100))));
-    let node = node_of(&composer, window);
+    let node = composer
+        .window_toplevel_node(window)
+        .expect("a window with a buffer has a toplevel surface node");
     let pictures = composer.window_pictures(&BTreeSet::from([node]), &mut |_| None);
     let picture = pictures.get(&node).expect("a masked window has a picture, not a hole");
     assert_eq!(

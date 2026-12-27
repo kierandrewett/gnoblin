@@ -36,8 +36,10 @@
 //!
 //! A View's capture never shows a secure node's pixels. When the source holds a secure node the scene carries a second
 //! list of eyes, the same subtree with each secure node replaced the way an output capture replaces a secure layer.
-//! [`ViewScene::eyes`] answers the one a reader wants. A capture is always the View's own size, at scale 1, whatever
-//! the display's scale: when the two differ ([`ViewScene::captured_apart`]) a capture draws a picture of its own.
+//! [`ViewScene::eyes`] answers the one a reader wants. A capture is always the View's own size, at scale 1, whatever the
+//! display's scale: when the two differ ([`ViewScene::captured_apart`]) a capture draws a picture of its own. A scene
+//! that is [`captured_at_scale`](ViewScene::captured_at_scale) is the exception: a window's picture, whose capture has
+//! the pixels the window has on its output, so the capture and the display are one picture unless a node is secure.
 //!
 //! # Failure modes
 //!
@@ -108,6 +110,7 @@ pub struct ViewScene {
     display: Vec<ViewEye>,
     capture: Option<Vec<ViewEye>>,
     transparent: bool,
+    capture_at_scale: bool,
 }
 
 impl ViewScene {
@@ -125,6 +128,7 @@ impl ViewScene {
             display,
             capture,
             transparent: false,
+            capture_at_scale: false,
         }
     }
 
@@ -134,10 +138,15 @@ impl ViewScene {
         Self { scale, ..self }
     }
 
-    /// The scale the display picture is drawn at; a capture is drawn at scale 1.
+    /// The scale the display picture is drawn at; a capture is drawn at scale 1, unless the scene is
+    /// [`captured_at_scale`](ViewScene::captured_at_scale).
     #[must_use]
     pub fn scale(&self, capture: bool) -> Scale {
-        if capture { Scale::IDENTITY } else { self.scale }
+        if capture && !self.capture_at_scale {
+            Scale::IDENTITY
+        } else {
+            self.scale
+        }
     }
 
     /// The size in pixels of the display picture (`capture` false) or of a capture's.
@@ -161,10 +170,19 @@ impl ViewScene {
     }
 
     /// Whether a capture reads a picture of its own rather than the display's: the source holds a secure node, or the
-    /// display picture is drawn at a scale other than 1.
+    /// display picture is drawn at a scale other than 1 and the capture is not drawn at that scale too.
     #[must_use]
     pub fn captured_apart(&self) -> bool {
-        self.capture.is_some() || !self.scale.is_identity()
+        self.capture.is_some() || (!self.capture_at_scale && !self.scale.is_identity())
+    }
+
+    /// The same scene, its capture drawn at the display's scale and not at 1: the pixels a window has on its output.
+    #[must_use]
+    pub fn captured_at_scale(self) -> Self {
+        Self {
+            capture_at_scale: true,
+            ..self
+        }
     }
 
     /// The same scene, its picture starting transparent (`true`) or opaque black (`false`): the View's `transparent`.
