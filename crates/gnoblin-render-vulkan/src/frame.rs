@@ -262,15 +262,15 @@ impl Job {
     }
 }
 
-/// The passes of the Views, the shader layers and the blurs of a frame in one list: the Views first, since any layer's pixels
-/// may be a View's picture, then the rest by layer from the bottom. A blur's passes come before the shader passes of the same
-/// layer: they read only what is below it.
 /// Makes the pipeline of every pass of `program` the cache and `found` do not hold, and answers why the program cannot be
-/// drawn this frame (the code of the first pass that has no pipeline), or `None` when every pass has one.
+/// drawn this frame (the code of the first pass that has no pipeline), or `None` when every pass has one. With `wait` a
+/// pass is built before the answer (a filter's blur, which GLES also compiles at once); without it a plugin's pass is
+/// built on the worker and answers `compiling` until then.
 fn resolve_program(
     cache: &mut ShaderPipelines,
     found: &mut Vec<(ShaderKey, Result<UserPipeline, &'static str>)>,
     program: &Program,
+    wait: bool,
 ) -> Option<&'static str> {
     let mut refused = None;
     for pass in program.passes() {
@@ -278,7 +278,7 @@ fn resolve_program(
         let outcome = match found.iter().find(|(held, _)| *held == key) {
             Some((_, outcome)) => *outcome,
             None => {
-                let outcome = cache.resolve_program(pass);
+                let outcome = cache.resolve_program(pass, wait);
                 found.push((key, outcome));
                 outcome
             }
@@ -290,6 +290,9 @@ fn resolve_program(
     refused
 }
 
+/// The passes of the Views, the shader layers and the blurs of a frame in one list: the Views first, since any layer's pixels
+/// may be a View's picture, then the rest by layer from the bottom. A blur's passes come before the shader passes of the same
+/// layer: they read only what is below it.
 fn merge(shader: Vec<Job>, blur: Vec<BlurJob>) -> Vec<Job> {
     let mut jobs = Vec::with_capacity(shader.len() + blur.len());
     let mut shader = shader.into_iter().peekable();
@@ -939,21 +942,22 @@ impl Vulkan {
             // A program is drawn only when every pass has its pipeline; until then (or when one is refused) its layer is
             // drawn without it, reported under the program's key as the first pass's reason.
             if let Some(program) = effects.program() {
-                match resolve_program(&mut cache, &mut found, program) {
+                match resolve_program(&mut cache, &mut found, program, false) {
                     None => {
                         shaders.programs.insert(index);
                     }
                     Some(code) => frame.shader_timings().record_refused(program.key(), code),
                 }
             }
-            // A filter that blurs is blurred by the blur program over its picture, drawn the same way once every pass has its
-            // pipeline; until then (or when one is refused) the picture is composed unblurred.
+            // A filter that blurs is blurred by the blur program over its picture. Its pipelines are built before the frame
+            // draws, as GLES compiles at once, so the first frame is blurred; only a pass the driver refuses leaves the
+            // picture composed unblurred.
             let blurring = effects.passes().iter().find_map(|pass| match pass {
                 Pass::Filter(filter) if filter.blur > 0.0 => Some(*filter),
                 _ => None,
             });
             if let Some(program) = blurring.and_then(|filter| effect::filter_program(&filter)) {
-                match resolve_program(&mut cache, &mut found, &program) {
+                match resolve_program(&mut cache, &mut found, &program, true) {
                     None => {
                         shaders.filters.insert(index, program);
                     }

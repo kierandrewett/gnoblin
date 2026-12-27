@@ -1029,25 +1029,37 @@ impl ShaderPipelines {
     pub(super) fn begin_frame(&mut self) {
         self.touched.clear();
         let Some(worker) = &self.worker else { return };
-        while let Ok(done) = worker.results.try_recv() {
+        let finished: Vec<BuildResult> = worker.results.try_iter().collect();
+        for done in finished {
             self.pending.retain(|key| *key != done.key);
-            let outcome = match done.outcome {
-                Ok(made) => Ok(made),
-                Err(refusal) => {
-                    log::warn!(
-                        area = "render",
-                        key = done.key.get(),
-                        code = refusal.code,
-                        reason = refusal.reason.as_str(),
-                        "a shader pass was refused; its node is drawn without it"
-                    );
-                    Err(refusal.code)
-                }
-            };
-            if let Some((_, Ok(evicted))) = self.cache.insert(done.key, outcome) {
-                self.retired.push(evicted.pipeline);
-            }
+            let _ = self.settle(done.key, done.outcome);
         }
+    }
+
+    /// Keeps what a build made, or the code of why it made nothing, in the cache under `key`, and answers it. A refusal's
+    /// detail goes to the log here, once.
+    fn settle(
+        &mut self,
+        key: ShaderKey,
+        outcome: Result<UserPipeline, PipelineRefusal>,
+    ) -> Result<UserPipeline, &'static str> {
+        let outcome = match outcome {
+            Ok(made) => Ok(made),
+            Err(refusal) => {
+                log::warn!(
+                    area = "render",
+                    key = key.get(),
+                    code = refusal.code,
+                    reason = refusal.reason.as_str(),
+                    "a shader pass was refused; its node is drawn without it"
+                );
+                Err(refusal.code)
+            }
+        };
+        if let Some((_, Ok(evicted))) = self.cache.insert(key, outcome) {
+            self.retired.push(evicted.pipeline);
+        }
+        outcome
     }
 
     /// The pipeline for `pass`'s source, or the code of why this frame cannot draw it.
@@ -1060,22 +1072,27 @@ impl ShaderPipelines {
     ///
     /// [`COMPILING`], [`CACHE_FULL`], [`COMPILE_FAILED`] or [`PIPELINE_FAILED`].
     pub(super) fn resolve(&mut self, pass: &ShaderPass) -> Result<UserPipeline, &'static str> {
-        self.resolve_source(pass.key(), false, || std::sync::Arc::clone(pass.shared_source()))
+        self.resolve_source(pass.key(), false, false, || std::sync::Arc::clone(pass.shared_source()))
     }
 
     /// The pipeline for a program pass's source, as [`Self::resolve`] answers for a shader pass's.
     ///
+    /// With `wait` a source the cache has not seen is built here, before the answer, as the GLES renderer compiles a
+    /// program at once: the renderer's own programs (a filter's blur) use it, so no frame draws them unbuilt. Without it
+    /// the source goes to the worker, as a plugin's does.
+    ///
     /// # Errors
     ///
-    /// As [`Self::resolve`].
-    pub(super) fn resolve_program(&mut self, pass: &ProgramPass) -> Result<UserPipeline, &'static str> {
-        self.resolve_source(pass.key(), true, || std::sync::Arc::from(pass.source()))
+    /// As [`Self::resolve`]; never [`COMPILING`] with `wait`.
+    pub(super) fn resolve_program(&mut self, pass: &ProgramPass, wait: bool) -> Result<UserPipeline, &'static str> {
+        self.resolve_source(pass.key(), true, wait, || std::sync::Arc::from(pass.source()))
     }
 
     fn resolve_source(
         &mut self,
         key: ShaderKey,
         program: bool,
+        wait: bool,
         source: impl FnOnce() -> std::sync::Arc<str>,
     ) -> Result<UserPipeline, &'static str> {
         if !self.touched.contains(&key) {
@@ -1086,6 +1103,14 @@ impl ShaderPipelines {
         }
         if let Some(held) = self.cache.get(key) {
             return *held;
+        }
+        if wait {
+            #[cfg(test)]
+            let fail = self.context.faults.pipeline.take();
+            #[cfg(not(test))]
+            let fail = None;
+            let outcome = build(&self.graphics, &source(), program, fail);
+            return self.settle(key, outcome);
         }
         if self.pending.contains(&key) {
             return Err(COMPILING);
