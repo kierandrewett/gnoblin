@@ -134,7 +134,7 @@ fn run(renderer: &str, scenario: (&str, &str), span: Duration, logged: bool) -> 
         .env("XDG_CACHE_HOME", root.join("cache"))
         // As in `tests/host_window.rs`: the target directory on `LD_LIBRARY_PATH` would hide the prefix's libraries.
         .env("LD_LIBRARY_PATH", "")
-        .env("GNOBLIN_LOG", if logged { "frame:debug,info" } else { "info" })
+        .env("GNOBLIN_LOG", if logged { "wayland:debug,info" } else { "info" })
         .stdin(Stdio::null())
         .stdout(output.try_clone().expect("the log twice"))
         .stderr(output)

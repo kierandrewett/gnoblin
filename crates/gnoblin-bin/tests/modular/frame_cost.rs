@@ -8,7 +8,7 @@
 //! - the CPU time the compositor process used, summed over its threads from `/proc/PID/task/*/schedstat` (nanoseconds on a
 //!   CPU, the plugins' threads included: they run in the compositor's process);
 //! - the frames it presented, from `frame_presented_total` of the screen node;
-//! - the damage of each frame, from the debug log line `a frame was drawn` (`area = "frame"`), which a second run of the
+//! - the damage of each frame, from the debug log line `a frame was drawn` (component `wayland`), which a second run of the
 //!   scenario reads. The first run logs at `info`, so the CPU figure holds no logging.
 //!
 //! A scenario is warmed up for [`WARM_UP`] before the span, so a pipeline built on first use is not charged to it. The result is
@@ -302,7 +302,7 @@ fn field(text: &str, name: &str) -> Option<u64> {
 }
 
 /// What one run of a scenario came to.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reading {
     seconds: f64,
     cpu_ns: u64,
@@ -327,7 +327,8 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
     );
     let mut launch = Launch::guardian(&[]).with_binary(prefix.binary());
     if logged {
-        launch = launch.with_env("GNOBLIN_LOG", "frame:debug,info");
+        // The frame loop logs under the compositor library's `wayland` component.
+        launch = launch.with_env("GNOBLIN_LOG", "wayland:debug,info");
     }
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
@@ -407,8 +408,16 @@ fn frame_cost() {
         if !names.is_empty() && !names.contains(&scenario.name()) {
             continue;
         }
-        let timed = run(&renderer, scenario, span, false);
-        let logged = run(&renderer, scenario, span, true);
+        // `GNOBLIN_FRAME_COST_PASSES` is `timed` or `logged` to run only that pass of the scenario, for a look at the damage
+        // or the draw times without the second run; the figures of the pass that did not run are the other's.
+        let passes = setting("GNOBLIN_FRAME_COST_PASSES", "both");
+        let timed = (passes != "logged").then(|| run(&renderer, scenario, span, false));
+        let logged = (passes != "timed").then(|| run(&renderer, scenario, span, true));
+        let (timed, logged) = match (timed, logged) {
+            (Some(timed), Some(logged)) => (timed, logged),
+            (Some(only), None) | (None, Some(only)) => (only.clone(), only),
+            (None, None) => unreachable!("one pass at least runs"),
+        };
         let frames = timed.frames.max(1) as f64;
         let logged_frames = logged.logged_frames.max(1) as f64;
         let line = serde_json::json!({
