@@ -5,7 +5,7 @@
 //! Its block of `config.kdl` holds the window management settings: focus (`focus-mode`, `focus-new-windows`,
 //! `focus-change-on-pointer-rest`), raising (`raise-on-click`, `auto-raise`, `auto-raise-delay`), titlebar clicks
 //! (`action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`), drags (`edge-tiling`) and the
-//! motion of maximise and unmaximise (`maximize-motion`). The
+//! motion of maximise and unmaximise (`maximize-motion`, `maximize-duration`, `maximize-easing`). The
 //! plugin gives them to std (`FocusPolicy.settings` and the `WindowState` properties), where
 //! every plugin reads the same values: the titlebars `window-frames` draws, the drags of `pointer-drags`. A saved change applies at
 //! once (`on_config`); a key with a mistake is logged with its file and line and keeps its default.
@@ -77,6 +77,15 @@ fn configure(g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
     let state = WindowState::get(&objects)?;
     state.set_edge_tiling(settings.edge_tiling)?;
     state.set_maximise_motion(settings.maximize_motion)?;
+    if let Err(refused) = state.set_maximise_duration(settings.maximize_duration) {
+        // What a duration takes is the library's to say, the same for every caller: the key keeps its default, and the refusal is
+        // reported at the key's line.
+        if let Ok(Some(node)) = block.get("maximize-duration") {
+            g.report_config(&node.problem(format!("`maximize-duration` is refused: {refused}")));
+        }
+        state.set_maximise_duration(settings::Settings::default().maximize_duration)?;
+    }
+    state.set_maximise_easing(settings.maximize_easing)?;
     state.set_titlebar_double_click(settings.double_click)?;
     state.set_titlebar_middle_click(settings.middle_click)?;
     state.set_titlebar_right_click(settings.right_click)?;

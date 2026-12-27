@@ -556,6 +556,15 @@ impl Host {
         Ok(Node::new(self.clone(), NodeId(root)))
     }
 
+    /// The seat the plugin's input is on, the first seat of the tree. Attaches to the tree if this generation has not.
+    ///
+    /// # Errors
+    ///
+    /// The tree has no seat (`NoSuchNode`).
+    pub fn seat(&self) -> Result<Seat> {
+        Seat::from_node(self.main_seat()?)
+    }
+
     /// Every window the compositor has published, in the order they came into the tree. Attaches to the tree if this generation
     /// has not.
     ///

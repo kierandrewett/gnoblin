@@ -270,14 +270,16 @@ fn only_the_call_text_tree_members_are_sensitive() {
     let catalog = stock();
     let text = gnoblin_schema::proto::sensitive_table(&catalog);
     let tree: Vec<&str> = text.lines().filter(|line| line.contains("\"tree\"")).collect();
-    // transact carries call text; lock.authenticate carries the password.
+    // transact carries call text; lock.authenticate carries the password; seat.commit_text carries the text a plugin types, which
+    // may be a password.
     assert_eq!(
         tree.len(),
-        2,
-        "exactly two tree members are sensitive, transact and lock.authenticate: {tree:?}"
+        3,
+        "exactly three tree members are sensitive, transact, lock.authenticate and seat.commit_text: {tree:?}"
     );
     assert!(tree.iter().any(|line| line.contains("tree.transact")), "{tree:?}");
     assert!(tree.iter().any(|line| line.contains("lock.authenticate")), "{tree:?}");
+    assert!(tree.iter().any(|line| line.contains("seat.commit_text")), "{tree:?}");
 }
 #[test]
 fn the_owner_socket_only_tree_is_excluded_by_load_dir_except() {
