@@ -187,9 +187,13 @@ fn grown(rect: Rect, by: u32) -> Rect {
     )
 }
 
+/// An image a pass draws or reads, and its size in pixels.
+type PictureAt = (u32, Size);
+
 /// One draw of `pass` over `quad` of an image of `target` pixels, reading the images `first` and `second` (`second` is bound at
 /// set 2 too when the pass has one input, so a source that calls `second` never reads an unbound set). `covered` is the part of
 /// the area the draw covers.
+#[allow(clippy::too_many_arguments)]
 fn pass_draw(
     program: &Program,
     pass: &ProgramPass,
@@ -309,11 +313,11 @@ impl Planner<'_> {
         index: usize,
         program: &Program,
         area: &ProgramArea,
-        inputs: (Option<(u32, Size)>, Option<(u32, Size)>),
+        inputs: (Option<PictureAt>, Option<PictureAt>),
         count: usize,
         keep_last: bool,
         held: &mut Vec<u32>,
-    ) -> Option<Vec<(u32, Size)>> {
+    ) -> Option<Vec<PictureAt>> {
         let (backdrop, content) = inputs;
         let mut pictures: Vec<(u32, Size)> = Vec::with_capacity(count);
         for (at, pass) in program.passes().iter().enumerate().take(count) {
