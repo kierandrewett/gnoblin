@@ -1527,3 +1527,109 @@ fn a_binding_refuses_a_second_install_and_a_change_while_installed() {
     );
     let _ = &mut rig;
 }
+
+// ---- minimise and restore motion ------------------------------------------------------------------------------------------------------
+
+/// A state policy with the motion on and a duration of 1000 ms.
+fn started_tuck_state(rig: &Rig) -> W {
+    let state = started_state(rig);
+    state.set("maximise_motion", b(true));
+    state.set("maximise_duration", d(1000.0));
+    state
+}
+
+/// The pivot a window of `rect` takes to move its middle to the middle of `target`, as the shrink about the pivot reaches it.
+fn pivot_toward(rect: (f64, f64, f64, f64), target: [f64; 4]) -> (f64, f64) {
+    let scale = |own: f64, size: f64| (own / size).clamp(0.02, 0.95);
+    let (sx, sy) = (scale(target[2], rect.2), scale(target[3], rect.3));
+    let centre = (
+        target[0] + target[2] / 2.0 - rect.0,
+        target[1] + target[3] / 2.0 - rect.1,
+    );
+    (
+        (centre.0 - sx * rect.2 / 2.0) / (1.0 - sx) / rect.2,
+        (centre.1 - sy * rect.3 / 2.0) / (1.0 - sy) / rect.3,
+    )
+}
+
+#[test]
+fn a_window_minimises_toward_its_target_and_is_minimised_when_the_motion_ends() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_tuck_state(&rig);
+    let rect = rect_of(&rig, 3);
+    let target = [900.0, 760.0, 60.0, 40.0];
+    set(&mut rig, 3, "minimise_target", MirrorValue::List(target.to_vec()));
+    request(&mut rig, 3, "minimize");
+    rig.advance(500);
+    veq!(
+        rig.comp.flag(3, "minimised"),
+        Some(false),
+        "the window is still on its way"
+    );
+    let opacity = rig.comp.number(3, "opacity");
+    assert!(opacity > 0.0 && opacity < 1.0, "the window fades on its way: {opacity}");
+    let (pivot_x, pivot_y) = pivot_toward(rect, target);
+    assert!(
+        (rig.comp.number(3, "pivot_x") - pivot_x).abs() < 1e-6,
+        "the pivot is set for the target's centre"
+    );
+    assert!((rig.comp.number(3, "pivot_y") - pivot_y).abs() < 1e-6);
+    rig.advance(700);
+    veq!(
+        rig.comp.flag(3, "minimised"),
+        Some(true),
+        "minimised when the motion ends"
+    );
+    veq!(rig.comp.number(3, "opacity"), 1.0, "the window has its own look back");
+    veq!(rect_of(&rig, 3), rect, "the window's rectangle never moved");
+}
+
+#[test]
+fn a_window_without_a_target_minimises_toward_the_bottom_centre_of_its_output() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_tuck_state(&rig);
+    let rect = rect_of(&rig, 3);
+    request(&mut rig, 3, "minimize");
+    rig.advance(300);
+    let (pivot_x, pivot_y) = pivot_toward(rect, [500.0, 800.0, 0.0, 0.0]);
+    assert!((rig.comp.number(3, "pivot_x") - pivot_x).abs() < 1e-6);
+    assert!((rig.comp.number(3, "pivot_y") - pivot_y).abs() < 1e-6);
+    rig.advance(1000);
+    veq!(rig.comp.flag(3, "minimised"), Some(true));
+}
+
+#[test]
+fn a_restored_window_grows_from_its_target_and_is_shown_at_once() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_tuck_state(&rig);
+    request(&mut rig, 3, "minimize");
+    rig.advance(1200);
+    veq!(rig.comp.flag(3, "minimised"), Some(true));
+    request(&mut rig, 3, "unminimize");
+    veq!(
+        rig.comp.flag(3, "minimised"),
+        Some(false),
+        "a restore shows the window in its first write"
+    );
+    rig.advance(500);
+    let opacity = rig.comp.number(3, "opacity");
+    assert!(
+        opacity > 0.0 && opacity < 1.0,
+        "the window fades in on its way back: {opacity}"
+    );
+    rig.advance(700);
+    veq!(rig.comp.number(3, "opacity"), 1.0);
+}
+
+#[test]
+fn minimise_and_restore_are_instant_under_reduced_motion() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_tuck_state(&rig);
+    set(&mut rig, SEAT, "reduced_motion", MirrorValue::Bool(true));
+    request(&mut rig, 3, "minimize");
+    veq!(rig.comp.flag(3, "minimised"), Some(true), "no motion plays");
+    veq!(rig.comp.number(3, "opacity"), 1.0);
+    request(&mut rig, 3, "unminimize");
+    veq!(rig.comp.flag(3, "minimised"), Some(false));
+    veq!(rig.comp.number(3, "opacity"), 1.0);
+}

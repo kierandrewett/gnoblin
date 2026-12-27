@@ -302,3 +302,30 @@ impl Composer {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::pinned_axis;
+
+    #[test]
+    fn both_edges_pinned_follow_the_parent_whatever_the_node_held() {
+        assert_eq!(pinned_axis(1000.0, Some(10.0), Some(20.0), 3.0, 50.0), (10.0, 970.0));
+        assert_eq!(pinned_axis(1024.0, Some(0.0), Some(0.0), 0.0, 1.0), (0.0, 1024.0));
+    }
+
+    #[test]
+    fn a_parent_smaller_than_the_offsets_leaves_a_node_of_no_size() {
+        assert_eq!(pinned_axis(10.0, Some(8.0), Some(8.0), 0.0, 5.0), (8.0, 0.0));
+    }
+
+    #[test]
+    fn one_pinned_edge_keeps_the_nodes_own_length() {
+        assert_eq!(pinned_axis(500.0, Some(12.0), None, 99.0, 40.0), (12.0, 40.0));
+        assert_eq!(pinned_axis(500.0, None, Some(12.0), 99.0, 40.0), (448.0, 40.0));
+    }
+
+    #[test]
+    fn no_pinned_edge_leaves_the_node_where_it_is() {
+        assert_eq!(pinned_axis(500.0, None, None, 7.0, 40.0), (7.0, 40.0));
+    }
+}
