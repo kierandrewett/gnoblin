@@ -5,6 +5,9 @@
 //! (`gnoblin_render_frame::shader::user::validate`) and asked of the frame-cost watchdog, and both live above the scene
 //! crate. [`ShaderWrites`] is that check, with the `compositor.user-shaders` setting.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use gnoblin_render::ShaderKey;
 use gnoblin_render::tree_effects::ShaderCheck;
 use gnoblin_render_frame::shader;
@@ -13,10 +16,49 @@ use gnoblin_render_frame::shader::watchdog::ShaderRefusals;
 /// What a write of a `shader` entry is checked against besides the source: the `compositor.user-shaders` setting, and the sources the
 /// frame-cost watchdog has refused for the session. The refusals are shared with the composer, so a source it refuses after the
 /// plugin wrote it is refused the next time the plugin writes it.
+///
+/// The validator's verdict on a source is kept by the source's hash, so a plugin that writes the same program for every popup
+/// pays for the parse once: parsing and validating WGSL takes milliseconds, on the plugin thread.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ShaderWrites {
     accepted: bool,
     refusals: ShaderRefusals,
+    verdicts: Arc<Mutex<Verdicts>>,
+}
+
+/// The most verdicts of each kind kept: a plugin can write sources without end, and the map is emptied when it is full.
+const KEPT_VERDICTS: usize = 256;
+
+/// The validator's answers by the hash of the source: for a `shader` (does it read the backdrop) and for a program pass (does it
+/// read a second input).
+#[derive(Debug, Default)]
+struct Verdicts {
+    shaders: BTreeMap<ShaderKey, Result<bool, String>>,
+    passes: BTreeMap<ShaderKey, Result<bool, String>>,
+}
+
+impl Verdicts {
+    /// The kept answer for `source` in `kind`, or `check`'s, which is then kept.
+    fn of(
+        kind: impl Fn(&mut Self) -> &mut BTreeMap<ShaderKey, Result<bool, String>>,
+        this: &Mutex<Self>,
+        source: &str,
+        check: impl FnOnce(&str) -> Result<bool, String>,
+    ) -> Result<bool, String> {
+        let key = ShaderKey::of(source);
+        if let Some(kept) = kind(&mut this.lock().unwrap_or_else(PoisonError::into_inner)).get(&key) {
+            return kept.clone();
+        }
+        // The check runs outside the lock: another plugin thread's write is not held up by it.
+        let answer = check(source);
+        let mut held = this.lock().unwrap_or_else(PoisonError::into_inner);
+        let map = kind(&mut held);
+        if map.len() >= KEPT_VERDICTS {
+            map.clear();
+        }
+        map.insert(key, answer.clone());
+        answer
+    }
 }
 
 impl ShaderWrites {
@@ -60,15 +102,29 @@ impl ShaderCheck for ShaderWrites {
     }
 
     fn validate(&self, source: &str) -> Result<bool, String> {
-        shader::user::validate(source)
-            .map(|checked| checked.backdrop())
-            .map_err(|error| error.to_string())
+        Verdicts::of(
+            |verdicts| &mut verdicts.shaders,
+            &self.verdicts,
+            source,
+            |source| {
+                shader::user::validate(source)
+                    .map(|checked| checked.backdrop())
+                    .map_err(|error| error.to_string())
+            },
+        )
     }
 
     fn validate_pass(&self, source: &str) -> Result<bool, String> {
-        shader::program::validate(source)
-            .map(|checked| checked.second())
-            .map_err(|error| error.to_string())
+        Verdicts::of(
+            |verdicts| &mut verdicts.passes,
+            &self.verdicts,
+            source,
+            |source| {
+                shader::program::validate(source)
+                    .map(|checked| checked.second())
+                    .map_err(|error| error.to_string())
+            },
+        )
     }
 }
 
@@ -203,5 +259,19 @@ mod tests {
         let writes = writes_refusing(broken);
         let reason = pass_from_wire(&shader(broken, &[]), &writes).expect_err("refused");
         assert!(reason.contains("refused for the rest of the session"), "{reason}");
+    }
+
+    #[test]
+    fn a_source_is_validated_once_and_its_verdict_kept_for_every_later_write() {
+        let writes = accepting();
+        for _ in 0..3 {
+            assert_eq!(writes.validate(TINT), Ok(false));
+        }
+        let broken = "fn effect(c: vec4<f32>) -> vec4<f32> { return nothing; }";
+        let first = writes.validate(broken).expect_err("the source does not validate");
+        assert_eq!(writes.validate(broken), Err(first), "a refusal is kept too");
+        let held = writes.verdicts.lock().expect("the memo");
+        assert_eq!(held.shaders.len(), 2, "one verdict for each distinct source");
+        assert!(held.passes.is_empty(), "a program pass is kept apart from a shader");
     }
 }
