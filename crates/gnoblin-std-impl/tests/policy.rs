@@ -465,10 +465,13 @@ fn a_maximise_request_fills_the_work_area_and_unmaximise_returns_the_floating_re
     veq!(rect_of(&rig, 3), before);
 }
 
+/// A curve under test: its `motion_easing` value, its name and its formula.
+type CurveCase = (u32, &'static str, fn(f64) -> f64);
+
 #[test]
 fn the_maximise_motion_runs_for_the_duration_and_along_the_curve_a_plugin_sets() {
     // `motion_easing`, counted from 1: linear, ease-out-quad, ease-out-cubic, ease-out-expo.
-    let curves: [(u32, &str, fn(f64) -> f64); 4] = [
+    let curves: [CurveCase; 4] = [
         (1, "linear", |t| t),
         (2, "ease-out-quad", |t| 1.0 - (1.0 - t) * (1.0 - t)),
         (3, "ease-out-cubic", |t| 1.0 - (1.0 - t).powi(3)),
