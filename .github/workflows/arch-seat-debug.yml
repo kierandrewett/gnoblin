@@ -1,0 +1,64 @@
+name: Arch seat debug (temporary)
+
+# Boots the Arch image with the DRM harness against an installed tree that an earlier matrix run built, so one iteration of the
+# harness takes minutes. Never merged.
+
+on:
+  push:
+    branches:
+      - js-ArchDrmSeat-debug
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: arch-seat-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  arch:
+    name: Arch DRM harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+      - name: Open KVM to the runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Install QEMU and the seed tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage
+      - name: Fetch the installed tree of an earlier run
+        uses: actions/download-artifact@v8
+        with:
+          name: vm-dist
+          path: ${{ runner.temp }}
+          run-id: 52050947382
+          github-token: ${{ github.token }}
+      - name: Unpack the installed tree
+        run: mkdir -p "$RUNNER_TEMP/vm-dist" && tar -C "$RUNNER_TEMP/vm-dist" -xzf "$RUNNER_TEMP/vm-dist.tar.gz"
+      - name: Boot the distribution and check gnoblin on DRM
+        run: >-
+          scripts/ci/vm/run.sh arch
+          "$RUNNER_TEMP/vm-dist/prefix" "$RUNNER_TEMP/vm-dist/plugin/libstd_prelude.so"
+          "$RUNNER_TEMP/vm-out"
+      - name: Keep the captures and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arch-seat-debug-${{ github.run_number }}
+          path: ${{ runner.temp }}/vm-out
+          retention-days: 7

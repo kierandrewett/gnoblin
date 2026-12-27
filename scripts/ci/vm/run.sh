@@ -219,6 +219,8 @@ guest "sudo usermod -aG $seat_group ci && sudo systemctl enable --now seatd && l
 seat_served=1
 guest 'for _ in $(seq 1 20); do [ -S /run/seatd.sock ] && exit 0; sleep 0.5; done; exit 1' || seat_served=0
 guest '{ systemctl --version | head -1; echo; systemctl cat seatd --no-pager; echo; systemctl status seatd --no-pager --full; echo; sudo journalctl -u seatd --no-pager -n 40; echo; ls -l /run/seatd.sock; } 2>&1' >"$out/seatd.txt" || true
+# TEMP-DEBUG: the running kernel against the modules on disk, the manager's version, the seat's group and mode
+guest 'echo "uname: $(uname -r)"; echo "manager: $(systemctl show -p Version --value)"; echo; ls -la /usr/lib/modules; echo; modinfo vkms 2>&1 | head -3; echo; ls -l /boot; echo; getent group seat; id; echo; sudo systemd-run --pipe --wait -q -p ProtectSystem=strict -p ProtectKernelTunables=yes sh -c "touch /run/gnoblin-ci-probe && echo run-writable || echo run-readonly" 2>&1; sudo rm -f /run/gnoblin-ci-probe' >"$out/kernel.txt" 2>&1 || true
 if [ "$seat_served" -eq 0 ]; then
     log "seatd does not serve /run/seatd.sock (see seatd.txt)"
     tail -30 "$out/seatd.txt"
