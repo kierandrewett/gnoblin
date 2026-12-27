@@ -1300,6 +1300,7 @@ fn a_window_one_plugin_maximised_is_restored_by_another_to_the_size_it_had() {
     session.wait_for("the menu's Maximise fills the work area", |session| {
         flag_of(&session.ipc(), "rest", "maximised") && fills(session, "rest")
     });
+    let filled = rect_of(&session, "rest").expect("the window");
     let press = (500_u32, 400_u32);
     pointer.move_to(press.0, press.1);
     keys.hold_super();
@@ -1307,11 +1308,26 @@ fn a_window_one_plugin_maximised_is_restored_by_another_to_the_size_it_had() {
     for step in 1..=10 {
         pointer.move_to(press.0 - 10 * step, press.1 - 5 * step);
     }
+    // Where the drag ends: the window goes back to its size held at the press at the share of the maximised window's width and
+    // height the press was at, then follows the pointer 100 and 50 pixels. The ten moves are applied one after another, so the
+    // rectangle the window floats at is read only once it is there (the size alone is the same from the first move on).
+    let (across, down) = (
+        (f64::from(press.0) - filled.0) / filled.2,
+        (f64::from(press.1) - filled.1) / filled.3,
+    );
+    let moved = (
+        f64::from(press.0) - across * floating.2 - 100.0,
+        f64::from(press.1) - down * floating.3 - 50.0,
+    );
     session.wait_for(
-        "the Super+drag takes the window out of maximised at the size it had before the menu maximised it",
+        "the Super+drag takes the window out of maximised at the size it had before the menu maximised it, and moves it",
         |session| {
             !flag_of(&session.ipc(), "rest", "maximised")
-                && rect_of(session, "rest").is_some_and(|rect| (rect.2, rect.3) == (floating.2, floating.3))
+                && rect_of(session, "rest").is_some_and(|rect| {
+                    (rect.2, rect.3) == (floating.2, floating.3)
+                        && (rect.0 - moved.0).abs() <= 1.0
+                        && (rect.1 - moved.1).abs() <= 1.0
+                })
         },
     );
     pointer.button(BUTTON_LEFT, false);
