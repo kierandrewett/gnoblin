@@ -312,6 +312,10 @@ struct Reading {
     damage_px: u64,
     rects: u64,
     draw_us: u64,
+    /// Where the draw went, summed over the frames: the host describing the frame, the renderer painting it, the rest.
+    compose_us: u64,
+    paint_us: u64,
+    hand_over_us: u64,
     renderer: String,
 }
 
@@ -328,7 +332,7 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
     let mut launch = Launch::guardian(&[]).with_binary(prefix.binary());
     if logged {
         // The frame loop logs under the compositor library's `wayland` component.
-        launch = launch.with_env("GNOBLIN_LOG", "wayland:debug,info");
+        launch = launch.with_env("GNOBLIN_LOG", "wayland:debug,backend:debug,info");
     }
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
@@ -368,13 +372,19 @@ fn run(renderer: &str, scenario: Scenario, span: Duration, logged: bool) -> Read
         // The log reader stamps a line when it reads it, a moment after the compositor wrote it.
         let until = ended + Duration::from_millis(250);
         for line in session.log() {
-            if line.at < started || line.at > until || !line.text.contains("a frame was drawn") {
+            if line.at < started || line.at > until {
                 continue;
             }
-            reading.logged_frames += 1;
-            reading.damage_px += field(&line.text, "damage_px").unwrap_or(0);
-            reading.rects += field(&line.text, "rects").unwrap_or(0);
-            reading.draw_us += field(&line.text, "draw_us").unwrap_or(0);
+            if line.text.contains("a frame was composed, painted and handed over") {
+                reading.compose_us += field(&line.text, "compose_us").unwrap_or(0);
+                reading.paint_us += field(&line.text, "paint_us").unwrap_or(0);
+                reading.hand_over_us += field(&line.text, "hand_over_us").unwrap_or(0);
+            } else if line.text.contains("a frame was drawn") {
+                reading.logged_frames += 1;
+                reading.damage_px += field(&line.text, "damage_px").unwrap_or(0);
+                reading.rects += field(&line.text, "rects").unwrap_or(0);
+                reading.draw_us += field(&line.text, "draw_us").unwrap_or(0);
+            }
         }
     }
     reading
@@ -432,6 +442,9 @@ fn frame_cost() {
             "damage_px_per_frame": (logged.damage_px as f64 / logged_frames).round(),
             "damage_rects_per_frame": (logged.rects as f64 / logged_frames * 10.0).round() / 10.0,
             "draw_ms_per_frame": (logged.draw_us as f64 / logged_frames / 10.0).round() / 100.0,
+            "compose_ms_per_frame": (logged.compose_us as f64 / logged_frames / 10.0).round() / 100.0,
+            "paint_ms_per_frame": (logged.paint_us as f64 / logged_frames / 10.0).round() / 100.0,
+            "hand_over_ms_per_frame": (logged.hand_over_us as f64 / logged_frames / 10.0).round() / 100.0,
             "output_px": output_px,
             // The machine's load average (1, 5 and 15 minutes) when the timed run ended: a figure taken under load says so.
             "load": fs::read_to_string("/proc/loadavg").unwrap_or_default().split_whitespace().take(3).collect::<Vec<_>>(),
