@@ -274,4 +274,40 @@ mod tests {
         assert_eq!(held.shaders.len(), 2, "one verdict for each distinct source");
         assert!(held.passes.is_empty(), "a program pass is kept apart from a shader");
     }
+
+    /// What writing a blur program costs the plugin thread: the validator on every pass of a plan, the first time and then
+    /// from the kept verdicts. A measurement: `cargo test --release -p gnoblin-compositor -- --ignored --nocapture blur_write`.
+    #[test]
+    #[ignore = "a measurement: run with --ignored in release"]
+    fn blur_write_cost() {
+        use std::time::Instant;
+        for radius in [12.0, 100.0] {
+            let filter = gnoblin_render::FilterParams {
+                blur: radius,
+                ..gnoblin_render::FilterParams::default()
+            };
+            let program = gnoblin_render_frame::effect::filter_program(&filter).expect("a blur");
+            let sources: Vec<&str> = program.passes().iter().map(|pass| pass.source()).collect();
+            let writes = accepting();
+            let time = |writes: &ShaderWrites| {
+                let started = Instant::now();
+                for source in &sources {
+                    writes.validate_pass(source).expect("a valid pass");
+                }
+                started.elapsed().as_secs_f64() * 1000.0
+            };
+            let unkept = {
+                let started = Instant::now();
+                for source in &sources {
+                    shader::program::validate(source).expect("a valid pass");
+                }
+                started.elapsed().as_secs_f64() * 1000.0
+            };
+            let (first, second) = (time(&writes), time(&writes));
+            println!(
+                "radius {radius}: {} passes; every pass validated {unkept:.2} ms; through the memo, first write {first:.2} ms, next write {second:.3} ms",
+                sources.len()
+            );
+        }
+    }
 }
