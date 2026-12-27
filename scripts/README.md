@@ -25,6 +25,12 @@ tools CI, the conformance checks and the pre-commit hooks call.
 | `wlcs.sh`, `wlcs-run.py`   | Build Canonical's Wayland Conformance Suite and run it against the compositor | `wlcs.yml` |
 | `real-host-conformance.sh` | Run the nested backend against a real host compositor, Sway or Weston         | by hand    |
 
+## Measurement
+
+| Script          | What it does                                                                                  | Run by            |
+| --------------- | --------------------------------------------------------------------------------------------- | ----------------- |
+| `frame-cost.py` | CPU time and damaged pixels per presented frame, per scenario and renderer; compares two runs | `just frame-cost` |
+
 ## Quality and issues
 
 | Script              | What it does                                                                          | Run by          |

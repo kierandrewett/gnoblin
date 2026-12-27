@@ -753,6 +753,14 @@ pub struct App {
     popup_configures: BTreeMap<u32, Vec<(i32, i32, i32, i32)>>,
 }
 
+/// A picture a client keeps and redraws parts of ([`Mapper::canvas`]).
+pub struct Canvas {
+    file: std::fs::File,
+    buffer: wl_buffer::WlBuffer,
+    width: i32,
+    height: i32,
+}
+
 /// A Wayland client that maps toplevels with a buffer, as an application does.
 pub struct Mapper {
     _connection: Connection,
@@ -1129,6 +1137,54 @@ impl Mapper {
             std::thread::sleep(Duration::from_millis(10));
         }
         true
+    }
+
+    /// A picture of `width` by `height` that the client keeps between frames, with the file behind it that [`Mapper::redraw`]
+    /// writes: an application that redraws a part of its window draws into the buffer it has, and does not make a new one.
+    pub fn canvas(&self, width: i32, height: i32) -> Canvas {
+        let stride = width * 4;
+        let length = stride * height;
+        let file = tempfile::tempfile().expect("a shared memory file");
+        file.set_len(u64::try_from(length).expect("a length"))
+            .expect("a buffer that big");
+        let pool = self.shm.create_pool(file.as_fd(), length, &self.qh, ());
+        let buffer = pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, &self.qh, ());
+        pool.destroy();
+        Canvas {
+            file,
+            buffer,
+            width,
+            height,
+        }
+    }
+
+    /// Paints `rect` (x, y, width, height) of `canvas` in `shade`, attaches the canvas to window number `window` and commits with
+    /// only that rectangle damaged, as an application that redraws a small part of its window does. Waits for the compositor to
+    /// read the commit.
+    pub fn redraw(&mut self, window: usize, canvas: &Canvas, rect: (i32, i32, i32, i32), shade: u8) {
+        use std::os::unix::fs::FileExt as _;
+        let (x, y, width, height) = rect;
+        assert!(
+            x >= 0 && y >= 0 && x + width <= canvas.width && y + height <= canvas.height,
+            "the rectangle {rect:?} lies in the {}x{} canvas",
+            canvas.width,
+            canvas.height
+        );
+        let row: Vec<u8> = [shade, 0x40, 0x20, 0xff]
+            .into_iter()
+            .cycle()
+            .take(usize::try_from(width * 4).expect("a width"))
+            .collect();
+        for line in y..y + height {
+            let at = u64::try_from((line * canvas.width + x) * 4).expect("an offset");
+            canvas.file.write_all_at(&row, at).expect("a row of pixels");
+        }
+        let surface = &self.windows[window].0;
+        surface.attach(Some(&canvas.buffer), 0, 0);
+        // The compositor is bound at version 1, which has no `damage_buffer`: at scale 1 the two are the same rectangle.
+        surface.damage(x, y, width, height);
+        surface.commit();
+        self.roundtrip();
     }
 
     /// Closes every window the compositor asked to close (`xdg_toplevel.close`), as an application that has nothing to save does, and

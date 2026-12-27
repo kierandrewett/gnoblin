@@ -159,6 +159,18 @@ renderer-test renderer:
     GNOBLIN_SOAK_RENDERER="{{renderer}}" GNOBLIN_SOAK_SECONDS=60 \
         cargo test --locked -p gnoblin-bin --test gpu_memory_soak -- --ignored --nocapture
 
+# What drawing frames costs the compositor: CPU time per presented frame and damaged pixels per frame, for a client that
+# redraws a small rectangle, a window drag (with and without wobbly), a fade, a blur and the night light's colour matrix,
+# on each renderer (crates/gnoblin-bin/tests/modular/frame_cost.rs). It runs the release build, which is what a person
+# runs: a debug build costs many times more per frame. Arguments go to scripts/frame-cost.py `measure`, for example
+# `just frame-cost --renderers gles --scenarios drag --out after.jsonl`; `scripts/frame-cost.py compare` sets two runs side
+# by side. A renderer with no device here fails its run. Two runs compare only when one build setting made both;
+# CARGO_PROFILE_RELEASE_LTO=off shortens the build and changes every figure a little.
+frame-cost *arguments:
+    cargo xtask stage --release
+    cargo build --release --locked -p gnoblin-bin
+    scripts/frame-cost.py measure {{arguments}}
+
 # The installed tree the DRM VM checks copy into each guest (scripts/ci/vm/run.sh): a debug build installed under
 # DESTDIR with the run path that finds the core, and the example std plugin beside it as DESTDIR/plugin/libstd_prelude.so.
 vm-dist destdir:

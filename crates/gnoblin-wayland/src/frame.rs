@@ -377,6 +377,16 @@ pub fn render(
                 state.cover_presented(output);
                 // The frame's draw time waits for its presentation, which makes it one presented frame's timing.
                 state.frame_drawn(output, draw);
+                // What the frame repainted, for whoever measures what a frame costs (`tests/modular/frame_cost.rs`): the
+                // damage rectangles and their area in logical pixels, an overlap counted twice.
+                log::debug!(
+                    area = "frame",
+                    %output,
+                    rects = damage.len(),
+                    damage_px = damage.iter().map(|rect| u64::from(rect.width) * u64::from(rect.height)).sum::<u64>(),
+                    draw_us = u64::try_from(draw.as_micros()).unwrap_or(u64::MAX),
+                    "a frame was drawn"
+                );
                 // A capture copies the frame that reached the screen, so the pixels are
                 // read back here.
                 state.capture_frame(backend, output);
