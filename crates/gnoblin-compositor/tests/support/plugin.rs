@@ -180,6 +180,11 @@ impl Driven {
     }
 }
 
+/// The op a plugin host ends a new window's hold with: the window is where it stays.
+pub fn end_hold(node: u64) -> TxOp {
+    TxOp::Placed { node }
+}
+
 pub fn set_double(node: u64, key: &str, value: f64) -> TxOp {
     TxOp::Set {
         node,
