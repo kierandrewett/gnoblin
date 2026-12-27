@@ -1032,6 +1032,36 @@ pub(super) fn register(builder: &mut Builder) {
                 Ok(())
             })
         })
+        .get("maximise_duration", |_, cx| {
+            Ok(Val::Double(super::wm_settings(cx.ctx()).maximise_ms))
+        })
+        .set("maximise_duration", |_, cx, value| {
+            let ms = value.double()?;
+            if !glide::DURATION_RANGE_MS.contains(&ms) {
+                return Err(Fail::type_error(format!(
+                    "`maximise_duration` takes a number of milliseconds from {} to {}, got {ms}",
+                    glide::DURATION_RANGE_MS.start(),
+                    glide::DURATION_RANGE_MS.end()
+                )));
+            }
+            edit(cx.ctx(), |st| {
+                st.wm.maximise_ms = ms;
+                Ok(())
+            })
+        })
+        .get("maximise_easing", |_, cx| {
+            Ok(enumeration(super::wm_settings(cx.ctx()).maximise_easing.to_enum()))
+        })
+        .set("maximise_easing", |_, cx, value| {
+            let value = value.enum_value()?;
+            let Some(curve) = glide::Curve::from_enum(value) else {
+                return Err(Fail::type_error(format!("{value} is not a motion_easing")));
+            };
+            edit(cx.ctx(), |st| {
+                st.wm.maximise_easing = curve;
+                Ok(())
+            })
+        })
         .get("move_limit", |_, cx| {
             Ok(runtime_of(cx)?
                 .policy

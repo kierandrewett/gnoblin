@@ -56,6 +56,12 @@ pub(crate) const TITLEBAR_LOWER: u32 = 5;
 pub(crate) const TITLEBAR_MENU: u32 = 6;
 pub(crate) const TITLEBAR_NONE: u32 = 7;
 
+/// `motion_easing`'s values, counted from 1 in the catalog's order.
+pub(crate) const EASING_LINEAR: u32 = 1;
+pub(crate) const EASING_EASE_OUT_QUAD: u32 = 2;
+pub(crate) const EASING_EASE_OUT_CUBIC: u32 = 3;
+pub(crate) const EASING_EASE_OUT_EXPO: u32 = 4;
+
 /// The window management settings a plugin gives the library (the bundled `window-state` plugin: its block of `config.kdl`). They are
 /// the library's, one value for the session, so the focus policy of one plugin and the titlebar of another read the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +72,10 @@ pub(crate) struct WmSettings {
     pub(crate) edge_tiling: bool,
     /// `window_state.maximise_motion`: maximise and unmaximise play a short motion of the window's rectangle.
     pub(crate) maximise_motion: bool,
+    /// `window_state.maximise_duration`: how long the whole motion takes, in milliseconds.
+    pub(crate) maximise_ms: f64,
+    /// `window_state.maximise_easing`: the curve of the motion's progress over time.
+    pub(crate) maximise_easing: glide::Curve,
     /// `window_state.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click`: `titlebar_action` values.
     pub(crate) double_click: u32,
     pub(crate) middle_click: u32,
@@ -79,6 +89,8 @@ impl Default for WmSettings {
             focus: focus::Settings::default(),
             edge_tiling: true,
             maximise_motion: false,
+            maximise_ms: glide::DEFAULT_MS,
+            maximise_easing: glide::Curve::default(),
             double_click: TITLEBAR_TOGGLE_MAXIMIZE,
             middle_click: TITLEBAR_LOWER,
             right_click: TITLEBAR_MENU,

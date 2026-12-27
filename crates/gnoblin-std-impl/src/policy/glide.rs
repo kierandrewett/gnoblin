@@ -1,5 +1,6 @@
 //! The motion of maximise and unmaximise (`window_state.maximise_motion`): a window that maximises grows from its rectangle to the
-//! work area, and one that unmaximises shrinks back to the rectangle it floated at, over [`FULL_MS`] on an ease-out curve.
+//! work area, and one that unmaximises shrinks back to the rectangle it floated at, over `window_state.maximise_duration` on the curve
+//! of `window_state.maximise_easing` ([`DEFAULT_MS`] on [`Curve::EaseOutCubic`] when a plugin says nothing).
 //!
 //! What moves is the window's rectangle: the library writes it once a frame ([`FRAME_MS`]) as a resize drag does, so the client is
 //! configured with each size and draws it when it can (a terminal in whole cells), and a frame a plugin draws round the window
@@ -7,7 +8,7 @@
 //! window is going. The last write is the target exactly.
 //!
 //! A turn while a motion plays reverses it from where it is: the motion is a progress from 0 (floating) to 1 (maximised), and the
-//! new leg starts at the progress reached and takes the share of [`FULL_MS`] left to cover, so a window that had grown a quarter
+//! new leg starts at the progress reached and takes the share of the duration left to cover, so a window that had grown a quarter
 //! of the way shrinks back in a quarter of the time. While it grows, the maximised end follows the work area, so a bar that comes
 //! or goes meanwhile moves where it lands.
 //!
@@ -26,24 +27,74 @@ use crate::object::record::look;
 use crate::runtime::Runtime;
 use crate::state::find;
 
-/// How long a whole maximise or unmaximise takes, in milliseconds: the overview's motion.
-pub(crate) const FULL_MS: f64 = 250.0;
+/// How long a whole maximise or unmaximise takes when no plugin says, in milliseconds: the overview's motion.
+pub(crate) const DEFAULT_MS: f64 = 250.0;
+
+/// What `window_state.maximise_duration` takes, in milliseconds: the `range` of the property in `policy.toml`. The setter refuses a
+/// value outside it, whoever writes it.
+pub(crate) const DURATION_RANGE_MS: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
 
 /// The least time between two steps, in milliseconds: one frame at 60 Hz, the rate of a resize drag.
 const FRAME_MS: f64 = 16.0;
 
-/// The ease-out curve: fast away, slow into place.
-fn ease_out(t: f64) -> f64 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+/// How the progress of a motion follows time: `window_state.maximise_easing`. Each maps time from 0 to 1 onto progress from 0 to 1
+/// and is exact at both ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Curve {
+    /// Constant speed.
+    Linear,
+    /// `1 - (1 - t)^2`: fast away, slow into place.
+    EaseOutQuad,
+    /// `1 - (1 - t)^3`: faster away, slower into place.
+    #[default]
+    EaseOutCubic,
+    /// `1 - 2^(-10 t)`, and 1 at the end: nearly all of the way in the first third.
+    EaseOutExpo,
 }
 
-/// One leg of the motion: the progress from `from` to `to` over `ms`, from `started`, on the core's clock.
+impl Curve {
+    /// The curve of a `motion_easing` value (counted from 1 in the catalog's order), if it is one.
+    pub(crate) fn from_enum(value: u32) -> Option<Curve> {
+        Some(match value {
+            super::EASING_LINEAR => Curve::Linear,
+            super::EASING_EASE_OUT_QUAD => Curve::EaseOutQuad,
+            super::EASING_EASE_OUT_CUBIC => Curve::EaseOutCubic,
+            super::EASING_EASE_OUT_EXPO => Curve::EaseOutExpo,
+            _ => return None,
+        })
+    }
+
+    /// The `motion_easing` value of the curve.
+    pub(crate) fn to_enum(self) -> u32 {
+        match self {
+            Curve::Linear => super::EASING_LINEAR,
+            Curve::EaseOutQuad => super::EASING_EASE_OUT_QUAD,
+            Curve::EaseOutCubic => super::EASING_EASE_OUT_CUBIC,
+            Curve::EaseOutExpo => super::EASING_EASE_OUT_EXPO,
+        }
+    }
+
+    /// The progress at time `t` (from 0 to 1; outside it is clamped).
+    fn ease(self, t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Curve::Linear => t,
+            Curve::EaseOutQuad => 1.0 - (1.0 - t).powi(2),
+            Curve::EaseOutCubic => 1.0 - (1.0 - t).powi(3),
+            Curve::EaseOutExpo if t >= 1.0 => 1.0,
+            Curve::EaseOutExpo => 1.0 - 2f64.powf(-10.0 * t),
+        }
+    }
+}
+
+/// One leg of the motion: the progress from `from` to `to` over `ms`, from `started`, on the core's clock, along `curve`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Leg {
     from: f64,
     to: f64,
     started: f64,
     ms: f64,
+    curve: Curve,
 }
 
 impl Leg {
@@ -52,10 +103,10 @@ impl Leg {
         if self.ms <= 0.0 {
             return self.to;
         }
-        self.from + (self.to - self.from) * ease_out((now - self.started) / self.ms)
+        self.from + (self.to - self.from) * self.curve.ease((now - self.started) / self.ms)
     }
 
-    /// The leg from where this one was at `at` to `to`, starting `now`, over the share of `full_ms` left to cover.
+    /// The leg from where this one was at `at` to `to`, starting `now`, over the share of `full_ms` left to cover, on the same curve.
     fn toward(&self, to: f64, at: f64, now: f64, full_ms: f64) -> Leg {
         let from = self.progress(at);
         Leg {
@@ -63,6 +114,7 @@ impl Leg {
             to,
             started: now,
             ms: (to - from).abs() * full_ms,
+            curve: self.curve,
         }
     }
 
@@ -156,8 +208,9 @@ pub(super) fn take(rt: &Runtime, client: u64) -> Option<Rect> {
 /// the window ended where it is, when the rectangle lands at once instead: the setting is off or motion is reduced. The caller then
 /// writes the target itself.
 pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rect, maximised: Rect) -> bool {
-    let full_ms = crate::animation::engine::motion(&rt.g, FULL_MS);
-    if !super::wm_settings(rt.ctx).maximise_motion || full_ms <= 0.0 {
+    let settings = super::wm_settings(rt.ctx);
+    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
+    if !settings.maximise_motion || full_ms <= 0.0 {
         put(rt, client, None);
         return false;
     }
@@ -179,6 +232,7 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
             to,
             started: now,
             ms: full_ms,
+            curve: settings.maximise_easing,
         },
     };
     put(
@@ -292,6 +346,19 @@ pub(crate) fn end(rt: &Runtime) {
 mod tests {
     use super::*;
 
+    const FULL_MS: f64 = DEFAULT_MS;
+
+    /// A leg of the whole motion up, from 0 at `started`, along `curve`.
+    fn growing(started: f64, curve: Curve) -> Leg {
+        Leg {
+            from: 0.0,
+            to: 1.0,
+            started,
+            ms: FULL_MS,
+            curve,
+        }
+    }
+
     fn glide(leg: Leg) -> Glide {
         Glide {
             floating: Rect::new(100.0, 100.0, 400.0, 300.0),
@@ -304,12 +371,7 @@ mod tests {
 
     #[test]
     fn a_leg_plays_the_ease_out_curve_from_its_start_to_its_end() {
-        let leg = Leg {
-            from: 0.0,
-            to: 1.0,
-            started: 1000.0,
-            ms: FULL_MS,
-        };
+        let leg = growing(1000.0, Curve::default());
         assert_eq!(leg.progress(1000.0), 0.0);
         let half = leg.progress(1125.0);
         assert!((half - 0.875).abs() < 1e-9, "most of the way at half the time: {half}");
@@ -319,28 +381,64 @@ mod tests {
     }
 
     #[test]
+    fn each_curve_is_its_formula_and_exact_at_both_ends() {
+        let at = |curve: Curve, t: f64| growing(0.0, curve).progress(t * FULL_MS);
+        for curve in [
+            Curve::Linear,
+            Curve::EaseOutQuad,
+            Curve::EaseOutCubic,
+            Curve::EaseOutExpo,
+        ] {
+            assert_eq!(at(curve, 0.0), 0.0, "{curve:?} starts at 0");
+            assert_eq!(at(curve, 1.0), 1.0, "{curve:?} ends at 1");
+            assert_eq!(at(curve, 3.0), 1.0, "{curve:?} stays at 1 past its end");
+        }
+        for t in [0.1, 0.2, 0.25, 0.5, 0.75, 0.9] {
+            assert!((at(Curve::Linear, t) - t).abs() < 1e-12);
+            assert!((at(Curve::EaseOutQuad, t) - (1.0 - (1.0 - t) * (1.0 - t))).abs() < 1e-12);
+            assert!((at(Curve::EaseOutCubic, t) - (1.0 - (1.0 - t).powi(3))).abs() < 1e-12);
+            assert!((at(Curve::EaseOutExpo, t) - (1.0 - 2f64.powf(-10.0 * t))).abs() < 1e-12);
+        }
+        // The numbers a plugin that expects ease-out-quad can check by hand: 36 % of the way after a fifth of the time.
+        assert!((at(Curve::EaseOutQuad, 0.2) - 0.36).abs() < 1e-12);
+        assert!((at(Curve::EaseOutQuad, 0.5) - 0.75).abs() < 1e-12);
+        assert!(
+            at(Curve::EaseOutQuad, 0.2) < at(Curve::EaseOutCubic, 0.2),
+            "quad is the gentler start"
+        );
+    }
+
+    #[test]
+    fn the_curves_are_the_values_of_the_motion_easing_enum_and_back() {
+        for curve in [
+            Curve::Linear,
+            Curve::EaseOutQuad,
+            Curve::EaseOutCubic,
+            Curve::EaseOutExpo,
+        ] {
+            assert_eq!(Curve::from_enum(curve.to_enum()), Some(curve));
+        }
+        assert_eq!(Curve::from_enum(0), None);
+        assert_eq!(Curve::from_enum(5), None);
+        assert_eq!(Curve::default(), Curve::EaseOutCubic, "the documented default");
+    }
+
+    #[test]
     fn turning_round_starts_where_it_is_and_takes_the_share_of_the_time_it_has_come() {
-        let growing = Leg {
-            from: 0.0,
-            to: 1.0,
-            started: 0.0,
-            ms: FULL_MS,
-        };
-        let reached = growing.progress(40.0);
-        let shrinking = growing.toward(0.0, 40.0, 40.0, FULL_MS);
-        assert_eq!(shrinking.progress(40.0), reached, "no jump");
-        assert!((shrinking.ms - reached * FULL_MS).abs() < 1e-9);
-        assert_eq!(shrinking.progress(40.0 + shrinking.ms), 0.0);
+        for curve in [Curve::EaseOutQuad, Curve::EaseOutCubic] {
+            let growing = growing(0.0, curve);
+            let reached = growing.progress(40.0);
+            let shrinking = growing.toward(0.0, 40.0, 40.0, FULL_MS);
+            assert_eq!(shrinking.curve, curve, "the leg back keeps the curve");
+            assert_eq!(shrinking.progress(40.0), reached, "no jump");
+            assert!((shrinking.ms - reached * FULL_MS).abs() < 1e-9);
+            assert_eq!(shrinking.progress(40.0 + shrinking.ms), 0.0);
+        }
     }
 
     #[test]
     fn turning_round_starts_from_the_step_last_written() {
-        let growing = Leg {
-            from: 0.0,
-            to: 1.0,
-            started: 0.0,
-            ms: FULL_MS,
-        };
+        let growing = growing(0.0, Curve::default());
         let written = growing.progress(40.0);
         let shrinking = growing.toward(0.0, 40.0, 60.0, FULL_MS);
         assert_eq!(
@@ -352,13 +450,27 @@ mod tests {
     }
 
     #[test]
+    fn a_longer_duration_stretches_the_same_curve() {
+        let long = Leg {
+            ms: 1000.0,
+            ..growing(0.0, Curve::EaseOutQuad)
+        };
+        let short = growing(0.0, Curve::EaseOutQuad);
+        for t in [0.1, 0.4, 0.8] {
+            assert!((long.progress(t * 1000.0) - short.progress(t * FULL_MS)).abs() < 1e-12);
+        }
+        assert!(long.over(1000.0) && !long.over(999.0));
+    }
+
+    #[test]
+    fn the_default_duration_is_inside_the_range_the_setter_takes() {
+        assert!(DURATION_RANGE_MS.contains(&DEFAULT_MS));
+        assert_eq!((*DURATION_RANGE_MS.start(), *DURATION_RANGE_MS.end()), (1.0, 10_000.0));
+    }
+
+    #[test]
     fn the_steps_are_whole_pixels_between_the_two_rectangles_and_the_ends_are_exact() {
-        let playing = glide(Leg {
-            from: 0.0,
-            to: 1.0,
-            started: 0.0,
-            ms: FULL_MS,
-        });
+        let playing = glide(growing(0.0, Curve::default()));
         assert_eq!(playing.at(0.0), playing.floating);
         assert_eq!(playing.at(1.0), playing.maximised);
         let middle = playing.at(0.5);
