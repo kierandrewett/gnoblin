@@ -456,6 +456,25 @@ the new build does not bind reaches the focused app again.
 `g.kept_state(key)` gives the bytes and the version, or `None` when nothing is kept. When the new code finds a version it
 does not understand, it starts from nothing. The store is empty after Gnoblin restarts.
 
+## What stopping a plugin removes
+
+A plugin stops when `config.kdl` switches it off or removes its block, when it asks to exit, and when it is degraded or
+fails. Nothing takes over from it, so Gnoblin takes back everything it held. A plugin does not undo any of this in a
+shutdown hook, and a shell that hosts plugins keeps no second teardown of its own:
+
+- Every node it made goes, with the nodes beneath it: from `adopt_node`, `adopt_ephemeral_node` or `create_node`. A window,
+  or a node of another plugin, that sits inside one of its nodes is put under the root first, so it stays.
+- The keyboard: when the seat's focus was on one of its nodes, the keyboard goes back to the window that had it before the
+  node took it.
+- Every claim: chords, gestures, regions, devices, and the input grab on its node, so clients and other bindings hear the
+  keys and the pointer again.
+- The cursor it chose on the seat (`cursor_shape`, `cursor_image`, its hotspot and `cursor_hidden`), unless another plugin chose
+  one after it. The cursor of the client under the pointer shows again.
+- The room its bars reserved along the edges of the outputs (`desks.reserve`), and the room its frames took round windows.
+
+Start the plugin again and it makes and claims what it needs again. A reload is not a stop: the nodes, the cursor and the
+claims of the old generation stay for the new one to adopt.
+
 ## Run code in the compositor's path
 
 Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,

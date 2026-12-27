@@ -677,6 +677,9 @@ pub struct State {
     /// The window that holds focus: the keyboard's, or, while a layer surface or the lock holds the
     /// keyboard, the one it returns to.
     pub(crate) focus: Option<WindowId>,
+    /// The window that held the keyboard when the plugin took it onto one of its own nodes: where the keyboard goes back to when
+    /// that node is destroyed, as it is when the plugin that made it stops.
+    pub(crate) focus_before_plugin: Option<WindowId>,
     /// The protocol objects of the managed windows, keyed by policy identity.
     pub(crate) windows: BTreeMap<WindowId, WindowEntry>,
     /// The outputs, in connection order.
@@ -1081,6 +1084,7 @@ impl State {
             window_process_override: None,
             wm,
             focus: None,
+            focus_before_plugin: None,
             windows: BTreeMap::new(),
             outputs: Vec::new(),
             output_policy: crate::output_policy::OutputPolicy::default(),
@@ -3529,11 +3533,31 @@ impl State {
     /// A seat focus the plugin wrote in a drain moves the keyboard to that window. The compositor's own focus is published
     /// before the frame's drain, so it never reads back as the plugin's.
     fn follow_plugin_seat_focus(&mut self) {
+        // The node that held the seat focus is gone, destroyed by the plugin or with it when the plugin stopped, and the plugin wrote
+        // no focus of its own for it: the keyboard is the window's again, the one that had it before the node took it.
+        if self.composer.plugin_focus_node_gone() && !self.composer.main_seat_focus_written_by_plugin() {
+            self.composer.release_plugin_focus();
+            let back = self.focus_before_plugin.take();
+            if self.lock.state() == LockState::Unlocked {
+                let target = back.and_then(|window| self.surface_of(window));
+                self.focus = back.filter(|_| target.is_some());
+                self.set_keyboard_focus(target);
+            }
+            return;
+        }
         if !self.composer.main_seat_focus_written_by_plugin() {
             return;
         }
         let written = self.composer.main_seat_focus_window();
         if self.lock.state() == LockState::Unlocked {
+            // The window the keyboard leaves for a plugin's node is the one it returns to: the first node of a run of them notes it.
+            if written.is_none() {
+                if !self.composer.plugin_holds_seat_focus() {
+                    self.focus_before_plugin = self.focus;
+                }
+            } else {
+                self.focus_before_plugin = None;
+            }
             self.focus = written;
             // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
             if written.is_none() {
