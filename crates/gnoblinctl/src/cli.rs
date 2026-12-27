@@ -392,6 +392,11 @@ fn verb_commands() -> Vec<Command> {
         Command::new("ping").about("Exit 0 when the compositor answers the handshake."),
         Command::new("status").about("The session's state, its revision and the lock."),
         Command::new("lock").about("Lock the session and wait until the cover is up."),
+        Command::new("logout").about(verbs::SessionAction::Logout.about()),
+        Command::new("poweroff").about(verbs::SessionAction::Poweroff.about()),
+        Command::new("reboot").about(verbs::SessionAction::Reboot.about()),
+        Command::new("suspend").about(verbs::SessionAction::Suspend.about()),
+        Command::new("hibernate").about(verbs::SessionAction::Hibernate.about()),
         Command::new("version").about("The Gnoblin version and the IPC version this connection speaks."),
         Command::new("plugin")
             .about(
@@ -544,6 +549,10 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocati
         },
         "lock" => Invocation::Verb {
             verb: verbs::Verb::Lock,
+            json,
+        },
+        "logout" | "poweroff" | "reboot" | "suspend" | "hibernate" => Invocation::Verb {
+            verb: verbs::Verb::Session(verbs::SessionAction::from_name(name).expect("a session verb")),
             json,
         },
         "status" => Invocation::Verb {
