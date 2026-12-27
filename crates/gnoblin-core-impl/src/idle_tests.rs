@@ -386,10 +386,13 @@ struct TimerPost {
 unsafe extern "C" fn start_timer(user: *mut c_void) {
     // SAFETY: the test passes a pointer to a `TimerPost` that outlives the post and the timer.
     let post = unsafe { &*user.cast::<TimerPost>() };
+    // Read before the timer is added: a thread that is descheduled after the call would otherwise start its clock late and see the
+    // timer fire before its 50 ms.
+    let added = Instant::now();
     // SAFETY: `timer_add` is a function of the core's table, called here on the plugin thread; `fired` outlives the registration.
     let reg = unsafe { (api().timer_add)(post.ctx, 50, 0, on_timer, post.fired.user(), None) };
     assert_ne!(reg, 0, "{}", last_error());
-    *post.added.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    *post.added.lock().unwrap_or_else(PoisonError::into_inner) = Some(added);
 }
 
 #[test]
