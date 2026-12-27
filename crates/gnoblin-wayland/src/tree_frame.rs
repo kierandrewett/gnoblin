@@ -903,6 +903,9 @@ pub struct TreeFrame {
     window_rects: Vec<(NodeId, Vec<String>)>,
     /// Window nodes the plugin host said are placed (`placed` ops), in the order they applied, each once.
     placed: Vec<NodeId>,
+    /// Nodes whose `pin` or `pin_offset` the plugin wrote, each once, in the order the writes applied: the compositor works out
+    /// the places they ask for.
+    pin_writes: Vec<NodeId>,
     /// Method calls on window nodes (`close`), in op order, for the compositor to run.
     window_calls: Vec<TreeCall>,
     /// `capture` calls on View nodes, in op order, for the compositor to answer. The text is the path to write.
@@ -955,6 +958,7 @@ impl TreeFrame {
             window_sizes: Vec::new(),
             window_rects: Vec::new(),
             placed: Vec::new(),
+            pin_writes: Vec::new(),
             window_calls: Vec::new(),
             view_captures: Vec::new(),
             output_calls: Vec::new(),
@@ -1151,6 +1155,11 @@ impl TreeFrame {
     /// Take the window nodes the plugin host said are placed since the last take, each once.
     pub fn take_placed(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.placed)
+    }
+
+    /// Take the nodes the plugin wrote a `pin` or `pin_offset` on since the last take, each once.
+    pub fn take_pin_writes(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.pin_writes)
     }
 
     /// Take the method calls made on window nodes since the last take, in op order, for the compositor to run.
@@ -1401,6 +1410,12 @@ impl TreeFrame {
                             && !self.window_sizes.contains(node)
                         {
                             self.window_sizes.push(*node);
+                        }
+                        if let TreeChange::Set { node, key, .. } = change
+                            && matches!(key.as_str(), "pin" | "pin_offset")
+                            && !self.pin_writes.contains(node)
+                        {
+                            self.pin_writes.push(*node);
                         }
                     }
                     for node in done.placed.drain(..) {
