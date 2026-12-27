@@ -116,8 +116,10 @@ layer-rules {
 | `layer`           | `background`, `bottom`, `top`, `overlay` | The surface asked for that layer                |
 
 The layers, from the bottom up: `background` is under the windows, `bottom` just above the background, `top` above the
-windows, and `overlay` above everything, full-screen windows included. An app's own documentation names the namespace
-it uses, such as `waybar` for waybar.
+windows, and `overlay` above everything, full-screen windows included. A fullscreen window covers the `top` layer on its
+output, so a bar or a dock does not show over a video or a game. The bar is back when the window leaves fullscreen or
+another window of that output has the keyboard. An app's own documentation names the namespace it uses, such as
+`waybar` for waybar.
 
 What a rule gives a surface while it matches:
 
