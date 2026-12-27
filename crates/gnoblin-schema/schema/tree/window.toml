@@ -381,6 +381,18 @@ type = "list<string>"
 since = "0.2.0"
 default = []
 
+# Where the window goes when it minimises and where it comes from when it is restored, as `[x, y, width, height]` in logical
+# pixels on the plane the window's `x` and `y` are in: a dock publishes the rectangle of the window's item here. Any plugin may
+# write it. The minimise and restore motion of std's window policy (the `maximise_motion`, `maximise_duration` and
+# `maximise_easing` settings of `WindowState`) shrinks the window to the rectangle and grows it from there; with none, the window
+# shrinks towards the bottom centre of its output. An empty list (the default) says none. A list of another length, a number that
+# is not finite, or a width or height that is not above 0 is refused `bad-value`.
+[[object.property]]
+name = "minimise_target"
+type = "list<double>"
+since = "0.2.0"
+default = []
+
 # Let a lingering window's node go now: the plugin's close animation is done. Does nothing for a window that is not
 # lingering.
 [[object.method]]
