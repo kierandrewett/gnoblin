@@ -224,7 +224,7 @@ pub struct Case {
 }
 
 /// The scenes every renderer is held to.
-pub const CASES: [Case; 13] = [
+pub const CASES: [Case; 14] = [
     Case {
         name: "shadow",
         layers: || vec![window(one(shadow()), Color::WHITE, 1.0)],
@@ -529,6 +529,33 @@ pub const CASES: [Case; 13] = [
             );
             assert_eq!(rgb(image, 30, 1), PALE, "what is far behind the window is not blurred");
             assert_eq!(rgb(image, 3, 3), BLUE, "on either side");
+        },
+    },
+    Case {
+        name: "filter_blur_wide",
+        layers: || {
+            // A radius past the one the program draws at full resolution: the picture is reduced and read back through
+            // the spline, which the shaders and the CPU twin each spell out, so every renderer is held to one picture.
+            let filter = Pass::Filter(FilterParams {
+                blur: 12.0,
+                ..FilterParams::default()
+            });
+            vec![window(one(filter), Color::WHITE, 1.0)]
+        },
+        software: true,
+        tolerance: BLUR_TOLERANCE,
+        probes: |image| {
+            let left = rgb(image, 7, 10);
+            let right = rgb(image, 24, 10);
+            assert!(
+                left[0] > BLUE[0] + 10,
+                "the blurred window spills past its left edge: {left:?}"
+            );
+            assert!(right[1] < PALE[1] - 10, "and past its right edge: {right:?}");
+            assert!(
+                rgb(image, 8, 10)[0] < ORANGE[0] - 10,
+                "its own edge is softened to the backdrop"
+            );
         },
     },
     Case {
