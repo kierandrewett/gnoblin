@@ -239,7 +239,8 @@ fn pinned_bar_follows_a_maximise(renderer: &str) {
             f64::from(SCREEN.0),
             f64::from(SCREEN.1) - FIXTURE_BAR_HEIGHT
         ),
-        "the window fills the area under its bar"
+        "the window fills the area under its bar\n{}",
+        session.log_text()
     );
     // The wait is bounded by 50 ms, which a renderer that draws a frame in more than that (software, on a busy machine) can pass
     // before the plugin's picture of a size reaches the compositor: such a size is then shown with the picture there is, and the bar,
