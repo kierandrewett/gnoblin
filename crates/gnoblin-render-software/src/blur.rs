@@ -214,7 +214,7 @@ fn sweep(first: &Picture, size: (usize, usize), params: &[f32], factor: f32, ful
         let left = offset.floor();
         (left as i64, ((offset - left) * 256.0).round() / 256.0)
     };
-    let taps: Vec<((i64, f32), (i64, f32), f32)> = taps
+    let taps: Vec<_> = taps
         .iter()
         .map(|(offset, both)| (split(*offset), split(-*offset), *both))
         .collect();
