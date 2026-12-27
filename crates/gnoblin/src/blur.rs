@@ -200,8 +200,7 @@ impl Default for Settings {
 pub enum Input {
     /// The layers below the window.
     Backdrop,
-    /// The node's own pixels: what a `filter` blur reads. Only the renderers' filter blur uses it.
-    #[doc(hidden)]
+    /// The node's own pixels, which a `filter` blur reads: a plugin's blur reads the layers below its node.
     Content,
     /// The picture an earlier pass drew, by its index.
     Pass(u8),

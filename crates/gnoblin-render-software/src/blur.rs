@@ -131,7 +131,10 @@ pub(crate) fn blur_picture(picture: &mut Patch, program: &Program, factor: f32) 
             Some(Kind::Sweep) => sweep(first, size, pass.params(), factor, (width, height)),
             Some(Kind::Resolve { reduced }) => resolve(first, size, reduced),
             None => {
-                debug_assert!(false, "a pass of the blur program that is none of its three kinds");
+                log::warn!(
+                    area = "render",
+                    "a pass of a filter's blur is none of the blur program's three kinds; the layer is drawn unblurred"
+                );
                 return;
             }
         };
