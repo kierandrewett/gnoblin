@@ -330,6 +330,7 @@ member | seat.active_input_source | property int ro | 0.2.0
 member | seat.active_workspace | property string rw | 0.2.0
 member | seat.band | property string rw | 0.2.0
 member | seat.builtin_motion | property bool rw | 0.2.0
+member | seat.caret | property list<double> ro | 0.2.0
 member | seat.chord | signal (id:int, chord:string, state:string) | 0.2.0
 member | seat.claim | method (id:int, chord:string, grab:bool, device:string) | 0.2.0
 member | seat.claim_device | method (id:int, device:string) | 0.2.0
@@ -338,6 +339,7 @@ member | seat.claim_pointer | method (id:int, device:string) | 0.2.0
 member | seat.claim_region | method (id:int, region:string, dwell_ms:int) | 0.2.0
 member | seat.claim_touch_gesture | method (id:int, kind:string, fingers:int, edge:string) | 0.2.0
 member | seat.clip | property bool rw | 0.2.0
+member | seat.commit_text | method (text:string) | 0.2.0
 member | seat.corner_radius | property double rw,animated | 0.2.0
 member | seat.cursor_hidden | property bool rw | 0.2.0
 member | seat.cursor_hotspot_x | property int rw | 0.2.0
@@ -383,6 +385,7 @@ member | seat.send_motion | method (dx:int, dy:int) | 0.2.0
 member | seat.shown_workspaces | property list<string> rw | 0.2.0
 member | seat.skipped | property list<string> ro | 0.2.0
 member | seat.tags | property list<string> rw | 0.2.0
+member | seat.text_input | property bool ro | 0.2.0
 member | seat.unclaim | method (id:int) | 0.2.0
 member | seat.ungrab | method (id:int) | 0.2.0
 member | seat.user_shaders | property bool ro | 0.2.0
