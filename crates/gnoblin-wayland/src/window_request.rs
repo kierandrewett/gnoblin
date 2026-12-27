@@ -313,6 +313,12 @@ impl State {
 
     /// Brings one window's pending configure in line with its node.
     fn configure_from_node(&mut self, window: WindowId) {
+        self.configure_from_node_sized(window, None);
+    }
+
+    /// [`Self::configure_from_node`], telling the client `told` as its size when there is one: a size the plugin wrote that waited
+    /// for the pictures of the window's frame (`size_hold`) goes out as it was written, not as the node has it by now.
+    pub(crate) fn configure_from_node_sized(&mut self, window: WindowId, told: Option<(u32, u32)>) {
         let Some(managed) = self.wm.window(window) else {
             return;
         };
@@ -332,6 +338,7 @@ impl State {
             .window_asked_size(window)
             .filter(|&(width, height)| width > 0 && height > 0)
             .or(size);
+        let size = told.or(size);
         // A minimised window is hidden: its client is told it is suspended and leaves the outputs, as a window on
         // another workspace does.
         let suspended = toplevel.with_pending_state(|pending| pending.states.contains(xdg_toplevel::State::Suspended));
@@ -363,6 +370,10 @@ impl State {
                 || toplevel.with_pending_state(|pending| pending.size.is_some())
                 || client_size(toplevel.wl_surface()) != Some(size)
         });
+        // A size that the pictures of the window's frame are not painted for waits for them; the state that goes with it waits too.
+        if told.is_none() && self.hold_size_for_pictures(window, size, crate::size_hold::pending_size(&toplevel)) {
+            return;
+        }
         if write_pending(&toplevel, state, size, edges, bounds)
             && toplevel.is_initial_configure_sent()
             && let Some(serial) = self.send_toplevel_configure(window, &toplevel, Resend::IfChanged)

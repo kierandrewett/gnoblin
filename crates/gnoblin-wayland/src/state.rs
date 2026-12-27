@@ -749,6 +749,8 @@ pub struct State {
     pub(crate) linger_wake: crate::linger::LingerWake,
     /// The configures of windows held for their placement, sent as one when the hold ends: see [`crate::placement_hold`].
     pub(crate) held_configures: crate::placement_hold::HeldConfigures,
+    /// The sizes of windows that wait for the pictures of their frames: see [`crate::size_hold`].
+    pub(crate) size_holds: crate::size_hold::SizeHolds,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
     pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
@@ -1113,6 +1115,7 @@ impl State {
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
             held_configures: crate::placement_hold::HeldConfigures::default(),
+            size_holds: crate::size_hold::SizeHolds::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
             seat_injector: None,
@@ -2018,6 +2021,7 @@ impl State {
     fn window_unmapped(&mut self, window: WindowId) {
         // A resize of a window that is gone from the screen is over.
         self.composer.end_resize(window);
+        self.forget_size_holds(window);
         let holds_keyboard = self.keyboard_focus_window() == Some(window);
         if self.composer.window_node(window).is_some() {
             if holds_keyboard {
@@ -3324,6 +3328,9 @@ impl State {
         // The windows the plugin placed in these transactions.
         let placed = self.tree.take_placed();
         self.composer.release_placed(&placed);
+        // The pins the plugin wrote are worked out for the frame that draws these transactions.
+        let pins = self.tree.take_pin_writes();
+        self.composer.note_pin_writes(&pins);
         // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
         self.composer.apply_plugin_motion(motion);
@@ -3512,6 +3519,10 @@ impl State {
             // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
             // before its drain, which would otherwise overwrite the write before anything read it.
             self.follow_plugin_seat_focus();
+            // A size whose pictures this drain brought is sent now, so the frame draws it with them.
+            if self.release_size_holds() {
+                self.flush();
+            }
             // A window whose hold this drain ended is sent the configure it kept, focus included.
             if self.send_held_configures() {
                 self.flush();
@@ -5194,6 +5205,8 @@ impl Host for State {
         self.refresh_plugin_hover();
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
         self.composer.publish_skipped_effects();
+        // A size whose pictures the plugin has painted, or whose wait is over, is sent to its client now.
+        self.release_size_holds();
         // A window whose hold ended is sent the one configure it kept, with everything the plugins wrote for it.
         self.send_held_configures();
         // The configures the tree work queued (a size or a state the plugin wrote) go out now, before the frame is
