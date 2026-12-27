@@ -589,6 +589,63 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+#[test]
+fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_motion_is() {
+    // `maximize-duration 2500` is ten times the default: 700 ms in, the window is part of the way, and it ends on the work area
+    // exactly. The curve's values are held to the millisecond by the unit tests of `glide.rs` and the policy test; this proves the
+    // keys reach the library. Read from the compositor's own rectangle, so a loaded client changes nothing; only a compositor held
+    // up for 1.8 s would find the motion over.
+    let (_prefix, mut session, _bars) = barred(
+        1.0,
+        "window-state {\n    maximize-motion true\n    maximize-duration 2500\n    maximize-easing \"ease-out-quad\"\n}\n",
+    );
+    let _cells = CellClient::map(&session.wayland(), "stretch", CELL, (420, 260), 0xff00_0000 | GREEN);
+    let inside = filled(&session, "stretch", 1.0);
+    session.wait_for("the test window is inside the work area", |session| {
+        rect_of(session, "stretch").is_some_and(|rect| rect.2 > 0.0 && rect.0 >= inside.0 && rect.1 >= inside.1)
+    });
+    let (floating, _) = settled(&mut session, "stretch", "the test window is placed");
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to(middle(floating).0, middle(floating).1);
+    pointer.click(BUTTON_LEFT);
+    let full = filled(&session, "stretch", 1.0);
+    keys.super_plus(KEY_UP);
+    std::thread::sleep(Duration::from_millis(700));
+    let (_, _, width, _) = rect_of(&session, "stretch").expect("the window");
+    assert!(
+        width > floating.2 && width < full.2,
+        "700 ms into 2500 the window is part of the way: {width} wide, from {} to {}",
+        floating.2,
+        full.2
+    );
+    wait_state(&mut session, "stretch", true, "the motion ends");
+    std::thread::sleep(Duration::from_millis(3000));
+    assert_eq!(
+        rect_of(&session, "stretch"),
+        Some(full),
+        "it ends on the work area exactly"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_duration_the_library_refuses_is_reported_at_its_key_and_the_default_applies() {
+    // The range of `maximize-duration` is the library's, the same for the config and for a plugin that sets the property: the
+    // plugin passes the number on and reports the library's refusal at the key's line.
+    let (_prefix, mut session, _bars) = barred(
+        1.0,
+        "window-state {\n    maximize-motion true\n    maximize-duration 20000\n}\n",
+    );
+    session.wait_for("the refusal is reported", |session| {
+        session.log_text().contains("`maximize-duration` is refused")
+    });
+    let log = session.log_text();
+    assert!(log.contains("from 1 to 10000, got 20000"), "{log}");
+    assert!(log.contains("config.kdl:"), "the refusal names the key's place\n{log}");
+    assert!(session.exited().is_none(), "{log}");
+}
+
 /// How many `xdg_toplevel.configure` events a client's `WAYLAND_DEBUG` log holds after `from` bytes, and the last one's size.
 fn configures(log: &str, from: usize) -> (usize, Option<(f64, f64)>) {
     let mut count = 0;
