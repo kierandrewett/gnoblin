@@ -259,11 +259,22 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
 #[test]
 fn example_10_switching_the_plugin_off_takes_every_node_it_made_with_it_and_on_again_makes_them_once() {
     let mut run = running();
-    assert_eq!(named(&run.session, "buffer", "reload-badge").len(), 1, "the badge is up");
-    assert_eq!(named(&run.session, "buffer", "reload-toast").len(), 1, "and so is the toast");
+    assert_eq!(
+        named(&run.session, "buffer", "reload-badge").len(),
+        1,
+        "the badge is up"
+    );
+    assert_eq!(
+        named(&run.session, "buffer", "reload-toast").len(),
+        1,
+        "and so is the toast"
+    );
 
     // Off: `enabled false` in the block, saved. Nothing takes over from the plugin, so its nodes go, the badge that a reload keeps too.
-    let off = format!("{NAME} {{\n    path \"{}\"\n    enabled false\n}}\n", run.live.display());
+    let off = format!(
+        "{NAME} {{\n    path \"{}\"\n    enabled false\n}}\n",
+        run.live.display()
+    );
     save_over(&run.config, &off);
     run.session.wait_log("the plugin is switched off", |line| {
         line.contains(&format!("the plugin {NAME} is disabled"))
