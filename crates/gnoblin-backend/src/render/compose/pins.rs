@@ -198,7 +198,7 @@ impl Composer {
 
     /// Works out the place and size of every pinned node from its parent's size, parents before children. Called at the start of
     /// a frame, before the scene's damage is taken, so the frame draws and hits what it worked out.
-    pub fn resolve_pins(&mut self) {
+    pub(super) fn resolve_pins(&mut self) {
         if self.pinned.is_empty() {
             return;
         }
