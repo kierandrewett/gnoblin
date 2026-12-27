@@ -207,6 +207,19 @@ guest "$install" >"$out/install.log" 2>&1 || {
     tail -20 "$out/install.log"
     exit 1
 }
+# seatd's unit sets ProtectSystem=strict and binds /run/seatd.sock. Before 262.3, systemd left /run writable under that setting by
+# mistake when the unit also set ProtectKernelTunables= or ProtectControlGroups=. Since 262.3 the unit of seatd 0.9.3, which Arch
+# ships as upstream wrote it, fails with "Could not bind socket: Read-only file system", and no session finds a seat. A unit that
+# needs /run asks for it with ReadWritePaths=, so the machine asks, on every distribution alike.
+if ! guest 'sudo install -d /etc/systemd/system/seatd.service.d && sudo tee /etc/systemd/system/seatd.service.d/gnoblin-ci.conf >/dev/null && sudo systemctl daemon-reload' >>"$out/install.log" 2>&1 <<'EOF'
+[Service]
+ReadWritePaths=/run
+EOF
+then
+    log "the seatd drop-in could not be written"
+    tail -20 "$out/install.log"
+    exit 1
+fi
 # Any card node will do: on openSUSE Tumbleweed the virtio_gpu device is /dev/dri/card1 and there is no card0.
 guest "sudo usermod -aG $seat_group ci && sudo systemctl enable --now seatd && ls /dev/dri/card[0-9]*" >>"$out/install.log" 2>&1 ||
     {
