@@ -7,13 +7,41 @@
 //! it, the edge is clamped as the shader's `CLAMP_TO_EDGE` sampler does, and every pass stores its picture in eight bits, as the
 //! GPU's targets do, so the result matches the GPU's to the rounding of that store.
 //!
-//! The passes are told apart by their source: the program is `gnoblin_blur`'s own, so each pass is one of its three kinds.
+//! The passes are told apart by their source: the program is `gnoblin_blur`'s own, so each pass is one of its three kinds, and
+//! a pass of any other kind is not drawn.
 //! Nothing is graded here: the composition grades the picture as a whole, and a filter's blur has no tint or grain.
 
 use gnoblin_blur::{REDUCE, SWEEP};
 use gnoblin_render::{PassInput, Program};
 
 use crate::raster::Patch;
+
+/// The three kinds of pass the blur program is made of.
+enum Kind {
+    Reduce,
+    Sweep,
+    /// The write at full resolution; `reduced` when it reads a picture smaller than the output.
+    Resolve {
+        reduced: bool,
+    },
+}
+
+impl Kind {
+    /// The kind of the pass whose source is `source`, or `None` for a source that is not the blur program's.
+    fn of(source: &str) -> Option<Self> {
+        if source == REDUCE {
+            Some(Self::Reduce)
+        } else if source == SWEEP {
+            Some(Self::Sweep)
+        } else if source.starts_with("const REDUCTION: f32 = ") {
+            Some(Self::Resolve {
+                reduced: !source.starts_with("const REDUCTION: f32 = 1.0;"),
+            })
+        } else {
+            None
+        }
+    }
+}
 
 /// A picture of four float channels, premultiplied, in the range of a byte.
 struct Picture {
@@ -98,12 +126,14 @@ pub(crate) fn blur_picture(picture: &mut Patch, program: &Program, factor: f32) 
         };
         let divisor = pass.downscale().max(1) as usize;
         let size = (width.div_ceil(divisor).max(1), height.div_ceil(divisor).max(1));
-        let mut made = if pass.source() == REDUCE {
-            reduce(first, size)
-        } else if pass.source() == SWEEP {
-            sweep(first, size, pass.params(), factor, (width, height))
-        } else {
-            resolve(first, size, !pass.source().starts_with("const REDUCTION: f32 = 1.0;"))
+        let mut made = match Kind::of(pass.source()) {
+            Some(Kind::Reduce) => reduce(first, size),
+            Some(Kind::Sweep) => sweep(first, size, pass.params(), factor, (width, height)),
+            Some(Kind::Resolve { reduced }) => resolve(first, size, reduced),
+            None => {
+                debug_assert!(false, "a pass of the blur program that is none of its three kinds");
+                return;
+            }
         };
         made.store();
         pictures.push(made);
@@ -174,22 +204,37 @@ fn sweep(first: &Picture, size: (usize, usize), params: &[f32], factor: f32, ful
         taps.push((near + far_weight / both.max(1e-20) * spacing, both));
         weight += 2.0 * both;
     }
+    // Every pixel reads the same offsets from its own place, so a tap's whole texel and its fraction (kept to 1/256, as
+    // `Picture::linear` keeps it) are the same for all of them, and a read along the axis blends two texels.
+    let split = |offset: f32| {
+        let left = offset.floor();
+        (left as i64, ((offset - left) * 256.0).round() / 256.0)
+    };
+    let taps: Vec<((i64, f32), (i64, f32), f32)> = taps
+        .iter()
+        .map(|(offset, both)| (split(*offset), split(-*offset), *both))
+        .collect();
+    let along_axis = |x: i64, y: i64, (step, fraction): (i64, f32)| {
+        let (a, b) = if horizontal {
+            (first.texel(x + step, y), first.texel(x + step + 1, y))
+        } else {
+            (first.texel(x, y + step), first.texel(x, y + step + 1))
+        };
+        let mut out = [0.0; 4];
+        for channel in 0..4 {
+            out[channel] = a[channel] + (b[channel] - a[channel]) * fraction;
+        }
+        out
+    };
     let mut out = Picture::empty(size.0, size.1);
     for y in 0..size.1 {
         for x in 0..size.0 {
             let mut total = first.texel(x as i64, y as i64);
-            for (offset, both) in &taps {
-                let (ahead, behind) = if horizontal {
-                    (
-                        first.linear(x as f32 + offset, y as f32),
-                        first.linear(x as f32 - offset, y as f32),
-                    )
-                } else {
-                    (
-                        first.linear(x as f32, y as f32 + offset),
-                        first.linear(x as f32, y as f32 - offset),
-                    )
-                };
+            for (ahead, behind, both) in &taps {
+                let (ahead, behind) = (
+                    along_axis(x as i64, y as i64, *ahead),
+                    along_axis(x as i64, y as i64, *behind),
+                );
                 for channel in 0..4 {
                     total[channel] += (ahead[channel] + behind[channel]) * both;
                 }
