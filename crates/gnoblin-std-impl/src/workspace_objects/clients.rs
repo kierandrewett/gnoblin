@@ -18,7 +18,7 @@ use crate::floating::Inset;
 use crate::generation::{Kind, held, hold};
 use crate::object::client::client_node;
 use crate::object::record::{field, number_field, record};
-use crate::plugin_state::{ClientProps, Snap};
+use crate::plugin_state::{ClientProps, Region, Snap, Tiling};
 use crate::state::{Id, NodeId};
 
 /// What a `client_collection` holds: where its members are.
@@ -293,7 +293,11 @@ fn register_state(builder: &mut Builder) {
         .set("floating_bounds", |held, _, value| set_floating_bounds(held, &value))
         .get("snap", |held, _| {
             Ok(state_of(held)?.snap().map_or(Val::None, |snap| {
-                record(vec![member_val(snap.zone.saturating_sub(1)), rect_val(&snap.floating)])
+                record(vec![
+                    member_val(snap.zone.saturating_sub(1)),
+                    rect_val(&snap.floating),
+                    snap.region.as_ref().map_or(Val::None, region_val),
+                ])
             }))
         })
         .method("move_to_workspace", |held, cx, args| {
@@ -304,7 +308,15 @@ fn register_state(builder: &mut Builder) {
             let zone = wire_of(&args[0])? + 1;
             let area = checked_rect(&args[1], "the area")?;
             let edge_tiling = if args[2].is_none() { true } else { args[2].bool()? };
-            edit(held.ctx, |st| st.snap_known(held.node, zone, &area, edge_tiling)).map(Val::Bool)
+            let rt = crate::runtime::runtime_for(held.ctx)?;
+            crate::policy::tile_client(&rt, held.node, Tiling::Zone(zone), &area, edge_tiling).map(Val::Bool)
+        })
+        .method("snap_to_region", |held, _, args| {
+            let region = region_of(&args[0])?;
+            let area = checked_rect(&args[1], "the area")?;
+            let edge_tiling = if args[2].is_none() { true } else { args[2].bool()? };
+            let rt = crate::runtime::runtime_for(held.ctx)?;
+            crate::policy::tile_client(&rt, held.node, Tiling::Region(region), &area, edge_tiling).map(Val::Bool)
         })
         .method("unsnap", |held, _, _| {
             edit(held.ctx, |st| st.unsnap_known(held.node, false)).map(Val::Bool)
@@ -319,6 +331,42 @@ fn register_state(builder: &mut Builder) {
             let obj = cx.spawn("client_state", ClientRef { ctx, node })?;
             cx.handout(obj)
         });
+}
+
+/// A `snap_region` as a value.
+fn region_val(region: &Region) -> Val {
+    record(vec![
+        Val::Double(region.x),
+        Val::Double(region.y),
+        Val::Double(region.width),
+        Val::Double(region.height),
+        Val::Double(region.left),
+        Val::Double(region.top),
+        Val::Double(region.right),
+        Val::Double(region.bottom),
+    ])
+}
+
+/// The region of a `snap_region` value: shares of the area that lie inside it, and rooms of at least 0.
+fn region_of(value: &Val) -> Res<Region> {
+    let fields = value.record()?;
+    let region = Region {
+        x: number_field(fields, 0, 0.0)?,
+        y: number_field(fields, 1, 0.0)?,
+        width: number_field(fields, 2, 0.0)?,
+        height: number_field(fields, 3, 0.0)?,
+        left: number_field(fields, 4, 0.0)?,
+        top: number_field(fields, 5, 0.0)?,
+        right: number_field(fields, 6, 0.0)?,
+        bottom: number_field(fields, 7, 0.0)?,
+    };
+    if region.is_valid() {
+        Ok(region)
+    } else {
+        Err(Fail::type_error(
+            "a region must be shares of the area that lie inside it (a width and a height above 0), and rooms of at least 0",
+        ))
+    }
 }
 
 /// Whether the plugin floated the client.
@@ -421,5 +469,14 @@ pub(super) fn register(builder: &mut Builder) {
 /// What `restore_snap` of the desks says to the library: where a client was snapped and floated before.
 pub(super) fn restore_snap(ctx: GnoblinCtx, client: NodeId, zone: u32, floating: &Val) -> Res<()> {
     let floating = rect_of(floating)?;
-    edit(ctx, |st| st.restore_snap(client, Snap { zone, floating }))
+    edit(ctx, |st| {
+        st.restore_snap(
+            client,
+            Snap {
+                zone,
+                floating,
+                region: None,
+            },
+        )
+    })
 }

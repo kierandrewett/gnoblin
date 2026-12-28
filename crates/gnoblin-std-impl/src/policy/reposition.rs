@@ -277,7 +277,7 @@ pub(crate) fn finish(rt: &Rc<Runtime>, keep: bool) -> bool {
                 });
                 // Snapped again, its client is told the zone's edges again.
                 if let Some(area) = super::drags::work_area(rt.ctx, Some(client))
-                    && let Some(zone) = crate::plugin_state::tile_rect(snap.zone, &area)
+                    && let Some(zone) = snap.tiling().rect(&area)
                 {
                     nodes::write_texts(
                         &rt.g,

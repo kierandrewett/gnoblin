@@ -26,8 +26,8 @@
 use gnoblin_core::host::Rect;
 use gnoblin_core_abi as abi;
 use gnoblin_std_abi::{
-    STD_SNAP_BOTTOM_HALF, STD_SNAP_BOTTOM_LEFT, STD_SNAP_BOTTOM_RIGHT, STD_SNAP_LEFT, STD_SNAP_RIGHT, STD_SNAP_TOP,
-    STD_SNAP_TOP_HALF, STD_SNAP_TOP_LEFT, STD_SNAP_TOP_RIGHT,
+    STD_SNAP_BOTTOM_HALF, STD_SNAP_BOTTOM_LEFT, STD_SNAP_BOTTOM_RIGHT, STD_SNAP_LEFT, STD_SNAP_REGION, STD_SNAP_RIGHT,
+    STD_SNAP_TOP, STD_SNAP_TOP_HALF, STD_SNAP_TOP_LEFT, STD_SNAP_TOP_RIGHT,
 };
 
 use crate::error::Fail;
@@ -40,6 +40,96 @@ use crate::state::{ClientRec, NodeId, State};
 pub(crate) struct Snap {
     pub(crate) zone: u32,
     pub(crate) floating: Rect,
+    /// The share of the work area a snap to `STD_SNAP_REGION` tiles to.
+    pub(crate) region: Option<Region>,
+}
+
+impl Snap {
+    /// Where the window is tiled to.
+    pub(crate) fn tiling(&self) -> Tiling {
+        match self.region {
+            Some(region) if self.zone == STD_SNAP_REGION => Tiling::Region(region),
+            _ => Tiling::Zone(self.zone),
+        }
+    }
+}
+
+/// A part of a work area as shares of it, each side then drawn in by its room in pixels (`snap_region`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Region {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) left: f64,
+    pub(crate) top: f64,
+    pub(crate) right: f64,
+    pub(crate) bottom: f64,
+}
+
+impl Region {
+    /// The rectangle of the region in `area`, each side at a whole pixel and the rectangle at least one pixel across.
+    pub(crate) fn rect(&self, area: &Rect) -> Rect {
+        let left = (area.x + self.x * area.width + self.left).round();
+        let top = (area.y + self.y * area.height + self.top).round();
+        let right = (area.x + (self.x + self.width) * area.width - self.right).round();
+        let bottom = (area.y + (self.y + self.height) * area.height - self.bottom).round();
+        Rect::new(left, top, (right - left).max(1.0), (bottom - top).max(1.0))
+    }
+
+    /// Whether the shares are finite, inside the area, and the insets are not negative.
+    pub(crate) fn is_valid(&self) -> bool {
+        let shares = [self.x, self.y, self.width, self.height];
+        let rooms = [self.left, self.top, self.right, self.bottom];
+        shares.iter().chain(&rooms).all(|number| number.is_finite())
+            && self.x >= 0.0
+            && self.y >= 0.0
+            && self.width > 0.0
+            && self.height > 0.0
+            && self.x + self.width <= 1.0 + 1e-9
+            && self.y + self.height <= 1.0 + 1e-9
+            && rooms.iter().all(|room| *room >= 0.0)
+    }
+}
+
+/// What a window is tiled to: a zone the library names, or a share of the work area a plugin named.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Tiling {
+    Zone(u32),
+    Region(Region),
+}
+
+impl Tiling {
+    /// The zone of the snap record.
+    pub(crate) fn zone(&self) -> u32 {
+        match self {
+            Tiling::Zone(zone) => *zone,
+            Tiling::Region(_) => STD_SNAP_REGION,
+        }
+    }
+
+    /// The region of the snap record.
+    pub(crate) fn region(&self) -> Option<Region> {
+        match self {
+            Tiling::Zone(_) => None,
+            Tiling::Region(region) => Some(*region),
+        }
+    }
+
+    /// The part of `area` it tiles to, before the room a frame takes is taken off. `None` for a zone that does not tile.
+    pub(crate) fn rect(&self, area: &Rect) -> Option<Rect> {
+        match self {
+            Tiling::Zone(zone) => tile_rect(*zone, area),
+            Tiling::Region(region) => Some(region.rect(area)),
+        }
+    }
+}
+
+/// What a snap decided: the rectangle the window leaves and the one it goes to, less its frame's room.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SnapPlan {
+    pub(crate) from: Rect,
+    pub(crate) target: Rect,
 }
 
 /// The rectangles a window goes back to: the one it floated at when it was maximised (`floating`) and the one it had when it went
@@ -454,24 +544,57 @@ impl State {
     /// `snapClient`: tiles the client to `zone` of `area` (less its frame) when edge tiling is on. A maximised client floats first,
     /// so unsnapping returns it to the rectangle it had before; a snapped client keeps the rectangle it first floated at.
     pub(crate) fn snap_client(&mut self, client: NodeId, zone: u32, area: &Rect, edge_tiling: bool) -> bool {
-        let Some(rect) = edge_tiling.then(|| tile_rect(zone, area)).flatten() else {
+        self.snap_with(client, Tiling::Zone(zone), area, edge_tiling)
+    }
+
+    /// [`State::snap_client`] to `tiling`, the window written at its place at once.
+    pub(crate) fn snap_with(&mut self, client: NodeId, tiling: Tiling, area: &Rect, edge_tiling: bool) -> bool {
+        let Some(plan) = self.plan_snap(client, tiling, area, edge_tiling) else {
             return false;
         };
+        nodes::write_rect(&self.g.clone(), client, &plan.target);
+        true
+    }
+
+    /// Records the snap of `client` to `tiling` of `area` and tells the window its tiled edges, and leaves the window where it is: the
+    /// caller writes the rectangle, at once or over the motion of a maximise. `None` when nothing was snapped (edge tiling is off, or the
+    /// tiling has no rectangle in the area).
+    pub(crate) fn plan_snap(
+        &mut self,
+        client: NodeId,
+        tiling: Tiling,
+        area: &Rect,
+        edge_tiling: bool,
+    ) -> Option<SnapPlan> {
+        let rect = edge_tiling.then(|| tiling.rect(area)).flatten()?;
         let g = self.g.clone();
         let inset = self.inset_of(client);
         let maximised = nodes::flag(&g, client, "maximised");
         let own = nodes::rect_of(&g, client);
-        let Some(rec) = self.rec.get_mut(&client) else {
-            return false;
-        };
+        let rec = self.rec.get_mut(&client)?;
         let floating = rec.state.snaps_from(maximised, own);
-        rec.state.put_snap(Snap { zone, floating });
+        rec.state.put_snap(Snap {
+            zone: tiling.zone(),
+            floating,
+            region: tiling.region(),
+        });
         if maximised {
             nodes::write_flag(&g, client, "maximised", false);
         }
-        nodes::write_rect(&g, client, &shrink(&rect, &inset));
         nodes::write_texts(&g, client, "tiled_edges", &snap_edges(&rect, area));
-        true
+        Some(SnapPlan {
+            from: own,
+            target: shrink(&rect, &inset),
+        })
+    }
+
+    /// Where the client's snap puts it now, in the work area of its output and less its frame's room: what a motion to its tile ends at.
+    pub(crate) fn snap_target(&self, client: NodeId) -> Option<Rect> {
+        let snap = self.snap_of(client)?;
+        let area = self.work_area_of_client(client)?;
+        snap.tiling()
+            .rect(&area)
+            .map(|rect| shrink(&rect, &self.inset_of(client)))
     }
 
     /// `snapClient` of a client in the tree: whether it was tiled. A node that is not a client, or is gone, is refused.
@@ -507,6 +630,11 @@ impl State {
     /// Puts back where a client was snapped and where it floated before (a reload of the plugin's own record). A node that is not a
     /// client is refused.
     pub(crate) fn restore_snap(&mut self, client: NodeId, snap: Snap) -> Result<(), Fail> {
+        if snap.zone == STD_SNAP_REGION && snap.region.is_none() {
+            return Err(Fail::type_error(
+                "a snap to a region cannot be given back without its region",
+            ));
+        }
         self.rec
             .get_mut(&client)
             .ok_or_else(|| not_a_client(client))?
@@ -577,6 +705,68 @@ mod tests {
     }
 
     #[test]
+    fn a_region_is_its_share_of_the_area_drawn_in_by_its_room_at_whole_pixels() {
+        let area = Rect::new(0.0, 32.0, 1001.0, 700.0);
+        let third = Region {
+            x: 1.0 / 3.0,
+            y: 0.0,
+            width: 2.0 / 3.0,
+            height: 1.0,
+            left: 4.0,
+            top: 8.0,
+            right: 8.0,
+            bottom: 8.0,
+        };
+        // 1001 / 3 + 4 = 337.67 and 1001 - 8 = 993: the sides land on whole pixels.
+        assert_eq!(third.rect(&area), Rect::new(338.0, 40.0, 655.0, 684.0));
+        assert!(third.is_valid());
+        let whole = Region {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            left: 0.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+        };
+        assert_eq!(Tiling::Region(whole).rect(&area), Some(area));
+        assert_eq!(Tiling::Zone(STD_SNAP_LEFT).zone(), STD_SNAP_LEFT);
+        assert_eq!(Tiling::Region(whole).zone(), STD_SNAP_REGION);
+        assert!(!Region { width: 0.0, ..whole }.is_valid());
+        assert!(!Region { x: 0.5, ..whole }.is_valid(), "it must stay inside the area");
+        assert!(!Region { left: -1.0, ..whole }.is_valid());
+        assert!(!Region { y: f64::NAN, ..whole }.is_valid());
+    }
+
+    #[test]
+    fn a_snap_to_a_region_is_tiled_to_its_region_and_one_to_a_zone_to_its_zone() {
+        let whole = Region {
+            x: 0.0,
+            y: 0.0,
+            width: 0.5,
+            height: 1.0,
+            left: 0.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+        };
+        let rect = Rect::new(0.0, 0.0, 1.0, 1.0);
+        let region = Snap {
+            zone: STD_SNAP_REGION,
+            floating: rect,
+            region: Some(whole),
+        };
+        assert_eq!(region.tiling(), Tiling::Region(whole));
+        let zone = Snap {
+            zone: STD_SNAP_LEFT,
+            floating: rect,
+            region: None,
+        };
+        assert_eq!(zone.tiling(), Tiling::Zone(STD_SNAP_LEFT));
+    }
+
+    #[test]
     fn a_write_of_one_property_leaves_the_others() {
         let mut state = ClientProps::default();
         state.left_at(Rect::new(1.0, 2.0, 3.0, 4.0));
@@ -584,6 +774,7 @@ mod tests {
         state.put_snap(Snap {
             zone: STD_SNAP_LEFT,
             floating: Rect::new(9.0, 9.0, 9.0, 9.0),
+            region: None,
         });
         let before = (state.float_rect(), state.fitted(), state.snap());
         state.set_min(Some((10.0, 20.0))).unwrap();
@@ -638,6 +829,7 @@ mod tests {
         next.put_snap(Snap {
             zone: STD_SNAP_TOP,
             floating: Rect::new(0.0, 0.0, 1.0, 1.0),
+            region: None,
         });
         next.adopt(&kept);
         assert_eq!(next.float_rect(), Some(Rect::new(1.0, 2.0, 3.0, 4.0)));
