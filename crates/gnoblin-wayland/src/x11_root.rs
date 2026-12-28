@@ -36,15 +36,17 @@
 
 use std::sync::Arc;
 
+use gnoblin_cursor::CursorImages;
 use smithay::reexports::calloop::channel::Event as ChannelEvent;
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::utils::x11rb::X11Source;
 use smithay::xwayland::xwm::WmInputModel;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
+use x11rb::protocol::render::{ConnectionExt as _, CreatePictureAux, PictType};
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
-    EventMask, InputFocus, PropMode, StackMode, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateGCAux,
+    CreateWindowAux, EventMask, ImageFormat, ImageOrder, InputFocus, PropMode, StackMode, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -311,6 +313,97 @@ impl RootWatch {
             log::warn!(area = "xwayland", %error, window = active, "the X11 input focus was not given");
         }
     }
+
+    /// Sets the pointer an X11 window shows while its client has chosen none: the root window's cursor, which every
+    /// window without a cursor of its own inherits.
+    ///
+    /// The X server's own root cursor is the arrow of its bitmap font, ten by sixteen pixels. Xwayland hands the
+    /// compositor that picture with the client scale as its buffer scale, so over an X11 window that chose no cursor
+    /// (a GTK dialog's window) the pointer was a small, hard-edged arrow that shrank further as the scale grew, while a
+    /// window that chose its own (a text field's I-beam) was drawn from the theme.
+    /// `images` is the theme's arrow at the size the client scale calls for, as the desktop's other pointers are.
+    ///
+    /// # Errors
+    ///
+    /// The reason the server refused a request, or that it has no ARGB picture format.
+    pub(crate) fn set_pointer(&self, images: &CursorImages) -> Result<(), String> {
+        let frame = images
+            .frames()
+            .first()
+            .ok_or_else(|| "the pointer has no image".to_owned())?;
+        let (width, height) = (
+            u16::try_from(frame.width()).map_err(|error| error.to_string())?,
+            u16::try_from(frame.height()).map_err(|error| error.to_string())?,
+        );
+        let (hot_x, hot_y) = images.hotspot();
+        let connection = &*self.connection;
+        let failed = |error: &dyn std::fmt::Display| error.to_string();
+        let format = connection
+            .render_query_pict_formats()
+            .map_err(|e| failed(&e))?
+            .reply()
+            .map_err(|e| failed(&e))?
+            .formats
+            .into_iter()
+            .find(|format| {
+                format.type_ == PictType::DIRECT
+                    && format.depth == 32
+                    && format.direct.alpha_mask == 0xff
+                    && format.direct.alpha_shift == 24
+                    && format.direct.red_mask == 0xff
+                    && format.direct.red_shift == 16
+            })
+            .ok_or_else(|| "the X server has no ARGB picture format".to_owned())?
+            .id;
+        // The words are premultiplied `0xAARRGGBB`, which is what RENDER's ARGB32 holds, in the server's byte order.
+        let bytes = argb_bytes(
+            frame.pixels(),
+            connection.setup().image_byte_order == ImageOrder::MSB_FIRST,
+        );
+        let pixmap = connection.generate_id().map_err(|e| failed(&e))?;
+        let context = connection.generate_id().map_err(|e| failed(&e))?;
+        let picture = connection.generate_id().map_err(|e| failed(&e))?;
+        let cursor = connection.generate_id().map_err(|e| failed(&e))?;
+        connection
+            .create_pixmap(32, pixmap, self.root, width, height)
+            .map_err(|e| failed(&e))?;
+        connection
+            .create_gc(context, pixmap, &CreateGCAux::new())
+            .map_err(|e| failed(&e))?;
+        connection
+            .put_image(
+                ImageFormat::Z_PIXMAP,
+                pixmap,
+                context,
+                width,
+                height,
+                0,
+                0,
+                0,
+                32,
+                &bytes,
+            )
+            .map_err(|e| failed(&e))?;
+        connection
+            .render_create_picture(picture, pixmap, format, &CreatePictureAux::new())
+            .map_err(|e| failed(&e))?;
+        let hot = (
+            u16::try_from(hot_x).map_err(|error| error.to_string())?,
+            u16::try_from(hot_y).map_err(|error| error.to_string())?,
+        );
+        connection
+            .render_create_cursor(cursor, picture, hot.0, hot.1)
+            .map_err(|e| failed(&e))?;
+        connection
+            .change_window_attributes(self.root, &ChangeWindowAttributesAux::new().cursor(cursor))
+            .map_err(|e| failed(&e))?;
+        // The root window holds the cursor now; the rest of what the picture was made from can go.
+        connection.render_free_picture(picture).map_err(|e| failed(&e))?;
+        connection.free_gc(context).map_err(|e| failed(&e))?;
+        connection.free_pixmap(pixmap).map_err(|e| failed(&e))?;
+        connection.free_cursor(cursor).map_err(|e| failed(&e))?;
+        connection.flush().map_err(|e| failed(&e))
+    }
 }
 
 /// Writes `_NET_FRAME_EXTENTS` as left, right, top and bottom of zero.
@@ -323,6 +416,20 @@ fn write_frame_extents(connection: &RustConnection, atom: u32, window: u32) {
     }
 }
 
+/// The bytes of premultiplied `0xAARRGGBB` words in an X server's image byte order.
+fn argb_bytes(pixels: &[u32], most_significant_first: bool) -> Vec<u8> {
+    pixels
+        .iter()
+        .flat_map(|pixel| {
+            if most_significant_first {
+                pixel.to_be_bytes()
+            } else {
+                pixel.to_le_bytes()
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +439,14 @@ mod tests {
         move_resize: 101,
         frame_extents: 102,
     };
+
+    // The server reads the picture in its own byte order, so the same word is written either way round.
+    #[test]
+    fn a_pixel_is_written_in_the_servers_byte_order() {
+        assert_eq!(argb_bytes(&[0x8040_2010], false), [0x10, 0x20, 0x40, 0x80]);
+        assert_eq!(argb_bytes(&[0x8040_2010], true), [0x80, 0x40, 0x20, 0x10]);
+        assert_eq!(argb_bytes(&[], false), Vec::<u8>::new());
+    }
 
     // A close message names the window it closes, whatever else its words hold.
     #[test]
