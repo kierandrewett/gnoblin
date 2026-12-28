@@ -21,10 +21,18 @@ const BAR: u32 = 30;
 /// The width of the screen, as a number.
 const WIDTH: f64 = SCREEN.0 as f64;
 
-/// A session whose `config.kdl` has `keys` as its `safe-areas` block, or no such block for `None`.
+/// A session whose `config.kdl` has `keys` as its `safe-areas` block, or no such block for `None`. With the block it returns once
+/// the plugin has written the output's area: a plugin that has not seen the output yet fits no window, and one that sees it
+/// after a window opened fits that window as an area change, whatever `keep-inside` says of new windows.
 fn session_with(keys: Option<&str>) -> (Prefix, Gnoblin) {
     let section = keys.map_or(String::new(), |keys| format!("safe-areas {{\n{keys}}}\n"));
-    start(&format!("{NO_PINGS}{section}"))
+    let (prefix, mut session) = start(&format!("{NO_PINGS}{section}"));
+    if keys.is_some() {
+        session.wait_for("safe-areas has written the output's area", |session| {
+            area_of(session).len() == 4
+        });
+    }
+    (prefix, session)
 }
 
 /// The connector name of the session's output.
