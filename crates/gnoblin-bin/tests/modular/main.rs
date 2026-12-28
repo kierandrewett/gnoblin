@@ -20,6 +20,7 @@ mod client_dnd;
 mod default_desktop;
 mod desktop_windows;
 mod exported_keys;
+mod fullscreen_cover;
 mod idle;
 mod input_devices;
 mod launcher;
