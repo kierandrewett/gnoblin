@@ -234,25 +234,12 @@ mod tests {
 
     use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinMemberId, GnoblinValue};
     use gnoblin_object::wire::from_raw;
-    use gnoblin_plugin_host::generation::GenerationInfo;
-    use gnoblin_plugin_host::handle::{KIND_CTX, encode};
 
-    use super::{HOST, Val, emit, serve_queued, subscribe};
+    use super::{Val, emit, serve_queued, subscribe};
+    use crate::tests::{Gen, serial};
 
     /// What the listeners heard, as `who name arguments`.
     static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-    /// An active generation of `plugin`, called `name`, on this thread.
-    fn open(plugin: u64, name: &str) -> GnoblinCtx {
-        let id = HOST.new_generation(GenerationInfo {
-            plugin,
-            plugin_name: name.to_owned(),
-            ..GenerationInfo::default()
-        });
-        let ctx = encode(KIND_CTX, id);
-        crate::registry::activate(ctx).expect("the generation activates");
-        ctx
-    }
 
     /// A listener that records who heard what: `user` points at a `&'static str`.
     unsafe extern "C" fn record(
@@ -289,8 +276,10 @@ mod tests {
 
     #[test]
     fn an_event_reaches_every_listener_of_its_name_later_in_order_and_none_after_its_generation_goes() {
-        let first = open(920, "first-plugin");
-        let second = open(921, "second-plugin");
+        let _serial = serial();
+        let first_generation = Gen::of_plugin(920, "first-plugin");
+        let second_generation = Gen::of_plugin(921, "second-plugin");
+        let (first, second) = (first_generation.ctx, second_generation.ctx);
         assert_ne!(listen(first, "test::shown", &FIRST), 0);
         assert_ne!(listen(second, "test::shown", &SECOND), 0);
         assert_ne!(listen(second, "test::other", &SECOND), 0);
