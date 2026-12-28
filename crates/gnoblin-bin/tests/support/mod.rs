@@ -863,8 +863,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Top,
-            0,
-            height,
+            (0, height),
             zwlr_layer_surface_v1::Anchor::Top
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
@@ -880,8 +879,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Top,
-            0,
-            height,
+            (0, height),
             zwlr_layer_surface_v1::Anchor::Top
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
@@ -897,8 +895,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Top,
-            0,
-            height,
+            (0, height),
             zwlr_layer_surface_v1::Anchor::Bottom
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
@@ -915,8 +912,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Overlay,
-            0,
-            0,
+            (0, 0),
             zwlr_layer_surface_v1::Anchor::Top
                 | zwlr_layer_surface_v1::Anchor::Bottom
                 | zwlr_layer_surface_v1::Anchor::Left
@@ -933,8 +929,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Overlay,
-            width,
-            height,
+            (width, height),
             zwlr_layer_surface_v1::Anchor::empty(),
             -1,
             0,
@@ -948,8 +943,7 @@ impl Mapper {
         &mut self,
         namespace: &str,
         layer: zwlr_layer_shell_v1::Layer,
-        width: u32,
-        height: u32,
+        size: (u32, u32),
         anchor: zwlr_layer_surface_v1::Anchor,
         zone: i32,
         margin: i32,
@@ -960,7 +954,7 @@ impl Mapper {
             .expect("the session socket advertises zwlr_layer_shell_v1");
         let surface = self.compositor.create_surface(&self.qh, ());
         let layer = shell.get_layer_surface(&surface, None, layer, namespace.to_owned(), &self.qh, ());
-        layer.set_size(width, height);
+        layer.set_size(size.0, size.1);
         layer.set_anchor(anchor);
         layer.set_exclusive_zone(zone);
         layer.set_margin(margin, margin, margin, margin);
