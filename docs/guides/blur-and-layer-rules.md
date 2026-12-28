@@ -233,14 +233,23 @@ fn give_card_its_look(card: &Node) -> gnoblin::Result<()> {
 ```
 
 `blur::Settings` takes the keys of the [`blur` block](#blur-behind-windows) as fields, with the same ranges and defaults.
-A value out of range is brought into range. Its fields are:
+A value out of range is brought into range, and a `downscale` that is not in the list becomes the largest value of the
+list below it. `Settings::default()` holds the defaults:
 
-- `radius`, `passes` and `downscale`: how wide the blur is and how far the picture is reduced.
-- `noise`, `tint`: the grain and the colour laid over the blur.
-- `saturation`, `brightness` and `contrast`: the grade.
+| Field        | Type       | Accepted values                             | Default    | Effect                                            |
+| ------------ | ---------- | ------------------------------------------- | ---------- | ------------------------------------------------- |
+| `radius`     | `f64`      | `0` to `100` logical pixels                 | `12.0`     | How far the blur spreads; `0` blurs nothing       |
+| `passes`     | `u32`      | `1` to `8`                                  | `3`        | How many times the sweeps run over the picture    |
+| `downscale`  | `u32`      | `1`, `2`, `4`, `8`, `16` or `32`            | `2`        | The least the picture is reduced to blur it       |
+| `noise`      | `f64`      | `0` to `1`                                  | `0.0`      | Grain added over the blur                         |
+| `tint`       | `[f64; 4]` | red, green, blue and alpha, each `0` to `1` | `[0.0; 4]` | A colour laid over the blur; alpha `0` is no tint |
+| `saturation` | `f64`      | `0` to `2`                                  | `1.0`      | Gain on saturation; `0` is grey, `1` is no change |
+| `brightness` | `f64`      | `0` to `2`                                  | `1.0`      | Gain on brightness; `1` is no change              |
+| `contrast`   | `f64`      | `0` to `2`                                  | `1.0`      | Gain on contrast about mid grey; `1` is no change |
 
-`blur::plan` returns the passes the compositor runs, and `Effect::blur` writes them as the node's `program` effect.
-
+- `blur::plan` returns the passes the compositor runs, or `None` for a radius of `0`, which blurs nothing.
+- `Effect::blur` writes the passes as the node's `program` effect.
+- A change takes effect when `set_effects` writes the list: build the list again with the new settings and write it.
 - The blur is the node's glass: drawn under its `background`, `inset` shadows and content, and cut to its corners.
 - The settings are the card's own and do not follow the `blur` block, so the `blur` plugin need not be on.
 - The same limits as any `program` hold: the GLES and Vulkan renderers draw it, the software renderer does not and names
