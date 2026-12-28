@@ -2393,6 +2393,15 @@ impl State {
         self.pointer_placed = true;
         let pointer = self.pointer.clone();
         let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(focus, _)| focus);
+        if entering {
+            log::debug!(
+                area = "pointer",
+                x = position.x,
+                y = position.y,
+                surface = ?focus.as_ref().map(|(focus, origin)| (focus, origin.x, origin.y)),
+                "the surface under the pointer changed"
+            );
+        }
         let serial = SERIAL_COUNTER.next_serial();
         self.activation.remember_serial(u32::from(serial));
         pointer.motion(
@@ -4295,6 +4304,15 @@ impl State {
     pub(crate) fn plugin_pointer(&mut self, pick: Option<(NodeId, PointF)>) {
         let previous = self.plugin_hover;
         let current = pick.map(|(node, _)| node);
+        if previous != current {
+            log::debug!(
+                area = "pointer",
+                from = ?previous,
+                to = ?current,
+                window = ?current.and_then(|node| self.composer.window_of_node(node)),
+                "the plugin node under the pointer changed"
+            );
+        }
         if let Some(old) = previous.filter(|old| Some(*old) != current) {
             self.tree.input(old, TreeInput::Leave);
         }
@@ -5476,6 +5494,16 @@ impl Host for State {
                     Some(node) => self.grab_local(node).map(|local| (node, local)),
                     None => self.pointer_target(self.pointer_position),
                 };
+                log::debug!(
+                    area = "pointer",
+                    button,
+                    pressed,
+                    held = ?self.plugin_grab,
+                    target = ?target,
+                    window = ?target.and_then(|(node, _)| self.composer.window_of_node(node)),
+                    surface = ?self.pointer_surface(),
+                    "a pointer button and what it picked"
+                );
                 if pressed && held.is_none() {
                     self.layer_press(self.pointer_position);
                     self.plugin_grab = target
