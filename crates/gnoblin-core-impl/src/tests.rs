@@ -13,12 +13,16 @@ use std::thread;
 use gnoblin_core_abi::{
     self as abi, GnoblinApi, GnoblinBuf, GnoblinCtx, GnoblinCtxInfo, GnoblinEvent, GnoblinMember, GnoblinStats,
 };
+use gnoblin_plugin_host::generation::PluginRef;
 
 use crate::guard::last_error;
 use crate::host::{self, GenerationState, OwnedValue, SignalDelivery};
 use crate::{catalog, registry};
 
-/// The registry is process-wide; one test at a time.
+/// The registry is process-wide, and so are the tables beside it (the events between plugins, the plugins' config
+/// blocks): one test at a time. A test that makes a generation, or reads or fills one of those tables, holds this for
+/// its whole body. One that does not is seen by the others: another test's host loop delivers its queued events to
+/// its listeners, and the check that the registry is empty counts its registrations.
 pub(crate) fn serial() -> MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
@@ -38,6 +42,15 @@ impl Gen {
 
     pub(crate) fn active() -> Gen {
         let generation = Gen::staged();
+        registry::activate(generation.ctx).unwrap();
+        generation
+    }
+
+    /// An active context of the plugin `plugin`, called `name`: for the tests of what the core keeps per plugin.
+    pub(crate) fn of_plugin(plugin: u64, name: &str) -> Gen {
+        let generation = Gen {
+            ctx: registry::new_plugin_context(&PluginRef::new(plugin, name), "tests", 0),
+        };
         registry::activate(generation.ctx).unwrap();
         generation
     }
