@@ -124,21 +124,8 @@ mod tests {
     use core::ffi::c_void;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use gnoblin_plugin_host::generation::GenerationInfo;
-    use gnoblin_plugin_host::handle::{KIND_CTX, encode};
-
-    use super::{HOST, block, changed, register, set_block};
-
-    fn open(plugin: u64, name: &str) -> gnoblin_core_abi::GnoblinCtx {
-        let id = HOST.new_generation(GenerationInfo {
-            plugin,
-            plugin_name: name.to_owned(),
-            ..GenerationInfo::default()
-        });
-        let ctx = encode(KIND_CTX, id);
-        crate::registry::activate(ctx).expect("the generation activates");
-        ctx
-    }
+    use super::{block, changed, register, set_block};
+    use crate::tests::{Gen, serial};
 
     static RAN: AtomicUsize = AtomicUsize::new(0);
 
@@ -148,7 +135,9 @@ mod tests {
 
     #[test]
     fn a_generation_reads_its_plugins_block_and_hears_it_changed_until_it_retires() {
-        let ctx = open(930, "clock");
+        let _serial = serial();
+        let generation = Gen::of_plugin(930, "clock");
+        let ctx = generation.ctx;
         assert_eq!(block(ctx).as_deref(), Ok(""), "no block was set");
         set_block(930, "N\t0\tformat\t\t0\n");
         assert_eq!(block(ctx).as_deref(), Ok("N\t0\tformat\t\t0\n"));
