@@ -655,9 +655,13 @@ pub struct ScreenInfo {
     pub model: String,
     /// The mode being driven, as `WxH@Hz`.
     pub mode: String,
+    /// The scale the user set for the output.
     pub scale: f64,
     /// The supersample factor: the output is composed at this multiple of its mode.
     pub supersample: f64,
+    /// The scale the output is composed at and every client is told: `scale` times `supersample`, taken from the
+    /// exact ratio the backend composes at so it equals the `buffer_scale` of a picture on the output to the last bit.
+    pub effective_scale: f64,
     /// How the output is turned: published as the screen node's `transform`.
     pub transform: Orientation,
     /// Whether the layout's primary logical monitor is on this output.
@@ -1048,6 +1052,7 @@ impl Composer {
             (member::screen::MODE, TreeValue::Text(info.mode.clone())),
             (member::screen::OUTPUT_SCALE, TreeValue::Double(info.scale)),
             (member::screen::SUPERSAMPLE, TreeValue::Double(info.supersample)),
+            (member::screen::EFFECTIVE_SCALE, TreeValue::Double(info.effective_scale)),
             (
                 member::screen::TRANSFORM,
                 TreeValue::Text(info.transform.name().to_owned()),

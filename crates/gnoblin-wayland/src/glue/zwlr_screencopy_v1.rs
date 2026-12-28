@@ -21,7 +21,11 @@ impl Host for State {
     }
 
     fn output_capture_bounds(&self, output: OutputId) -> Option<Rect> {
-        self.capture_bounds(gnoblin_capture::Target::Output(output))
+        self.capture_bounds_at(gnoblin_capture::Target::Output(output), true)
+    }
+
+    fn output_capture_scale(&self, output: OutputId) -> Option<f64> {
+        self.display_scale(output)
     }
 
     fn track_screencopy_frame(&mut self, frame: ZwlrScreencopyFrameV1) {
@@ -36,15 +40,22 @@ impl Host for State {
         State::flush(self);
     }
 
+    // A supersampled output's GPU frame is the composed one, larger than the frame a screencopy client is given, so
+    // it is offered shared memory alone.
     fn dmabuf_formats(&self, output: OutputId) -> BTreeSet<u32> {
+        if self.output_supersampled(output) {
+            return BTreeSet::new();
+        }
         self.screencopy_dmabuf_support(output)
             .map(|support| support.formats.iter().map(|format| format.code as u32).collect())
             .unwrap_or_default()
     }
 
     fn dmabuf_accepts(&self, output: OutputId, dmabuf: &Dmabuf) -> bool {
-        self.screencopy_dmabuf_support(output)
-            .is_some_and(|support| support.check(dmabuf).is_ok())
+        !self.output_supersampled(output)
+            && self
+                .screencopy_dmabuf_support(output)
+                .is_some_and(|support| support.check(dmabuf).is_ok())
     }
 
     fn copy_into_buffer(&mut self, copy: ShmCopy) -> Option<(Rect, Tick)> {
