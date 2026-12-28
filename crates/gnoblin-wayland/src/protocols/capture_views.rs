@@ -209,6 +209,7 @@ impl State {
             buffer,
             offset: Point::new(0, 0),
             with_cursor: false,
+            shown: None,
         };
         let presented = source.presented(target).unwrap_or(tick);
         let outcome = self.capture.table.capture(claim, tick, capture, &mut source);

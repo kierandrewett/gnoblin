@@ -136,6 +136,7 @@ impl State {
             offset: Point::new(0, 0),
             // This protocol has no cursor option, so its frames never carry the cursor.
             with_cursor: false,
+            shown: None,
         };
         // The presentation time is the frame the pixels came out of, not the tick the client asked on: those are
         // the same tick only by accident.

@@ -108,6 +108,10 @@ pub trait Host: OutputHost + Sized + 'static {
     /// The size of `output` in its own physical pixels, or `None` for an output the session does not drive.
     fn output_capture_bounds(&self, output: OutputId) -> Option<Rect>;
 
+    /// How many of `output`'s physical pixels make one logical pixel: the scale clients are told, which is the user's
+    /// scale times the supersample factor. A region a client asks for is in logical pixels and is read at this scale.
+    fn output_capture_scale(&self, output: OutputId) -> Option<f64>;
+
     /// Keeps a frame that has not been copied, so the lock can fail it.
     fn track_screencopy_frame(&mut self, frame: ZwlrScreencopyFrameV1);
 
@@ -406,6 +410,21 @@ fn placeholder() -> Format {
     Format::new(Size::new(1, 1), 4, PixelFormat::Argb8888).expect("a one-pixel format is valid")
 }
 
+/// A region in the output's logical pixels, which is how `capture_output_region` names it, as the physical pixels it is
+/// copied from. Each edge is scaled and rounded on its own, so neighbouring regions share an edge exactly.
+fn physical_region(region: Rect, scale: f64) -> Rect {
+    let edge = |logical: i64| (logical as f64 * scale).round() as i32;
+    let (left, top) = (edge(i64::from(region.x)), edge(i64::from(region.y)));
+    let right = edge(i64::from(region.x) + i64::from(region.width));
+    let bottom = edge(i64::from(region.y) + i64::from(region.height));
+    Rect::new(
+        left,
+        top,
+        u32::try_from(right.saturating_sub(left)).unwrap_or(0),
+        u32::try_from(bottom.saturating_sub(top)).unwrap_or(0),
+    )
+}
+
 /// Creates a screencopy frame for `output`, or answers it `failed` when it cannot be
 /// captured.
 fn create_screencopy_frame<D>(
@@ -430,8 +449,11 @@ fn create_screencopy_frame<D>(
     // allocates anything.
     let refused = output.is_none() || !state.capture_allowed();
     let bounds = output.and_then(|output| state.output_capture_bounds(output));
+    let scale = output
+        .and_then(|output| state.output_capture_scale(output))
+        .unwrap_or(1.0);
     let region = match (bounds, region) {
-        (Some(bounds), Some(region)) => region.intersection(bounds),
+        (Some(bounds), Some(region)) => physical_region(region, scale).intersection(bounds),
         (Some(bounds), None) => Some(bounds),
         (None, _) => None,
     };

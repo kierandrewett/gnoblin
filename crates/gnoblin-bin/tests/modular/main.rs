@@ -66,6 +66,7 @@ mod shader_filter;
 mod shortcuts;
 mod signal_stop;
 mod stepped_sizes;
+mod supersample_capture;
 mod switcher_overview;
 mod touchpad_gestures;
 mod two_outputs;

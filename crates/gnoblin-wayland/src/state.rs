@@ -2616,6 +2616,32 @@ impl State {
             .map(|entry| entry.output.current_scale().fractional_scale())
     }
 
+    /// How many pixels of the frame the display shows make one logical pixel of `output`: the user's scale, without the
+    /// supersample factor.
+    pub(crate) fn display_scale(&self, output: OutputId) -> Option<f64> {
+        self.outputs
+            .iter()
+            .find(|entry| entry.backend == output)
+            .map(|entry| entry.scale.as_f64())
+    }
+
+    /// The size of the frame the display shows for `output`: its mode, turned as it is.
+    pub(crate) fn display_extent(&self, output: OutputId) -> Option<gnoblin_types::Size> {
+        self.outputs.iter().find(|entry| entry.backend == output).map(|entry| {
+            entry
+                .mode
+                .logical_size(entry.orientation, gnoblin_types::Scale::IDENTITY)
+        })
+    }
+
+    /// Whether `output` composes more pixels than its mode has.
+    pub(crate) fn output_supersampled(&self, output: OutputId) -> bool {
+        self.outputs
+            .iter()
+            .find(|entry| entry.backend == output)
+            .is_some_and(|entry| !entry.supersample.is_identity())
+    }
+
     /// The output whose rectangle contains a global position.
     pub(crate) fn output_under(&self, position: SmithayPoint<f64, Logical>) -> Option<OutputId> {
         self.outputs

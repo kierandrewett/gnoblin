@@ -48,6 +48,8 @@ all = { level = "deny", priority = -1 }
 # The tests run the built binary, so the exit codes and the flags are the shipped
 # ones rather than a function that happens to share their names.
 tempfile.workspace = true
+# The supersampled capture test reads the PNG that `capture.screen` answers with.
+png.workspace = true
 # The guardian tests ask the session what it serves through the real command line client,
 # and read the version the compositor advertises from the crate that serves it.
 gnoblinctl = { path = "../gnoblinctl" }

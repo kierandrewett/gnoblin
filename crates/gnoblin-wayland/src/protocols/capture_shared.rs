@@ -590,6 +590,9 @@ pub(super) struct CapturePixels<'a> {
     pub(super) offset: Point,
     /// Whether the client asked for the cursor to be in the copy.
     pub(super) with_cursor: bool,
+    /// The size of the frame the display shows, when the copy is of that frame and not of the one the output composed:
+    /// a supersampled output's cached frame is averaged down to it before it is copied.
+    pub(super) shown: Option<Size>,
 }
 
 impl CapturePixels<'_> {
@@ -648,6 +651,14 @@ impl PixelSource for CapturePixels<'_> {
         let image = match (self.with_cursor, cached.cursored.as_ref()) {
             (true, Some(cursored)) => cursored,
             _ => &cached.image,
+        };
+        let averaged;
+        let image = match self.shown {
+            Some(shown) if image.size() != shown => {
+                averaged = image.downsample(shown);
+                &averaged
+            }
+            _ => image,
         };
         match copy_into(image, region, from, &self.buffer) {
             Ok(_) => Copied::Copied,
@@ -1255,15 +1266,32 @@ impl State {
         self.capture_targets().bounds(target)
     }
 
-    /// Where every target is now.
+    /// Where a target is now in display pixels (`shown`), or in the pixels of the frame its output composed.
+    pub(crate) fn capture_bounds_at(&self, target: Target, shown: bool) -> Option<Rect> {
+        self.capture_targets_at(shown).bounds(target)
+    }
+
+    /// Where every target is now, in the pixels of the frame each output composed.
     pub(super) fn capture_targets(&self) -> Targets {
+        self.capture_targets_at(false)
+    }
+
+    /// Where every target is now: in display pixels with `shown`, in composed pixels without.
+    pub(super) fn capture_targets_at(&self, shown: bool) -> Targets {
+        let scale_of = |output| {
+            if shown {
+                self.display_scale(output)
+            } else {
+                self.output_scale(output)
+            }
+        };
         let mut targets = Targets {
             views: self.capture.views.clone(),
             view_pictures: self.capture.view_pictures.clone(),
             ..Targets::default()
         };
         for output in self.output_ids() {
-            let (Some(rect), Some(scale)) = (self.output_rect(output), self.output_scale(output)) else {
+            let (Some(rect), Some(scale)) = (self.output_rect(output), scale_of(output)) else {
                 continue;
             };
             targets.outputs.insert(output, scale_size(rect.size(), scale));
@@ -1274,7 +1302,7 @@ impl State {
             let Some(output) = managed.output else {
                 continue;
             };
-            let (Some(monitor), Some(scale)) = (self.monitor_of(window), self.output_scale(output)) else {
+            let (Some(monitor), Some(scale)) = (self.monitor_of(window), scale_of(output)) else {
                 continue;
             };
             targets.windows.insert(
@@ -1353,13 +1381,20 @@ impl State {
         let capture = self.lock_capture(CaptureStream::Requested);
         let tick = self.capture.tick;
         let (session, claim) = self.open_screencopy(owner, output, format, tick)?;
-        let targets = self.capture_targets();
+        // A screencopy client sizes its buffer from the output's mode, so it is given the frame the display shows: a
+        // supersampled output's composed frame is averaged down to the mode. `ext-image-copy-capture` and the casts
+        // negotiate their size and are given the composed frame.
+        let targets = self.capture_targets_at(true);
         let mut source = CapturePixels {
             targets,
             frames: &self.capture.pixels,
             buffer,
             offset,
             with_cursor,
+            shown: self
+                .output_supersampled(output)
+                .then(|| self.display_extent(output))
+                .flatten(),
         };
         let presented = source.presented(Target::Output(output)).unwrap_or(tick);
         let outcome = self.capture.table.capture(claim, tick, capture, &mut source);
