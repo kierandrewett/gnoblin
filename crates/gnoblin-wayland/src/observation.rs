@@ -422,7 +422,7 @@ pub struct SessionSnapshot {
     /// disconnects, so a crashed adapter leaves this at zero rather than leaving a stream
     /// running that nothing can close.
     pub(crate) capture_sessions: usize,
-    /// Milliseconds since the last input event, as the `idle` object's `idle_ms` reports.
+    /// Milliseconds since the last input event, in whole seconds, as the `idle` object's `idle_ms` reports.
     pub(crate) idle_ms: u64,
     /// How many idle inhibitors hold idle off, as the `idle` object's `inhibitors` reports.
     pub(crate) inhibitors: usize,
@@ -445,7 +445,7 @@ impl SessionSnapshot {
         self.capture_sessions
     }
 
-    /// Milliseconds since the last input event.
+    /// Milliseconds since the last input event, in whole seconds.
     #[must_use]
     pub fn idle_ms(&self) -> u64 {
         self.idle_ms

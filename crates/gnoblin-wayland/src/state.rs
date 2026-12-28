@@ -96,7 +96,7 @@ use crate::session_lock::ExtSessionLockV1Tables;
 use crate::tree_frame::{TreeFrame, TreeHooks, TreeInput, TreeRequest};
 use crate::window_request::{Decider, X11Flags};
 use gnoblin_wayland_api::access::{Access, ClientRole, Global};
-use gnoblin_wayland_protocols::ext_idle_notify_v1::{ExtIdleNotifyV1Tables, IdleNotifyExt as _};
+use gnoblin_wayland_protocols::ext_idle_notify_v1::{ExtIdleNotifyV1Tables, IDLE_PUBLISH_MS, IdleNotifyExt as _};
 use gnoblin_wayland_protocols::wl_data_device_manager::WlDataDeviceManagerSelections;
 use gnoblin_wayland_protocols::wp_fractional_scale_v1::FractionalScaleExt as _;
 use gnoblin_wayland_protocols::wp_presentation_time::WpPresentationTimeTables;
@@ -4020,6 +4020,14 @@ impl State {
         }
     }
 
+    /// The idle time the snapshot carries: the milliseconds since the last input, counted in whole seconds
+    /// ([`IDLE_PUBLISH_MS`]), which is when the session republishes it. A publish at any other time (every commit of a
+    /// client that animates is one) reads the same number, so it changes nothing that observers, plugins and services hear.
+    fn published_idle_ms(&self) -> u64 {
+        let idle = self.activity.idle_ticks(self.clock);
+        idle - idle % IDLE_PUBLISH_MS
+    }
+
     /// Publishes the window state for the tests and for a diagnostics reader.
     pub(crate) fn publish(&mut self) {
         // A covered window keeps the recorded focus so the reveal can restore it, but it holds no keyboard
@@ -4053,7 +4061,7 @@ impl State {
                 capture_allowed: !self.lock_embargo.capture,
             },
             capture_sessions: self.capture.sessions(),
-            idle_ms: self.activity.idle_ticks(self.clock),
+            idle_ms: self.published_idle_ms(),
             inhibitors: self.idle_inhibitors(),
             layers: crate::layer_shell::observed(&self.layers),
             activation_denied: self.activation.denied().cloned(),
