@@ -98,17 +98,10 @@ fn internal_imports(repo: &Path) -> Result<Vec<String>, String> {
     for source in sources {
         let text = fs::read_to_string(&source).map_err(|error| format!("cannot read {}: {error}", source.display()))?;
         let place = source.strip_prefix(repo).unwrap_or(&source).display().to_string();
-        if HOST_LAYER_EXAMPLES.iter().any(|example| place.starts_with(example)) {
-            continue;
-        }
         found.extend(internal_lines(&place, &text));
     }
     Ok(found)
 }
-
-/// The shipped examples that teach the host layer on purpose, because the object model has no counterpart of what they show (kept state,
-/// adopted nodes and posters across a reload).
-const HOST_LAYER_EXAMPLES: [&str; 1] = ["examples/10-hot-reload"];
 
 /// The Rust sources under `dir`, without descending into a `target` directory.
 fn plugin_sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {

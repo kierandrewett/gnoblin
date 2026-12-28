@@ -113,7 +113,7 @@ impl Gnoblin {
     }
 
     /// Writes a line at `level` to the core's log.
-    pub fn log_at(&self, level: crate::host::LogLevel, message: &str) {
+    pub fn log_at(&self, level: crate::LogLevel, message: &str) {
         Self::running().log_at(level, message);
     }
 
@@ -146,10 +146,10 @@ impl Gnoblin {
     /// # Errors
     ///
     /// The compositor refuses the chord, or the generation has retired.
-    pub fn bind<F, R>(&self, chord: &str, mut f: F) -> Result<crate::host::Subscription>
+    pub fn bind<F, R>(&self, chord: &str, mut f: F) -> Result<crate::Subscription>
     where
         F: FnMut(&Gnoblin) -> R + 'static,
-        R: crate::host::CallbackResult,
+        R: crate::CallbackResult,
     {
         let host = Self::running();
         let root = root_of(host.ctx())?;
@@ -198,7 +198,7 @@ impl Gnoblin {
     /// # Errors
     ///
     /// The installed core predates exports, or the generation has retired.
-    pub fn export(&self, export: Export) -> Result<crate::host::Subscription> {
+    pub fn export(&self, export: Export) -> Result<crate::Subscription> {
         let host = Self::running();
         let root = root_of(host.ctx())?;
         let run = export.run;
@@ -221,7 +221,7 @@ impl Gnoblin {
     /// # Errors
     ///
     /// The installed core predates plugin blocks, or the generation has retired.
-    pub fn on_config<F>(&self, mut f: F) -> Result<crate::host::Subscription>
+    pub fn on_config<F>(&self, mut f: F) -> Result<crate::Subscription>
     where
         F: FnMut(&Gnoblin, &crate::config::Block) + 'static,
     {
@@ -263,7 +263,7 @@ impl Gnoblin {
     /// # Errors
     ///
     /// `name` is empty, the installed core predates events, or the generation has retired.
-    pub fn on_event<F>(&self, name: &str, mut f: F) -> Result<crate::host::Subscription>
+    pub fn on_event<F>(&self, name: &str, mut f: F) -> Result<crate::Subscription>
     where
         F: FnMut(&Gnoblin, &[crate::object::Val]) -> crate::Result<()> + 'static,
     {
