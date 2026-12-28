@@ -5253,13 +5253,15 @@ impl Host for State {
         // The commit wait may have taken a commit of a subsurface or a popup, which reaches the picture only when its
         // window's tree is built again. It is built now, so the frame draws every commit whose frame callback it answers.
         self.flush_surface_trees();
-        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it.
-        let captured = if self.capture_allowed() {
-            self.viewed()
+        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it, and
+        // a window has a picture only while one reads it.
+        let (captured, captured_windows) = if self.capture_allowed() {
+            (self.viewed(), self.viewed_windows())
         } else {
             Default::default()
         };
         self.composer.set_captured_views(captured);
+        self.composer.set_captured_windows(&captured_windows);
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
