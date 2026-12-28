@@ -3294,6 +3294,13 @@ impl State {
         }
     }
 
+    /// Publishes the compositor's own changes made since the frame's drain (`TreeFrame::publish_compositor`).
+    pub(crate) fn publish_tree_changes(&mut self) {
+        self.record_compositor_changes();
+        let tree = &mut self.tree;
+        self.composer.with_scene(|scene| tree.publish_compositor(scene));
+    }
+
     /// Applies the plugin's queued transactions to the scene, publishes the frame's batch, and sends the replies once the
     /// work they promise is done.
     ///

@@ -437,6 +437,9 @@ pub fn render(
     // The power a plugin switched in this turn's transactions (`screen.powered`) reaches the backend now: a still session
     // may have no next turn to carry it.
     state.apply_output_controls(&mut crate::output_control::BackendControl(&mut *backend));
+    // What the frame changed in the tree after its drain (a pinned node's place, from the size a commit gave its window) is
+    // published now: left for the next drain it would wait for whatever turns the loop next, a second on a still session.
+    state.publish_tree_changes();
     state.end_frame();
     // A shader pass the watchdog switched off this turn comes back on a clock; the loop is woken for that time and no other.
     state.arm_shader_wake();

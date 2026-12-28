@@ -1467,6 +1467,17 @@ impl TreeFrame {
         }
     }
 
+    /// Publishes the compositor's own changes recorded since the last drain in a batch of their own, so a change made after
+    /// the frame's drain (a pinned node's place, worked out from the size a commit gave its window) reaches the holder in the
+    /// frame that made it and not at the loop's next turn. With nobody attached they are dropped, as a drain drops them.
+    pub(crate) fn publish_compositor(&mut self, scene: &Scene) {
+        let announced = std::mem::take(&mut self.compositor);
+        if announced.is_empty() || !(self.attached)() {
+            return;
+        }
+        self.publish_ahead(scene, announced);
+    }
+
     /// Publishes `changes`, the compositor's own, in a batch of their own at the next serial, ahead of the frame's reads.
     /// Returns the nodes they destroyed and whether they moved the seat's pointer, which the frame counts with its own batch.
     fn publish_ahead(&mut self, scene: &Scene, changes: Vec<TreeChange>) -> (Vec<NodeId>, bool) {
