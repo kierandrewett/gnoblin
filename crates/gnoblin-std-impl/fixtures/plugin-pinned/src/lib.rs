@@ -5,11 +5,14 @@
 //! its width (`repaint_on_resize`), so the window's new size waits for a picture of that size. The plugin paints one for each width
 //! the window takes.
 //!
-//! Its block of `config.kdl` can stop the painting after the first picture, as a plugin that is too slow does:
+//! Its block of `config.kdl` can stop the painting after the first picture, as a plugin that is too slow does, and can ask for a
+//! second node over every window, a square that keeps to the window's right and bottom edges (`pin`), as the resize handles of a
+//! frame do:
 //!
 //! ```kdl
 //! pinned {
 //!     paints false
+//!     corner true
 //! }
 //! ```
 
@@ -25,8 +28,14 @@ use gnoblin::{Client, Gnoblin, Host};
 /// The bar's height, in logical pixels.
 const BAR_HEIGHT: u32 = 24;
 
+/// The corner square's side, in logical pixels.
+const CORNER_SIZE: u32 = 12;
+
 /// Magenta, which is the same in any order of the colour bytes, fully opaque.
 const MAGENTA: [u8; 4] = [255, 0, 255, 255];
+
+/// The corner square's colour: a light pink, the same in any order of the colour bytes (its red and blue are equal), fully opaque.
+const PINK: [u8; 4] = [255, 128, 255, 255];
 
 /// The bar of each window, and whether the plugin paints a picture for each new width.
 struct Bars {
@@ -36,6 +45,8 @@ struct Bars {
     /// The windows whose layout was told the bar's room.
     inset: HashSet<NodeId>,
     paints: bool,
+    /// Whether each window also gets the square that keeps to its right and bottom edges.
+    corner: bool,
 }
 
 type Shared = Rc<RefCell<Bars>>;
@@ -50,6 +61,16 @@ fn paints(block: &gnoblin::config::Block) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether `block` asks for the corner square: `corner true`.
+fn corner(block: &gnoblin::config::Block) -> bool {
+    block
+        .get("corner")
+        .ok()
+        .flatten()
+        .and_then(|node| node.bool().ok())
+        .unwrap_or(false)
+}
+
 /// Paints `bar` for a window `width` logical pixels wide.
 fn paint(bar: &Node, width: f64) -> gnoblin::Result<()> {
     let width = width.round().max(1.0) as u32;
@@ -60,6 +81,30 @@ fn paint(bar: &Node, width: f64) -> gnoblin::Result<()> {
         rows: &rows,
         damage: &[],
     })?;
+    Ok(())
+}
+
+/// Puts the square over the bottom right corner of `window`, kept there by the compositor (`pin` on the right and bottom edges, so
+/// its place is the window's size less its own, whatever the plugin writes for it).
+fn add_corner(host: &Host, window: &Window) -> gnoblin::Result<()> {
+    let square = host.create_node("buffer")?;
+    square.set("name", "pinned-corner")?;
+    square.set("placement", "over")?;
+    square.set("x", 0.0)?;
+    square.set("y", 0.0)?;
+    square.set("width", f64::from(CORNER_SIZE))?;
+    square.set("height", f64::from(CORNER_SIZE))?;
+    square.set("input", false)?;
+    square.set("pin", Value::Texts(vec!["right".to_owned(), "bottom".to_owned()]))?;
+    square.set("pin_offset", vec![0.0; 4])?;
+    let rows = PINK.repeat((CORNER_SIZE * CORNER_SIZE) as usize);
+    square.set_pixels(&Pixels {
+        width: CORNER_SIZE,
+        height: CORNER_SIZE,
+        rows: &rows,
+        damage: &[],
+    })?;
+    square.insert_into(window, None)?;
     Ok(())
 }
 
@@ -93,6 +138,9 @@ fn adopt(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<()> {
     bar.set("repaint_on_resize", true)?;
     paint(&bar, window.get_f64("width")?)?;
     bar.insert_into(window, None)?;
+    if shared.borrow().corner {
+        add_corner(host, window)?;
+    }
     shared.borrow_mut().bars.insert(window.id(), bar);
     make_room(shared, window.id())
 }
@@ -145,6 +193,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         bars: HashMap::new(),
         inset: HashSet::new(),
         paints: paints(&g.config()?),
+        corner: corner(&g.config()?),
     }));
     {
         let shared = Rc::clone(&shared);
