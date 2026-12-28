@@ -85,7 +85,7 @@ fn location_in_root(popup: &PopupSurface) -> Point<i32, Logical> {
 
 /// The origin of a toplevel's xdg window geometry in its own surface, which is where a popup's position is
 /// measured from.
-fn geometry_origin(surface: &WlSurface) -> Point<i32, Logical> {
+pub(crate) fn geometry_origin(surface: &WlSurface) -> Point<i32, Logical> {
     with_states(surface, |states| {
         states
             .cached_state

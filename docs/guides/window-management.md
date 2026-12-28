@@ -138,10 +138,17 @@ With `maximize-motion true`, a window you maximise grows from where it is until 
 new size.
 
 `maximize-duration` is how long the whole motion takes, and `maximize-easing` is how its progress follows the time. A
-duration outside 1 to 10000 is refused, whoever sets it: in `config.kdl` the key keeps its default and the mistake is logged
-with its line. With `ease-out-quad` a window is 36% of the way after a fifth of the time and 75% after half of it;
-`ease-out-cubic` starts faster (49% and 88%), and `ease-out-expo` is nearly there after a third of the time. `linear`
-moves at one speed.
+duration outside 1 to 10000 is refused, whoever sets it: in `config.kdl` the key keeps its default and the mistake is
+logged with its line.
+
+How far along the window is, by easing:
+
+- `ease-out-quad`: 36% of the way after a fifth of the time, 75% after half of it.
+- `ease-out-cubic`: 49% after a fifth, 88% after half.
+- `ease-out-expo`: nearly there after a third of the time.
+- `linear`: one speed throughout.
+
+Whichever the easing:
 
 - The motion plays however you maximise or restore the window: the titlebar button or a double click, the window menu,
   a key, or the app itself.

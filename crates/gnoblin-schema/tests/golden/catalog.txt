@@ -799,6 +799,8 @@ object seat since 0.2.0 secret false
   property active_workspace type string since 0.2.0 secret false
   property builtin_motion type bool since 0.2.0 secret false
   property grabbed type string since 0.2.0 secret false
+  property text_input type bool since 0.2.0 secret false
+  property caret type list<double> since 0.2.0 secret false
   property cursor_shape type string since 0.2.0 secret false
   property cursor_image type bytes since 0.2.0 secret false
   property cursor_hotspot_x type int since 0.2.0 secret false
@@ -850,6 +852,8 @@ object seat since 0.2.0 secret false
   method send_axis since 0.2.0 secret false function false
     param horizontal type int since 0.2.0 secret false
     param vertical type int since 0.2.0 secret false
+  method commit_text since 0.2.0 secret false function false
+    param text type string since 0.2.0 secret true
   method claim_pointer since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
     param device type string since 0.2.0 secret false
@@ -2967,19 +2971,23 @@ message Seat {
     // since 0.2.0
     string grabbed = 39;
     // since 0.2.0
-    string cursor_shape = 40;
-    // since 0.2.0
-    bytes cursor_image = 41;
-    // since 0.2.0
-    int64 cursor_hotspot_x = 42;
-    // since 0.2.0
-    int64 cursor_hotspot_y = 43;
-    // since 0.2.0
-    bool cursor_hidden = 44;
+    bool text_input = 40;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 45;
+    repeated double caret = 41;
+    // since 0.2.0
+    string cursor_shape = 42;
+    // since 0.2.0
+    bytes cursor_image = 43;
+    // since 0.2.0
+    int64 cursor_hotspot_x = 44;
+    // since 0.2.0
+    int64 cursor_hotspot_y = 45;
+    // since 0.2.0
+    bool cursor_hidden = 46;
     // since 0.2.0; list
-    repeated string shown_workspaces = 46;
+    repeated string desktop_workspaces = 47;
+    // since 0.2.0; list
+    repeated string shown_workspaces = 48;
   }
 
   // Method `warp`, since 0.2.0.
@@ -3095,6 +3103,12 @@ message Seat {
     int64 horizontal = 1;
     // since 0.2.0
     int64 vertical = 2;
+  }
+
+  // Method `commit_text`, since 0.2.0.
+  message CommitTextArgs {
+    // since 0.2.0; secret: every frame carrying this field is flagged sensitive
+    string text = 1;
   }
 
   // Method `claim_pointer`, since 0.2.0.

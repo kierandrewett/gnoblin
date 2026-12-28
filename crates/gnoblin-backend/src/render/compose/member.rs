@@ -284,6 +284,10 @@ pub mod seat {
         DESKTOP_WORKSPACES = "desktop_workspaces";
         /// Which workspace each output shows.
         SHOWN_WORKSPACES = "shown_workspaces";
+        /// Whether the focused window has an enabled text input.
+        TEXT_INPUT = "text_input";
+        /// The enabled text input's caret: x, y, width, height, or none.
+        CARET = "caret";
     }
 }
 
