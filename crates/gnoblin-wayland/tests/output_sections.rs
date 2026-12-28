@@ -512,6 +512,26 @@ fn commit(handle: &Handle, scale: Option<u32>, sections: Option<Outputs>) {
     handle.control.set_monitors(scale, sections);
 }
 
+/// Waits until the loop has taken the request of the last [`commit`]. The loop takes a request at the start of a turn
+/// and the backend's plugs in the middle of it, so a monitor plugged in right after a commit can meet a turn that began
+/// before it: the monitor connects first, and the section is applied to a connected output instead of waiting for the
+/// connect. The loop answers the first sync no earlier than the turn that takes the request, and the second after it. A sync
+/// the loop does not answer within its own limit (a turn that long, on a busy machine) is asked again until `WAIT` is over.
+#[track_caller]
+fn commit_taken(handle: &Handle) {
+    let deadline = Instant::now() + WAIT;
+    let mut answered = 0;
+    while answered < 2 {
+        if handle.control.sync() {
+            answered += 1;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the loop took no commit in {WAIT:?} ({answered} syncs answered)"
+        );
+    }
+}
+
 fn placed(x: i64, y: i64) -> Output {
     Output {
         position: at(x, y),
@@ -738,6 +758,7 @@ fn undrivable() -> Output {
 fn park_undrivable(handle: &Handle, outputs: &HeadlessHandle) -> (OutputId, OutputId) {
     id_of(handle, DEFAULT_CONNECTOR);
     commit(handle, None, sections([("Virtual-2", undrivable())]));
+    commit_taken(handle);
     plug(outputs, "Virtual-2", 640, 480, Scale::integral(1));
     let second = id_of(handle, "Virtual-2");
     wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
@@ -1015,11 +1036,10 @@ fn a_setting_deleted_while_its_connector_is_unplugged_comes_back_with_no_monitor
     session.run(move |handle| {
         let second = supersample_two_monitors(handle, &outputs);
 
-        // The section leaves the document while nothing is on the connector. Two syncs are a whole turn of the loop,
-        // so the commit is taken before the next monitor is plugged in.
+        // The section leaves the document while nothing is on the connector.
         unplug(handle, &outputs, second);
         commit(handle, None, None);
-        assert!(handle.control.sync() && handle.control.sync(), "the loop turns");
+        commit_taken(handle);
 
         for identity in ["BBB:2:2", "AAA:1:1"] {
             plug_monitor(&outputs, identity);
