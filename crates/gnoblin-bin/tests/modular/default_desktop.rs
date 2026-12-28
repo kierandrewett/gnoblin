@@ -668,11 +668,15 @@ fn an_entry_recorded_but_never_started_does_not_run_when_the_plugin_starts_again
     let fixture = home.root().join("fixture");
     std::fs::create_dir_all(&fixture).expect("the fixture directory");
     let runs = fixture.join("runs");
+    let release = fixture.join("release");
     let lost = fixture.join("lost");
+    // `first` runs until the test releases it: the plugin reads the program's start time after it spawns it, and a program that
+    // has ended by then is never seen running, so its record would keep `-` for ever.
     let config = |second: bool| {
         let mut text = format!(
-            "autostart {{\n    first command=\"sh -c 'echo run >> {}'\"\n",
-            runs.display()
+            "autostart {{\n    first command=\"sh -c 'echo run >> {}; while [ ! -e {} ]; do sleep 0.05; done'\"\n",
+            runs.display(),
+            release.display()
         );
         if second {
             text.push_str(&format!("    second command=\"touch {}\"\n", lost.display()));
@@ -689,6 +693,18 @@ fn an_entry_recorded_but_never_started_does_not_run_when_the_plugin_starts_again
     let records = session_records(&mut session, &runtime);
     session.wait_for("the first entry's record names its program", |_| {
         std::fs::read(records.join("first")).is_ok_and(|bytes| !bytes.starts_with(b"-\n"))
+    });
+
+    // The program ends once released, and its group is gone before the plugin starts again.
+    let recorded = std::fs::read_to_string(records.join("first")).expect("the record");
+    let pid = recorded
+        .split_whitespace()
+        .next()
+        .expect("the program's pid")
+        .to_owned();
+    std::fs::write(&release, "").expect("the release");
+    session.wait_for("the first entry's program has ended", |_| {
+        !std::path::Path::new("/proc").join(&pid).exists()
     });
 
     // `second` as a plugin that stopped after writing the record and before starting the program leaves it.
