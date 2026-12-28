@@ -65,6 +65,7 @@ export const NAV: NavSection[] = [
             { label: "Touchpad gestures", slug: "guides/touchpad-gestures" },
             { label: "Input devices in a plugin", slug: "guides/input-in-plugins" },
             { label: "Touchpad gestures in a plugin", slug: "guides/gestures-in-plugins" },
+            { label: "Text fields in plugins", slug: "guides/text-fields-in-plugins" },
             { label: "Appearance", slug: "guides/appearance" },
         ],
     },

@@ -42,7 +42,7 @@ impl ClassInfo for Table {
             return None;
         }
         let (kind, readonly, animated) = match key {
-            "opacity" | "x" | "y" | "z" => (ValueType::Double, false, true),
+            "opacity" | "x" | "y" | "z" | "pivot_x" | "pivot_y" => (ValueType::Double, false, true),
             "width" | "height" => (ValueType::Double, false, false),
             "visible" | "clip" | "input" => (ValueType::Bool, false, false),
             "id" => (ValueType::Uint, true, false),
@@ -643,6 +643,48 @@ fn animated_set_is_validated_and_stored_in_applied() {
     assert_eq!(
         scene.property(window, VisualProperty::Opacity).unwrap(),
         PropertyValue::number(1.0)
+    );
+}
+
+/// A pivot is an animated number like the scale: a timed write plays a track on it, and an untimed one lands at once.
+#[test]
+fn a_pivot_is_written_at_once_and_a_timed_write_of_it_plays_a_track() {
+    let mut scene = scene();
+    let root = id(ROOT);
+    let window = plugin_node(&mut scene, 1, root);
+    validate_and_apply(
+        &mut scene,
+        &Table,
+        Actor::Plugin,
+        TreeTransaction::new(vec![set_number(window, "pivot_y", 1.0)]),
+    )
+    .expect("an untimed pivot applies");
+    assert_eq!(
+        scene.property(window, VisualProperty::PivotY).unwrap(),
+        PropertyValue::number(1.0)
+    );
+
+    let timed = TreeOp::Set {
+        node: window,
+        key: "pivot_x".into(),
+        value: TreeValue::Double(0.0),
+        timing: Some(Timing::new(0.5, LINEAR.to_vec())),
+    };
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(vec![timed]))
+        .expect("a timed pivot applies");
+    assert!(
+        matches!(applied.motion.as_slice(), [Motion::Play(animation)] if animation.key == "pivot_x"),
+        "{:?}",
+        applied.motion
+    );
+    assert_eq!(
+        gnoblin_render::transaction::animated_properties("pivot_x"),
+        &[VisualProperty::PivotX]
+    );
+    assert_eq!(
+        scene.property(window, VisualProperty::PivotX).unwrap(),
+        PropertyValue::number(0.5),
+        "the track plays the value in; the scene is not written here"
     );
 }
 

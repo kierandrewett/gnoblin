@@ -388,9 +388,15 @@ impl Node {
         self.parented_by
     }
 
-    /// The pivot a scale and rotation use, in the node's local space.
+    /// The pivot a scale and rotation use, in the node's local space: the point of the node's rectangle that
+    /// `pivot_x` and `pivot_y` name as fractions of its width and height, the centre by default.
     fn pivot(&self) -> Vec3 {
-        self.bounds.to_f64().centre()
+        let bounds = self.bounds.to_f64();
+        Vec3::new(
+            bounds.x + bounds.width * f64::from(self.transform.pivot_x),
+            bounds.y + bounds.height * f64::from(self.transform.pivot_y),
+            0.0,
+        )
     }
 
     /// The local rectangle expanded by the effect chain's padding.

@@ -267,6 +267,7 @@ mod state;
 mod subsurface_position;
 mod surface_override;
 mod surface_tree;
+mod text_caret;
 mod touch_gesture;
 mod touchpad;
 mod tree_frame;

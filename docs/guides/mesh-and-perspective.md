@@ -1,8 +1,8 @@
 # Mesh and perspective
 
-Bend a window with a mesh, and draw windows in 3D with a camera. Plugin code only: `config.kdl` has no settings for
-these. Each example below is a whole `src/lib.rs` of a plugin; [Write a plugin](/write-a-plugin) shows how to build it
-and load it into your session.
+Bend a window with a mesh, draw windows in 3D with a camera, and scale or turn a node about a point of your choice. Plugin
+code only: `config.kdl` has no settings for these. Each example below is a whole `src/lib.rs` of a plugin;
+[Write a plugin](/write-a-plugin) shows how to build it and load it into your session.
 
 ## Bend a window with a mesh
 
@@ -188,6 +188,44 @@ window is hidden in its own place.
 - A capture of a transparent view reads alpha 0 where the source draws nothing.
 - On a monitor with a scale above 1, a view is drawn at that scale, as sharp as the window it shows. A capture of the
   view is still its `width` by `height` in pixels.
+
+## Scale and turn about a point
+
+A node scales and rotates about its centre until `pivot_x` and `pivot_y` say another point. Each is a fraction of the
+node's own width or height:
+
+- `0` is the left or top edge, `1` is the right or bottom edge, and `0.5` (the default) is the centre.
+- The point stays where it is while the rest of the node scales or turns around it.
+- The point follows the node when the node resizes.
+
+This plugin grows the focused window from 80 percent to full size, and the middle of its top edge stays where it is:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    for window in g.host().windows()? {
+        if window.is_focused()? {
+            // Halfway across, at the top
+            window.set("pivot_x", 0.5)?;
+            window.set("pivot_y", 0.0)?;
+            window.set("scale", vec![0.8, 0.8, 1.0])?;
+            // Over a quarter of a second back to full size
+            window.set_animated("scale", vec![1.0, 1.0, 1.0], 0.25)?;
+        }
+    }
+    Ok(())
+}
+```
+
+| Property  | Accepted values                         | Default | Effect                                                       |
+| --------- | --------------------------------------- | ------- | ------------------------------------------------------------ |
+| `pivot_x` | A number; `0` to `1` is inside the node | `0.5`   | The point `scale` and `rotation` keep still, across the node |
+| `pivot_y` | A number; `0` to `1` is inside the node | `0.5`   | The point `scale` and `rotation` keep still, down the node   |
+
+Both animate: a timed write of either tweens it, as a timed write of `scale` does. Every renderer draws a node with its
+pivot, and a click or touch lands where the pivot put the node.
 
 ## Next: shaders and programs
 

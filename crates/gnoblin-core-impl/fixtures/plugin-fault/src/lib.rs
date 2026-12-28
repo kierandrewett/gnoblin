@@ -225,7 +225,13 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
         if dir.join("busy").exists() {
             let _ = fs::remove_file(dir.join("busy"));
             note(&dir, "busying", &now_ms().to_string());
+            SPINNING.store(true, Ordering::Relaxed);
             spin(g);
+        }
+        if dir.join("calm").exists() {
+            let _ = fs::remove_file(dir.join("calm"));
+            note(&dir, "calming", &now_ms().to_string());
+            SPINNING.store(false, Ordering::Relaxed);
         }
         if dir.join("chatter").exists() && !chattering.replace(true) {
             note(&dir, "chattering", &now_ms().to_string());
@@ -249,9 +255,14 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Arms a timer that is due at once and arms itself again when it runs, so the plugin thread has work at every turn.
+/// Whether the timer `spin` arms may arm itself again: `calm` clears it.
+static SPINNING: AtomicBool = AtomicBool::new(false);
+
+/// Arms a timer that is due at once and arms itself again when it runs, so the plugin thread has work at every turn, until `calm`.
 fn spin(g: &gnoblin::Host) {
-    let _ = g.after(0, spin);
+    if SPINNING.load(Ordering::Relaxed) {
+        let _ = g.after(0, spin);
+    }
 }
 
 /// Puts up the lock screen: a buffer under the lock node, the keyboard on it, and the lock engaged.

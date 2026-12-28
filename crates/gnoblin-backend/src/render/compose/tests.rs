@@ -6585,40 +6585,46 @@ fn a_window_made_with_no_plugin_holding_the_tree_is_drawn_at_once() {
     assert_eq!(surfaces_drawn(&mut composer, output), 1);
 }
 
+/// No clock ends a hold: a plugin host that stalls for a minute, in the steps of a loop that turns at 60 Hz, still has its window kept
+/// out of the picture, and it is drawn where it stays in the frame that follows the host's word.
 #[test]
-fn a_held_window_appears_when_the_wait_for_the_plugin_runs_out() {
-    let (mut composer, output, window, _) = window_made_while(true, false);
-    composer.advance_motion(u32::try_from(PLACEMENT_HOLD_MS - 1).expect("a short wait"));
+fn a_held_window_stays_out_of_the_picture_however_long_the_plugin_host_takes_to_place_it() {
+    let (mut composer, output, window, node) = window_made_while(true, false);
+    for _ in 0..3600 {
+        composer.advance_motion_from_turn(16);
+    }
     assert!(
         composer.window_placing(window),
-        "one millisecond before the end it is still held"
+        "a minute on the composer's clock does not place it"
     );
-    assert_eq!(composer.next_placing_end_ms(), Some(1));
-    composer.advance_motion(1);
+    assert_eq!(surfaces_drawn(&mut composer, output), 0, "and nothing of it is drawn");
+    assert!(
+        composer.window_at(PointF::new(30.0, 40.0), &|_, _| true).is_none(),
+        "or takes the pointer"
+    );
+    composer.release_placed(&[node]);
     assert!(!composer.window_placing(window));
-    assert_eq!(composer.next_placing_end_ms(), None);
-    assert_eq!(surfaces_drawn(&mut composer, output), 1);
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        1,
+        "the host's word draws it in the next frame"
+    );
 }
 
+/// A window made after an idle stretch of the loop is no different: the turn that reads its commit spans the stretch, and the
+/// stretch is no time the window waited.
 #[test]
-fn a_window_made_after_an_idle_stretch_waits_the_whole_wait_from_its_request() {
-    let (mut composer, _output, window, _) = window_made_while(true, false);
-    // The loop slept for seconds and the client's commit that made the node was read before the turn advanced the clock, so
-    // the turn's step spans the stretch. Only its first frame counts against the wait, as for an animation started in it.
+fn a_window_made_after_an_idle_stretch_is_held_for_as_long_as_a_window_made_in_a_busy_turn() {
+    let (mut composer, _output, window, node) = window_made_while(true, false);
     composer.advance_motion_from_turn(5000);
     assert!(
         composer.window_placing(window),
-        "the stretch before the request does not end the wait"
+        "the stretch before the request does not place it"
     );
-    let first = u64::from(motion::FIRST_STEP_MS);
-    assert_eq!(composer.next_placing_end_ms(), Some(PLACEMENT_HOLD_MS - first));
-    composer.advance_motion_from_turn(u32::try_from(PLACEMENT_HOLD_MS - first - 1).expect("a short wait"));
-    assert!(
-        composer.window_placing(window),
-        "one millisecond before the end it is still held"
-    );
-    composer.advance_motion_from_turn(1);
-    assert!(!composer.window_placing(window), "and the wait runs out at its end");
+    composer.advance_motion_from_turn(1000);
+    assert!(composer.window_placing(window), "nor does a second after it");
+    composer.release_placed(&[node]);
+    assert!(!composer.window_placing(window));
 }
 
 #[test]

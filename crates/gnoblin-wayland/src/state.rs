@@ -638,6 +638,9 @@ pub struct State {
     /// Smithay discards a text input's requests when there is no input method, and an input method that starts after an
     /// application enabled its text field would otherwise never hear of it.
     pub(crate) held_text_inputs: HashMap<ObjectId, gnoblin_wayland_protocols::zwp_text_input_v3::HeldTextInput>,
+    /// What each text input asked as of its commits, with or without an input method: whether it is enabled and where its caret
+    /// is. The seat's `text_input` and `caret` properties are read from it (`text_caret.rs`).
+    pub(crate) text_fields: HashMap<ObjectId, gnoblin_wayland_protocols::zwp_text_input_v3::TextField>,
     /// The last cursor image a client set, or the shape a drag a client asked for shows (`request_drag.rs`).
     pub(crate) cursor_image: CursorImageStatus,
     /// The shape a drag a client asked for shows while it holds the pointer; no client sets the cursor until it ends.
@@ -744,8 +747,6 @@ pub struct State {
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
     /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
     pub(crate) linger_wake: crate::linger::LingerWake,
-    /// The timer that wakes the loop when a window held for its placement runs out of time: see [`crate::placement_hold`].
-    pub(crate) placement_wake: crate::placement_hold::PlacementWake,
     /// The configures of windows held for their placement, sent as one when the hold ends: see [`crate::placement_hold`].
     pub(crate) held_configures: crate::placement_hold::HeldConfigures,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
@@ -1065,6 +1066,7 @@ impl State {
             input_method_popups: Vec::new(),
             announced_text_inputs: HashSet::new(),
             held_text_inputs: HashMap::new(),
+            text_fields: HashMap::new(),
             cursor_image: CursorImageStatus::default_named(),
             request_drag_cursor: None,
             surface_cursor: None,
@@ -1110,7 +1112,6 @@ impl State {
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
-            placement_wake: crate::placement_hold::PlacementWake::default(),
             held_configures: crate::placement_hold::HeldConfigures::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
@@ -2267,6 +2268,7 @@ impl State {
             self.announced_text_inputs.clear();
             // `leave` resets a text input: nothing it asked while the focus was elsewhere is true any more.
             self.held_text_inputs.clear();
+            gnoblin_wayland_protocols::zwp_text_input_v3::forget_fields(self);
             if smithay_sends {
                 gnoblin_wayland_protocols::zwp_text_input_v3::record_entered_text_inputs(self);
             } else if keyboard.current_focus().is_some() {
