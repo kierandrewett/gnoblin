@@ -574,9 +574,11 @@ pub(super) fn cursor_shape(session: &Gnoblin) -> String {
 #[test]
 fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
     // The desktop made no resize handles, so a window's edges did nothing. Its right edge and bottom-right corner now resize it, and
-    // the pointer over a handle shows the resize cursor of its side.
+    // the pointer over a handle shows the resize cursor of its side. The handles keep to the edges the window shows, which are the
+    // size its client drew, so the client draws each size it is asked for (`answer_in_cells` with cells of one pixel), as every
+    // client does: a client that never drew the new size would keep the handles at the old edges.
     let (_prefix, mut session) = start();
-    let _window = open(&mut session, "edges", (400, 300));
+    let mut client = open(&mut session, "edges", (400, 300));
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let before = window_of(&session, "edges").expect("the window");
     let right = (
@@ -595,10 +597,14 @@ fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
     pointer.button(BUTTON_LEFT, false);
     // The whole drag, so the corner below is measured from where it ended: a wait for less let the window grow on after it.
     session.wait_for(
-        "dragging the right edge widens the window by the 100 pixels the pointer went",
+        "dragging the right edge widens the window by the 100 pixels the pointer went, and the client draws it",
         |session| {
-            window_of(session, "edges")
-                .is_some_and(|window| window.width == before.width + 100.0 && window.x == before.x)
+            client.answer_in_cells(0, (1, 1));
+            client
+                .configured(0)
+                .is_some_and(|(width, _)| f64::from(width) == before.width + 100.0)
+                && window_of(session, "edges")
+                    .is_some_and(|window| window.width == before.width + 100.0 && window.x == before.x)
         },
     );
 
@@ -618,6 +624,7 @@ fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
     }
     pointer.button(BUTTON_LEFT, false);
     session.wait_for("dragging the corner grows the window both ways", |session| {
+        client.answer_in_cells(0, (1, 1));
         window_of(session, "edges")
             .is_some_and(|window| window.width >= before.width + 40.0 && window.height >= before.height + 40.0)
     });
