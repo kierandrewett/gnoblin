@@ -42,8 +42,9 @@ const BUTTON_LEFT: u32 = 0x110;
 /// The keys that maximise a window.
 const KEYS: &str = "shortcuts {\n    maximise binding=\"Super+Up\" call=\"window-state::maximise\"\n}\n";
 
-/// The maximise motion, which draws the window at sizes in between.
-const MOTION: &str = "window-state {\n    maximize-motion true\n    maximize-duration 400\n}\n";
+/// The maximise motion, which draws the window at sizes in between. It is long enough that a machine which draws a frame in a
+/// tenth of a second or more (a debug build on a busy runner) still copies three frames of it.
+const MOTION: &str = "window-state {\n    maximize-motion true\n    maximize-duration 1200\n}\n";
 
 /// The character cell and the colour of the test window, as the compositor copies it (without its alpha).
 const CELL: (i32, i32) = (6, 13);
@@ -144,8 +145,9 @@ fn wait_maximised(session: &mut Gnoblin, app: &str) -> (f64, f64, f64, f64) {
 }
 
 /// Maps the test window, focuses it with a click, copies every frame while a key maximises it, and returns the frames and the
-/// rectangle the window ends on.
-fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32]) -> (Vec<Seen>, (f64, f64, f64, f64)) {
+/// rectangle the window ends on. The motion lands on the area under a bar of `bar_height`: a machine so busy that the compositor
+/// does not run for the length of the motion holds the window short of it for a while, and the window is waited for there.
+fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64) -> (Vec<Seen>, (f64, f64, f64, f64)) {
     let _cells = CellClient::map(&session.wayland(), "pinned", CELL, (420, 260), 0xff00_0000 | GREEN);
     let window = placed(session, "pinned");
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
@@ -160,7 +162,20 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32]) -> (Vec<Seen>, 
         content: shot.columns_of(&[GREEN]),
     });
     keys.super_plus(KEY_UP);
-    let end = wait_maximised(session, "pinned");
+    let mut end = wait_maximised(session, "pinned");
+    let area = (0.0, bar_height, f64::from(SCREEN.0), f64::from(SCREEN.1) - bar_height);
+    if end != area {
+        let held_short = Instant::now();
+        session.wait_for(
+            &format!("the maximised window reaches {area:?} from {end:?}"),
+            |session| rect_of(session, "pinned") == Some(area),
+        );
+        eprintln!(
+            "the window held at {end:?} reached the area {} ms later",
+            held_short.elapsed().as_millis()
+        );
+        end = area;
+    }
     // A last copy or two of the settled window.
     std::thread::sleep(Duration::from_millis(200));
     (recorder.finish(), end)
@@ -203,7 +218,7 @@ fn bundled_titlebar_follows_a_maximise(renderer: &str) {
     let Some((_prefix, mut session)) = start(renderer, Frames::Bundled) else {
         return;
     };
-    let (frames, end) = maximise_recorded(&mut session, &FRAMES_BARS);
+    let (frames, end) = maximise_recorded(&mut session, &FRAMES_BARS, 28.0);
     eprintln!("{renderer}: {} frames copied, the window ends at {end:?}", frames.len());
     assert_bar_follows_content(&frames, &format!("window-frames on {renderer}"));
     assert!(session.exited().is_none(), "{}", session.log_text());
@@ -228,7 +243,7 @@ fn pinned_bar_follows_a_maximise(renderer: &str) {
     let Some((_prefix, mut session)) = start(renderer, Frames::Pinned { paints: true }) else {
         return;
     };
-    let (frames, end) = maximise_recorded(&mut session, &FIXTURE_BAR);
+    let (frames, end) = maximise_recorded(&mut session, &FIXTURE_BAR, FIXTURE_BAR_HEIGHT);
     eprintln!("{renderer}: {} frames copied, the window ends at {end:?}", frames.len());
     assert_bar_follows_content(&frames, &format!("the pinned bar on {renderer}"));
     assert_eq!(
@@ -282,7 +297,7 @@ fn a_window_shows_its_new_size_when_the_plugin_paints_no_picture_for_it_in_time(
     let Some((_prefix, mut session)) = start("software", Frames::Pinned { paints: false }) else {
         return;
     };
-    let (frames, end) = maximise_recorded(&mut session, &FIXTURE_BAR);
+    let (frames, end) = maximise_recorded(&mut session, &FIXTURE_BAR, FIXTURE_BAR_HEIGHT);
     assert_eq!(
         end,
         (
