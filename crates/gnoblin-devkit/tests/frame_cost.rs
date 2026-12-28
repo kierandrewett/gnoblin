@@ -82,7 +82,9 @@ fn compositor_of(devkit: u32) -> Option<u32> {
     launch::descendants(Path::new("/proc"), devkit).into_iter().find(|pid| {
         std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|bytes| {
             let words: Vec<&[u8]> = bytes.split(|byte| *byte == 0).collect();
-            words.windows(2).any(|pair| pair[0] == b"--role" && pair[1] == b"compositor")
+            words
+                .windows(2)
+                .any(|pair| pair[0] == b"--role" && pair[1] == b"compositor")
         })
     })
 }

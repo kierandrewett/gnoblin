@@ -156,7 +156,10 @@ impl TestClient {
         surface.commit();
         // A client that redraws a region has pictures that differ there only; any other differs everywhere.
         let second = if region.is_some() { 0x80 } else { 0x60 };
-        state.buffers = vec![buffer(shm, &handle, 0x80, region, 0x80), buffer(shm, &handle, second, region, 0x60)];
+        state.buffers = vec![
+            buffer(shm, &handle, 0x80, region, 0x80),
+            buffer(shm, &handle, second, region, 0x60),
+        ];
         state.surface = Some(surface);
         std::thread::Builder::new()
             .name("devkit-test-client".to_owned())
