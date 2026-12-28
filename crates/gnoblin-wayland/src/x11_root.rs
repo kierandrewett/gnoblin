@@ -33,6 +33,9 @@
 //!    atoms it interned and nothing else: `a_message_of_another_type_is_not_decoded`.
 //! 4. **The watcher outlives the display.** The source is removed when the session's attempt ends, and its worker
 //!    thread leaves with the connection, so a restart does not leave two watchers on one session.
+//! 5. **A refused request is never seen.** The connection's void requests (the pointer's picture, the focus, the frame
+//!    extents) carry no reply, so the server answers a refusal with an error event, and nothing read it: the desktop went
+//!    on as if the request had worked. The source logs every error it is given.
 
 use std::sync::Arc;
 
@@ -218,8 +221,19 @@ impl RootWatch {
         let reader = Arc::clone(&connection);
         let token = handle
             .insert_source(source, move |event, _, state| {
-                let ChannelEvent::Msg(Event::ClientMessage(message)) = event else {
-                    return;
+                let message = match event {
+                    ChannelEvent::Msg(Event::ClientMessage(message)) => message,
+                    // A request this connection made and the server refused (the pointer's picture, the focus) has no
+                    // reply to carry the error, so it arrives here and nowhere else.
+                    ChannelEvent::Msg(Event::Error(error)) => {
+                        log::warn!(
+                            area = "xwayland",
+                            ?error,
+                            "the X server refused a request of the root connection"
+                        );
+                        return;
+                    }
+                    _ => return,
                 };
                 if message.format != 32 {
                     return;
