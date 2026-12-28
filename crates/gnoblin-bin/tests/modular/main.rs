@@ -22,6 +22,7 @@ mod default_desktop;
 mod desktop_windows;
 mod exported_keys;
 mod fullscreen_cover;
+mod frame_cost;
 mod idle;
 mod input_devices;
 mod launcher;

@@ -197,4 +197,30 @@ mod tests {
         assert!(!state.composer.motion_active());
         assert_eq!(state.composer.next_view_slot_ms(), None);
     }
+
+    /// A publish between two whole seconds of idle time carries the idle time of the last whole second, so a client that
+    /// commits sixty times a second does not make the `idle` object change sixty times a second. Input restarts the count.
+    #[test]
+    fn the_snapshot_carries_whole_seconds_of_idle_time() {
+        let idle_ms = |state: &State| state.observation().lock().expect("the snapshot").idle_ms();
+        let mut state = session();
+        state.tick_clock(1_234);
+        state.publish();
+        assert_eq!(idle_ms(&state), 1_000);
+        state.tick_clock(765);
+        state.publish();
+        assert_eq!(
+            idle_ms(&state),
+            1_000,
+            "1999 ms into the idle time is still the first second"
+        );
+        state.tick_clock(1);
+        state.publish();
+        assert_eq!(idle_ms(&state), 2_000);
+        state.tick_clock(300);
+        state.record_activity();
+        state.tick_clock(450);
+        state.publish();
+        assert_eq!(idle_ms(&state), 0, "input restarted the count");
+    }
 }

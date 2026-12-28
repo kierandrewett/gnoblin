@@ -314,6 +314,7 @@ pub fn render(
     stats: &Arc<Mutex<FrameStats>>,
     screenshots: &Screenshots,
 ) {
+    let entered = Instant::now();
     // Capture hears the turn before anything is drawn: a session the lock covers is
     // stopped here, so no frame of it is produced for the iteration that follows.
     state.poll_capture();
@@ -349,6 +350,7 @@ pub fn render(
             .map_err(|error| log::debug!(area = "frame", %error, "a client's GPU buffer was not read for a View"))
             .ok()
     });
+    let before_us = u64::try_from(entered.elapsed().as_micros()).unwrap_or(u64::MAX);
     let mut drew = false;
     let mut damage: Vec<Rect> = Vec::new();
     let mut drawn_outputs: Vec<OutputId> = Vec::new();
@@ -377,6 +379,16 @@ pub fn render(
                 state.cover_presented(output);
                 // The frame's draw time waits for its presentation, which makes it one presented frame's timing.
                 state.frame_drawn(output, draw);
+                // What the frame repainted, for whoever measures what a frame costs (`tests/modular/frame_cost.rs`): the
+                // damage rectangles and their area in logical pixels, an overlap counted twice.
+                log::debug!(
+                    area = "frame",
+                    %output,
+                    rects = damage.len(),
+                    damage_px = damage.iter().map(|rect| u64::from(rect.width) * u64::from(rect.height)).sum::<u64>(),
+                    draw_us = u64::try_from(draw.as_micros()).unwrap_or(u64::MAX),
+                    "a frame was drawn"
+                );
                 // A capture copies the frame that reached the screen, so the pixels are
                 // read back here.
                 state.capture_frame(backend, output);
@@ -394,6 +406,7 @@ pub fn render(
             }
         }
     }
+    let drawn_at = Instant::now();
     for shadow in state.shadow_outputs() {
         let source_drew = shadow.source.is_some_and(|source| drawn_outputs.contains(&source));
         if !state.shadow_due(shadow, source_drew) {
@@ -466,6 +479,17 @@ pub fn render(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .record(drew, &damage);
+    if drew {
+        // The work of an iteration around its frames, for whoever measures what a frame costs: what comes before the
+        // frames are drawn (the damage taken, the Views drawn), and what follows them (captures, casts, what is
+        // published).
+        log::debug!(
+            area = "frame",
+            before_us,
+            after_us = u64::try_from(drawn_at.elapsed().as_micros()).unwrap_or(u64::MAX),
+            "a frame loop iteration drew"
+        );
+    }
     // The lock is asked again here, where the pixels are read, and not only where the request was made.
     let covered = state.capture_covered();
     screenshots.serve(backend, covered);
