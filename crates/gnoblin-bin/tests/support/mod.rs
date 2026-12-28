@@ -954,7 +954,8 @@ impl Mapper {
             .expect("the session socket advertises zwlr_layer_shell_v1");
         let surface = self.compositor.create_surface(&self.qh, ());
         let layer = shell.get_layer_surface(&surface, None, layer, namespace.to_owned(), &self.qh, ());
-        layer.set_size(size.0, size.1);
+        let (requested_width, height) = size;
+        layer.set_size(requested_width, height);
         layer.set_anchor(anchor);
         layer.set_exclusive_zone(zone);
         layer.set_margin(margin, margin, margin, margin);
