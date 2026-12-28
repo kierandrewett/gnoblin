@@ -85,11 +85,11 @@ impl State {
             rec.state.follow(moved);
             floats = rec.state.floating();
         }
-        let zone = self.snap_of(client).map(|snap| snap.zone);
+        let tiling = self.snap_of(client).map(|snap| snap.tiling());
         if nodes::flag(&g, client, "maximised") {
             nodes::write_rect(&g, client, &shrink(area, &inset));
-        } else if let Some(zone) = zone {
-            self.snap_client(client, zone, area, true);
+        } else if let Some(tiling) = tiling {
+            self.snap_with(client, tiling, area, true);
         } else if !nodes::flag(&g, client, "tiled") || floats {
             let own = nodes::rect_of(&g, client);
             nodes::write_rect(&g, client, &moved(&own));
@@ -127,11 +127,11 @@ impl State {
             return;
         }
         let inset = self.inset_of(client);
-        let zone = self.snap_of(client).map(|snap| snap.zone);
+        let tiling = self.snap_of(client).map(|snap| snap.tiling());
         if nodes::flag(&g, client, "maximised") {
             nodes::write_rect(&g, client, &shrink(area, &inset));
-        } else if let Some(zone) = zone {
-            self.snap_client(client, zone, area, true);
+        } else if let Some(tiling) = tiling {
+            self.snap_with(client, tiling, area, true);
         }
     }
 }

@@ -919,6 +919,80 @@ type = "double"
 name = "end_drag"
 since = "0.2.0"
 
+# A move drag took hold of a window. Every pointer move of a window tells it, whichever started it: a drag of a frame's titlebar
+# (`begin_frame_move`), a window's own `move` request, `begin_move`, and the `move_binding`. A plugin that shows where a drop
+# will tile the window hears the drag here and needs no binding of its own. A plugin that has `window_state` hears it whether or not it
+# called `start`.
+[[object.signal]]
+name = "move_started"
+since = "0.2.0"
+
+# The window being moved.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Where the pointer is, across, in the root's logical pixels.
+[[object.signal.field]]
+name = "x"
+type = "double"
+unit = "px"
+
+# Where the pointer is, down.
+[[object.signal.field]]
+name = "y"
+type = "double"
+unit = "px"
+
+# The pointer moved and the window followed it.
+[[object.signal]]
+name = "move_updated"
+since = "0.2.0"
+
+# The window being moved.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Where the pointer is, across.
+[[object.signal.field]]
+name = "x"
+type = "double"
+unit = "px"
+
+# Where the pointer is, down.
+[[object.signal.field]]
+name = "y"
+type = "double"
+unit = "px"
+
+# The move ended. The window is where the drag left it: a drop on a screen edge has tiled it already when `edge_tiling` is on.
+[[object.signal]]
+name = "move_ended"
+since = "0.2.0"
+
+# The window that was moved.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Where the pointer was, across.
+[[object.signal.field]]
+name = "x"
+type = "double"
+unit = "px"
+
+# Where the pointer was, down.
+[[object.signal.field]]
+name = "y"
+type = "double"
+unit = "px"
+
+# Whether the window was dropped. False when the drag was cancelled and the window went back to where it was.
+[[object.signal.field]]
+name = "dropped"
+type = "bool"
+
 # ---- keyboard move and resize ------------------------------------------------------------------------------------------------------------
 
 # What the arrow keys do to the window of a keyboard mode: `move` carries it, `resize` changes its size.

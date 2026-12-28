@@ -67,8 +67,8 @@ values = [
     "vertical",
 ]
 
-# The part of the work area a snapped window tiles to: a half, a quarter, or all of it. A drag to an edge snaps to `left`, `right`
-# or `top`; the other zones are for keys (the bundled `window-state` plugin's `window-state::snap`).
+# The part of the work area a snapped window tiles to: a half, a quarter, all of it, or a share a plugin names (`snap_region`). A drag to
+# an edge snaps to `left`, `right` or `top`; the other zones are for keys (the bundled `window-state` plugin's `window-state::snap`).
 [[enum]]
 name = "snap_zone"
 since = "0.2.0"
@@ -91,7 +91,73 @@ values = [
     "bottom_left",
     # The bottom-right quarter of the work area.
     "bottom_right",
+    # A share of the work area that a plugin named with `client_state.snap_to_region`; the snap's `region` holds it.
+    "region",
 ]
+
+# A part of a work area as shares of it, and the room to leave inside each side: where `client_state.snap_to_region` tiles a window. The
+# rectangle is `x`, `y`, `width` and `height` as shares of the area (0 to 1), each side then drawn in by its inset in pixels, rounded to
+# whole pixels. A window snapped to it tiles to the same share of the area when the area changes.
+[[object]]
+name = "snap_region"
+since = "0.2.0"
+kind = "record"
+
+# Left edge, as a share of the area's width.
+[[object.property]]
+name = "x"
+type = "double"
+since = "0.2.0"
+
+# Top edge, as a share of the area's height.
+[[object.property]]
+name = "y"
+type = "double"
+since = "0.2.0"
+
+# Width, as a share of the area's width.
+[[object.property]]
+name = "width"
+type = "double"
+since = "0.2.0"
+
+# Height, as a share of the area's height.
+[[object.property]]
+name = "height"
+type = "double"
+since = "0.2.0"
+
+# How far the left side is drawn in, in pixels.
+[[object.property]]
+name = "left"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# How far the top side is drawn in, in pixels.
+[[object.property]]
+name = "top"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# How far the right side is drawn in, in pixels.
+[[object.property]]
+name = "right"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# How far the bottom side is drawn in, in pixels.
+[[object.property]]
+name = "bottom"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
 
 # ---- records -------------------------------------------------------------------------------------------------------------------------
 
@@ -616,6 +682,13 @@ since = "0.2.0"
 name = "floating"
 type = "object:layout_rect"
 since = "0.2.0"
+
+# The share of the work area the window is tiled to; none unless `zone` is `region`.
+[[object.property]]
+name = "region"
+type = "object:snap_region"
+since = "0.2.0"
+optional = true
 
 # What a client is asked to match when a selection of the clients is made: every field that is given must equal the client's, and a field
 # left out is not asked.
@@ -1292,8 +1365,9 @@ name = "workspace"
 type = "object:workspace"
 
 # Snaps the client to `zone` of `area`, less the room its frame takes: it tiles there and remembers where it floated. A maximised client
-# floats first. `edge_tiling` is the plugin's setting of whether edges tile (left out, it does); with it off nothing happens. Answers
-# whether the client was snapped.
+# floats first. `edge_tiling` is the plugin's setting of whether edges tile (left out, it does); with it off nothing happens. With
+# `window_state.maximise_motion` on, the window grows or shrinks to its place over the motion of a maximise. Answers whether the client
+# was snapped.
 [[object.method]]
 name = "snap_to"
 since = "0.2.0"
@@ -1341,6 +1415,31 @@ name = "zone"
 type = "enum:snap_zone"
 
 # The rectangle the zone is taken from, in logical pixels.
+[[object.method.param]]
+name = "area"
+type = "object:layout_rect"
+
+# Whether edges tile. Left out, they do.
+[[object.method.param]]
+name = "edge_tiling"
+type = "bool"
+default = true
+optional = true
+
+# Snaps the client to `region` of `area`, less the room its frame takes, as `snap_to` does for a zone: it tiles there, remembers where it
+# floated, and tiles to the same share when the work area changes. With `window_state.maximise_motion` on, the window grows or shrinks to
+# its place over the motion of a maximise. Answers whether the client was snapped; it is not when `edge_tiling` is off.
+[[object.method]]
+name = "snap_to_region"
+since = "0.2.0"
+returns = "bool"
+
+# The share of `area` to tile to.
+[[object.method.param]]
+name = "region"
+type = "object:snap_region"
+
+# The rectangle the region is taken from, in logical pixels.
 [[object.method.param]]
 name = "area"
 type = "object:layout_rect"

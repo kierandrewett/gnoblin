@@ -1,5 +1,6 @@
-//! The motion of maximise and unmaximise (`window_state.maximise_motion`): a window that maximises grows from its rectangle to the
-//! work area, and one that unmaximises shrinks back to the rectangle it floated at, over `window_state.maximise_duration` on the curve
+//! The motion of maximise, unmaximise and snapping (`window_state.maximise_motion`): a window that maximises grows from its rectangle to the
+//! work area, one that unmaximises shrinks back to the rectangle it floated at, and one that snaps to a zone or a region grows or
+//! shrinks from where it is to its tile, over `window_state.maximise_duration` on the curve
 //! of `window_state.maximise_easing` ([`DEFAULT_MS`] on [`Curve::EaseOutCubic`] when a plugin says nothing).
 //!
 //! What moves is the window's rectangle: the library writes it once a frame ([`FRAME_MS`]) as a resize drag does, so the client is
@@ -124,13 +125,16 @@ impl Leg {
     }
 }
 
-/// A window's maximise or unmaximise as it plays, kept in the library's record of the window.
+/// A window's maximise, unmaximise or snap as it plays, kept in the library's record of the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glide {
     /// The rectangle the window floats at: progress 0.
     floating: Rect,
-    /// The rectangle maximised: progress 1.
+    /// The rectangle maximised, or the tile a snap goes to: progress 1.
     maximised: Rect,
+    /// Whether the motion is a snap to a tile. Its `maximised` end is then the tile, which follows the work area as the maximised end
+    /// does, and the window is snapped, not maximised, while it plays.
+    tile: bool,
     leg: Leg,
     /// The runtime that writes the steps (`Rc::as_ptr` of it).
     owner: usize,
@@ -219,7 +223,7 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
     let leg = match glide_of(rt, client) {
         // The turn starts from the step last written, which is the size the client was last asked for: from where the leg
         // has come since, a maximise that turns an unmaximise round would first ask for a size below the last one.
-        Some(playing) => {
+        Some(playing) if !playing.tile => {
             let at = if playing.stepped.is_finite() {
                 playing.stepped
             } else {
@@ -227,7 +231,8 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
             };
             playing.leg.toward(to, at, now, full_ms)
         }
-        None => Leg {
+        // A snap that is still playing is not turned round: the window grows from the rectangle it is given.
+        _ => Leg {
             from: 1.0 - to,
             to,
             started: now,
@@ -241,18 +246,56 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
         Some(Glide {
             floating,
             maximised,
+            tile: false,
             leg,
             owner: token(rt),
             stepped: f64::NEG_INFINITY,
         }),
     );
+    keep_playing(rt, client);
+    true
+}
+
+/// Starts the motion of `client` from `from`, where it is, to `tile`, the place its snap gives it. False, with any motion of the window
+/// ended where it is, when the window lands at once instead: the setting is off or motion is reduced. The caller then writes the tile
+/// itself.
+pub(super) fn begin_tile(rt: &Rc<Runtime>, client: u64, from: Rect, tile: Rect) -> bool {
+    let settings = super::wm_settings(rt.ctx);
+    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
+    if !settings.maximise_motion || full_ms <= 0.0 {
+        put(rt, client, None);
+        return false;
+    }
+    put(
+        rt,
+        client,
+        Some(Glide {
+            floating: from,
+            maximised: tile,
+            tile: true,
+            leg: Leg {
+                from: 0.0,
+                to: 1.0,
+                started: rt.core_now(),
+                ms: full_ms,
+                curve: settings.maximise_easing,
+            },
+            owner: token(rt),
+            stepped: f64::NEG_INFINITY,
+        }),
+    );
+    keep_playing(rt, client);
+    true
+}
+
+/// Has this runtime write the steps of the motion of `client`, from the next turn.
+fn keep_playing(rt: &Rc<Runtime>, client: u64) {
     let mut playing = rt.policy.borrow_mut();
     if !playing.glides.contains(&client) {
         playing.glides.push(client);
     }
     drop(playing);
     rt.schedule();
-    true
 }
 
 /// Ends the motion of `client` where it is, if one plays: what writes the rectangle next (a drag) takes it from there.
@@ -280,6 +323,11 @@ fn maximised_now(rt: &Runtime, client: u64) -> Option<Rect> {
     .flatten()
 }
 
+/// The tile `client`'s snap gives it now, in the work area of its output and less its frame: where a snap's motion ends.
+fn tile_now(rt: &Runtime, client: u64) -> Option<Rect> {
+    look(rt.ctx, |st| Ok(st.snap_target(client))).ok().flatten()
+}
+
 /// Writes one step of each motion this runtime plays, at most once a frame, and the target exactly at a leg's end.
 pub(crate) fn turn(rt: &Rc<Runtime>) {
     let clients = rt.policy.borrow().glides.clone();
@@ -300,15 +348,20 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
         // motion ends where the window is.
         let maximising = glide.leg.to >= 1.0;
         let snapped = look(rt.ctx, |st| Ok(st.snap_of(client).is_some())).unwrap_or(false);
-        if snapped
-            || nodes::flag(&rt.g, client, "fullscreen")
-            || nodes::flag(&rt.g, client, "tiled")
-            || nodes::flag(&rt.g, client, "maximised") != maximising
-        {
+        let taken = if glide.tile {
+            !snapped || nodes::flag(&rt.g, client, "maximised")
+        } else {
+            snapped || nodes::flag(&rt.g, client, "maximised") != maximising
+        };
+        if taken || nodes::flag(&rt.g, client, "fullscreen") || nodes::flag(&rt.g, client, "tiled") {
             put(rt, client, None);
             continue;
         }
-        if maximising && let Some(area) = maximised_now(rt, client) {
+        if glide.tile {
+            if let Some(tile) = tile_now(rt, client) {
+                glide.maximised = tile;
+            }
+        } else if maximising && let Some(area) = maximised_now(rt, client) {
             glide.maximised = area;
         }
         if glide.leg.over(now) {
@@ -363,6 +416,7 @@ mod tests {
         Glide {
             floating: Rect::new(100.0, 100.0, 400.0, 300.0),
             maximised: Rect::new(0.0, 30.0, 1024.0, 682.0),
+            tile: false,
             leg,
             owner: 0,
             stepped: 0.0,

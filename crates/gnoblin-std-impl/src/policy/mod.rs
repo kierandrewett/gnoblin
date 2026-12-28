@@ -9,7 +9,9 @@
 //! - `requests`: `window_state`, the router of the requests a window makes (the first listener that handles one answers it, the stock policy
 //!   last) and the stock answers (maximise, fullscreen, minimise, activate, raise, lower, close, and the drags a move or resize request starts);
 //! - `reposition`: `repositioning`, the keyboard move and resize modes;
+//! - `moves`: the signals that tell every plugin of a window's move (`window_state.move_started`, `move_updated`, `move_ended`);
 //! - `snap`: where a dragged window tiles to;
+//! - `tile`: how a window is snapped, with the motion of a maximise;
 //! - `drags`: the pointer drags the library runs itself (`move_binding`, `resize_binding`, `swap_binding`, `split_resize_binding`);
 //! - `gesture_actions` and `slide`: the touchpad gestures that run actions, and the three-finger workspace slide;
 //! - `binding`: what those bindings share, and how one becomes a binding of the core's input matcher;
@@ -23,12 +25,14 @@ mod drags;
 mod focus;
 mod gesture_actions;
 mod glide;
+mod moves;
 mod reposition;
 mod requests;
 mod slide;
 mod snap;
 mod stack;
 mod tuck;
+mod tile;
 
 use std::rc::Rc;
 
@@ -38,6 +42,8 @@ use crate::runtime::{Runtime, TreeSignal};
 
 pub(crate) use glide::Glide;
 pub(crate) use tuck::Tuck;
+pub(crate) use moves::{Move, announce as announce_move};
+pub(crate) use tile::tile_client;
 
 /// What the policy keeps for one generation.
 #[derive(Default)]

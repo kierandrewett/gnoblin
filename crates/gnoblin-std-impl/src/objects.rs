@@ -266,7 +266,14 @@ pub(crate) unsafe extern "C" fn client_restore_snap(
         };
         let floating = Rect::new(floating.x, floating.y, floating.width, floating.height);
         mutate(ctx, |st| {
-            st.restore_snap(client, Snap { zone, floating })?;
+            st.restore_snap(
+                client,
+                Snap {
+                    zone,
+                    floating,
+                    region: None,
+                },
+            )?;
             Ok(abi::E_OK)
         })
     })
