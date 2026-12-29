@@ -540,10 +540,12 @@ fn maximise_jumps_by_default_and_with_the_motion_is_asked_the_final_size_once_an
         "the tree holds the work area exactly"
     );
 
-    // Restored, and maximised again 100 ms in: it turns round where it is drawn, part of the way down on the screen, and never gets
-    // back to its floating size. When the compositor is held up so long that it handles the second press after the restore ended,
-    // the restore is a whole leg down and the maximise a whole leg up, which the narrowest frame tells; each case is checked
-    // strictly. The client is asked only the floating size and then the full one.
+    // Restored, and maximised again 100 ms in: it turns round where it is drawn, and never gets back to its floating size. How far
+    // down the window got is the speed of the renderer, not a property of the motion: a software renderer on a busy machine draws a
+    // frame in a tenth of a second or more, and a turn that the compositor handles before its second frame starts from the first one
+    // (a pixel or two down), so the window grows straight back. When the compositor is held up so long that it handles the second
+    // press after the restore ended, the restore is a whole leg down and the maximise a whole leg up, which the narrowest frame tells.
+    // Whichever it is, the frames only shrink and then only grow. The client is asked only the floating size and then the full one.
     let (drawn, published, shown) = recorded(
         &mut session,
         &mut keys,
@@ -560,12 +562,7 @@ fn maximise_jumps_by_default_and_with_the_motion_is_asked_the_final_size_once_an
     );
     let narrowest = *shown.iter().min().expect("frames shown");
     let turn = shown.iter().position(|width| *width == narrowest).expect("the turn");
-    if f64::from(narrowest) > floating.2 + 2.0 {
-        assert!(
-            f64::from(narrowest) < full.2 - 2.0,
-            "it shrank part of the way and turned round: {shown:?}"
-        );
-    } else {
+    if f64::from(narrowest) <= floating.2 + 2.0 {
         assert!(
             near(Some(&narrowest), floating.2),
             "the restore ended on the floating size before the maximise: {shown:?}"

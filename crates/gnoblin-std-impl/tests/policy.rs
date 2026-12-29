@@ -19,7 +19,7 @@ use std::rc::Rc;
 use gnoblin_core_abi as abi;
 use gnoblin_object::Val;
 use gnoblin_testkit::compositor::ROOT;
-use gnoblin_tree_client::tree_mirror::MirrorValue;
+use gnoblin_tree_client::tree_mirror::{MirrorValue, TxOp};
 use rig::{LEFT, Rig, W, b, callback, d, en, t};
 
 const SEAT: u64 = 21;
@@ -67,6 +67,45 @@ fn order(rig: &Rig, windows: &[u64]) -> Vec<u64> {
 fn set(rig: &mut Rig, id: u64, key: &str, value: MirrorValue) {
     rig.external(id, key, value);
     rig.settle();
+}
+
+/// A timed write of a number the library sent: the value the compositor plays to, over how long, along which samples.
+struct Timed {
+    to: f64,
+    seconds: f64,
+    samples: Vec<f64>,
+}
+
+impl Timed {
+    /// Where the compositor draws the property `elapsed_ms` into the write, having drawn `from` when the write began: it plays a
+    /// straight line between two samples of the curve. The fake compositor plays nothing, so a test asks what the real one would draw.
+    fn drawn(&self, from: f64, elapsed_ms: f64) -> f64 {
+        let steps = self.samples.len() - 1;
+        let at = (elapsed_ms / 1000.0 / self.seconds).clamp(0.0, 1.0) * steps as f64;
+        let step = (at.floor() as usize).min(steps - 1);
+        let progress = self.samples[step] + (self.samples[step + 1] - self.samples[step]) * (at - step as f64);
+        from + (self.to - from) * progress
+    }
+}
+
+/// The last timed write of the number `key` of node `id` that the library sent. The tree holds the value it plays to from that write on.
+fn timed(rig: &Rig, id: u64, key: &str) -> Timed {
+    rig.comp
+        .ops_since(0)
+        .into_iter()
+        .rev()
+        .find_map(|op| match op {
+            TxOp::Set {
+                node,
+                key: written,
+                value: MirrorValue::Double(to),
+                seconds: Some(seconds),
+                samples: Some(samples),
+                ..
+            } if node == id && written == key => Some(Timed { to, seconds, samples }),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no timed write of {id}.{key}"))
 }
 
 /// The places of `focus_settings`' fields.
@@ -486,22 +525,58 @@ fn the_maximise_motion_runs_for_the_duration_and_along_the_curve_a_plugin_sets()
         let (_, _, floating, _) = rect_of(&rig, 3);
         request(&mut rig, 3, "maximize");
         veq!(rig.comp.flag(3, "maximised"), Some(true));
+        // The compositor draws the motion from its own clock: the tree holds the work area from the first write, and the library
+        // asks for the way there once, over the duration, as the samples of the curve.
+        let area = (0.0, 0.0, 1000.0, 800.0);
+        veq!(
+            rect_of(&rig, 3),
+            area,
+            "{name}: the tree holds the work area from the first write"
+        );
+        let width = timed(&rig, 3, "width");
+        veq!(width.to, 1000.0, "{name}: the write is the work area's width");
+        assert!(
+            (width.seconds - 1.0).abs() < 1e-9,
+            "{name}: the write takes the duration, {} s",
+            width.seconds
+        );
+        // The library's curve is exact at both ends; the formula of ease-out-expo is 1 - 2^-10 at its end, which is why the
+        // tolerance is a thousandth.
+        let steps = width.samples.len() - 1;
+        for (step, sample) in width.samples.iter().enumerate() {
+            let wanted = curve(step as f64 / steps as f64);
+            assert!(
+                (sample - wanted).abs() <= 1e-3,
+                "{name}: sample {step} of {steps} is {sample}, the curve has {wanted}"
+            );
+        }
+        let sent = rig.comp.timed_sets();
         let mut elapsed = 0u32;
         for step in [100u32, 100, 200, 200, 200, 200] {
             rig.advance(u64::from(step));
             elapsed += step;
-            let (_, _, width, _) = rect_of(&rig, 3);
+            let drawn = width.drawn(floating, f64::from(elapsed));
             let wanted = floating + (1000.0 - floating) * curve(f64::from(elapsed) / 1000.0);
             assert!(
-                (width - wanted).abs() <= 2.0,
-                "{name}: after {elapsed} ms of 1000 the window is {width} wide, the curve has {wanted:.1}"
+                (drawn - wanted).abs() <= 2.0,
+                "{name}: after {elapsed} ms of 1000 the window is drawn {drawn} wide, the curve has {wanted:.1}"
+            );
+            veq!(
+                rect_of(&rig, 3),
+                area,
+                "{name}: the tree holds the work area while the motion plays"
             );
         }
         rig.advance(300);
         veq!(
             rect_of(&rig, 3),
-            (0.0, 0.0, 1000.0, 800.0),
+            area,
             "{name}: the motion ends on the work area exactly, after its duration"
+        );
+        assert_eq!(
+            rig.comp.timed_sets(),
+            sent,
+            "{name}: the library wrote the motion once, and nothing again while it played"
         );
     }
 }
@@ -1539,7 +1614,7 @@ fn started_tuck_world() -> (Rig, W) {
     rig.settle();
     let state = started_state(&rig);
     state.set("maximise_motion", b(true));
-    state.set("maximise_duration", d(1000.0));
+    state.set("minimise_duration", d(1000.0));
     (rig, state)
 }
 
@@ -1564,26 +1639,40 @@ fn a_window_minimises_toward_its_target_and_is_minimised_when_the_motion_ends() 
     let target = [900.0, 760.0, 60.0, 40.0];
     set(&mut rig, 3, "minimise_target", MirrorValue::List(target.to_vec()));
     request(&mut rig, 3, "minimize");
+    // The tree holds the look at the target from the first write; the compositor draws the way there, from the look on screen.
+    veq!(
+        rig.comp.flag(3, "minimising"),
+        Some(true),
+        "the window is on its way to the minimised state"
+    );
     rig.advance(500);
     assert_ne!(
         rig.comp.flag(3, "minimised"),
         Some(true),
         "the window is still on its way"
     );
-    let opacity = rig.comp.number(3, "opacity");
-    assert!(opacity > 0.0 && opacity < 1.0, "the window fades on its way: {opacity}");
+    let opacity = timed(&rig, 3, "opacity");
+    veq!(opacity.to, 0.0, "the window fades out");
+    assert!(
+        (opacity.seconds - 1.0).abs() < 1e-9,
+        "the fade takes the minimise duration, {} s",
+        opacity.seconds
+    );
+    let drawn = opacity.drawn(1.0, 500.0);
+    assert!(drawn > 0.0 && drawn < 1.0, "the window fades on its way: {drawn}");
     let (pivot_x, pivot_y) = pivot_toward(rect, target);
     assert!(
-        (rig.comp.number(3, "pivot_x") - pivot_x).abs() < 1e-6,
+        (timed(&rig, 3, "pivot_x").to - pivot_x).abs() < 1e-6,
         "the pivot is set for the target's centre"
     );
-    assert!((rig.comp.number(3, "pivot_y") - pivot_y).abs() < 1e-6);
+    assert!((timed(&rig, 3, "pivot_y").to - pivot_y).abs() < 1e-6);
     rig.advance(700);
     veq!(
         rig.comp.flag(3, "minimised"),
         Some(true),
         "minimised when the motion ends"
     );
+    veq!(rig.comp.flag(3, "minimising"), Some(false));
     veq!(rig.comp.number(3, "opacity"), 1.0, "the window has its own look back");
     veq!(rect_of(&rig, 3), rect, "the window's rectangle never moved");
 }
@@ -1595,8 +1684,8 @@ fn a_window_without_a_target_minimises_toward_the_bottom_centre_of_its_output() 
     request(&mut rig, 3, "minimize");
     rig.advance(300);
     let (pivot_x, pivot_y) = pivot_toward(rect, [500.0, 800.0, 0.0, 0.0]);
-    assert!((rig.comp.number(3, "pivot_x") - pivot_x).abs() < 1e-6);
-    assert!((rig.comp.number(3, "pivot_y") - pivot_y).abs() < 1e-6);
+    assert!((timed(&rig, 3, "pivot_x").to - pivot_x).abs() < 1e-6);
+    assert!((timed(&rig, 3, "pivot_y").to - pivot_y).abs() < 1e-6);
     rig.advance(1000);
     veq!(rig.comp.flag(3, "minimised"), Some(true));
 }
@@ -1613,14 +1702,23 @@ fn a_restored_window_grows_from_its_target_and_is_shown_at_once() {
         Some(false),
         "a restore shows the window in its first write"
     );
-    rig.advance(500);
-    let opacity = rig.comp.number(3, "opacity");
+    // The window comes back at its target's look, and the compositor draws it growing from there.
+    let opacity = timed(&rig, 3, "opacity");
+    veq!(opacity.to, 1.0, "the window fades in to its own look");
     assert!(
-        opacity > 0.0 && opacity < 1.0,
-        "the window fades in on its way back: {opacity}"
+        (opacity.seconds - 1.0).abs() < 1e-9,
+        "the fade takes the minimise duration, {} s",
+        opacity.seconds
+    );
+    rig.advance(500);
+    let drawn = opacity.drawn(0.0, 500.0);
+    assert!(
+        drawn > 0.0 && drawn < 1.0,
+        "the window fades in on its way back: {drawn}"
     );
     rig.advance(700);
     veq!(rig.comp.number(3, "opacity"), 1.0);
+    veq!(rig.comp.flag(3, "minimising"), Some(false));
 }
 
 #[test]
