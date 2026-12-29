@@ -53,6 +53,8 @@ pub struct Probe {
     pub selections: Vec<(gnoblin_backend::SelectionTarget, Option<Vec<String>>)>,
     /// What the session answers when the host pastes its selection.
     pub payload: Vec<u8>,
+    /// Every report of when the host showed a frame the session presented, in order: `None` for a frame it discarded.
+    pub presentations: Vec<(OutputId, Option<gnoblin_backend::Presentation>)>,
 }
 
 impl Probe {
@@ -106,6 +108,10 @@ impl Host for Probe {
 
     fn input(&mut self, event: InputEvent) {
         self.inputs.push(event);
+    }
+
+    fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
+        self.presentations.push((output, presentation));
     }
 
     fn host_selection(&mut self, target: gnoblin_backend::SelectionTarget, mime_types: Option<Vec<String>>) {
