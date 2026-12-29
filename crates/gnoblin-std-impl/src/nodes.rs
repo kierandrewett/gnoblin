@@ -7,7 +7,7 @@
 //! While the generation of `g` stages a transition, every read here sees what the transition staged first and every write is staged
 //! (`animation::transaction`), whatever the kind of the property.
 
-use gnoblin_core::host::{Host, NodeId, Rect, Value};
+use gnoblin_core::host::{Host, NodeId, Rect, Timing, Value};
 #[cfg(feature = "testing")]
 use std::cell::Cell;
 
@@ -173,6 +173,37 @@ pub(crate) fn write_rect_all(g: &Host, id: Id, rect: &Rect) {
         ("height", rect.height),
     ] {
         put(g, id, key, Prop::Number(value));
+    }
+}
+
+/// Writes `value` as a timed write. The tree holds the value at once. The compositor draws the property from its drawn value to
+/// `value` over `ms` milliseconds along `samples` (progress from 0 to 1, evenly spaced in time). A timed write of the same property
+/// that still plays turns round from the drawn value, with no jump and no restart. With under a millisecond the value lands at once.
+/// A transition a plugin stages does not capture this write.
+pub(crate) fn write_timed(g: &Host, id: Id, key: &str, value: Prop, ms: f64, samples: &[f64]) {
+    if ms.is_nan() || ms < 1.0 {
+        let _ = node(g, id).set(key, value.to_value());
+        return;
+    }
+    let timing = Timing {
+        seconds: ms / 1000.0,
+        delay: 0.0,
+        tween: None,
+        samples: samples.to_vec(),
+    };
+    let _ = node(g, id).set_timed(key, value.to_value(), &timing);
+}
+
+/// Writes the four rectangle properties of a window as timed writes: the window moves from the rectangle it is drawn at to `rect`
+/// over `ms` milliseconds, and its client is asked for the size at once ([`write_timed`]).
+pub(crate) fn write_rect_timed(g: &Host, id: Id, rect: &Rect, ms: f64, samples: &[f64]) {
+    for (key, value) in [
+        ("x", rect.x),
+        ("y", rect.y),
+        ("width", rect.width),
+        ("height", rect.height),
+    ] {
+        write_timed(g, id, key, Prop::Number(value), ms, samples);
     }
 }
 

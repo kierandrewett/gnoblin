@@ -40,6 +40,8 @@ window-state {
     maximize-motion false
     maximize-duration 250               // milliseconds
     maximize-easing "ease-out-cubic"
+    minimize-duration 250               // milliseconds; follows maximize-duration when left out
+    minimize-easing "ease-out-cubic"    // follows maximize-easing when left out
 }
 
 window-management {
@@ -152,13 +154,22 @@ Whichever the easing:
 
 - The motion plays however you maximise or restore the window: the titlebar button or a double click, the window menu,
   a key, or the app itself.
-- The window is resized on the way, as in a resize drag. The app draws each size when it can, a terminal a cell at a
-  time, and the frame of the `window-frames` plugin follows the window.
-- Maximise or restore again before the motion ends, and the window turns round from where it is.
+- The compositor draws the motion itself, one frame at a time, so it follows the curve however slowly the app redraws.
+  The app is told the final size at once and shows its old picture, stretched to the window, until it has drawn the new
+  size; then the new picture fades in over the old one.
+- The frame of the `window-frames` plugin, and any other node a plugin pins to the window's edges, stays at the
+  window's edges in every frame of the motion.
+- Maximise or restore again before the motion ends, and the window turns round from the rectangle it shows, with no
+  jump. The same holds for a drag that starts in the middle of the motion.
 - A maximised window that you drag away by its titlebar, or with `Super`, gets its size back at once, under the
   pointer.
+<<<<<<< ours
 - Snapping plays it too: a window you drop on an edge, snap with a key, or that a plugin snaps to a zone or a region grows
   or shrinks from where it is to its tile. Fullscreen does not play it.
+=======
+- Snapping a window to a zone of the work area, and taking it out of the zone, play the same motion. Fullscreen does
+  not.
+>>>>>>> theirs
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
 
 ### Restore a window that opened too big
@@ -181,8 +192,16 @@ with its top-left corner where it was._
 ## Minimise and restore
 
 With `maximize-motion true`, a window you minimise shrinks and fades toward a point, and is minimised when it gets there.
-A window you restore grows back from that point. The motion uses the `maximize-duration` and `maximize-easing` settings
-of [Maximise](#maximise).
+A window you restore grows back from that point. The motion has settings of its own; a key left out follows the
+matching [Maximise](#maximise) setting.
+
+| Setting             | Accepted values                                              | Default                          |
+| ------------------- | ------------------------------------------------------------ | -------------------------------- |
+| `minimize-duration` | milliseconds, 1 to 10000                                     | the value of `maximize-duration` |
+| `minimize-easing`   | `linear`, `ease-out-quad`, `ease-out-cubic`, `ease-out-expo` | the value of `maximize-easing`   |
+
+While the window shrinks it is drawn and shown: `minimised` is still false and its `minimising` is true. Minimise or
+restore again before the motion ends, and the window turns round from the look it has on screen.
 
 The point is the window's `minimise_target`, which a plugin writes:
 

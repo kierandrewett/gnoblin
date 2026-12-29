@@ -77,7 +77,7 @@ impl State {
         }
         let mut carried = client;
         for parent in self.attachments_of(client) {
-            self.unsnap_client(parent, true);
+            self.unsnap_client(parent, true, false);
             for dialog in self.dialogs_of(parent) {
                 if dialog != carried {
                     self.shift(dialog, dx, dy);

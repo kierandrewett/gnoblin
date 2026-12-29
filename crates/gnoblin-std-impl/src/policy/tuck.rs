@@ -1,28 +1,31 @@
 //! The motion of minimise and restore (`window_state.maximise_motion`): a window that minimises shrinks toward its target and fades,
-//! and one that is restored grows from the target to where it was, over `window_state.maximise_duration` on the curve of
-//! `window_state.maximise_easing`, as a maximise does ([`super::glide`]).
+//! and one that is restored grows from the target to where it was, over `window_state.minimise_duration` on the curve of
+//! `window_state.minimise_easing`.
 //!
-//! The target is the rectangle a plugin published on the window's node as `minimise_target` (a dock publishes where the window's item
+//! The target is the rectangle a plugin published on the window node as `minimise_target` (a dock publishes where the window's item
 //! is); with none the window shrinks toward the bottom centre of its output. What moves is the window's picture: the library writes the
-//! node's `scale`, `pivot_x`, `pivot_y` and `opacity` once a frame, and the node's rectangle stays where it is, so the client is
-//! configured with nothing and the frame a plugin draws round the window shrinks with it. The scale about the pivot moves the window's
-//! centre along a straight line to the target's centre while the window shrinks to the target's size.
+//! node's `scale`, `pivot_x`, `pivot_y` and `opacity` once, as timed writes, and the compositor draws every frame of the way from the
+//! look the window has on screen, on the curve. The node's rectangle stays where it is, so the client is configured with nothing and
+//! the frame a plugin draws round the window shrinks with it. The scale about the pivot moves the window's centre along a straight
+//! line to the target's centre while the window shrinks to the target's size.
 //!
 //! A window is minimised when its motion ends: `minimised` becomes true and the window is hidden in the same write, with the scale,
 //! the pivot and the opacity it had put back, so a window that comes back by any way has its own look. A restore writes the shrunk
-//! look, `minimised` false and the window shown in one write, then plays back. A turn while a motion plays reverses it from where it
-//! is, over the share of the duration left to cover. Under reduced motion, with the setting off, for a window that is not shown (on
-//! another workspace, hidden by its layout) or that has no size, the flag changes at once.
+//! look, `minimised` false and the window shown in one write, then plays back. A turn while a motion plays reverses it from the look
+//! on screen, over the share of the duration left to cover, and a motion that starts while a plugin's own timed write of the scale or
+//! the opacity plays (a window that was still opening) goes on from the look on screen too, and ends on the look that write had as
+//! its target. Under reduced motion, with the setting off, for a window that is not shown (on another workspace, hidden by its
+//! layout) or that has no size, the flag changes at once.
 //!
-//! The motion is the library's, shared by the plugins of a session: a window a titlebar button minimised is restored by the dock, and
-//! the runtime that started the last leg writes the steps.
+//! The motion is the library's, shared by the plugins of a session: a window a titlebar button minimised is restored by the dock.
 
 use std::rc::Rc;
 
 use gnoblin_core::host::Rect;
 
-use super::glide::{FRAME_MS, Leg, token};
+use super::glide::{Curve, Leg, token};
 use super::stack::{alive, on_active_workspace};
+use crate::animation::staging::Prop;
 use crate::nodes;
 use crate::object::record::look;
 use crate::runtime::Runtime;
@@ -74,12 +77,10 @@ pub(crate) struct Tuck {
     /// The point the window scales about, as a share of its width and height: the one that carries its centre to the target's.
     pivot: [f64; 2],
     rest: Rest,
-    /// The progress from 0 (at rest) to 1 (tucked).
+    /// The progress from 0 (at rest) to 1 (tucked), on the core's clock: where the compositor's motion is.
     leg: Leg,
-    /// The runtime that writes the steps (`Rc::as_ptr` of it).
+    /// The runtime that follows the motion (`Rc::as_ptr` of it).
     owner: usize,
-    /// When the last step was written.
-    stepped: f64,
 }
 
 /// The motion `client` plays, if any.
@@ -148,23 +149,56 @@ fn rest_of(rt: &Runtime, client: u64) -> Rest {
     }
 }
 
-/// Writes the look of the window at `progress` of the way to the target.
-fn write_look(rt: &Runtime, client: u64, tuck: &Tuck, progress: f64) {
+/// The scale and the opacity of the window at `progress` of the way to the target.
+fn look_at(tuck: &Tuck, progress: f64) -> ([f64; 3], f64) {
     let mix = |tucked: f64| 1.0 + (tucked - 1.0) * progress;
-    nodes::write_triple(
-        &rt.g,
-        client,
-        "scale",
+    (
         [
             tuck.rest.scale[0] * mix(tuck.scale[0]),
             tuck.rest.scale[1] * mix(tuck.scale[1]),
             tuck.rest.scale[2],
         ],
-        [1.0; 3],
-    );
+        tuck.rest.opacity * (1.0 - progress),
+    )
+}
+
+/// Writes the look of the window at `progress` of the way to the target at once.
+fn write_look(rt: &Runtime, client: u64, tuck: &Tuck, progress: f64) {
+    let (scale, opacity) = look_at(tuck, progress);
+    nodes::write_triple(&rt.g, client, "scale", scale, [1.0; 3]);
     nodes::write_num(&rt.g, client, "pivot_x", tuck.pivot[0]);
     nodes::write_num(&rt.g, client, "pivot_y", tuck.pivot[1]);
-    nodes::write_num(&rt.g, client, "opacity", tuck.rest.opacity * (1.0 - progress));
+    nodes::write_num(&rt.g, client, "opacity", opacity);
+}
+
+/// How long the pivot takes to move to the one the window scales about, in milliseconds: the window scales about it from the first
+/// frame, and a window that is drawn scaled by a plugin's own timed write meanwhile does not jump.
+const PIVOT_MS: f64 = 60.0;
+
+/// Plays the look of the window at `progress` of the way to the target: the compositor draws from the look on screen to it over
+/// `ms` milliseconds along the leg's curve.
+fn play_look(rt: &Runtime, client: u64, tuck: &Tuck, progress: f64, ms: f64) {
+    let (scale, opacity) = look_at(tuck, progress);
+    let samples = tuck.leg.curve.samples();
+    nodes::write_timed(&rt.g, client, "scale", Prop::Triple(scale), ms, &samples);
+    nodes::write_timed(&rt.g, client, "opacity", Prop::Number(opacity), ms, &samples);
+    let pivot = Curve::EaseOutQuad.samples();
+    nodes::write_timed(
+        &rt.g,
+        client,
+        "pivot_x",
+        Prop::Number(tuck.pivot[0]),
+        PIVOT_MS.min(ms),
+        &pivot,
+    );
+    nodes::write_timed(
+        &rt.g,
+        client,
+        "pivot_y",
+        Prop::Number(tuck.pivot[1]),
+        PIVOT_MS.min(ms),
+        &pivot,
+    );
 }
 
 /// Puts back the scale, the pivot and the opacity the window had at rest.
@@ -205,28 +239,20 @@ fn playable(rt: &Runtime, client: u64, way: Way) -> bool {
 /// that plays has written `minimised` false and shown the window.
 fn start(rt: &Rc<Runtime>, client: u64, way: Way) -> bool {
     let settings = super::wm_settings(rt.ctx);
-    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
+    let full_ms = crate::animation::engine::motion(&rt.g, settings.minimise_ms);
     if !settings.maximise_motion || full_ms <= 0.0 {
         return false;
     }
     let now = rt.core_now();
     let tuck = match tuck_of(rt, client) {
         Some(playing) if playing.way == way => return true,
-        // A turn round: from the step last written, over the share of the duration left to cover.
-        Some(playing) => {
-            let at = if playing.stepped.is_finite() {
-                playing.stepped
-            } else {
-                now
-            };
-            Tuck {
-                way,
-                leg: playing.leg.toward(way.end(), at, now, full_ms),
-                owner: token(rt),
-                stepped: f64::NEG_INFINITY,
-                ..playing
-            }
-        }
+        // A turn round: from the look on screen, over the share of the duration left to cover.
+        Some(playing) => Tuck {
+            way,
+            leg: playing.leg.toward(way.end(), now, now, full_ms),
+            owner: token(rt),
+            ..playing
+        },
         None => {
             if !playable(rt, client, way) {
                 return false;
@@ -244,10 +270,9 @@ fn start(rt: &Rc<Runtime>, client: u64, way: Way) -> bool {
                     to: way.end(),
                     started: now,
                     ms: full_ms,
-                    curve: settings.maximise_easing,
+                    curve: settings.minimise_easing,
                 },
                 owner: token(rt),
-                stepped: f64::NEG_INFINITY,
             }
         }
     };
@@ -258,6 +283,8 @@ fn start(rt: &Rc<Runtime>, client: u64, way: Way) -> bool {
         show(rt, client, true);
     }
     put(rt, client, Some(tuck));
+    nodes::write_flag(&rt.g, client, "minimising", way == Way::Minimising);
+    play_look(rt, client, &tuck, way.end(), tuck.leg.ms);
     let mut playing = rt.policy.borrow_mut();
     if !playing.tucks.contains(&client) {
         playing.tucks.push(client);
@@ -282,6 +309,7 @@ pub(super) fn restore(rt: &Rc<Runtime>, client: u64) -> bool {
 /// Ends the motion of `client` where it was going: a minimised window is hidden with its flag and its own look back, a restored one
 /// has its own look back.
 fn finish(rt: &Runtime, client: u64, tuck: &Tuck) {
+    nodes::write_flag(&rt.g, client, "minimising", false);
     write_rest(rt, client, &tuck.rest);
     if tuck.way == Way::Minimising {
         show(rt, client, false);
@@ -289,7 +317,7 @@ fn finish(rt: &Runtime, client: u64, tuck: &Tuck) {
     }
 }
 
-/// Writes one step of each motion this runtime plays, at most once a frame, and the end exactly at a leg's end.
+/// Follows each motion this runtime plays: a leg that has run its time is over, and the window is where it was going.
 pub(crate) fn turn(rt: &Rc<Runtime>) {
     let clients = rt.policy.borrow().tucks.clone();
     if clients.is_empty() {
@@ -298,7 +326,7 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
     let now = rt.core_now();
     let mut kept = Vec::with_capacity(clients.len());
     for client in clients {
-        let Some(mut tuck) = tuck_of(rt, client).filter(|tuck| tuck.owner == token(rt)) else {
+        let Some(tuck) = tuck_of(rt, client).filter(|tuck| tuck.owner == token(rt)) else {
             continue;
         };
         if !alive(rt, client) {
@@ -309,6 +337,7 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
         if nodes::flag(&rt.g, client, "minimised") {
             put(rt, client, None);
             write_rest(rt, client, &tuck.rest);
+            nodes::write_flag(&rt.g, client, "minimising", false);
             continue;
         }
         if tuck.leg.over(now) {
@@ -316,11 +345,6 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
             finish(rt, client, &tuck);
             continue;
         }
-        if now - tuck.stepped >= FRAME_MS {
-            tuck.stepped = now;
-            write_look(rt, client, &tuck, tuck.leg.progress(now));
-        }
-        put(rt, client, Some(tuck));
         kept.push(client);
     }
     rt.policy.borrow_mut().tucks = kept;

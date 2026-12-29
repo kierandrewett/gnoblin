@@ -40,7 +40,7 @@ use gnoblin_object::server::Builder;
 
 use crate::runtime::{Runtime, TreeSignal};
 
-pub(crate) use glide::Glide;
+pub(crate) use glide::{Glide, move_to};
 pub(crate) use tuck::Tuck;
 pub(crate) use moves::{Move, announce as announce_move};
 pub(crate) use tile::tile_client;
@@ -80,12 +80,16 @@ pub(crate) struct WmSettings {
     pub(crate) focus: focus::Settings,
     /// `window_state.edge_tiling`: a move drag dropped at a screen edge tiles the window.
     pub(crate) edge_tiling: bool,
-    /// `window_state.maximise_motion`: maximise and unmaximise play a short motion of the window's rectangle.
+    /// `window_state.maximise_motion`: maximise, unmaximise, minimise, restore and snap play a short motion.
     pub(crate) maximise_motion: bool,
-    /// `window_state.maximise_duration`: how long the whole motion takes, in milliseconds.
+    /// `window_state.maximise_duration`: how long the whole maximise or unmaximise motion takes, in milliseconds.
     pub(crate) maximise_ms: f64,
     /// `window_state.maximise_easing`: the curve of the motion's progress over time.
     pub(crate) maximise_easing: glide::Curve,
+    /// `window_state.minimise_duration`: how long the whole minimise or restore motion takes, in milliseconds.
+    pub(crate) minimise_ms: f64,
+    /// `window_state.minimise_easing`: the curve of the minimise and restore motion.
+    pub(crate) minimise_easing: glide::Curve,
     /// `window_state.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click`: `titlebar_action` values.
     pub(crate) double_click: u32,
     pub(crate) middle_click: u32,
@@ -101,6 +105,8 @@ impl Default for WmSettings {
             maximise_motion: false,
             maximise_ms: glide::DEFAULT_MS,
             maximise_easing: glide::Curve::default(),
+            minimise_ms: glide::DEFAULT_MS,
+            minimise_easing: glide::Curve::default(),
             double_click: TITLEBAR_TOGGLE_MAXIMIZE,
             middle_click: TITLEBAR_LOWER,
             right_click: TITLEBAR_MENU,

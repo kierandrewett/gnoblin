@@ -1442,7 +1442,7 @@ fn framed_look(composer: &mut Composer, node: NodeId) {
 }
 
 /// A renderer of whole output frames, to compare a View's picture on the output with the window it shows.
-enum OutputRenderer {
+pub(super) enum OutputRenderer {
     Software(Box<gnoblin_render_software::Software>),
     Gles(Box<Gles>),
     #[cfg(feature = "vulkan")]
@@ -1452,7 +1452,7 @@ enum OutputRenderer {
 impl OutputRenderer {
     /// Every renderer this machine has for an output of `size`, each with its name: the software one always, the GPU ones
     /// where there is a device (a printed reason for each that is missing).
-    fn all(size: Size) -> Vec<(&'static str, Self)> {
+    pub(super) fn all(size: Size) -> Vec<(&'static str, Self)> {
         let mut renderers = vec![(
             "software",
             Self::Software(Box::new(
@@ -1472,12 +1472,12 @@ impl OutputRenderer {
     }
 
     /// Whether the renderer draws a View's subtree itself, as the session tells the composer.
-    fn gpu_views(&self) -> bool {
+    pub(super) fn gpu_views(&self) -> bool {
         !matches!(self, Self::Software(_))
     }
 
     /// Draws `frame` at `scale` and reads the output back.
-    fn picture(&mut self, frame: &OutputFrame, scale: Scale) -> Image {
+    pub(super) fn picture(&mut self, frame: &OutputFrame, scale: Scale) -> Image {
         match self {
             Self::Software(renderer) => {
                 renderer.draw(frame, scale).expect("the frame is drawn");

@@ -139,7 +139,7 @@ impl RuleDrag {
         let mut tile = None;
         with_state(std, |st| {
             if outcome.forget_snap {
-                st.unsnap_client(client, true);
+                st.unsnap_client(client, true, false);
             }
             if let Some(bounds) = outcome.bounds {
                 let holds = resizes && (sides.moves_left() || sides.moves_top());

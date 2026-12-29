@@ -64,6 +64,43 @@ impl Cube {
     }
 }
 
+/// The curve the settle plays, as samples spread evenly over its time.
+const SAMPLES: u32 = 16;
+
+fn ease_out(t: f64) -> f64 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// One settle of the cube: the turn and the distance away it holds when the button is let go, and where it settles. The
+/// compositor plays the ease-out curve through [`SAMPLES`] steps, straight from one to the next, and so does this.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Settle {
+    pub(crate) from_turn: f64,
+    pub(crate) to_turn: f64,
+    pub(crate) from_back: f64,
+    pub(crate) seconds: f64,
+}
+
+impl Settle {
+    /// The turn in degrees and the distance away in pixels drawn `elapsed` seconds in.
+    pub(crate) fn at(self, elapsed: f64) -> (f64, f64) {
+        let t = if self.seconds > 0.0 {
+            (elapsed / self.seconds).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let at = t * f64::from(SAMPLES);
+        let step = at.floor();
+        let lower = ease_out(step / f64::from(SAMPLES));
+        let upper = ease_out((step + 1.0).min(f64::from(SAMPLES)) / f64::from(SAMPLES));
+        let progress = lower + (upper - lower) * (at - step);
+        (
+            self.from_turn + (self.to_turn - self.from_turn) * progress,
+            self.from_back * (1.0 - progress),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +185,38 @@ mod tests {
             back.z < -500.0 && near(back.x.abs(), 0.0) && near(back.rotation, std::f64::consts::PI),
             "{back:?}"
         );
+    }
+
+    #[test]
+    fn a_drag_that_grabs_a_settling_cube_takes_the_turn_drawn_and_goes_on_from_it() {
+        let settle = Settle {
+            from_turn: 30.0,
+            to_turn: 90.0,
+            from_back: 400.0,
+            seconds: 0.3,
+        };
+        assert_eq!(settle.at(0.0), (30.0, 400.0));
+        assert_eq!(settle.at(0.3), (90.0, 0.0));
+        let (turn, back) = settle.at(0.09);
+        assert!(
+            turn > 30.0 && turn < 90.0 && back > 0.0 && back < 400.0,
+            "{turn} {back}"
+        );
+        // The grab turns from what is drawn, and a drag back of a quarter face snaps to the face the settle came from.
+        let moved = turn + FOUR.turn_for(-200.0);
+        let (faces, _) = FOUR.snap(moved);
+        assert_eq!(
+            faces, 1,
+            "{moved}: nearer the face it was heading to than the one before"
+        );
+        let back_again = turn + FOUR.turn_for(-700.0);
+        assert_eq!(FOUR.snap(back_again).0, 0);
+        // Between samples the drawn turn is continuous: no step greater than one step of the curve.
+        let mut last = settle.at(0.0).0;
+        for tick in 1..=300 {
+            let now = settle.at(f64::from(tick) / 1000.0).0;
+            assert!((now - last).abs() <= 60.0 * 0.12, "{last} {now}");
+            last = now;
+        }
     }
 }
