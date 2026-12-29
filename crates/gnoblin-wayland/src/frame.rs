@@ -397,13 +397,16 @@ pub fn render(
                 state.note_capture_damage(output, damage.as_slice());
                 // A client that asked for presentation feedback is answered once the frame
                 // is on the screen: now, with a reading of the clock, on a backend whose frame
-                // is shown when it is drawn; at the page flip, with the kernel's time, on one
-                // that reports presentation (a frame it only kept waiting is not queued yet).
+                // is shown when it is drawn; when the backend reports it shown, with the time it
+                // names, on one that reports presentation (a frame it only kept waiting is not
+                // queued yet, and has no draw time to wait with).
                 if !backend.reports_presentation() {
                     state.present_frame(output);
                     state.frame_shown(output, true, None);
                 } else if matches!(drawn, Ok(Present::Rendered)) {
-                    state.queue_presentation(output);
+                    state.queue_presentation(output, backend.presentation_depth());
+                } else {
+                    state.frame_not_queued(output);
                 }
             }
         }
