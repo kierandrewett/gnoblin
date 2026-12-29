@@ -32,8 +32,10 @@ jumps or waits for the one before:
 - A drag that starts while a window moves takes it from the rectangle it shows.
 - Opening the overview and closing it again turns the motion round, and so does a timed write of a plugin to a property
   that another timed write is playing.
-
-The `cube` plugin takes no new drag until it has settled on a face.
+- A new `cube` drag while the cube settles on a face takes it where it is drawn, turned and moved away as far as it has come,
+  and the settle does not finish.
+- The window switcher, alerts, power menu and launcher have no motion of their own. Each toast fades on its own node and the
+  visual bell flashes anew for each request, so no request turns one round.
 
 A client that reuses a GPU buffer for its next frame while a fade runs can show through the fade.
 
