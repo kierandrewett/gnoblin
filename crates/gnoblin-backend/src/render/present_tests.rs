@@ -59,6 +59,8 @@ fn composer() -> (Composer, NodeId) {
 
 /// The client commits a picture of `size`.
 fn commit(composer: &mut Composer, size: Size) {
+    // A commit of a new size keeps the picture shown for the dissolve first, as `commit_window` does.
+    composer.keep_for_dissolve(WINDOW, size);
     composer.set_window_content(WINDOW, Some(content_of(size)));
     composer.set_window_source(WINDOW, Some(flat(size)));
 }
@@ -71,6 +73,8 @@ fn frame(composer: &mut Composer) {
 /// Draws one frame `ms` milliseconds on and answers the rectangles of the window's layers, bottom first.
 fn drawn(composer: &mut Composer, ms: u32) -> Vec<Rect> {
     composer.advance_motion(ms);
+    // The loop draws only what changed; the test reads the whole output's layers every frame.
+    composer.damage_output(OutputId::new(0));
     composer.begin_frame();
     let mut frame = OutputFrame::new();
     composer.compose(OutputId::new(0), &mut frame);
@@ -158,7 +162,8 @@ fn the_client_is_asked_for_the_final_size_at_once_and_the_picture_is_drawn_stret
     }
     let widths: Vec<u32> = samples.iter().map(|(_, rect)| rect.width).collect();
     assert!(
-        widths.windows(2).all(|pair| pair[0] <= pair[1]),
+        // The layer is placed at a fractional position and each edge rounds on its own, so a width may differ by a pixel.
+        widths.windows(2).all(|pair| pair[0] <= pair[1] + 1),
         "it only grows: {widths:?}"
     );
     let last = samples.last().expect("frames").1;
@@ -194,11 +199,16 @@ fn a_window_whose_client_has_not_drawn_the_final_size_keeps_the_stretched_pictur
     let layers = drawn(&mut composer, FRAME_MS);
     assert_eq!(
         layers.len(),
-        1,
-        "the new picture replaces the stretched one at the same size"
+        2,
+        "the stretched picture stays under the new one while it fades in: {layers:?}"
     );
-    assert_eq!(layers[0], END);
     assert!(!composer.windows[&WINDOW].presenting, "the window stops presenting");
+    let mut later = layers;
+    for _ in 0..9 {
+        later = drawn(&mut composer, FRAME_MS);
+    }
+    assert_eq!(later.len(), 1, "the new picture alone once the fade has run its time");
+    assert_eq!(later[0], END);
 }
 
 #[test]
@@ -282,12 +292,18 @@ fn a_window_that_has_been_moved_by_a_plain_write_while_it_presents_stops_present
     let (mut composer, node) = composer();
     play(&mut composer, node, END, 250);
     shown(&mut composer, FRAME_MS);
+    // A plain write of one size number leaves the other size number's track playing, so the window still presents.
     composer.apply_plugin_motion(vec![Motion::Settle {
         node,
         key: "width".to_owned(),
     }]);
+    assert!(composer.windows[&WINDOW].presenting);
+    composer.apply_plugin_motion(vec![Motion::Settle {
+        node,
+        key: "height".to_owned(),
+    }]);
     assert!(!composer.windows[&WINDOW].presenting);
-    assert_eq!(composer.plugin_tracks_running(), 3, "the other three numbers go on");
+    assert_eq!(composer.plugin_tracks_running(), 2, "the position goes on");
 }
 
 #[test]
@@ -310,4 +326,224 @@ fn a_pointer_over_a_presenting_window_lands_where_the_stretched_picture_shows_it
         "a quarter across the 400 by 300 window is a quarter across the 100 by 80 picture: {:?}",
         landed.1
     );
+}
+
+// ---- recorded frames on every renderer --------------------------------------------------------------------------------------
+
+use super::view_gpu_tests::OutputRenderer;
+
+/// What a leg of a motion moves: the window's rectangle (maximise, unmaximise, snap) or its look (minimise, restore).
+#[derive(Clone, Copy, Debug)]
+enum Leg {
+    Rect(Rect),
+    Look { scale: f64, opacity: f64 },
+}
+
+impl Leg {
+    /// The width of the red picture on the output once the leg has ended: the picture is [`START`] wide at rest.
+    fn width(self) -> f64 {
+        match self {
+            Leg::Rect(rect) => f64::from(rect.width),
+            Leg::Look { scale, .. } => f64::from(START.width) * scale,
+        }
+    }
+}
+
+/// The window at rest, and the three ways it moves away from it, each with the name the library gives it.
+const AT_REST: Leg = Leg::Look {
+    scale: 1.0,
+    opacity: 1.0,
+};
+const MOTIONS: [(&str, Leg); 3] = [
+    ("maximise", Leg::Rect(END)),
+    ("snap", Leg::Rect(Rect::new(0, 0, 400, 600))),
+    (
+        "minimise",
+        Leg::Look {
+            scale: 0.25,
+            opacity: 0.5,
+        },
+    ),
+];
+/// The row of the output the picture's width is read on: through the middle of the window in every pose of every motion.
+const ROW: i32 = 140;
+/// The red a pixel needs to count as the picture: the dimmest the motions draw it (half opacity) is well over it.
+const RED_AT_LEAST: u8 = 40;
+
+/// The plugin writes `leg` as timed writes over `ms` milliseconds along [`curve`]. A rectangle leg for a rectangle at rest is the
+/// plugin's `x`, `y`, `width` and `height`; a look leg is its `scale` and `opacity`.
+fn play_leg(composer: &mut Composer, node: NodeId, leg: Leg, ms: u32) {
+    match leg {
+        Leg::Rect(rect) => play(composer, node, rect, ms),
+        Leg::Look { scale, opacity } => {
+            let timed = |key: &str, value: TreeValue| {
+                Motion::Play(Animation {
+                    node,
+                    key: key.to_owned(),
+                    value,
+                    seconds: f64::from(ms) / 1000.0,
+                    delay: 0.0,
+                    group: None,
+                    samples: curve(),
+                })
+            };
+            composer.apply_plugin_motion(vec![
+                timed("scale", TreeValue::ListDouble(vec![scale, scale, 1.0])),
+                timed("opacity", TreeValue::Double(opacity)),
+            ]);
+        }
+    }
+}
+
+/// The resting leg of a motion: the rectangle at [`START`] for a rectangle motion, the unscaled look for a look motion.
+fn rest_of(leg: Leg) -> Leg {
+    match leg {
+        Leg::Rect(_) => Leg::Rect(START),
+        Leg::Look { .. } => AT_REST,
+    }
+}
+
+/// Draws one frame `ms` milliseconds on through `renderer` and answers the width of the red picture on the output's row [`ROW`].
+fn recorded(composer: &mut Composer, renderer: &mut OutputRenderer, ms: u32) -> Option<f64> {
+    let output = OutputId::new(0);
+    composer.advance_motion(ms);
+    composer.damage_output(output);
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    composer.compose(output, &mut frame);
+    composer.end_frame();
+    let image = renderer.picture(&frame, Scale::IDENTITY);
+    let red: Vec<i32> = (0..image.size().width as i32)
+        .filter(|x| {
+            image
+                .colour_at(*x, ROW)
+                .is_some_and(|[r, g, b, _]| r >= RED_AT_LEAST && g < 60 && b < 60)
+        })
+        .collect();
+    Some(f64::from(red.last()? - red.first()? + 1))
+}
+
+/// A composer for `renderer`, with the window at rest and the picture drawn once.
+fn composer_for(renderer: &mut OutputRenderer) -> (Composer, NodeId) {
+    let (mut composer, node) = composer();
+    composer.set_gpu_views(renderer.gpu_views());
+    composer.set_spatial_effects(gnoblin_render_software::Software::DRAWS.spatial_effects);
+    recorded(&mut composer, renderer, 0);
+    (composer, node)
+}
+
+/// How far a width is along the way from the rest to the end of a motion.
+fn along(width: f64, from: Leg, to: Leg) -> f64 {
+    (width - from.width()) / (to.width() - from.width())
+}
+
+/// The width the curve puts the picture at `ms` into a leg of [`MOTION_MS`], between `from` and `to`.
+fn curve_width(from: Leg, to: Leg, ms: i64) -> f64 {
+    let t = (ms as f64 / f64::from(MOTION_MS)).clamp(0.0, 1.0);
+    from.width() + (to.width() - from.width()) * (1.0 - (1.0 - t).powi(3))
+}
+
+const MOTION_MS: u32 = 250;
+
+/// The output the recorded frames are drawn on.
+const OUTPUT: Size = Size::new(800, 600);
+
+#[test]
+fn every_renderer_draws_each_motion_and_its_reverse_along_the_curve() {
+    for (name, mut renderer) in OutputRenderer::all(OUTPUT) {
+        for (motion, far) in MOTIONS {
+            let rest = rest_of(far);
+            let (mut composer, node) = composer_for(&mut renderer);
+            for (direction, from, to) in [("out", rest, far), ("back", far, rest)] {
+                if direction == "back" {
+                    // The way out has ended, and the picture has been read at its end.
+                    let end = recorded(&mut composer, &mut renderer, FRAME_MS).expect("a picture");
+                    assert!((end - far.width()).abs() <= 2.0, "{name} {motion}: out ended at {end}");
+                }
+                play_leg(&mut composer, node, to, MOTION_MS);
+                let mut widths = Vec::new();
+                let mut at = 0_i64;
+                while at < i64::from(MOTION_MS) + 3 * i64::from(FRAME_MS) {
+                    at += i64::from(FRAME_MS);
+                    let width = recorded(&mut composer, &mut renderer, FRAME_MS)
+                        .unwrap_or_else(|| panic!("{name} {motion} {direction}: no picture at {at} ms"));
+                    // A track that starts takes its first step as at most one frame: the clock may trail one frame.
+                    let (now, before) = (
+                        curve_width(from, to, at),
+                        curve_width(from, to, at - i64::from(FRAME_MS)),
+                    );
+                    let (low, high) = (now.min(before) - 3.0, now.max(before) + 3.0);
+                    assert!(
+                        width >= low && width <= high,
+                        "{name} {motion} {direction}: at {at} ms the picture is {width} px wide; the curve says {now:.1}"
+                    );
+                    widths.push((at, width));
+                }
+                let last = widths.last().expect("frames").1;
+                assert!(
+                    (last - to.width()).abs() <= 2.0,
+                    "{name} {motion} {direction}: it ends at {last} px, not {}",
+                    to.width()
+                );
+                let sampled: Vec<String> = widths
+                    .iter()
+                    .filter(|(at, _)| at % 48 == 0)
+                    .map(|(at, width)| format!("{at}ms:{width:.0}px"))
+                    .collect();
+                println!("FRAMES {name} {motion} {direction}: {}", sampled.join(" "));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_renderer_turns_a_motion_round_at_a_third_half_and_two_thirds_without_a_jump() {
+    for (name, mut renderer) in OutputRenderer::all(OUTPUT) {
+        for (motion, far) in MOTIONS {
+            let rest = rest_of(far);
+            for at in [0.3, 0.5, 0.7] {
+                let (mut composer, node) = composer_for(&mut renderer);
+                play_leg(&mut composer, node, far, MOTION_MS);
+                let mut frames = Vec::new();
+                while frames.last().map_or(0.0, |width| along(*width, rest, far)) < at {
+                    frames.push(recorded(&mut composer, &mut renderer, FRAME_MS).expect("a picture"));
+                }
+                let turn = frames.len();
+                play_leg(&mut composer, node, rest, MOTION_MS);
+                for _ in 0..24 {
+                    frames.push(recorded(&mut composer, &mut renderer, FRAME_MS).expect("a picture"));
+                }
+                // The largest step of a leg is the curve's own at its start; a jump is anything beyond one such step.
+                let leg = (far.width() - rest.width()).abs();
+                let one_step = leg * (1.0 - (1.0 - f64::from(FRAME_MS) / f64::from(MOTION_MS)).powi(3)) + 3.0;
+                for (index, pair) in frames.windows(2).enumerate() {
+                    assert!(
+                        (pair[1] - pair[0]).abs() <= one_step,
+                        "{name} {motion} at {at}: frame {index} to {} jumps by {} px (a step of the curve is {one_step:.1})",
+                        index + 1,
+                        (pair[1] - pair[0]).abs()
+                    );
+                }
+                assert!(
+                    along(frames[turn], rest, far) < along(frames[turn - 1], rest, far) + 0.06,
+                    "{name} {motion} at {at}: the new motion starts from what was shown: {} then {}",
+                    frames[turn - 1],
+                    frames[turn]
+                );
+                let last = *frames.last().expect("frames");
+                assert!(
+                    (last - rest.width()).abs() <= 2.0,
+                    "{name} {motion} at {at}: it ends at {last} px, not {}",
+                    rest.width()
+                );
+                assert_eq!(
+                    composer.plugin_tracks_running(),
+                    0,
+                    "{name} {motion} at {at}: no track is queued"
+                );
+                let shown: Vec<String> = frames.iter().step_by(3).map(|width| format!("{width:.0}")).collect();
+                println!("FRAMES {name} {motion} turned at {at}: {}", shown.join(" "));
+            }
+        }
+    }
 }
