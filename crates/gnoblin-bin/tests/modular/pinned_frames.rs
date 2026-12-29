@@ -165,8 +165,8 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64
     let end = wait_maximised(session, "pinned");
     let area = (0.0, bar_height, f64::from(SCREEN.0), f64::from(SCREEN.1) - bar_height);
     assert_eq!(end, area, "the tree holds the area the window was maximised to");
-    // A last copy or two of the settled window.
-    std::thread::sleep(Duration::from_millis(200));
+    // Frames of the settled window: a slow runner copies few, and may not have drawn the motion when the tree has settled.
+    std::thread::sleep(Duration::from_millis(1500));
     (recorder.finish(), end)
 }
 
