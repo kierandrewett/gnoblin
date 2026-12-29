@@ -146,13 +146,6 @@ enum Close {
     UnmapThenExit,
 }
 
-const EVERY_CLOSE: [Close; 4] = [
-    Close::Destroy,
-    Close::UnmapThenDestroy,
-    Close::Exit,
-    Close::UnmapThenExit,
-];
-
 /// Takes a window off the screen the way a toolkit hides it: a commit with no buffer, answered before anything else.
 fn unmap(client: &mut Client, window: &Window) {
     window.surface.attach(None, 0, 0);
@@ -187,29 +180,60 @@ fn builtin_motion(plugin: &Plugin, on: bool) {
     plugin.wait_published(seat, "builtin_motion", &TreeValue::Bool(on));
 }
 
-/// Runs `body` on a fresh session for each way a client closes a window: on the software renderer, and with
+/// Runs `body` on a fresh session for a client that closes its window as `how` says: on the software renderer, and with
 /// `every_renderer` also on GLES and Vulkan. A renderer with no device is skipped with a line saying so, as the renderer
 /// tests do. Each window gets a session of its own because the test plugin reports the first window node it saw.
-fn on_each_close(every_renderer: bool, body: impl Fn(&Handle, &Plugin, Close) + Clone + Send + 'static) {
-    for how in EVERY_CLOSE {
-        let mut renderers = vec![("software", Ok(Headless::new()))];
-        if every_renderer {
-            renderers.push(("GLES", Headless::with_config(HeadlessConfig::gles())));
-            renderers.push(("Vulkan", Headless::with_config(HeadlessConfig::vulkan())));
-        }
-        for (name, backend) in renderers {
-            let backend = match backend {
-                Ok(backend) => backend,
-                Err(error) => {
-                    println!("skipping the {name} renderer: {error}");
-                    continue;
-                }
-            };
-            let (plugin, hooks) = Plugin::new();
-            let body = body.clone();
-            Session::start_on(backend, hooks).run(move |session| body(session, &plugin, how));
-        }
+fn on_close(how: Close, every_renderer: bool, body: impl Fn(&Handle, &Plugin) + Clone + Send + 'static) {
+    let mut renderers = vec![("software", Ok(Headless::new()))];
+    if every_renderer {
+        renderers.push(("GLES", Headless::with_config(HeadlessConfig::gles())));
+        renderers.push(("Vulkan", Headless::with_config(HeadlessConfig::vulkan())));
     }
+    for (name, backend) in renderers {
+        let backend = match backend {
+            Ok(backend) => backend,
+            Err(error) => {
+                println!("skipping the {name} renderer: {error}");
+                continue;
+            }
+        };
+        let (plugin, hooks) = Plugin::new();
+        let body = body.clone();
+        Session::start_on(backend, hooks).run(move |session| {
+            println!("{how:?} on the {name} renderer");
+            body(session, &plugin);
+        });
+    }
+}
+
+/// A module of one test for each way a client closes a window, each running `$run`, so a way that fails does not hide the
+/// others.
+macro_rules! every_close {
+    ($family:ident, $run:path) => {
+        mod $family {
+            use super::*;
+
+            #[test]
+            fn the_client_destroys_it() {
+                $run(Close::Destroy)
+            }
+
+            #[test]
+            fn the_client_unmaps_it_and_destroys_it() {
+                $run(Close::UnmapThenDestroy)
+            }
+
+            #[test]
+            fn the_client_exits_with_it_mapped() {
+                $run(Close::Exit)
+            }
+
+            #[test]
+            fn the_client_unmaps_it_and_exits() {
+                $run(Close::UnmapThenExit)
+            }
+        }
+    };
 }
 
 /// The window of a client that closed `how` keeps drawing its last picture for as long as the plugin keeps the node, with
@@ -244,25 +268,29 @@ fn assert_lingers_until_released(session: &Handle, plugin: &Plugin, how: Close) 
 // A terminal or a toolkit unmaps its window and then destroys it; a client that crashes or is killed destroys nothing.
 // Every way a client goes keeps the window's last picture for the plugin, on every renderer, with the compositor's own
 // motion off, as a plugin that plays its own close has it.
-#[test]
-fn a_window_keeps_its_picture_for_the_plugin_however_its_client_closes_it() {
-    on_each_close(true, |session, plugin, how| {
+fn keeps_its_picture(how: Close) {
+    on_close(how, true, move |session, plugin| {
         builtin_motion(plugin, false);
         assert_lingers_until_released(session, plugin, how);
     });
 }
+every_close!(a_window_keeps_its_picture_for_the_plugin, keeps_its_picture);
 
 // The compositor's own fade is not what a lingering window shows when the compositor's motion is on: the plugin asked to
 // keep the window, so the window stays as it was and the plugin plays the close.
-#[test]
-fn a_lingering_window_stays_as_it_was_while_the_compositors_own_motion_is_on() {
-    on_each_close(false, assert_lingers_until_released);
+fn stays_as_it_was(how: Close) {
+    on_close(how, false, move |session, plugin| {
+        assert_lingers_until_released(session, plugin, how);
+    });
 }
+every_close!(
+    a_window_stays_as_it_was_while_the_compositors_own_motion_is_on,
+    stays_as_it_was
+);
 
 // A window its client closed without destroying it, by an unmap or an exit, goes when its time is up like a destroyed one.
-#[test]
-fn a_window_the_plugin_never_releases_goes_when_its_time_is_up_however_its_client_closed_it() {
-    on_each_close(false, |session, plugin, how| {
+fn goes_when_its_time_is_up(how: Close) {
+    on_close(how, false, move |session, plugin| {
         builtin_motion(plugin, false);
         let (node, client, window) = red_window(session, plugin, 600);
         let closed_at = Instant::now();
@@ -277,6 +305,10 @@ fn a_window_the_plugin_never_releases_goes_when_its_time_is_up_however_its_clien
         );
     });
 }
+every_close!(
+    a_window_the_plugin_never_releases_goes_when_its_time_is_up,
+    goes_when_its_time_is_up
+);
 
 // A client that unmaps a window and maps it again while the plugin still keeps the node has a window again, not a closed
 // one: the plugin's node goes, and the window is a new node that is not closed.
