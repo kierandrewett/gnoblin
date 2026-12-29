@@ -150,7 +150,7 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
     })?;
     let snapped = look(rt.ctx, |st| Ok(st.snap_of(client)))?;
     if snapped.is_some() {
-        edit(rt.ctx, |st| Ok(st.unsnap_client(client, false)))?;
+        edit(rt.ctx, |st| Ok(st.unsnap_client(client, false, false)))?;
     }
     // The grab only holds the keyboard; the plugin that began the mode shows what it is (Gnoblin draws no UI).
     let node = make_grab_node(rt, nodes::flag(&rt.g, client, "secure"))?;

@@ -146,20 +146,14 @@ impl Composer {
         self.resolve_pins();
     }
 
-    /// The size each window shows: the size of its client's content, else its node's. A window that is closing shows its last
-    /// picture and is not followed.
+    /// The size each window shows: the size of its client's content, else its node's; while the window presents (`present.rs`), the
+    /// node's, which is the rectangle the plugin's timed write has it at. A window that is closing shows its last picture and is not
+    /// followed.
     fn shown_sizes(&self) -> BTreeMap<NodeId, Size> {
         self.windows
             .values()
             .filter(|entry| entry.closing.is_none())
-            .filter_map(|entry| {
-                let node = entry.node?;
-                let size = match entry.content {
-                    Some(content) => Self::frame_size(entry, content),
-                    None => self.scene.bounds(node)?.size(),
-                };
-                Some((node, size))
-            })
+            .filter_map(|entry| Some((entry.node?, self.shown_size(entry)?)))
             .collect()
     }
 

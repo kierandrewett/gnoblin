@@ -565,6 +565,7 @@ member | window.maximised | property bool rw | 0.2.0
 member | window.mesh | property list<double> rw | 0.2.0
 member | window.minimise_target | property list<double> rw | 0.2.0
 member | window.minimised | property bool rw | 0.2.0
+member | window.minimising | property bool rw | 0.2.0
 member | window.name | property string rw | 0.2.0
 member | window.opacity | property double rw,animated | 0.2.0
 member | window.parent | property object:node ro | 0.2.0

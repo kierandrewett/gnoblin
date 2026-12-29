@@ -135,7 +135,7 @@ impl RuleDrag {
         let sides = held.sides;
         with_state(std, |st| {
             if outcome.forget_snap {
-                st.unsnap_client(client, true);
+                st.unsnap_client(client, true, false);
             }
             if let Some(bounds) = outcome.bounds {
                 let holds = resizes && (sides.moves_left() || sides.moves_top());
@@ -170,7 +170,7 @@ impl RuleDrag {
                     .desk_output_at(event.position.x, event.position.y)
                     .is_none_or(|output| st.outer_edge(output, zone))
             {
-                st.snap_client(client, zone, &area, true);
+                st.snap_client(client, zone, &area, true, true);
             }
         });
         let Some(workspace) = workspace else {

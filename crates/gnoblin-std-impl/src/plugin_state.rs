@@ -451,9 +451,17 @@ impl State {
         })
     }
 
-    /// `snapClient`: tiles the client to `zone` of `area` (less its frame) when edge tiling is on. A maximised client floats first,
-    /// so unsnapping returns it to the rectangle it had before; a snapped client keeps the rectangle it first floated at.
-    pub(crate) fn snap_client(&mut self, client: NodeId, zone: u32, area: &Rect, edge_tiling: bool) -> bool {
+    /// `snapClient`: tiles the client to `zone` of `area` (less its frame) when edge tiling is on, over the window motion when `moves`
+    /// and `window_state.maximise_motion` is on. A maximised client floats first, so unsnapping returns it to the rectangle it had
+    /// before; a snapped client keeps the rectangle it first floated at.
+    pub(crate) fn snap_client(
+        &mut self,
+        client: NodeId,
+        zone: u32,
+        area: &Rect,
+        edge_tiling: bool,
+        moves: bool,
+    ) -> bool {
         let Some(rect) = edge_tiling.then(|| tile_rect(zone, area)).flatten() else {
             return false;
         };
@@ -469,7 +477,12 @@ impl State {
         if maximised {
             nodes::write_flag(&g, client, "maximised", false);
         }
-        nodes::write_rect(&g, client, &shrink(&rect, &inset));
+        let placed = shrink(&rect, &inset);
+        if moves {
+            crate::policy::move_to(&g, self.ctx, client, &placed);
+        } else {
+            nodes::write_rect(&g, client, &placed);
+        }
         nodes::write_texts(&g, client, "tiled_edges", &snap_edges(&rect, area));
         true
     }
@@ -483,17 +496,22 @@ impl State {
         edge_tiling: bool,
     ) -> Result<bool, Fail> {
         self.live_client(client)?;
-        Ok(self.snap_client(client, zone, area, edge_tiling))
+        Ok(self.snap_client(client, zone, area, edge_tiling, true))
     }
 
-    /// `unsnapClient`: puts a snapped client back where it floated. With `forget` the client is left where it is.
-    pub(crate) fn unsnap_client(&mut self, client: NodeId, forget: bool) -> bool {
+    /// `unsnapClient`: puts a snapped client back where it floated, over the window motion when `moves` and the setting is on. With
+    /// `forget` the client is left where it is.
+    pub(crate) fn unsnap_client(&mut self, client: NodeId, forget: bool, moves: bool) -> bool {
         let Some(snap) = self.rec.get_mut(&client).and_then(|rec| rec.state.take_snap()) else {
             return false;
         };
         nodes::write_texts(&self.g.clone(), client, "tiled_edges", &[]);
         if !forget {
-            nodes::write_rect(&self.g.clone(), client, &snap.floating);
+            if moves {
+                crate::policy::move_to(&self.g.clone(), self.ctx, client, &snap.floating);
+            } else {
+                nodes::write_rect(&self.g.clone(), client, &snap.floating);
+            }
         }
         true
     }
@@ -501,7 +519,7 @@ impl State {
     /// `unsnapClient` of a client the library knows: whether it was snapped. A node that is not a client is refused.
     pub(crate) fn unsnap_known(&mut self, client: NodeId, forget: bool) -> Result<bool, Fail> {
         self.known_client(client)?;
-        Ok(self.unsnap_client(client, forget))
+        Ok(self.unsnap_client(client, forget, true))
     }
 
     /// Puts back where a client was snapped and where it floated before (a reload of the plugin's own record). A node that is not a
