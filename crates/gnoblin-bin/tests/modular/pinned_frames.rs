@@ -170,6 +170,18 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64
     (recorder.finish(), end)
 }
 
+/// Whether a bar spanning `bar` covers the columns of `content` in a frame. A frame at a size the window rests at (`exact`) shows the
+/// two ends the same. While the compositor draws the window stretched between two sizes, a column at either edge of its picture is
+/// blended with what is behind it, so the colour the test looks for starts and ends a column in; the bar, a solid fill, covers whole
+/// pixels and so is not narrower than the window, and may be a pixel wider on each side.
+fn covers(bar: (i32, i32), content: (i32, i32), exact: bool) -> bool {
+    if exact {
+        bar == content
+    } else {
+        bar.0 <= content.0 && content.0 <= bar.0 + 1 && bar.1 - 1 <= content.1 && content.1 <= bar.1
+    }
+}
+
 /// Asserts that the bar covers the columns the content covers in every frame that shows both, and that the window did grow.
 #[track_caller]
 fn assert_bar_follows_content(frames: &[Seen], what: &str) {
@@ -190,10 +202,15 @@ fn assert_bar_follows_content(frames: &[Seen], what: &str) {
     widths.sort_unstable();
     widths.dedup();
     assert!(widths.len() >= 2, "{what}: the window never changed width: {widths:?}");
+    // The window rests at the narrowest width seen and ends on the screen's: every other width is a frame of the motion.
+    let rests = |width: i32| width == widths[0] || i32::try_from(SCREEN.0).is_ok_and(|end| width == end);
     let off: Vec<(usize, &Seen)> = frames
         .iter()
         .enumerate()
-        .filter(|(_, seen)| matches!((seen.bar, seen.content), (Some(bar), Some(content)) if bar != content))
+        .filter(|(_, seen)| {
+            matches!((seen.bar, seen.content),
+                (Some(bar), Some(content)) if !covers(bar, content, rests(content.1 - content.0)))
+        })
         .collect();
     assert!(
         off.is_empty(),

@@ -15,8 +15,9 @@
 //! follows the work area, so a bar that comes or goes meanwhile moves where it lands.
 //!
 //! The motion is the library's, shared by the plugins of a session: a window one plugin maximised (a titlebar's button) is turned
-//! back by another (a key). Under reduced motion, with the setting off, and for the ways out that follow the pointer (the move
-//! binding, a titlebar drag), the rectangle lands at once.
+//! back by another (a key). Under reduced motion no motion plays: the rectangle lands at once, and the compositor shows it in the first
+//! frame, the client's picture stretched to it until the client draws that size ([`land_presented`]). With the setting off, and for the
+//! ways out that follow the pointer (the move binding, a titlebar drag), the rectangle lands at once as a plain write.
 
 use std::rc::Rc;
 
@@ -213,15 +214,21 @@ pub(super) fn take(rt: &Runtime, client: u64) -> Option<Rect> {
     Some(glide.target())
 }
 
-/// Starts or turns round the motion of `client` from `floating` to `maximised` (`maximise` true) or back. False, with any motion of
-/// the window ended where it is, when the rectangle lands at once instead: the setting is off or motion is reduced. The caller then
+/// Starts or turns round the motion of `client` from `floating` to `maximised` (`maximise` true) or back. Under reduced motion no
+/// motion plays: any motion of the window ends, the rectangle is written to land at once ([`land_presented`]) and the answer is true.
+/// False, with any motion of the window ended where it is, when the setting is off: the rectangle lands at once instead and the caller
 /// writes the target itself.
 pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rect, maximised: Rect) -> bool {
     let settings = super::wm_settings(rt.ctx);
-    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
-    if !settings.maximise_motion || full_ms <= 0.0 {
+    if !settings.maximise_motion {
         put(rt, client, None);
         return false;
+    }
+    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
+    if full_ms <= 0.0 {
+        put(rt, client, None);
+        land_presented(&rt.g, client, if maximise { &maximised } else { &floating });
+        return true;
     }
     let now = rt.core_now();
     let to = if maximise { 1.0 } else { 0.0 };
@@ -269,15 +276,30 @@ pub(crate) fn stop(rt: &Runtime, client: u64) {
     }
 }
 
-/// Moves `client` to `rect` over the motion of `window_state.maximise_motion` when it is on and motion is not reduced, else at once: the
-/// way a window snaps to a zone of the work area and goes back out of it. The compositor plays the move from the rectangle drawn now.
+/// Moves `client` to `rect` over the motion of `window_state.maximise_motion` when it is on and motion is not reduced. Under reduced
+/// motion the window lands on `rect` at once ([`land_presented`]); with the setting off the library writes `rect` plainly. A snap to a
+/// zone of the work area, and back out of it, moves this way. The compositor plays the move from the rectangle drawn now.
 pub(crate) fn move_to(g: &gnoblin_core::host::Host, settings: &super::WmSettings, client: u64, rect: &Rect) {
+    if !settings.maximise_motion {
+        nodes::write_rect(g, client, rect);
+        return;
+    }
     let ms = crate::animation::engine::motion(g, settings.maximise_ms);
-    if settings.maximise_motion && ms > 0.0 {
+    if ms > 0.0 {
         nodes::write_rect_timed(g, client, &whole_pixels(rect), ms, &settings.maximise_easing.samples());
     } else {
-        nodes::write_rect(g, client, rect);
+        land_presented(g, client, rect);
     }
+}
+
+/// The length of the write of a rectangle that lands at once, in milliseconds: the shortest a timed write can be.
+const LANDING_MS: f64 = 1.0;
+
+/// Writes `rect` as the shortest timed write, for the window to land on it with no motion: the compositor lands a timed write at once
+/// under reduced motion, and shows the rectangle in the first frame, the picture its client drew stretched to it until the client
+/// draws that size. A plain write would leave the old picture at the new corner until then.
+fn land_presented(g: &gnoblin_core::host::Host, client: u64, rect: &Rect) {
+    nodes::write_rect_timed(g, client, &whole_pixels(rect), LANDING_MS, &Curve::Linear.samples());
 }
 
 /// Ends the motion of `client` at its target at once, if one plays.

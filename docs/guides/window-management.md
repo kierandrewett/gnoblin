@@ -165,7 +165,9 @@ Whichever the easing:
   pointer.
 - Snapping plays it too: a window you drop on an edge, snap with a key, or that a plugin snaps to a zone or a region grows
   or shrinks from where it is to its tile, and takes the same motion back out of it. Fullscreen does not play it.
-- With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
+- With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps. The first frame after the
+  change shows the new rectangle: until the application draws the new size, the compositor stretches its last picture to
+  fit. This holds for a maximise, a restore and a snap.
 
 ### Restore a window that opened too big
 
