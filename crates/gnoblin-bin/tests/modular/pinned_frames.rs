@@ -145,8 +145,8 @@ fn wait_maximised(session: &mut Gnoblin, app: &str) -> (f64, f64, f64, f64) {
 }
 
 /// Maps the test window, focuses it with a click, copies every frame while a key maximises it, and returns the frames and the
-/// rectangle the window ends on. The motion lands on the area under a bar of `bar_height`: a machine so busy that the compositor
-/// does not run for the length of the motion holds the window short of it for a while, and the window is waited for there.
+/// rectangle the window ends on. The tree holds the area under a bar of `bar_height` from the key press: the compositor draws the
+/// window's presented rectangle through the sizes in between, and a bar pinned to the window is placed from that rectangle.
 fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64) -> (Vec<Seen>, (f64, f64, f64, f64)) {
     let _cells = CellClient::map(&session.wayland(), "pinned", CELL, (420, 260), 0xff00_0000 | GREEN);
     let window = placed(session, "pinned");
@@ -162,20 +162,9 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64
         content: shot.columns_of(&[GREEN]),
     });
     keys.super_plus(KEY_UP);
-    let mut end = wait_maximised(session, "pinned");
+    let end = wait_maximised(session, "pinned");
     let area = (0.0, bar_height, f64::from(SCREEN.0), f64::from(SCREEN.1) - bar_height);
-    if end != area {
-        let held_short = Instant::now();
-        session.wait_for(
-            &format!("the maximised window reaches {area:?} from {end:?}"),
-            |session| rect_of(session, "pinned") == Some(area),
-        );
-        eprintln!(
-            "the window held at {end:?} reached the area {} ms later",
-            held_short.elapsed().as_millis()
-        );
-        end = area;
-    }
+    assert_eq!(end, area, "the tree holds the area the window was maximised to");
     // A last copy or two of the settled window.
     std::thread::sleep(Duration::from_millis(200));
     (recorder.finish(), end)
