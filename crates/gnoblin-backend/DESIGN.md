@@ -96,6 +96,45 @@ refuses a host without one.
 A host that lacks a protocol (fractional scale, pointer lock, window icons, shortcut inhibition) gets less: the session
 still runs and the matching row is what is missing.
 
+## Frame pacing
+
+A client that draws on its frame callbacks animates at the pace the compositor answers them. The host answers a client
+when it describes the frame that shows the client's commit, before the draw, so the client has the whole period to draw
+the next one (`crates/gnoblin-wayland/src/frame.rs`). Which frames the host describes, and so how often a client is
+answered, depends on what clocks the output:
+
+| Output                    | What clocks it                                                                    | A client is answered                                                            |
+| ------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| headless, no viewer       | nothing: `Backend::frame_period` is the period of the mode's refresh              | once per period; the frame itself is drawn when the commit arrives              |
+| headless, a devkit viewer | the viewer: an output has one frame on the link until the viewer answers it shown | once per frame the viewer shows                                                 |
+| nested                    | the host's frame callback: `render` describes nothing while the last frame waits  | once per frame the host shows                                                   |
+| DRM                       | the page flip: no frame is drawn while a flip is in flight                        | when the host describes a frame, which may be before the flip in flight is over |
+
+The DRM row is read from the code and not measured on hardware: `Drm::render` asks the host for a frame on every
+iteration and keeps the description until the flip completes, and the host answers its clients when it describes a
+changed frame. A client that commits during a flip is answered at once, so it may draw more than once a refresh while
+the screen shows the last of its frames.
+
+### The refresh a nested output states, and when its frames were shown
+
+A nested output has no display of its own, so what it states is what its host's display does with the window.
+
+| Backend                   | The output's refresh rate                                                   | A client's feedback time                |
+| ------------------------- | --------------------------------------------------------------------------- | --------------------------------------- |
+| nested                    | the host output's current mode, else the host's feedback period, else 60 Hz | the host's frame                        |
+| headless, a devkit viewer | the monitor of the viewer's window                                          | the desktop's frame, else the send time |
+| headless, no viewer       | its mode                                                                    | the time `render` returned              |
+
+- A nested output follows the host output its window is on (`wl_surface.enter` and `leave`).
+- A host's feedback gives the frame's time on `CLOCK_MONOTONIC`, sequence, refresh period and flags (`Host::presented`).
+- A devkit viewer states the monitor with `ToSession::Refresh` and each frame's time with `ToSession::Presented`.
+- The host usually answers a frame callback before it shows the frame, so a nested session has two or three frames in
+  flight. `Backend::presentation_depth` frames wait for their report, and the host forgets the oldest when it queues one
+  more.
+- A report is delivered once every older frame's report is.
+- A host with no `wp_presentation`, or one that stamps its feedback on a clock the session cannot read, leaves the frame
+  stamped when it was drawn.
+
 ## Decisions
 
 - Nested renders offscreen with any renderer and reaches the host through the host's `zwp_linux_dmabuf_v1` when the
