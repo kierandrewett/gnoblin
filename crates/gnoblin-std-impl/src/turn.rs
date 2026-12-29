@@ -724,7 +724,7 @@ impl State {
     }
 
     /// Records the intended visibility and writes it only when the value changes.
-    fn write_shown(&mut self, client: NodeId, shown: bool) {
+    pub(crate) fn write_shown(&mut self, client: NodeId, shown: bool) {
         if let Some(rec) = self.rec.get_mut(&client) {
             rec.written_visible = Some(shown);
         }
@@ -766,11 +766,13 @@ impl State {
             let travel = slide.direction * area.width;
             let mut moves = Vec::new();
             for client in self.workspace_clients(slide.to) {
-                let rest = self
-                    .slide_rest
-                    .remove(&client)
-                    .unwrap_or_else(|| nodes::number(&self.g, client, "x"));
-                nodes::write_num(&self.g, client, "x", rest + travel * (1.0 - slide.progress));
+                // A window that was still leaving is on screen part of the way: it turns round from where it is drawn, with no
+                // jump to the far side. Any other starts a screen's width away, or where the swipe left it.
+                let leaving = self.slide_rest.remove(&client);
+                let rest = leaving.unwrap_or_else(|| nodes::number(&self.g, client, "x"));
+                if leaving.is_none() || slide.progress > 0.0 {
+                    nodes::write_num(&self.g, client, "x", rest + travel * (1.0 - slide.progress));
+                }
                 moves.push((client, rest));
             }
             let mut resting = Vec::new();

@@ -136,10 +136,9 @@ impl RuleDrag {
         let (client, workspace) = (held.client, held.workspace);
         let resizes = matches!(self.rule, DragRule::Resize { .. });
         let sides = held.sides;
-        let mut tile = None;
         with_state(std, |st| {
             if outcome.forget_snap {
-                st.unsnap_client(client, true);
+                st.unsnap_client(client, true, false);
             }
             if let Some(bounds) = outcome.bounds {
                 let holds = resizes && (sides.moves_left() || sides.moves_top());
@@ -174,16 +173,9 @@ impl RuleDrag {
                     .desk_output_at(event.position.x, event.position.y)
                     .is_none_or(|output| st.outer_edge(output, zone))
             {
-                tile = Some((zone, area));
+                st.snap_client(client, Tiling::Zone(zone), &area, true, true);
             }
         });
-        // The window goes to its tile outside the library's borrow of its state, with the motion of a maximise when that is on.
-        if let Some((zone, area)) = tile {
-            let ctx = std.st.borrow().ctx;
-            if let Ok(rt) = crate::runtime::runtime_for(ctx) {
-                let _ = crate::policy::tile_client(&rt, client, Tiling::Zone(zone), &area, true);
-            }
-        }
         let Some(workspace) = workspace else {
             return;
         };

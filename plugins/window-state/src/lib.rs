@@ -86,6 +86,15 @@ fn configure(g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
         state.set_maximise_duration(settings::Settings::default().maximize_duration)?;
     }
     state.set_maximise_easing(settings.maximize_easing)?;
+    // The minimise and restore motion follows the maximise motion unless the block gives it a duration or a curve of its own.
+    let minimise_ms = settings.minimize_duration.unwrap_or(settings.maximize_duration);
+    if let Err(refused) = state.set_minimise_duration(minimise_ms) {
+        if let Ok(Some(node)) = block.get("minimize-duration") {
+            g.report_config(&node.problem(format!("`minimize-duration` is refused: {refused}")));
+        }
+        state.set_minimise_duration(settings::Settings::default().maximize_duration)?;
+    }
+    state.set_minimise_easing(settings.minimize_easing.unwrap_or(settings.maximize_easing))?;
     state.set_titlebar_double_click(settings.double_click)?;
     state.set_titlebar_middle_click(settings.middle_click)?;
     state.set_titlebar_right_click(settings.right_click)?;

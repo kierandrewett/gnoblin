@@ -1360,7 +1360,11 @@ fn told(heard: &Rc<RefCell<Vec<Vec<Val>>>>) -> Vec<String> {
         .map(|args| {
             args[1..]
                 .iter()
-                .map(|value| format!("{value:?}"))
+                .map(|value| match value {
+                    Val::Double(number) => format!("{number:?}"),
+                    Val::Bool(flag) => flag.to_string(),
+                    other => format!("{other:?}"),
+                })
                 .collect::<Vec<_>>()
                 .join(" ")
         })
@@ -1388,13 +1392,13 @@ fn a_move_tells_every_plugin_that_holds_window_state_where_the_pointer_is_until_
     rig.advance(20);
     assert!(ended.borrow().is_empty(), "the drag still runs");
     edge(&mut rig, 3, "release");
-    veq!(told(&started), ["Double(150.0) Double(150.0)"]);
+    veq!(told(&started), ["150.0 150.0"]);
     assert!(
-        told(&updated).contains(&"Double(260.0) Double(230.0)".to_owned()),
+        told(&updated).contains(&"260.0 230.0".to_owned()),
         "the last place of the pointer is told: {:?}",
         told(&updated)
     );
-    veq!(told(&ended), ["Double(260.0) Double(230.0) Bool(true)"]);
+    veq!(told(&ended), ["260.0 230.0 true"]);
 }
 
 /// The `snap_region` of the right half of a 1000 by 800 area, drawn in by 8 pixels on every side.
@@ -1452,45 +1456,52 @@ fn a_region_that_leaves_its_area_is_refused() {
 }
 
 #[test]
-fn a_snap_plays_the_motion_of_a_maximise_when_it_is_on_and_lands_exactly() {
+fn a_snap_is_a_timed_write_of_its_tile_when_the_motion_is_on_and_a_plain_one_when_it_is_off() {
+    // The compositor draws a motion from the rectangle it shows to the one it is written, so the tree holds the tile at once and a
+    // snap is told apart by what was sent: a timed write of the four sides, or a plain one.
     let mut rig = Rig::scratch_policy(1);
     let window = rig.make("window_state", &[]);
     window.set("edge_tiling", b(true));
     window.set("maximise_motion", b(true));
     window.set("maximise_duration", d(1000.0));
     let state = client_state(&rig, 3);
-    let (_, _, floating, _) = rect_of(&rig, 3);
+    let area = || rect(0.0, 0.0, 1000.0, 800.0);
+    let timed = |rig: &Rig| rig.comp.timed_sets();
+
+    let before = timed(&rig);
+    veq!(state.call("snap_to_region", &[right_half(), area(), b(true)]), b(true));
+    rig.settle();
     veq!(
-        state.call(
-            "snap_to_region",
-            &[right_half(), rect(0.0, 0.0, 1000.0, 800.0), b(true)]
-        ),
-        b(true)
+        rect_of(&rig, 3),
+        (508.0, 8.0, 484.0, 784.0),
+        "the tree holds the tile at once"
     );
-    rig.advance(100);
-    let (_, _, partway, _) = rect_of(&rig, 3);
-    assert!(
-        (partway - floating).abs() > 1.0 && (partway - 484.0).abs() > 1.0,
-        "100 ms into 1000 the window is neither where it was ({floating}) nor in its tile: {partway}"
-    );
+    assert!(timed(&rig) > before, "a snap to a region is written over the motion");
     assert_ne!(
         format!("{:?}", state.get("snap")),
         format!("{:?}", Val::None),
         "the snap is recorded when the motion starts"
     );
-    rig.advance(1200);
-    veq!(rect_of(&rig, 3), (508.0, 8.0, 484.0, 784.0));
-    // A snap to a zone plays the same motion.
+
+    // A snap to a zone and the way back out of the snap play the same motion.
+    let before = timed(&rig);
     veq!(state.call("unsnap", &[]), b(true));
-    rig.advance(1200);
-    veq!(
-        state.call("snap_to", &[en(1), rect(0.0, 0.0, 1000.0, 800.0), b(true)]),
-        b(true)
-    );
-    rig.advance(100);
-    assert!(rect_of(&rig, 3).2 != 500.0, "a zone is reached over the motion too");
-    rig.advance(1200);
+    rig.settle();
+    assert!(timed(&rig) > before, "unsnapping is written over the motion");
+    let before = timed(&rig);
+    veq!(state.call("snap_to", &[en(1), area(), b(true)]), b(true));
+    rig.settle();
     veq!(rect_of(&rig, 3), (0.0, 0.0, 500.0, 800.0));
+    assert!(timed(&rig) > before, "a snap to a zone is written over the motion");
+
+    // With the motion off the same snaps are plain writes.
+    window.set("maximise_motion", b(false));
+    let before = timed(&rig);
+    veq!(state.call("unsnap", &[]), b(true));
+    veq!(state.call("snap_to_region", &[right_half(), area(), b(true)]), b(true));
+    rig.settle();
+    veq!(rect_of(&rig, 3), (508.0, 8.0, 484.0, 784.0));
+    assert_eq!(timed(&rig), before, "with the motion off a snap is not timed");
 }
 
 // ---- gestures -------------------------------------------------------------------------------------------------------------------------------
@@ -1684,4 +1695,109 @@ fn a_binding_refuses_a_second_install_and_a_change_while_installed() {
         "two bindings of one trigger and one priority are refused"
     );
     let _ = &mut rig;
+}
+
+// ---- minimise and restore motion ------------------------------------------------------------------------------------------------------
+
+/// A session of one window on the workspace on show, and a state policy with the motion on and a duration of 1000 ms.
+fn started_tuck_world() -> (Rig, W) {
+    let mut rig = Rig::scratch_policy(1);
+    let list = rig.make("workspaces", &[]);
+    let main = rig.make("workspace", &[("id", t("main"))]);
+    list.call("add", &[main.val()]);
+    rig.settle();
+    let state = started_state(&rig);
+    state.set("maximise_motion", b(true));
+    state.set("maximise_duration", d(1000.0));
+    (rig, state)
+}
+
+/// The pivot a window of `rect` takes to move its middle to the middle of `target`, as the shrink about the pivot reaches it.
+fn pivot_toward(rect: (f64, f64, f64, f64), target: [f64; 4]) -> (f64, f64) {
+    let scale = |own: f64, size: f64| (own / size).clamp(0.02, 0.95);
+    let (sx, sy) = (scale(target[2], rect.2), scale(target[3], rect.3));
+    let centre = (
+        target[0] + target[2] / 2.0 - rect.0,
+        target[1] + target[3] / 2.0 - rect.1,
+    );
+    (
+        (centre.0 - sx * rect.2 / 2.0) / (1.0 - sx) / rect.2,
+        (centre.1 - sy * rect.3 / 2.0) / (1.0 - sy) / rect.3,
+    )
+}
+
+#[test]
+fn a_window_minimises_toward_its_target_and_is_minimised_when_the_motion_ends() {
+    let (mut rig, _state) = started_tuck_world();
+    let rect = rect_of(&rig, 3);
+    let target = [900.0, 760.0, 60.0, 40.0];
+    set(&mut rig, 3, "minimise_target", MirrorValue::List(target.to_vec()));
+    request(&mut rig, 3, "minimize");
+    rig.advance(500);
+    assert_ne!(
+        rig.comp.flag(3, "minimised"),
+        Some(true),
+        "the window is still on its way"
+    );
+    let opacity = rig.comp.number(3, "opacity");
+    assert!(opacity > 0.0 && opacity < 1.0, "the window fades on its way: {opacity}");
+    let (pivot_x, pivot_y) = pivot_toward(rect, target);
+    assert!(
+        (rig.comp.number(3, "pivot_x") - pivot_x).abs() < 1e-6,
+        "the pivot is set for the target's centre"
+    );
+    assert!((rig.comp.number(3, "pivot_y") - pivot_y).abs() < 1e-6);
+    rig.advance(700);
+    veq!(
+        rig.comp.flag(3, "minimised"),
+        Some(true),
+        "minimised when the motion ends"
+    );
+    veq!(rig.comp.number(3, "opacity"), 1.0, "the window has its own look back");
+    veq!(rect_of(&rig, 3), rect, "the window's rectangle never moved");
+}
+
+#[test]
+fn a_window_without_a_target_minimises_toward_the_bottom_centre_of_its_output() {
+    let (mut rig, _state) = started_tuck_world();
+    let rect = rect_of(&rig, 3);
+    request(&mut rig, 3, "minimize");
+    rig.advance(300);
+    let (pivot_x, pivot_y) = pivot_toward(rect, [500.0, 800.0, 0.0, 0.0]);
+    assert!((rig.comp.number(3, "pivot_x") - pivot_x).abs() < 1e-6);
+    assert!((rig.comp.number(3, "pivot_y") - pivot_y).abs() < 1e-6);
+    rig.advance(1000);
+    veq!(rig.comp.flag(3, "minimised"), Some(true));
+}
+
+#[test]
+fn a_restored_window_grows_from_its_target_and_is_shown_at_once() {
+    let (mut rig, _state) = started_tuck_world();
+    request(&mut rig, 3, "minimize");
+    rig.advance(1200);
+    veq!(rig.comp.flag(3, "minimised"), Some(true));
+    request(&mut rig, 3, "unminimize");
+    veq!(
+        rig.comp.flag(3, "minimised"),
+        Some(false),
+        "a restore shows the window in its first write"
+    );
+    rig.advance(500);
+    let opacity = rig.comp.number(3, "opacity");
+    assert!(
+        opacity > 0.0 && opacity < 1.0,
+        "the window fades in on its way back: {opacity}"
+    );
+    rig.advance(700);
+    veq!(rig.comp.number(3, "opacity"), 1.0);
+}
+
+#[test]
+fn minimise_and_restore_are_instant_under_reduced_motion() {
+    let (mut rig, _state) = started_tuck_world();
+    set(&mut rig, SEAT, "reduced_motion", MirrorValue::Bool(true));
+    request(&mut rig, 3, "minimize");
+    veq!(rig.comp.flag(3, "minimised"), Some(true), "no motion plays");
+    request(&mut rig, 3, "unminimize");
+    veq!(rig.comp.flag(3, "minimised"), Some(false));
 }

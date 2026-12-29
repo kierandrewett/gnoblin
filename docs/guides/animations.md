@@ -5,19 +5,39 @@ Gnoblin animates workspace switches and window changes on its own. `config.kdl` 
 
 ## What animates
 
-Two bundled plugins provide the motion:
+Three bundled plugins provide the motion:
 
-| Plugin            | Animation                                                       | Duration |
-| ----------------- | --------------------------------------------------------------- | -------- |
-| `workspace-slide` | Windows slide off and in by one output width, ease-out cubic    | 250 ms   |
-| `workspace-slide` | A three-finger touchpad swipe drags the slide with your fingers | by hand  |
-| `window-fades`    | A new window fades in                                           | 200 ms   |
-| `window-fades`    | A hidden or closing window fades its last picture out           | 200 ms   |
-| `window-fades`    | A window that a plugin places elsewhere slides there            | 200 ms   |
+| Plugin            | Animation                                                        | Duration            |
+| ----------------- | ---------------------------------------------------------------- | ------------------- |
+| `workspace-slide` | Windows slide off and in by one output width, ease-out cubic     | 250 ms              |
+| `workspace-slide` | A three-finger touchpad swipe drags the slide with your fingers  | by hand             |
+| `window-fades`    | A new window fades in                                            | 200 ms              |
+| `window-fades`    | A hidden or closing window fades its last picture out            | 200 ms              |
+| `window-fades`    | A window that a plugin places elsewhere slides there             | 200 ms              |
+| `window-state`    | A maximise, a restore and a snap grow or shrink the window       | `maximize-duration` |
+| `window-state`    | A minimise shrinks and fades the window, a restore grows it back | `minimize-duration` |
 
-A second workspace switch during a slide starts from where the windows are drawn. Restoring a window during its fade out
-eases it back to opaque. A client that reuses a GPU buffer for its next frame while a fade runs can show through the
-fade.
+The `window-state` motions are off until `maximize-motion true`. [Window management](/guides/window-management#maximise)
+has their duration and curve settings.
+
+## Cancel an animation
+
+When a new request comes during an animation, these turn round from what is on screen, and none restarts from its start,
+jumps or waits for the one before:
+
+- A second workspace switch during a slide starts from where the windows are drawn.
+- Restoring a window during its fade out eases it back to opaque.
+- Maximising a window during its restore, or the other way round, minimising during a restore, and a snap in the middle
+  of either, all go on from the rectangle or the look the window has.
+- A drag that starts while a window moves takes it from the rectangle it shows.
+- Opening the overview and closing it again turns the motion round, and so does a timed write of a plugin to a property
+  that another timed write is playing.
+- A new `cube` drag while the cube settles on a face takes it where it is drawn, turned and moved away as far as it has come,
+  and the settle does not finish.
+- The window switcher, alerts, power menu and launcher have no motion of their own. Each toast fades on its own node and the
+  visual bell flashes anew for each request, so no request turns one round.
+
+A client that reuses a GPU buffer for its next frame while a fade runs can show through the fade.
 
 ![A terminal cut off by the left edge of the screen, partway through the slide that follows a switch to another workspace](../images/gnoblin-workspace-slide-midway.png)
 

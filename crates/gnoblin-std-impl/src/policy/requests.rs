@@ -37,6 +37,7 @@ use gnoblin_std_abi::{STD_SIDE_BOTTOM, STD_SIDE_LEFT, STD_SIDE_RIGHT, STD_SIDE_T
 use super::drags::work_area;
 use super::glide;
 use super::stack::{self, alive, rect_in, rect_val};
+use super::tuck;
 use crate::bindings::steps::{DragRule, GripChoice, Sides};
 use crate::bindings::{DragCtx, DragHandler, RuleDrag};
 use crate::builtin::Pt;
@@ -421,10 +422,14 @@ pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
     }
     let floating_end = glide::floating_end(rt, client);
     let done = edit(rt.ctx, |st| {
-        if st.snap_of(client).is_some() {
-            st.unsnap_client(client, false);
+        // A snapped window grows from the rectangle it shows, and goes back to the one it floated at before the snap.
+        let snapped = st.snap_of(client).map(|snap| snap.floating);
+        if snapped.is_some() {
+            st.unsnap_client(client, true, false);
         }
-        let before = floating_end.unwrap_or_else(|| nodes::rect_of(&st.g, client));
+        let before = floating_end
+            .or(snapped)
+            .unwrap_or_else(|| nodes::rect_of(&st.g, client));
         let inset = st.inset_of(client);
         if let Some(rec) = st.rec.get_mut(&client) {
             rec.state.left_at(before);
@@ -607,12 +612,15 @@ fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
 }
 
 /// Hides the window and hands the keyboard on: the topmost sibling still showing, or nobody. A window that did not hold the keyboard leaves
-/// it where it is. Refused (false) when it is minimised already.
+/// it where it is. Refused (false) when it is minimised already, or on its way to being. With `window_state.maximise_motion` on the window
+/// shrinks toward its target first (`tuck.rs`) and is minimised when it gets there; a restore that plays turns round.
 pub(crate) fn minimise(rt: &Rc<Runtime>, client: u64) -> bool {
-    if nodes::flag(&rt.g, client, "minimised") {
+    if nodes::flag(&rt.g, client, "minimised") || tuck::minimising(rt, client) {
         return false;
     }
-    nodes::write_flag(&rt.g, client, "minimised", true);
+    if !tuck::minimise(rt, client) {
+        nodes::write_flag(&rt.g, client, "minimised", true);
+    }
     if stack::focused(rt) == Some(client) {
         let next = stack::siblings(rt, client)
             .into_iter()
@@ -623,12 +631,16 @@ pub(crate) fn minimise(rt: &Rc<Runtime>, client: u64) -> bool {
     true
 }
 
-/// Shows the window again. The keyboard goes to it only when nothing holds it. Refused (false) when it is not minimised.
+/// Shows the window again. The keyboard goes to it only when nothing holds it. Refused (false) when it is not minimised, and not on its
+/// way to being. With the motion on the window grows from its target (`tuck.rs`); a minimise that plays turns round.
 fn unminimise(rt: &Rc<Runtime>, client: u64) -> bool {
-    if !nodes::flag(&rt.g, client, "minimised") {
+    if tuck::minimising(rt, client) {
+        tuck::restore(rt, client);
+    } else if !nodes::flag(&rt.g, client, "minimised") {
         return false;
+    } else if !tuck::restore(rt, client) {
+        nodes::write_flag(&rt.g, client, "minimised", false);
     }
-    nodes::write_flag(&rt.g, client, "minimised", false);
     if stack::focused(rt).is_none() {
         stack::focus(rt, Some(client));
     }
@@ -640,7 +652,7 @@ fn present(rt: &Rc<Runtime>, client: u64) -> bool {
     if !stack::on_active_workspace(rt, client) {
         return false;
     }
-    if nodes::flag(&rt.g, client, "minimised") {
+    if nodes::flag(&rt.g, client, "minimised") || tuck::minimising(rt, client) {
         unminimise(rt, client);
     }
     stack::focus(rt, Some(client));
@@ -841,7 +853,7 @@ fn float_for_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
     } else {
         let snap = look(rt.ctx, |st| Ok(st.snap_of(client))).ok().flatten();
         if snap.is_some() {
-            let _ = edit(rt.ctx, |st| Ok(st.unsnap_client(client, true)));
+            let _ = edit(rt.ctx, |st| Ok(st.unsnap_client(client, true, false)));
         }
         snap.map(|snap| snap.floating)
     };
@@ -1077,6 +1089,36 @@ pub(super) fn register(builder: &mut Builder) {
             };
             edit(cx.ctx(), |st| {
                 st.wm.maximise_easing = curve;
+                Ok(())
+            })
+        })
+        .get("minimise_duration", |_, cx| {
+            Ok(Val::Double(super::wm_settings(cx.ctx()).minimise_ms))
+        })
+        .set("minimise_duration", |_, cx, value| {
+            let ms = value.double()?;
+            if !glide::DURATION_RANGE_MS.contains(&ms) {
+                return Err(Fail::type_error(format!(
+                    "`minimise_duration` takes a number of milliseconds from {} to {}, got {ms}",
+                    glide::DURATION_RANGE_MS.start(),
+                    glide::DURATION_RANGE_MS.end()
+                )));
+            }
+            edit(cx.ctx(), |st| {
+                st.wm.minimise_ms = ms;
+                Ok(())
+            })
+        })
+        .get("minimise_easing", |_, cx| {
+            Ok(enumeration(super::wm_settings(cx.ctx()).minimise_easing.to_enum()))
+        })
+        .set("minimise_easing", |_, cx, value| {
+            let value = value.enum_value()?;
+            let Some(curve) = glide::Curve::from_enum(value) else {
+                return Err(Fail::type_error(format!("{value} is not a motion_easing")));
+            };
+            edit(cx.ctx(), |st| {
+                st.wm.minimise_easing = curve;
                 Ok(())
             })
         })

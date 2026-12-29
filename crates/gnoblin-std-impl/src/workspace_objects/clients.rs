@@ -308,15 +308,19 @@ fn register_state(builder: &mut Builder) {
             let zone = wire_of(&args[0])? + 1;
             let area = checked_rect(&args[1], "the area")?;
             let edge_tiling = if args[2].is_none() { true } else { args[2].bool()? };
-            let rt = crate::runtime::runtime_for(held.ctx)?;
-            crate::policy::tile_client(&rt, held.node, Tiling::Zone(zone), &area, edge_tiling).map(Val::Bool)
+            edit(held.ctx, |st| {
+                st.snap_known(held.node, Tiling::Zone(zone), &area, edge_tiling)
+            })
+            .map(Val::Bool)
         })
         .method("snap_to_region", |held, _, args| {
             let region = region_of(&args[0])?;
             let area = checked_rect(&args[1], "the area")?;
             let edge_tiling = if args[2].is_none() { true } else { args[2].bool()? };
-            let rt = crate::runtime::runtime_for(held.ctx)?;
-            crate::policy::tile_client(&rt, held.node, Tiling::Region(region), &area, edge_tiling).map(Val::Bool)
+            edit(held.ctx, |st| {
+                st.snap_known(held.node, Tiling::Region(region), &area, edge_tiling)
+            })
+            .map(Val::Bool)
         })
         .method("unsnap", |held, _, _| {
             edit(held.ctx, |st| st.unsnap_known(held.node, false)).map(Val::Bool)

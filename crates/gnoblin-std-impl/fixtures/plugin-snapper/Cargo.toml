@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-fixture-plugin-snapper"
+description = "Test fixture: a plugin that tiles the focused window to a share of its work area with `client_state.snap_to_region`, from a key, as a shell's snap assist does, so a session can show that a snap to a region plays the window motion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "plugin_snapper"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../../gnoblin" }
+
+[lints]
+workspace = true

@@ -24,10 +24,13 @@ member | buffer.mesh | property list<double> rw | 0.2.0
 member | buffer.name | property string rw | 0.2.0
 member | buffer.opacity | property double rw,animated | 0.2.0
 member | buffer.parent | property object:node ro | 0.2.0
+member | buffer.pin | property list<string> rw | 0.2.0
+member | buffer.pin_offset | property list<double> rw | 0.2.0
 member | buffer.pivot_x | property double rw,animated | 0.2.0
 member | buffer.pivot_y | property double rw,animated | 0.2.0
 member | buffer.pixels | property bytes rw | 0.2.0
 member | buffer.placement | property string rw | 0.2.0
+member | buffer.repaint_on_resize | property bool rw | 0.2.0
 member | buffer.rotation | property list<double> rw,animated | 0.2.0
 member | buffer.scale | property list<double> rw,animated | 0.2.0
 member | buffer.secure | property bool rw | 0.2.0
@@ -62,6 +65,8 @@ member | camera.name | property string rw | 0.2.0
 member | camera.near | property double rw | 0.2.0
 member | camera.opacity | property double rw,animated | 0.2.0
 member | camera.parent | property object:node ro | 0.2.0
+member | camera.pin | property list<string> rw | 0.2.0
+member | camera.pin_offset | property list<double> rw | 0.2.0
 member | camera.pivot_x | property double rw,animated | 0.2.0
 member | camera.pivot_y | property double rw,animated | 0.2.0
 member | camera.projection | property string rw | 0.2.0
@@ -110,6 +115,8 @@ member | controller.mesh | property list<double> rw | 0.2.0
 member | controller.name | property string rw | 0.2.0
 member | controller.opacity | property double rw,animated | 0.2.0
 member | controller.parent | property object:node ro | 0.2.0
+member | controller.pin | property list<string> rw | 0.2.0
+member | controller.pin_offset | property list<double> rw | 0.2.0
 member | controller.pivot_x | property double rw,animated | 0.2.0
 member | controller.pivot_y | property double rw,animated | 0.2.0
 member | controller.primary | property bool ro | 0.2.0
@@ -169,6 +176,8 @@ member | lock.mesh | property list<double> rw | 0.2.0
 member | lock.name | property string rw | 0.2.0
 member | lock.opacity | property double rw,animated | 0.2.0
 member | lock.parent | property object:node ro | 0.2.0
+member | lock.pin | property list<string> rw | 0.2.0
+member | lock.pin_offset | property list<double> rw | 0.2.0
 member | lock.pivot_x | property double rw,animated | 0.2.0
 member | lock.pivot_y | property double rw,animated | 0.2.0
 member | lock.requested | signal () | 0.2.0
@@ -197,6 +206,8 @@ member | node.mesh | property list<double> rw | 0.2.0
 member | node.name | property string rw | 0.2.0
 member | node.opacity | property double rw,animated | 0.2.0
 member | node.parent | property object:node ro | 0.2.0
+member | node.pin | property list<string> rw | 0.2.0
+member | node.pin_offset | property list<double> rw | 0.2.0
 member | node.pivot_x | property double rw,animated | 0.2.0
 member | node.pivot_y | property double rw,animated | 0.2.0
 member | node.rotation | property list<double> rw,animated | 0.2.0
@@ -296,6 +307,8 @@ member | screen.name | property string ro | 0.2.0
 member | screen.opacity | property double rw,animated | 0.2.0
 member | screen.output_scale | property double ro | 0.2.0
 member | screen.parent | property object:node ro | 0.2.0
+member | screen.pin | property list<string> rw | 0.2.0
+member | screen.pin_offset | property list<double> rw | 0.2.0
 member | screen.pivot_x | property double rw,animated | 0.2.0
 member | screen.pivot_y | property double rw,animated | 0.2.0
 member | screen.powered | property bool rw | 0.2.0
@@ -366,6 +379,8 @@ member | seat.name | property string ro | 0.2.0
 member | seat.observe | method (id:int, kinds:string) | 0.2.0
 member | seat.opacity | property double rw,animated | 0.2.0
 member | seat.parent | property object:node ro | 0.2.0
+member | seat.pin | property list<string> rw | 0.2.0
+member | seat.pin_offset | property list<double> rw | 0.2.0
 member | seat.pivot_x | property double rw,animated | 0.2.0
 member | seat.pivot_y | property double rw,animated | 0.2.0
 member | seat.pointer_button | signal (claim:int, button:int, state:string, x:double, y:double, time:int) | 0.2.0
@@ -423,6 +438,8 @@ member | surface.name | property string rw | 0.2.0
 member | surface.namespace | property string ro | 0.2.0
 member | surface.opacity | property double rw,animated | 0.2.0
 member | surface.parent | property object:node ro | 0.2.0
+member | surface.pin | property list<string> rw | 0.2.0
+member | surface.pin_offset | property list<double> rw | 0.2.0
 member | surface.pivot_x | property double rw,animated | 0.2.0
 member | surface.pivot_y | property double rw,animated | 0.2.0
 member | surface.placement_override | property bool rw | 0.2.0
@@ -466,6 +483,8 @@ member | tween.name | property string rw | 0.2.0
 member | tween.opacity | property double rw,animated | 0.2.0
 member | tween.parent | property object:node ro | 0.2.0
 member | tween.paused | property bool rw | 0.2.0
+member | tween.pin | property list<string> rw | 0.2.0
+member | tween.pin_offset | property list<double> rw | 0.2.0
 member | tween.pivot_x | property double rw,animated | 0.2.0
 member | tween.pivot_y | property double rw,animated | 0.2.0
 member | tween.progress | property double rw | 0.2.0
@@ -497,6 +516,8 @@ member | view.mesh | property list<double> rw | 0.2.0
 member | view.name | property string rw | 0.2.0
 member | view.opacity | property double rw,animated | 0.2.0
 member | view.parent | property object:node ro | 0.2.0
+member | view.pin | property list<string> rw | 0.2.0
+member | view.pin_offset | property list<double> rw | 0.2.0
 member | view.pivot_x | property double rw,animated | 0.2.0
 member | view.pivot_y | property double rw,animated | 0.2.0
 member | view.rotation | property list<double> rw,animated | 0.2.0
@@ -542,11 +563,15 @@ member | window.kind | property string ro | 0.2.0
 member | window.linger_ms | property int rw | 0.2.0
 member | window.maximised | property bool rw | 0.2.0
 member | window.mesh | property list<double> rw | 0.2.0
+member | window.minimise_target | property list<double> rw | 0.2.0
 member | window.minimised | property bool rw | 0.2.0
+member | window.minimising | property bool rw | 0.2.0
 member | window.name | property string rw | 0.2.0
 member | window.opacity | property double rw,animated | 0.2.0
 member | window.parent | property object:node ro | 0.2.0
 member | window.parent_window | property object:window ro | 0.2.0
+member | window.pin | property list<string> rw | 0.2.0
+member | window.pin_offset | property list<double> rw | 0.2.0
 member | window.pivot_x | property double rw,animated | 0.2.0
 member | window.pivot_y | property double rw,animated | 0.2.0
 member | window.presented | property uint ro | 0.2.0
