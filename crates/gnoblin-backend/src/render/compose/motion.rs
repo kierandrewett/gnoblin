@@ -148,6 +148,8 @@ impl Composer {
 
     /// Plays one timed `set`, or lands its target at once when it cannot be played (reduced motion, a duration
     /// that rounds to nothing, a key the scene cannot tween). Either way the write ends once, and the plugin is told.
+    /// A window whose size lands at once presents the rectangle it landed on ([`present`](super::present)): its first frame
+    /// shows its client's picture stretched to that rectangle, not the old picture at the new corner, until the client draws it.
     pub(super) fn play_plugin_animation(&mut self, animation: &Animation) {
         let properties = animated_properties(&animation.key);
         for property in properties {
@@ -165,6 +167,12 @@ impl Composer {
                 code = code.as_str(),
                 "an animated set could not land: the node keeps its value"
             );
+        }
+        if landed.is_ok() && properties.iter().any(|property| property.is_size()) {
+            self.begin_presenting(animation.node);
+            if let Some(window) = self.window_of(animation.node) {
+                self.settle_presentation(window);
+            }
         }
         self.plugin_ends.push(PluginTrackEnd {
             node: animation.node,

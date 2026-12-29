@@ -288,6 +288,65 @@ fn a_motion_turned_round_at_a_third_half_and_two_thirds_never_jumps_and_ends_whe
 }
 
 #[test]
+fn with_reduced_motion_a_timed_write_of_the_rectangle_shows_the_end_rectangle_in_the_first_frame() {
+    let (mut composer, node) = composer();
+    composer.set_reduced_motion(true);
+    play(&mut composer, node, END, 250);
+    assert_eq!(composer.plugin_tracks_running(), 0, "no motion plays");
+    assert!(
+        !composer.motion_active(),
+        "nothing is left to draw after the first frame"
+    );
+    assert_eq!(
+        composer.window_node_size(WINDOW),
+        Some((END.width, END.height)),
+        "the client is asked for the end size"
+    );
+    assert_eq!(
+        composer.scene.number(node, "width"),
+        Some(f64::from(END.width)),
+        "the tree holds the end size"
+    );
+    assert_eq!(
+        shown(&mut composer, FRAME_MS),
+        END,
+        "the first frame shows the end rectangle: the client's old picture stretched to it, not at the new corner at its old size"
+    );
+    // The client draws the size: its picture replaces the stretched one at once, with no fade.
+    commit(&mut composer, END.size());
+    composer.follow_client_size(WINDOW);
+    assert_eq!(
+        drawn(&mut composer, FRAME_MS),
+        vec![END],
+        "one picture, and nothing fades"
+    );
+    assert!(
+        !composer.windows[&WINDOW].presenting,
+        "the window stops presenting once its client drew the size"
+    );
+    // The way back lands the same way.
+    play(&mut composer, node, START, 250);
+    assert_eq!(
+        shown(&mut composer, FRAME_MS),
+        START,
+        "the first frame of the way back shows the first rectangle"
+    );
+}
+
+#[test]
+fn a_write_that_lands_on_the_size_the_client_drew_has_nothing_to_present() {
+    let (mut composer, node) = composer();
+    composer.set_reduced_motion(true);
+    let moved = Rect::new(300, 200, START.width, START.height);
+    play(&mut composer, node, moved, 250);
+    assert!(
+        !composer.windows[&WINDOW].presenting,
+        "the client already draws the size the write lands on"
+    );
+    assert_eq!(shown(&mut composer, FRAME_MS), moved, "the window is where it landed");
+}
+
+#[test]
 fn a_window_that_has_been_moved_by_a_plain_write_while_it_presents_stops_presenting() {
     let (mut composer, node) = composer();
     play(&mut composer, node, END, 250);

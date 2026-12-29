@@ -6702,9 +6702,7 @@ impl Client {
         let obj = match go::typed::ToVal::to_val(from) {
             go::Val::Object { obj, .. } => obj,
             other => {
-                return Err(
-                    go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Client"),
-                );
+                return Err(go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Client"));
             }
         };
         let class = objects
@@ -17473,9 +17471,7 @@ impl Launch {
         let obj = match go::typed::ToVal::to_val(from) {
             go::Val::Object { obj, .. } => obj,
             other => {
-                return Err(
-                    go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Launch"),
-                );
+                return Err(go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Launch"));
             }
         };
         let class = objects
@@ -21119,9 +21115,7 @@ impl Output {
         let obj = match go::typed::ToVal::to_val(from) {
             go::Val::Object { obj, .. } => obj,
             other => {
-                return Err(
-                    go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Output"),
-                );
+                return Err(go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Output"));
             }
         };
         let class = objects
@@ -27917,9 +27911,7 @@ impl Tablet {
         let obj = match go::typed::ToVal::to_val(from) {
             go::Val::Object { obj, .. } => obj,
             other => {
-                return Err(
-                    go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Tablet"),
-                );
+                return Err(go::Fail::type_error(format!("expected an object, got {}", other.kind_name())).at("Tablet"));
             }
         };
         let class = objects

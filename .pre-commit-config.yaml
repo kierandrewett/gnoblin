@@ -79,11 +79,14 @@ repos:
         additional_dependencies: ["prettier@3.9.6", "eslint@10.10.0"]
         language_version: "22.16.0"
         require_serial: true
+      # The generated SDK files are the generator's own output: `cargo xtask gen-sdks --check` holds them to it, and a second pass of
+      # rustfmt over that output wraps lines the first pass kept, so the file would then differ from what the generator renders.
       - id: rustfmt-check
         name: rustfmt-check
         entry: rustfmt --edition 2024 --config skip_children=true --check
         language: system
         types: [rust]
+        exclude: "^crates/gnoblin/src/generated/"
         require_serial: true
       - id: beads-github-sync
         name: Sync Beads with GitHub Issues
@@ -122,5 +125,6 @@ repos:
         entry: rustfmt --edition 2024 --config skip_children=true
         language: system
         types: [rust]
+        exclude: "^crates/gnoblin/src/generated/"
         stages: [manual]
         require_serial: true
