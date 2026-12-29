@@ -115,6 +115,26 @@ iteration and keeps the description until the flip completes, and the host answe
 changed frame. A client that commits during a flip is answered at once, so it may draw more than once a refresh while
 the screen shows the last of its frames.
 
+### The refresh a nested output states, and when its frames were shown
+
+A nested output has no display of its own, so what it states is what its host's display does with the window.
+
+| Backend                   | The output's refresh rate                                                   | A client's feedback time                |
+| ------------------------- | --------------------------------------------------------------------------- | --------------------------------------- |
+| nested                    | the host output's current mode, else the host's feedback period, else 60 Hz | the host's frame                        |
+| headless, a devkit viewer | the monitor of the viewer's window                                          | the desktop's frame, else the send time |
+| headless, no viewer       | its mode                                                                    | the time `render` returned              |
+
+- A nested output follows the host output its window is on (`wl_surface.enter` and `leave`).
+- A host's feedback gives the frame's time on `CLOCK_MONOTONIC`, sequence, refresh period and flags (`Host::presented`).
+- A devkit viewer states the monitor with `ToSession::Refresh` and each frame's time with `ToSession::Presented`.
+- The host usually answers a frame callback before it shows the frame, so a nested session has two or three frames in
+  flight. `Backend::presentation_depth` frames wait for their report, and the host forgets the oldest when it queues one
+  more.
+- A report is delivered once every older frame's report is.
+- A host with no `wp_presentation`, or one that stamps its feedback on a clock the session cannot read, leaves the frame
+  stamped when it was drawn.
+
 ## Decisions
 
 - Nested renders offscreen with any renderer and reaches the host through the host's `zwp_linux_dmabuf_v1` when the
