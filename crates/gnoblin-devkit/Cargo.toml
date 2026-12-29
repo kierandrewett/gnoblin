@@ -77,7 +77,8 @@ tempfile = "3.23.0"
 # has through the window stack.
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
-# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, the output texture module
+# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call and the presentation module
+# (`src/presentation.rs`) makes a proxy of the window's `wl_surface` with another, the output texture module
 # (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`, the EGL module
 # (`src/egl.rs`) calls libEGL through pointers. So the crate states the root workspace's lint table with
 # `unsafe_code = "deny"` and those alone allow it (Cargo.toml at the root says how).

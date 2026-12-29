@@ -15,7 +15,11 @@
 //!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
 //!   reports whether it granted that in [`HostFlags::grab_active`].
 //!
-//! The one `unsafe` call of the crate is here: adopting winit's `wl_display` ([`adopt`]).
+//! The reader also keeps the desktop's outputs and its `wp_presentation` ([`crate::presentation`]), which tells the
+//! window how fast the monitor it is on refreshes and when each of its paints was shown.
+//!
+//! This module makes the crate's first `unsafe` call: adopting winit's `wl_display` ([`adopt`]). The second is in
+//! [`crate::presentation`], which makes a proxy of the window's `wl_surface`.
 
 use std::collections::BTreeSet;
 use std::ptr::NonNull;
@@ -37,11 +41,17 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard
 
 use gnoblin_devkit::display::DisplayHandle;
 
+use crate::presentation::{Binding, HostPresentation};
+
 /// The `wl_seat` version bound: 5 has every keyboard event the devkit reads.
 const SEAT_VERSION: u32 = 5;
 
 /// How long the reader waits for the desktop before it looks at the flags again, in nanoseconds.
 const TURN_NANOS: i64 = 50_000_000;
+
+/// How long the reader waits while the desktop owes the window a presentation feedback, in nanoseconds: the answer
+/// reaches the session within a few milliseconds of the desktop sending it.
+const FEEDBACK_TURN_NANOS: i64 = 2_000_000;
 
 /// The evdev codes of the Ctrl, Shift and F12 keys.
 const KEY_LEFTCTRL: u32 = 29;
@@ -131,6 +141,16 @@ impl HostSeat {
 pub struct HostInput {
     quit: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    presentation: HostPresentation,
+}
+
+impl HostInput {
+    /// The desktop's presentation feedback for the window's paints, and the refresh rate of its monitor
+    /// ([`crate::presentation`]).
+    #[must_use]
+    pub fn presentation(&self) -> HostPresentation {
+        self.presentation.clone()
+    }
 }
 
 impl HostInput {
@@ -170,11 +190,17 @@ impl HostInput {
             inhibitors: Vec::new(),
             held: BTreeSet::new(),
             down: BTreeSet::new(),
+            presentation: Binding::new(),
         };
         queue
             .roundtrip(&mut state)
             .map_err(|error| format!("the desktop's registry could not be read: {error}"))?;
+        // The outputs bound above state their modes, and the presentation its clock, on the next round trip.
+        queue
+            .roundtrip(&mut state)
+            .map_err(|error| format!("the desktop's outputs could not be read: {error}"))?;
         state.flags.can_grab.store(state.manager.is_some(), Ordering::Relaxed);
+        let presentation = state.presentation.handle(&connection, &state.handle);
         if state.seat.is_none() {
             return Err("the desktop has no seat".to_owned());
         }
@@ -189,6 +215,7 @@ impl HostInput {
         Ok(Self {
             quit,
             thread: Some(thread),
+            presentation,
         })
     }
 }
@@ -231,7 +258,11 @@ fn read_keys(connection: &Connection, queue: &mut EventQueue<HostState>, state: 
             let mut fds = [rustix::event::PollFd::new(&fd, rustix::event::PollFlags::IN)];
             let timeout = rustix::event::Timespec {
                 tv_sec: 0,
-                tv_nsec: TURN_NANOS,
+                tv_nsec: if state.presentation.waiting() {
+                    FEEDBACK_TURN_NANOS
+                } else {
+                    TURN_NANOS
+                },
             };
             matches!(rustix::event::poll(&mut fds, Some(&timeout)), Ok(count) if count > 0)
         };
@@ -246,7 +277,7 @@ fn read_keys(connection: &Connection, queue: &mut EventQueue<HostState>, state: 
 }
 
 /// The key reader's objects and what it holds in the session.
-struct HostState {
+pub(crate) struct HostState {
     flags: Arc<HostFlags>,
     /// Where a key goes: the session ([`HostSeat::key`]), or a test's list.
     keys: Box<dyn Fn(u32, bool) + Send>,
@@ -264,6 +295,8 @@ struct HostState {
     held: BTreeSet<u32>,
     /// Every key of the host keyboard held down on a devkit surface, whether it went to the session or not.
     down: BTreeSet<u32>,
+    /// The desktop's outputs and presentation feedback ([`crate::presentation`]).
+    pub(crate) presentation: Binding,
 }
 
 impl HostState {
@@ -343,6 +376,8 @@ impl Dispatch<WlRegistry, ()> for HostState {
                 state.seat = Some(registry.bind(name, version.min(SEAT_VERSION), handle, ()));
             } else if interface == InhibitManager::interface().name && state.manager.is_none() {
                 state.manager = Some(registry.bind(name, 1, handle, ()));
+            } else {
+                state.presentation.bind(registry, name, &interface, version, handle);
             }
         }
     }
@@ -492,6 +527,7 @@ mod tests {
             inhibitors: Vec::new(),
             held: [30, 42].into_iter().collect(),
             down: BTreeSet::new(),
+            presentation: Binding::new(),
         };
         (state, received, flags)
     }
