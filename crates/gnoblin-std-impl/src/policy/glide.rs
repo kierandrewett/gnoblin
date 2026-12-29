@@ -271,8 +271,7 @@ pub(crate) fn stop(rt: &Runtime, client: u64) {
 
 /// Moves `client` to `rect` over the motion of `window_state.maximise_motion` when it is on and motion is not reduced, else at once: the
 /// way a window snaps to a zone of the work area and goes back out of it. The compositor plays the move from the rectangle drawn now.
-pub(crate) fn move_to(g: &gnoblin_core::host::Host, ctx: gnoblin_core_abi::GnoblinCtx, client: u64, rect: &Rect) {
-    let settings = super::wm_settings(ctx);
+pub(crate) fn move_to(g: &gnoblin_core::host::Host, settings: &super::WmSettings, client: u64, rect: &Rect) {
     let ms = crate::animation::engine::motion(g, settings.maximise_ms);
     if settings.maximise_motion && ms > 0.0 {
         nodes::write_rect_timed(g, client, &whole_pixels(rect), ms, &settings.maximise_easing.samples());

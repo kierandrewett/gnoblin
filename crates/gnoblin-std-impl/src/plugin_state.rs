@@ -479,7 +479,7 @@ impl State {
         }
         let placed = shrink(&rect, &inset);
         if moves {
-            crate::policy::move_to(&g, self.ctx, client, &placed);
+            crate::policy::move_to(&g, &self.wm, client, &placed);
         } else {
             nodes::write_rect(&g, client, &placed);
         }
@@ -508,7 +508,7 @@ impl State {
         nodes::write_texts(&self.g.clone(), client, "tiled_edges", &[]);
         if !forget {
             if moves {
-                crate::policy::move_to(&self.g.clone(), self.ctx, client, &snap.floating);
+                crate::policy::move_to(&self.g.clone(), &self.wm, client, &snap.floating);
             } else {
                 nodes::write_rect(&self.g.clone(), client, &snap.floating);
             }
