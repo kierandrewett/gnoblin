@@ -405,6 +405,13 @@ impl Client {
         self.roundtrip();
     }
 
+    /// Takes a toplevel off the screen the way a toolkit hides a window: it commits no buffer.
+    fn unmap(&mut self, window: &Window) {
+        window.surface.attach(None, 0, 0);
+        window.surface.commit();
+        self.roundtrip();
+    }
+
     /// Sends a pointer press at a global position, as the backend would.
     fn click(&mut self, session: &Handle, at: gnoblin_types::Point) {
         let output = session.output();
@@ -1448,6 +1455,33 @@ fn a_window_whose_buffer_is_destroyed_first_fades_out_over_the_whole_close_durat
 fn a_window_whose_client_exits_fades_out_over_the_whole_close_duration() {
     on_each_renderer_with_a_clock(|session, clock| {
         let (client, window, at) = map_opaque(session, clock, "Exiting");
+        drop(window);
+        drop(client);
+        session.wait_for(|observation| observation.is_empty());
+        assert_fade(session, clock, at, true);
+    });
+}
+
+/// A client takes its window off the screen before it destroys it, which is how a terminal or a toolkit closes one: it
+/// commits no buffer, waits for the compositor, then destroys the role and the surface. The fade of the unmap carries on
+/// to the destroy, so the window fades out over the whole close duration all the same.
+#[test]
+fn a_window_whose_client_unmaps_it_before_destroying_it_fades_out_over_the_whole_close_duration() {
+    on_each_renderer_with_a_clock(|session, clock| {
+        let (mut client, window, at) = map_opaque(session, clock, "Unmapping");
+        client.unmap(&window);
+        client.destroy(window);
+        session.wait_for(|observation| observation.is_empty());
+        assert_fade(session, clock, at, true);
+    });
+}
+
+/// The same client, exiting at once after the unmap, destroys nothing: the connection ends with the window unmapped.
+#[test]
+fn a_window_whose_client_unmaps_it_and_exits_fades_out_over_the_whole_close_duration() {
+    on_each_renderer_with_a_clock(|session, clock| {
+        let (mut client, window, at) = map_opaque(session, clock, "Unmapped and gone");
+        client.unmap(&window);
         drop(window);
         drop(client);
         session.wait_for(|observation| observation.is_empty());
