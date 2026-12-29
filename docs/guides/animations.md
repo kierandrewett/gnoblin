@@ -261,14 +261,22 @@ still owns. One that has lost every property ends `cancelled`, and so does one a
 
 ## Animate a window as it closes
 
-A window whose client destroys it is gone at once, so there is nothing left to animate. Set `linger_ms` on the window first
-and the compositor keeps it on screen for that long after its client destroys it. Until then it stays where it was,
-drawn as its last picture.
+A window whose client closes it is gone at once, so there is nothing left to animate. Set `linger_ms` on the window first
+and the compositor keeps it on screen for that long after its client closes it. Until then it stays where it was, drawn as
+its last picture.
 
-| Property    | Accepts                                   | Default | Effect                                                 |
-| ----------- | ----------------------------------------- | ------- | ------------------------------------------------------ |
-| `linger_ms` | Milliseconds; above 10000 counts as 10000 | 0       | How long the window stays after its client destroys it |
-| `lingering` | Read only: `true` or `false`              | `false` | `true` while the window waits for `release()`          |
+A client closes a window by:
+
+- destroying it;
+- exiting;
+- taking it off the screen with no buffer, which terminals and most toolkits do before they destroy it.
+
+The window lingers whichever the client does.
+
+| Property    | Accepts                                   | Default | Effect                                               |
+| ----------- | ----------------------------------------- | ------- | ---------------------------------------------------- |
+| `linger_ms` | Milliseconds; above 10000 counts as 10000 | 0       | How long the window stays after its client closes it |
+| `lingering` | Read only: `true` or `false`              | `false` | `true` while the window waits for `release()`        |
 
 Set `linger_ms` when the window opens, animate when `closed` arrives, and call `release()` when done. This shrinks and
 fades each window as it closes:
@@ -318,13 +326,16 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 The window goes when one of these comes first:
 
 - the plugin calls `release()`;
-- `linger_ms` has passed since the client destroyed it, even if the plugin never calls `release()` (at most 10 seconds:
+- `linger_ms` has passed since the client closed it, even if the plugin never calls `release()` (at most 10 seconds:
   a larger value counts as 10000);
 - the plugin stops running;
 - the session locks.
 
 Nothing the client drew after its last frame shows, and its popups go at once. A window with `linger_ms` at 0, the
 default, fades out as before while `builtin_motion` is on.
+
+A client that takes a window off the screen and never destroys it keeps the window: when its time is up the window has no
+node until the client maps it again, and a window that maps again while the plugin still keeps the node gets a new one.
 
 ## Next: named workspaces
 

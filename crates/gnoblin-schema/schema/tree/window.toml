@@ -293,22 +293,24 @@ since = "0.2.0"
 default = ""
 readonly = true
 
-# How long, in milliseconds, the compositor keeps the window's node after its client destroyed the window, for the
-# plugin's close animation. 0, the default, keeps nothing: the node goes (after the compositor's own fade while
-# `builtin_motion` is on). Above 0, when the client destroys the window while the plugin host holds the tree, the node
-# stays and draws the window's last picture, `closed` turns true, and the plugin animates the node as it likes (a timed
-# `set` of `opacity` or `scale`) and calls `release` when it is done. The node goes at `release`, when the time is up,
-# when the plugin host lets go of the tree, or when the session locks, whichever comes first. A value above 10000 is held
-# to 10000. The client is gone while the node lingers: nothing it drew after its last picture shows, and its popups and
-# subsurfaces go with it.
+# How long, in milliseconds, the compositor keeps the window's node after its client closed the window, for the plugin's
+# close animation. A client closes a window by destroying it or by taking it off the screen with no buffer, and a terminal
+# or a toolkit does the second before the first. 0, the default, keeps nothing: the node goes (after the compositor's own
+# fade while `builtin_motion` is on). Above 0, when the client closes the window while the plugin host holds the tree, the
+# node stays and draws the window's last picture, `closed` turns true, and the plugin animates the node as it likes (a
+# timed `set` of `opacity` or `scale`) and calls `release` when it is done. The node goes at `release`, when the time is
+# up, when the plugin host lets go of the tree, or when the session locks, whichever comes first. A value above 10000 is
+# held to 10000. Nothing the client draws after it closed the window shows while the node lingers, and a destroyed
+# window's popups and subsurfaces go with it. A window the client only unmapped has no node once its time is up, and a
+# map before then gives it a new node.
 [[object.property]]
 name = "linger_ms"
 type = "int"
 since = "0.2.0"
 default = 0
 
-# Whether the window's client destroyed the window while its node lingers (`linger_ms`). The compositor writes it true
-# once, as the client destroys the window; it never turns false, because the node goes instead. Read-only.
+# Whether the window's client closed the window while its node lingers (`linger_ms`). The compositor writes it true
+# once, as the client closes the window; it never turns false, because the node goes instead. Read-only.
 [[object.property]]
 name = "closed"
 type = "bool"

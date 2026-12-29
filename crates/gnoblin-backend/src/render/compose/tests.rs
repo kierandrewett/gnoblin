@@ -6440,6 +6440,146 @@ fn releasing_every_lingering_window_removes_them_all() {
     assert!(!composer.scene.contains(node));
 }
 
+/// Whether the frame for `output` draws a window's last picture, which a lingering window does and a gone one does not.
+fn draws_a_kept_picture(composer: &mut Composer, output: OutputId) -> bool {
+    composer.damage_output(output);
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    composer.compose(output, &mut frame);
+    composer.end_frame();
+    frame.layers().iter().any(|layer| {
+        matches!(
+            layer,
+            Layer::Surface(Surface {
+                source: SurfaceSource::Snapshot(_),
+                ..
+            })
+        )
+    })
+}
+
+// A client that unmaps its window and then destroys it, as a toolkit does when it closes one, closes the window at the
+// unmap: the node, its picture and `closed` stay for the plugin whether the plugin turned the compositor's own motion off
+// or left it on, and the destroy that follows takes nothing away. This is the order every terminal and most toolkits
+// use, so it is the one a plugin's close animation meets.
+#[test]
+fn a_window_its_client_unmaps_and_then_destroys_lingers_whether_or_not_builtin_motion_plays() {
+    for builtin_motion in [false, true] {
+        let (mut composer, output) = screen();
+        // The window is placed before the plugin writes the seat's motion: a window that opens under a plugin waits for the
+        // plugin to place it, and is not drawn until then.
+        let (window, node) = lingering_window(&mut composer, 5_000);
+        plugin_writes_builtin_motion(&mut composer, builtin_motion);
+        composer.advance_motion(MOTION_MS);
+
+        composer.unmap_window(window);
+        assert!(
+            composer.is_lingering(window),
+            "builtin motion {builtin_motion}: the unmap starts the linger"
+        );
+        assert_eq!(composer.window_node(window), Some(node), "it keeps its node");
+        assert_eq!(
+            composer.scene.value(node, member::window::CLOSED),
+            Some(&TreeValue::Bool(true)),
+            "builtin motion {builtin_motion}: the plugin is told"
+        );
+        assert!(
+            composer.tracks.is_empty(),
+            "builtin motion {builtin_motion}: the compositor plays no fade of its own"
+        );
+        composer.advance_motion(MOTION_MS * 4);
+        assert!(
+            draws_a_kept_picture(&mut composer, output),
+            "builtin motion {builtin_motion}: a fade's length later the node still draws the last picture"
+        );
+
+        composer.close_window(window);
+        assert!(composer.is_lingering(window), "the destroy changes nothing");
+        assert_eq!(composer.window_node(window), Some(node));
+        composer.advance_motion(MOTION_MS * 4);
+        assert!(
+            draws_a_kept_picture(&mut composer, output),
+            "builtin motion {builtin_motion}: after the destroy the node still draws it"
+        );
+
+        composer.advance_motion(5_000);
+        assert!(
+            !composer.windows.contains_key(&window),
+            "builtin motion {builtin_motion}: a destroyed window goes when its time is up"
+        );
+        assert!(!composer.scene.contains(node), "and its node with it");
+    }
+}
+
+// An unmapped window whose client never destroys it stays known when its linger ends, with no node: the state any
+// unmapped window is in, so a later map draws it again. Its client may map it again before then, which gives it a new
+// node: the plugin's old one is told nothing more and goes, as a node does when a window is unmapped with no linger.
+#[test]
+fn an_unmapped_window_that_lingers_stays_known_when_it_goes_and_a_map_gives_it_a_new_node() {
+    let (mut composer, _) = screen();
+    plugin_writes_builtin_motion(&mut composer, false);
+    let (window, node) = lingering_window(&mut composer, 300);
+    composer.unmap_window(window);
+    assert!(composer.is_lingering(window));
+    composer.advance_motion(300);
+    assert!(!composer.is_lingering(window), "its time is up");
+    assert!(composer.windows.contains_key(&window), "an unmapped window stays known");
+    assert_eq!(composer.window_node(window), None, "with no node");
+    assert!(!composer.scene.contains(node));
+
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    assert!(composer.window_node(window).is_some(), "a map draws it again");
+
+    // The same, with the map coming while the plugin still keeps the node.
+    let (mut composer, _) = screen();
+    plugin_writes_builtin_motion(&mut composer, false);
+    let (window, node) = lingering_window(&mut composer, 5_000);
+    composer.unmap_window(window);
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    assert!(!composer.is_lingering(window), "a window that maps is not closed");
+    assert!(!composer.scene.contains(node), "the plugin's node went");
+    let fresh = composer.window_node(window).expect("the window has a node again");
+    assert_ne!(fresh, node, "a new one");
+    assert_eq!(
+        composer.scene.value(fresh, member::window::CLOSED),
+        None,
+        "that is not closed"
+    );
+    composer.advance_motion(10_000);
+    assert_eq!(
+        composer.window_node(window),
+        Some(fresh),
+        "the old window's time is not held against the new node"
+    );
+}
+
+// A window the plugin did not ask to keep unmaps as it always did: the compositor's fade, or at once.
+#[test]
+fn an_unmapped_window_with_no_linger_asked_unmaps_as_before() {
+    for (held, ms) in [(false, 5_000), (true, 0)] {
+        let (mut composer, _) = screen();
+        let (window, node) = lingering_window(&mut composer, ms);
+        composer.with_scene(|scene| scene.set_holder_attached(held));
+        composer.advance_motion(MOTION_MS);
+        composer.unmap_window(window);
+        assert!(!composer.is_lingering(window), "held {held}, {ms} ms: no linger");
+        assert_eq!(
+            composer.scene.value(node, member::window::CLOSED),
+            None,
+            "held {held}, {ms} ms: closed is never written"
+        );
+        composer.advance_motion(MOTION_MS * 2);
+        assert_eq!(
+            composer.window_node(window),
+            None,
+            "held {held}, {ms} ms: the node goes"
+        );
+        assert!(composer.windows.contains_key(&window), "the window stays known");
+    }
+}
+
 /// A window the plugin holds, with content, and its node.
 fn held_window(composer: &mut Composer) -> (WindowId, NodeId) {
     plugin_writes_builtin_motion(composer, false);
