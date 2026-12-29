@@ -3833,7 +3833,7 @@ pub struct ClientOptions {
     ///
     /// Fails with the code `not_found`.
     pub report_presented: Option<bool>,
-    /// How long, in milliseconds, the compositor keeps the window on screen after its client destroyed it, for a close animation the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or when the session locks. Held to 10000. Unit: ms. Default: `0`.
+    /// How long, in milliseconds, the compositor keeps the window on screen after its client closed it (destroyed it or took it off the screen), for a close animation the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or when the session locks. Held to 10000. Unit: ms. Default: `0`.
     ///
     /// Fails with the code `not_found` or `invalid_argument`.
     pub linger_ms: Option<u64>,
@@ -4646,7 +4646,7 @@ impl Client {
         Ok(crate::Listener::new(self.objects.api, reg))
     }
 
-    /// How long, in milliseconds, the compositor keeps the window on screen after its client destroyed it, for a close animation the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or when the session locks. Held to 10000. Unit: ms. Default: `0`.
+    /// How long, in milliseconds, the compositor keeps the window on screen after its client closed it (destroyed it or took it off the screen), for a close animation the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or when the session locks. Held to 10000. Unit: ms. Default: `0`.
     ///
     /// Fails with the code `not_found` or `invalid_argument`.
     ///
@@ -4665,7 +4665,7 @@ impl Client {
 
     /// Sets the property `linger_ms`.
     ///
-    /// How long, in milliseconds, the compositor keeps the window on screen after its client destroyed it, for a close animation the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or when the session locks. Held to 10000. Unit: ms. Default: `0`.
+    /// How long, in milliseconds, the compositor keeps the window on screen after its client closed it (destroyed it or took it off the screen), for a close animation the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or when the session locks. Held to 10000. Unit: ms. Default: `0`.
     ///
     /// Fails with the code `not_found` or `invalid_argument`.
     ///
@@ -4700,7 +4700,7 @@ impl Client {
         Ok(crate::Listener::new(self.objects.api, reg))
     }
 
-    /// Whether the client destroyed the window and it lingers for a close animation (`linger_ms`): `closed` was told, and the window is still drawn as its last picture until `release` or its time is up.
+    /// Whether the client closed the window and it lingers for a close animation (`linger_ms`): `closed` was told, and the window is still drawn as its last picture until `release` or its time is up.
     ///
     /// # Errors
     ///
@@ -6236,7 +6236,7 @@ impl Client {
         go::typed::FromVal::from_val(objects, &value)
     }
 
-    /// Lets a window that lingers after its client destroyed it (`linger_ms`) go now: the close animation is done. Does nothing for a window that does not linger.
+    /// Lets a window that lingers after its client closed it (`linger_ms`) go now: the close animation is done. Does nothing for a window that does not linger.
     ///
     /// Fails with the code `not_found`.
     ///
@@ -6639,7 +6639,7 @@ impl Client {
         Ok(crate::Listener::new(self.objects.api, reg))
     }
 
-    /// The window closed. Its last values stay readable. A window that lingers for a close animation (`linger_ms`) is told this once, as its client destroys it, while it is still drawn and `alive`; it is not told again when it goes.
+    /// The window closed. Its last values stay readable. A window that lingers for a close animation (`linger_ms`) is told this once, as its client closes it, while it is still drawn and `alive`; it is not told again when it goes.
     ///
     /// # Arguments
     ///
