@@ -613,6 +613,83 @@ fn maximise_jumps_by_default_and_with_the_motion_is_asked_the_final_size_once_an
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// The `config.kdl` blocks of a user who asked for reduced motion, with the window motion on.
+const REDUCED: &str = "appearance {\n    reduced-motion true\n}\nwindow-state {\n    maximize-motion true\n}\n";
+
+#[test]
+fn with_reduced_motion_a_maximise_and_an_unmaximise_land_at_once_whatever_the_client_is_slow_to_draw() {
+    // The window is configured with the size it lands on at once, and its client draws it 600 ms later, as a client does on a busy
+    // machine. Until then the compositor has only the picture of the old size. Every frame must show the window where it was or
+    // where it landed: the first frame after the key shows the landing rectangle (the old picture stretched to it), and none shows
+    // the old picture at its old size at the new corner, or any rectangle in between.
+    let (_prefix, mut session, _bars) = barred(1.0, REDUCED);
+    let lag = Duration::from_millis(600);
+    let cells = CellClient::map_lagging(
+        &session.wayland(),
+        "landing",
+        CELL,
+        (420, 260),
+        0xff00_0000 | GREEN,
+        lag,
+    );
+    let inside = filled(&session, "landing", 1.0);
+    session.wait_for("the test window is inside the work area", |session| {
+        rect_of(session, "landing").is_some_and(|rect| rect.2 > 0.0 && rect.0 >= inside.0 && rect.1 >= inside.1)
+    });
+    let (floating, _) = settled(&mut session, "landing", "the test window is placed");
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to(middle(floating).0, middle(floating).1);
+    pointer.click(BUTTON_LEFT);
+    let full = filled(&session, "landing", 1.0);
+    let columns = |rect: Rect4| (rect.0.round() as i32, (rect.0 + rect.2).round() as i32);
+    let (rest, end) = (columns(floating), columns(full));
+    // A frame's columns are read off its pixels, and the edges of a stretched picture are blended: two pixels of slack.
+    let at = |seen: (i32, i32), want: (i32, i32)| (seen.0 - want.0).abs() <= 2 && (seen.1 - want.1).abs() <= 2;
+
+    for (key, maximised, from, to, size) in [
+        (KEY_UP, true, rest, end, full.2),
+        (KEY_DOWN, false, end, rest, floating.2),
+    ] {
+        let frames = FrameRecorder::start(&session.wayland(), |shot| shot.columns_of(&[GREEN]));
+        std::thread::sleep(Duration::from_millis(300));
+        keys.super_plus(key);
+        wait_state(&mut session, "landing", maximised, "the window lands");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while cells.drawn().0 != size as i32 {
+            assert!(
+                Instant::now() < deadline,
+                "the client draws {size} wide: it drew {:?}",
+                cells.drawn_sizes()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // A last copy or two of the settled window.
+        std::thread::sleep(Duration::from_millis(300));
+        let seen: Vec<(i32, i32)> = frames.finish().into_iter().flatten().collect();
+        eprintln!("reduced motion, maximised {maximised}: from {from:?} to {to:?}, frames {seen:?}");
+        assert!(
+            seen.iter().all(|columns| at(*columns, from) || at(*columns, to)),
+            "each frame shows the window where it was, {from:?}, or where it landed, {to:?}: {seen:?}"
+        );
+        let first = seen.iter().find(|columns| !at(**columns, from));
+        assert!(
+            first.is_some_and(|columns| at(*columns, to)),
+            "the first frame that changes shows the landing rectangle, {to:?}: {seen:?}"
+        );
+        assert!(
+            seen.last().is_some_and(|columns| at(*columns, to)),
+            "the last frame is the landing rectangle, {to:?}: {seen:?}"
+        );
+        let landed = seen.iter().filter(|columns| at(**columns, to)).count();
+        assert!(
+            landed >= 2,
+            "the landing rectangle is shown while the client has not drawn the size, and after: {seen:?}"
+        );
+    }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 #[test]
 fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_motion_is() {
     // `maximize-duration 2500` is ten times the default: 700 ms in, the picture on the screen is part of the way, and the window

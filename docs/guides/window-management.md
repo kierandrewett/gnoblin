@@ -165,7 +165,9 @@ Whichever the easing:
   pointer.
 - Snapping a window to a zone of the work area, and taking it out of the zone, play the same motion. Fullscreen does
   not.
-- With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps.
+- With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps. The first frame after the
+  change shows the new rectangle: until the application draws the new size, the compositor stretches its last picture to
+  fit. This holds for a maximise, a restore and a snap.
 
 ### Restore a window that opened too big
 

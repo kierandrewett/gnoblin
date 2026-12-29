@@ -581,6 +581,57 @@ fn the_maximise_motion_runs_for_the_duration_and_along_the_curve_a_plugin_sets()
     }
 }
 
+/// The longest a write that lands at once may take, in seconds: the shortest a timed write can be.
+const LANDING: f64 = 0.001;
+
+#[test]
+fn with_reduced_motion_a_maximise_and_an_unmaximise_land_at_once_and_the_compositor_presents_them() {
+    let mut rig = Rig::scratch_policy(1);
+    let state = started_state(&rig);
+    state.set("maximise_motion", b(true));
+    state.set("maximise_duration", d(1000.0));
+    set(&mut rig, SEAT, "reduced_motion", MirrorValue::Bool(true));
+    let floating = rect_of(&rig, 3);
+    let area = (0.0, 0.0, 1000.0, 800.0);
+    request(&mut rig, 3, "maximize");
+    veq!(rect_of(&rig, 3), area, "the tree holds the work area at once");
+    for key in ["x", "y", "width", "height"] {
+        let write = timed(&rig, 3, key);
+        assert!(
+            write.seconds <= LANDING,
+            "the maximise writes {key} as one that lands at once, not over {} s",
+            write.seconds
+        );
+    }
+    veq!(timed(&rig, 3, "width").to, area.2);
+    let sent = rig.comp.timed_sets();
+    rig.advance(1500);
+    assert_eq!(rig.comp.timed_sets(), sent, "nothing plays afterwards");
+    request(&mut rig, 3, "unmaximize");
+    veq!(
+        rect_of(&rig, 3),
+        floating,
+        "the unmaximise lands on the floating rectangle at once"
+    );
+    let width = timed(&rig, 3, "width");
+    assert!(
+        width.seconds <= LANDING,
+        "the unmaximise lands at once, not over {} s",
+        width.seconds
+    );
+    veq!(width.to, floating.2);
+}
+
+#[test]
+fn a_maximise_with_the_motion_off_is_a_plain_write_whatever_the_motion_preference() {
+    let mut rig = Rig::scratch_policy(1);
+    let _state = started_state(&rig);
+    set(&mut rig, SEAT, "reduced_motion", MirrorValue::Bool(true));
+    request(&mut rig, 3, "maximize");
+    veq!(rect_of(&rig, 3), (0.0, 0.0, 1000.0, 800.0));
+    assert_eq!(rig.comp.timed_sets(), 0, "with the setting off no write is timed");
+}
+
 #[test]
 fn a_maximise_duration_outside_one_to_ten_thousand_milliseconds_is_refused_whoever_sets_it() {
     let rig = Rig::scratch_policy(1);
@@ -1364,6 +1415,66 @@ fn a_window_a_mode_unsnapped_is_snapped_again_when_the_mode_is_cancelled() {
         format!("{:?}", state.get("snap")),
         format!("{:?}", Val::None),
         "the snap is back"
+    );
+}
+
+/// A client state of window 3, for the tests that snap it.
+fn client_state_of_3(rig: &Rig) -> W {
+    match rig.function("client_state", "of", &[rig.client(3)]) {
+        Val::Object { class, obj } => W {
+            api: rig.api,
+            class,
+            obj,
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn with_reduced_motion_a_snap_and_the_way_out_of_it_land_at_once_and_otherwise_play_for_the_duration() {
+    let (mut rig, _mode) = floating_world();
+    let wm = rig.make("window_state", &[]);
+    wm.set("edge_tiling", b(true));
+    wm.set("maximise_motion", b(true));
+    wm.set("maximise_duration", d(400.0));
+    rig.settle();
+    let state = client_state_of_3(&rig);
+    let floating = rect_of(&rig, 3);
+    veq!(
+        state.call("snap_to", &[en(1), rect(0.0, 0.0, 1000.0, 800.0), b(true)]),
+        b(true)
+    );
+    rig.settle();
+    let snapped = timed(&rig, 3, "width");
+    veq!(snapped.to, 500.0);
+    assert!(
+        (snapped.seconds - 0.4).abs() < 1e-9,
+        "a snap plays for the duration: {} s",
+        snapped.seconds
+    );
+    veq!(state.call("unsnap", &[]), b(true));
+    rig.settle();
+    set(&mut rig, SEAT, "reduced_motion", MirrorValue::Bool(true));
+    veq!(
+        state.call("snap_to", &[en(1), rect(0.0, 0.0, 1000.0, 800.0), b(true)]),
+        b(true)
+    );
+    rig.settle();
+    let landed = timed(&rig, 3, "width");
+    veq!(landed.to, 500.0);
+    assert!(
+        landed.seconds <= LANDING,
+        "under reduced motion a snap lands at once, not over {} s",
+        landed.seconds
+    );
+    veq!(state.call("unsnap", &[]), b(true));
+    rig.settle();
+    let out = timed(&rig, 3, "width");
+    veq!(out.to, floating.2);
+    assert!(
+        out.seconds <= LANDING,
+        "and so does the way out of it, not over {} s",
+        out.seconds
     );
 }
 

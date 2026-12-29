@@ -182,6 +182,9 @@ impl Composer {
     /// the new picture fades in over it.
     pub(super) fn keep_for_dissolve(&mut self, window: WindowId, new_frame: Size) {
         let clock = self.view_clock_ms;
+        if self.reduced_motion {
+            return;
+        }
         let Some(entry) = self.windows.get(&window) else {
             return;
         };
