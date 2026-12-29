@@ -697,10 +697,10 @@ fn with_reduced_motion_a_maximise_and_an_unmaximise_land_at_once_whatever_the_cl
 
 #[test]
 fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_motion_is() {
-    // `maximize-duration 2500` is ten times the default: 700 ms in, the picture on the screen is part of the way, and the window
+    // `maximize-duration 2500` is ten times the default: 1200 ms in, the picture on the screen is part of the way, and the window
     // ends on the work area exactly. The tree holds the work area from the key press (the client is asked that size at once), so
     // the way along is read off the frames the compositor copies. The curve's values are held to the millisecond by the unit tests
-    // of `glide.rs` and the policy test; this proves the keys reach the library. Only a compositor held up for 1.8 s would find the
+    // of `glide.rs` and the policy test; this proves the keys reach the library. Only a compositor held up for 1.3 s would find the
     // motion over.
     let (_prefix, mut session, _bars) = barred(
         1.0,
@@ -721,12 +721,12 @@ fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_
         shot.columns_of(&[GREEN]).map(|(left, right)| right - left)
     });
     keys.super_plus(KEY_UP);
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(Duration::from_millis(1200));
     let shown: Vec<i32> = frames.finish().into_iter().flatten().collect();
     let width = f64::from(*shown.last().expect("a frame of the window"));
     assert!(
         width > floating.2 + 2.0 && width < full.2 - 2.0,
-        "700 ms into 2500 the picture is part of the way: {width} wide, from {} to {}",
+        "1200 ms into 2500 the picture is part of the way: {width} wide, from {} to {}",
         floating.2,
         full.2
     );
