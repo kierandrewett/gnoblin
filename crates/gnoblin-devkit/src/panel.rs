@@ -1550,22 +1550,39 @@ fn paint_chart(painter: &egui::Painter, rect: Rect, chart: &Chart) {
     }
     if let Some((least, mean, most)) = spread(&chart.bars) {
         let decimals = chart.decimals;
-        // Left, centre and right across the band, as a share of the room the text leaves.
-        let texts = [
-            (least, label::MIN, 0.0),
-            (mean, label::AVG, 0.5),
-            (most, label::MAX, 1.0),
-        ];
-        for (value, word, along) in texts {
+        let galleys = [(least, label::MIN), (mean, label::AVG), (most, label::MAX)].map(|(value, word)| {
             let line = [
                 plain(format!("{value:.decimals$}")),
                 key(format!("{}{word}", chart.unit)),
             ];
-            let galley = layout(painter, &line, SMALL);
-            let x = rect.min.x + 2.0 + (rect.width() - 4.0 - galley.size().x) * along;
-            shadowed(painter, Pos2::new(x.round(), rect.min.y + 1.0), galley);
+            layout(painter, &line, SMALL)
+        });
+        let places = header_places(galleys.each_ref().map(|galley| galley.size().x), rect.width() - 4.0);
+        for (galley, place) in galleys.into_iter().zip(places) {
+            if let Some(x) = place {
+                shadowed(
+                    painter,
+                    Pos2::new((rect.min.x + 2.0 + x).round(), rect.min.y + 1.0),
+                    galley,
+                );
+            }
         }
     }
+}
+
+/// The room kept between the labels of a chart's header, in points.
+const HEADER_GAP: f32 = 8.0;
+
+/// Where the `min`, `avg` and `max` labels of a chart's header start, from the band's left edge, for labels `widths`
+/// wide in a band `room` wide: `min` at the left, `max` against the right and `avg` between them, centred. A label that
+/// would come within [`HEADER_GAP`] of another is left out, whatever the widths: the `avg` first, then the `min`.
+fn header_places(widths: [f32; 3], room: f32) -> [Option<f32>; 3] {
+    let [least, mean, most] = widths;
+    let most_at = (room - most).max(0.0);
+    let least_fits = least + HEADER_GAP <= most_at;
+    let mean_at = (room - mean) / 2.0;
+    let mean_fits = least_fits && mean_at >= least + HEADER_GAP && mean_at + mean + HEADER_GAP <= most_at;
+    [least_fits.then_some(0.0), mean_fits.then_some(mean_at), Some(most_at)]
 }
 
 /// The room between a chart and what stacks next to it, in points; text panels stack with their strips touching.
@@ -1772,6 +1789,11 @@ fn frame_chart(view: &HudView<'_>) -> Option<Chart> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let count = (CHART_WIDTH / FRAME_BAR) as usize;
     let bars = frame_bars(history, count, view.refresh);
+    // One frame has no interval before it, and a run of gaps of a still session has no frame time: a chart with no bar
+    // to read says nothing, so it is not drawn.
+    if bars.iter().all(Option::is_none) {
+        return None;
+    }
     Some(Chart {
         top: frame_top(&bars, view.refresh),
         bars,
@@ -3530,5 +3552,55 @@ mod tests {
             small.rect(Panel::PluginsCompact).is_none(),
             "the last of the stack goes first"
         );
+    }
+
+    #[test]
+    fn the_labels_of_a_chart_header_never_touch_whatever_their_width() {
+        // Roomy: min at the left, max at the right, avg centred.
+        assert_eq!(
+            header_places([60.0, 60.0, 60.0], 240.0),
+            [Some(0.0), Some(90.0), Some(180.0)]
+        );
+        // Wide figures (the three together are 3 x 70 of 240, and the avg would sit 5 points off the max): avg is left out.
+        let places = header_places([90.0, 90.0, 90.0], 240.0);
+        assert_eq!(places, [Some(0.0), None, Some(150.0)]);
+        // No room for min and max side by side: the max alone, against the right edge.
+        assert_eq!(header_places([130.0, 40.0, 120.0], 240.0), [None, None, Some(120.0)]);
+        // Whatever fits is at least HEADER_GAP apart.
+        for least in [10.0, 40.0, 70.0, 100.0] {
+            for mean in [10.0, 40.0, 70.0, 100.0] {
+                for most in [10.0, 40.0, 70.0, 100.0] {
+                    let widths = [least, mean, most];
+                    let places = header_places(widths, 240.0);
+                    let shown: Vec<(f32, f32)> = places
+                        .iter()
+                        .zip(widths)
+                        .filter_map(|(place, width)| place.map(|x| (x, x + width)))
+                        .collect();
+                    for pair in shown.windows(2) {
+                        assert!(pair[1].0 - pair[0].1 >= HEADER_GAP, "{widths:?} gave {places:?}");
+                    }
+                    assert!(places[2].is_some(), "the max is always shown");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_frame_chart_with_no_interval_to_draw_is_not_drawn() {
+        let none = CpuShown::default();
+        let start = Instant::now();
+        let one = history(start, 16, 1);
+        let with_one = view(Some(&one), &none, start + Duration::from_millis(20));
+        assert_eq!(frame_chart(&with_one), None, "one frame has no interval before it");
+        let mut gaps = FrameHistory::new(start);
+        gaps.record(start + Duration::from_millis(500), Duration::ZERO, 1);
+        gaps.record(start + Duration::from_millis(1500), Duration::ZERO, 2);
+        gaps.record(start + Duration::from_millis(2500), Duration::ZERO, 3);
+        let with_gaps = view(Some(&gaps), &none, start + Duration::from_millis(2600));
+        assert_eq!(frame_chart(&with_gaps), None, "gaps of a still session only");
+        let two = history(start, 16, 2);
+        let with_two = view(Some(&two), &none, start + Duration::from_millis(40));
+        assert_eq!(frame_chart(&with_two).map(|chart| chart.bars.len()), Some(1));
     }
 }

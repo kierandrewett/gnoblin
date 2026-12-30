@@ -788,6 +788,10 @@ pub struct State {
     pub(crate) gpu_memory_digest: u64,
     /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
     pub(crate) frame_stats: crate::gpu_memory::Publisher,
+    /// The main seat's pointer and keyboard and the session's counts, as last read: see [`crate::seat_figures`].
+    pub(crate) seat_figures: crate::seat_figures::SeatFigures,
+    /// How often each window's client commits: see [`crate::window_rates`].
+    pub(crate) commit_rates: crate::window_rates::CommitRates,
 
     /// What each client holds and the bounds on it (`gpu_memory/ledger.rs`). Shared, so the request screen reads it
     /// through `&State` and an embedder reads it from outside the loop.
@@ -1125,6 +1129,8 @@ impl State {
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
             gpu_memory_digest: 0,
             frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
+            seat_figures: crate::seat_figures::SeatFigures::default(),
+            commit_rates: crate::window_rates::CommitRates::default(),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),
             )),
@@ -1315,6 +1321,7 @@ impl State {
             stream,
             Arc::clone(&data) as Arc<dyn smithay::reexports::wayland_server::backend::ClientData>,
         )?;
+        self.seat_figures.track_client(&data);
         // The pid and the process's start time are read now, while the peer still holds
         // the pid. The start time tells the process apart from a later one that reuses
         // the number, so a kill can refuse a process that has changed.
@@ -2334,6 +2341,7 @@ impl State {
         time: InputTime,
     ) {
         self.pointer_position = position;
+        self.seat_figures.mark_stale();
         self.observe_motion(position.x, position.y);
         // A corner or edge a plugin claimed is entered or left wherever the motion goes next.
         self.follow_hot_regions();
@@ -3039,6 +3047,7 @@ impl State {
                     hdr_refused: entry.hdr_refused.clone(),
                     frames: self.published_frames(entry.backend),
                     renderer: self.renderers.get(&entry.backend).cloned().unwrap_or_default(),
+                    memory: self.composer.output_memory(entry.backend),
                     name,
                 }
             })
@@ -4022,6 +4031,8 @@ impl State {
 
     /// Publishes the window state for the tests and for a diagnostics reader.
     pub(crate) fn publish(&mut self) {
+        // What is under a still pointer follows the windows.
+        self.seat_figures.mark_stale();
         // A covered window keeps the recorded focus so the reveal can restore it, but it holds no keyboard
         // focus: the lock gate routes keys to the lock surface or to nothing, so the snapshot says nothing is
         // focused.
@@ -4061,6 +4072,8 @@ impl State {
             menu_requests: self.menu_requests.iter().cloned().collect(),
             selection: self.clipboard_mime_types(),
             primary_selection: self.primary_mime_types(),
+            seat: self.seat_figures.seat().clone(),
+            counts: self.seat_figures.counts(),
             ..SessionSnapshot::default()
         };
         // The X server stacks the X11 windows as the session does, so a click reaches the one drawn on top.
@@ -4091,6 +4104,9 @@ impl State {
                     modal: window.kind == WindowKind::Modal,
                     unresponsive,
                     transient_for: window.transient_for,
+                    buffer_scale: entry.map_or(1.0, crate::window_rates::buffer_scale),
+                    xwayland: entry.is_some_and(|entry| matches!(entry.surface, Managed::X11(_))),
+                    commit_rate: self.commit_rates.rate(window.id),
                 },
             );
         }
@@ -4509,7 +4525,7 @@ impl State {
     /// The node the plugin is told the pointer is over while it holds the tree: a node of its own that the ray
     /// picks, otherwise the window under the ray. A window's pointer edges are the plugin's to read (its focus and
     /// raise policy follows them), and still reach the window's client as well.
-    fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
+    pub(crate) fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
