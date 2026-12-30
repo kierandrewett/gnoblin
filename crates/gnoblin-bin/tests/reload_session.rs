@@ -707,13 +707,11 @@ fn the_libraries_that_cannot_be_unmapped_are_bounded_at_32_and_the_load_past_the
         );
     }
     let still = format!("still running generation {last}");
-    wait_status(
-        &mut run.session,
-        &[
-            "32 of 32 retired plugin libraries retained",
-            "32 pinned by a thread-local destructor",
-        ],
-    );
+    wait_status(&mut run.session, &["32 of 32 retired plugin libraries retained"]);
+    run.session
+        .wait_log("the log counts 32 libraries pinned by a destructor", |line| {
+            line.contains("stays mapped") && line.contains("32 pinned by a thread-local destructor")
+        });
 
     // The 33rd library would be one past the bound: a replacement is refused, before anything is copied or mapped.
     swap_in(&hot.v2, &run.live);
