@@ -144,7 +144,7 @@ impl Validated {
     fn recall(&mut self, kind: Kind, key: ShaderKey, source: &str) -> Option<Result<bool, String>> {
         self.clock += 1;
         let entry = self.answers.get_mut(&(kind, key))?;
-        (entry.source.as_ref() == source).then(|| {
+        (*entry.source == *source).then(|| {
             entry.used = self.clock;
             entry.answer.clone()
         })
