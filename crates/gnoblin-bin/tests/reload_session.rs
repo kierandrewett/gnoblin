@@ -631,6 +631,13 @@ fn switching_plugins_off_and_on_again_leaves_none_of_their_libraries_mapped() {
         std::thread::sleep(POLL);
         (copies, bytes) = plugin_mappings(&session);
     }
+    println!(
+        "TOGGLE {} plugins, {ROUNDS} rounds: at the start {start_copies} copies, {} MiB; at the end {copies} copies, {} MiB; \
+         per round (round, copies, MiB, still on, not back): {rounds:?}",
+        names.len(),
+        start_bytes >> 20,
+        bytes >> 20
+    );
     assert!(
         rounds
             .iter()
