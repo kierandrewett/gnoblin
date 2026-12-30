@@ -195,7 +195,9 @@ A search field at the top of the menu has the keyboard when the menu opens. Type
 label has every word you typed, in any case:
 
 - The search lists the items of every submenu one after the other, each section under its header: the actions, the
-  output sizes, scales and supersample factors, the input switches, the key chords, the plugins and the renderers.
+  stats panels, the output sizes, scales and supersample factors, the input switches, the key chords, the plugins and
+  the renderers.
+- Picking a stats panel in a search shows or hides it. Its slot is beside it, and changes in the **Stats** submenu.
 - A section with no match is left out.
 - Text typed while an item has the keyboard goes to the field too.
 
