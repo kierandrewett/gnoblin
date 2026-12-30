@@ -540,6 +540,119 @@ fn is_plugin_copy(path: &str) -> bool {
     path.contains("/gen-")
 }
 
+/// The libraries of plugins that the session has mapped: how many copies, and the address space they hold.
+fn plugin_mappings(session: &Gnoblin) -> (usize, u64) {
+    let maps = fs::read_to_string(format!("/proc/{}/maps", session.pid())).unwrap_or_default();
+    let mut copies = std::collections::BTreeSet::new();
+    let mut bytes = 0u64;
+    for line in maps.lines() {
+        let mut fields = line.split_whitespace();
+        let Some((start, end)) = fields.next().and_then(|range| range.split_once('-')) else {
+            continue;
+        };
+        let Some(path) = fields.nth(4).filter(|path| is_plugin_copy(path)) else {
+            continue;
+        };
+        let from = u64::from_str_radix(start, 16).unwrap_or(0);
+        let to = u64::from_str_radix(end, 16).unwrap_or(0);
+        copies.insert(path.to_owned());
+        bytes += to.saturating_sub(from);
+    }
+    (copies.len(), bytes)
+}
+
+/// Waits until every plugin of `names` is in `state`, for at most `patience`, and returns the ones that are not.
+fn settle(session: &mut Gnoblin, names: &[String], state: &str, patience: Duration) -> Vec<String> {
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        let rows = plugin_rows(session);
+        let missing: Vec<String> = names
+            .iter()
+            .filter(|name| {
+                !rows
+                    .iter()
+                    .any(|row| row["name"] == name.as_str() && row["state"] == state)
+            })
+            .cloned()
+            .collect();
+        if missing.is_empty() || std::time::Instant::now() >= deadline {
+            return missing;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+#[test]
+fn switching_plugins_off_and_on_again_leaves_none_of_their_libraries_mapped() {
+    // The report behind this test: a session that switched 13 plugins off and on several times held 36 libraries of retired
+    // plugins, 1.4 GB of mappings. Each switch off retires a generation and each switch on loads a new copy of the library.
+    const ROUNDS: usize = 6;
+    let plugins = plugins();
+    let hot = hot();
+    let home = Home::new();
+    fs::create_dir_all(home.user_plugins()).expect("the plugin folder");
+    let installed = [
+        ("p_minimal", &plugins.minimal),
+        ("p_tiler", &plugins.tiler),
+        ("p_idle", &plugins.idle),
+        ("p_model", &plugins.model),
+        ("p_verbs", &plugins.verbs),
+        ("p_hot", &hot.v1),
+    ];
+    let mut names = Vec::new();
+    for (file, plugin) in installed {
+        std::os::unix::fs::symlink(plugin, home.user_plugins().join(format!("lib{file}.so"))).expect("a link");
+        names.push(file.replace('_', "-"));
+    }
+    let all = |on: bool| names.iter().map(|name| format!("{name} {on}\n")).collect::<String>();
+    let config = home.write("config/gnoblin/config.kdl", &all(true));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
+    session.wait_serving();
+    let stuck = settle(&mut session, &names, "running", PATIENCE);
+    assert!(stuck.is_empty(), "{stuck:?} did not start:\n{}", session.log_text());
+    let (start_copies, start_bytes) = plugin_mappings(&session);
+    assert_eq!(
+        start_copies,
+        names.len(),
+        "one copy of each plugin is mapped at the start"
+    );
+
+    let mut rounds = Vec::new();
+    for round in 1..=ROUNDS {
+        fs::write(&config, all(false)).expect("switch every plugin off");
+        let still_on = settle(&mut session, &names, "disabled", Duration::from_secs(30));
+        fs::write(&config, all(true)).expect("switch every plugin on");
+        let not_back = settle(&mut session, &names, "running", Duration::from_secs(30));
+        let (copies, bytes) = plugin_mappings(&session);
+        rounds.push((round, copies, bytes >> 20, still_on.len(), not_back));
+    }
+    // A library whose plugin ran a thread goes once the thread has ended, which is a moment after the switch.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let (mut copies, mut bytes) = plugin_mappings(&session);
+    while copies > names.len() && std::time::Instant::now() < deadline {
+        std::thread::sleep(POLL);
+        (copies, bytes) = plugin_mappings(&session);
+    }
+    assert!(
+        rounds
+            .iter()
+            .all(|(_, _, _, still_on, not_back)| *still_on == 0 && not_back.is_empty()),
+        "every plugin switched off and on again after each round (round, copies mapped, MiB mapped, still on, not back): {rounds:?}\n{}",
+        session.log_text()
+    );
+    assert_eq!(
+        copies,
+        names.len(),
+        "{} plugins run and {ROUNDS} rounds of switching them off and on left {} copies mapped, {} MiB (at the start {start_copies} \
+         copies, {} MiB). Per round (round, copies, MiB, still on, not back): {rounds:?}",
+        names.len(),
+        copies,
+        bytes >> 20,
+        start_bytes >> 20
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 #[test]
 fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refused_while_the_plugin_serves_on() {
     // A retired native generation is never unloaded, so every reload keeps one library mapped for the life of the process. The
