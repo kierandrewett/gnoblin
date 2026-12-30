@@ -108,10 +108,8 @@ fn in_spans(value: usize, spans: &[(usize, usize)], found: &mut [bool]) {
 
 /// Marks each span that a whole word of `bytes` points into.
 fn scan_words(bytes: &[u8], spans: &[(usize, usize)], found: &mut [bool]) {
-    for word in bytes.chunks_exact(size_of::<usize>()) {
-        let mut raw = [0u8; size_of::<usize>()];
-        raw.copy_from_slice(word);
-        in_spans(usize::from_ne_bytes(raw), spans, found);
+    for raw in bytes.as_chunks::<{ size_of::<usize>() }>().0 {
+        in_spans(usize::from_ne_bytes(*raw), spans, found);
     }
 }
 
