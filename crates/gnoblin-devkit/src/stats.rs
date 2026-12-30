@@ -8,8 +8,8 @@
 //!   rate and the intervals' and costs' mean, 95th percentile and maximum.
 //! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings;
 //!   [`read_rss_kib`] reads the memory a process holds from `/proc/PID/status`.
-//! - [`DevkitState`] is whether the overlay is shown and whether *Grab input* is on, kept in the devkit's state file
-//!   between runs; [`Grab`] is what the grab came to.
+//! - [`DevkitState`] is whether the overlay is shown, whether *Grab input* is on and the overlay's [`Layout`] (which
+//!   panels are shown, in which slot), kept in the devkit's state file between runs; [`Grab`] is what the grab came to.
 //! - [`CompositorFrames`] and [`RendererReport`] are what the session itself reports of an output: its own frame timing
 //!   and what draws it, from the IPC's `output` object.
 //!
@@ -18,6 +18,8 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use crate::layout::{Layout, Panel, Slot};
 
 /// How far back the graph and the summary look.
 pub const GRAPH_SPAN: Duration = Duration::from_secs(10);
@@ -348,11 +350,13 @@ impl Grab {
     }
 }
 
-/// How the devkit was left, for its next run: whether the stats overlay is shown and whether *Grab input* is on.
+/// How the devkit was left, for its next run: whether the stats overlay is shown, whether *Grab input* is on and how the
+/// overlay's panels are laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DevkitState {
     pub open: bool,
     pub grab: bool,
+    pub layout: Layout,
 }
 
 impl DevkitState {
@@ -366,11 +370,14 @@ impl DevkitState {
         Some(base.join("gnoblin").join("devkit-state"))
     }
 
-    /// The state in `text` (`open true|false` and `grab true|false` lines); what it does not say, or says in words it
-    /// does not know, is the default.
+    /// The state in `text` (`open true|false` and `grab true|false` lines, then a `panel NAME on|off SLOT` line for each
+    /// panel of the layout); what it does not say, or says in words it does not know, is the default.
     #[must_use]
     pub fn parse(text: &str) -> Self {
-        let mut state = Self::default();
+        let mut state = Self {
+            layout: Layout::parse(text),
+            ..Self::default()
+        };
         for line in text.lines() {
             let mut words = line.split_whitespace();
             match words.next() {
@@ -385,7 +392,7 @@ impl DevkitState {
     /// The state as [`Self::parse`] reads it.
     #[must_use]
     pub fn format(&self) -> String {
-        format!("open {}\ngrab {}\n", self.open, self.grab)
+        format!("open {}\ngrab {}\n{}", self.open, self.grab, self.layout.format())
     }
 
     /// The state in `path`; the default when it cannot be read.
@@ -452,6 +459,22 @@ impl DevkitMemory {
     /// Keeps *Grab input* on or off for the next run.
     pub fn set_grab(&mut self, grab: bool) {
         self.state.grab = grab;
+    }
+
+    /// The overlay's layout.
+    #[must_use]
+    pub fn layout(&self) -> &Layout {
+        &self.state.layout
+    }
+
+    /// Shows or hides `panel`, for this run and the next.
+    pub fn set_panel(&mut self, panel: Panel, on: bool) {
+        self.state.layout.set_on(panel, on);
+    }
+
+    /// Moves `panel` to `slot`, for this run and the next.
+    pub fn set_slot(&mut self, panel: Panel, slot: Slot) {
+        self.state.layout.set_slot(panel, slot);
     }
 
     /// Writes the state when it differs from what was written last; answers why it could not be written.
@@ -688,14 +711,19 @@ mod tests {
 
     #[test]
     fn the_devkit_state_round_trips_and_unknown_lines_are_ignored() {
-        let state = DevkitState { open: true, grab: true };
+        let state = DevkitState {
+            open: true,
+            grab: true,
+            layout: Layout::default(),
+        };
         assert_eq!(DevkitState::parse(&state.format()), state);
         assert_eq!(DevkitState::parse(""), DevkitState::default());
         assert_eq!(
             DevkitState::default(),
             DevkitState {
                 open: false,
-                grab: false
+                grab: false,
+                layout: Layout::default(),
             }
         );
         assert_eq!(
@@ -709,6 +737,45 @@ mod tests {
         assert_eq!(DevkitState::load(&path), DevkitState::default(), "no file yet");
         state.save(&path).expect("saved");
         assert_eq!(DevkitState::load(&path), state);
+    }
+
+    #[test]
+    fn the_layout_is_kept_beside_the_overlay_and_an_older_file_has_the_default() {
+        let mut layout = Layout::default();
+        layout.set_on(Panel::Plugins, false);
+        layout.set_on(Panel::LogTail, true);
+        layout.set_slot(Panel::LogTail, Slot::BottomRight);
+        let state = DevkitState {
+            open: true,
+            grab: false,
+            layout,
+        };
+        let text = state.format();
+        assert!(
+            text.starts_with("open true\ngrab false\npanel session on top-left\n"),
+            "{text}"
+        );
+        assert_eq!(DevkitState::parse(&text), state);
+        let older = DevkitState::parse("open true\ngrab true\n");
+        assert_eq!(
+            older.layout,
+            Layout::default(),
+            "a file from before the layout has today's"
+        );
+        assert!(older.open && older.grab, "and its other lines still count");
+
+        let home = tempfile::tempdir().expect("a temporary directory");
+        let path = home.path().join("state").join("gnoblin").join("devkit-state");
+        let mut memory = DevkitMemory::load(Some(path.clone()));
+        memory.set_panel(Panel::LogTail, true);
+        memory.set_slot(Panel::LogTail, Slot::BottomRight);
+        memory.set_panel(Panel::Plugins, false);
+        memory.save().expect("written");
+        let next = DevkitMemory::load(Some(path));
+        assert!(next.layout().is_on(Panel::LogTail), "a switch is kept for the next run");
+        assert_eq!(next.layout().slot(Panel::LogTail), Slot::BottomRight);
+        assert!(!next.layout().is_on(Panel::Plugins));
+        assert!(!next.is_open(), "beside the overlay's own switch, which did not change");
     }
 
     #[test]
@@ -743,7 +810,8 @@ mod tests {
             kept,
             DevkitState {
                 open: true,
-                grab: false
+                grab: false,
+                layout: Layout::default(),
             },
             "the next run shows it the same way"
         );

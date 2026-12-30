@@ -86,6 +86,16 @@ object output since 0.2.0 secret false
   property renderer_device type string since 0.2.0 secret false
   property renderer_driver type string since 0.2.0 secret false
   property renderer_driver_info type string since 0.2.0 secret false
+  property gpu_memory_target_bytes type double since 0.2.0 secret false
+  property gpu_memory_scratch_bytes type double since 0.2.0 secret false
+  property gpu_memory_staging_bytes type double since 0.2.0 secret false
+  property gpu_memory_views_bytes type double since 0.2.0 secret false
+  property gpu_memory_capture_bytes type double since 0.2.0 secret false
+  property gpu_memory_bytes type double since 0.2.0 secret false
+  property gpu_memory_clients_bytes type double since 0.2.0 secret false
+  property gpu_memory_budget_bytes type double since 0.2.0 secret false
+  property gpu_memory_refused_total type double since 0.2.0 secret false
+  property gpu_memory_evicted_total type double since 0.2.0 secret false
   method apply since 0.2.0 secret false function false
     param x type int since 0.2.0 secret false optional true
     param y type int since 0.2.0 secret false optional true
@@ -105,6 +115,10 @@ object output since 0.2.0 secret false
   signal removed since 0.2.0 secret false
     field output_id type string since 0.2.0 secret false
     field last type object:output since 0.2.0 secret false
+object plugin_host since 0.2.0 secret false
+  property turn_max_ms type double since 0.2.0 secret false
+  property turn_max_plugin type string since 0.2.0 secret false
+  property strikes type list<string> since 0.2.0 secret false
 object portal_ui since 0.2.0 secret false
   method file_chooser since 0.2.0 secret false function false
     param request_id type uint since 0.2.0 secret false
@@ -236,6 +250,15 @@ object request since 0.2.0 secret false
     field request type uint since 0.2.0 secret false
     field completion type string since 0.2.0 secret false
     field reason type string since 0.2.0 secret false
+object seat since 0.2.0 secret false
+  property pointer_output type string since 0.2.0 secret false
+  property pointer_x type double since 0.2.0 secret false
+  property pointer_y type double since 0.2.0 secret false
+  property pointer_surface type string since 0.2.0 secret false
+  property pointer_owner_kind type string since 0.2.0 secret false
+  property pointer_owner type string since 0.2.0 secret false
+  property keyboard_layout type string since 0.2.0 secret false
+  property modifiers type list<string> since 0.2.0 secret false
 object session since 0.2.0 secret false
   property version type string since 0.2.0 secret false
   property slot_auth_polkit type string since 0.2.0 secret false
@@ -250,6 +273,10 @@ object session since 0.2.0 secret false
   property x11_display type string since 0.2.0 secret false
   property x11_pending type bool since 0.2.0 secret false
   property keyring_enabled type bool since 0.2.0 secret false
+  property window_count type uint since 0.2.0 secret false
+  property client_count type uint since 0.2.0 secret false
+  property layer_surface_count type uint since 0.2.0 secret false
+  property popup_count type uint since 0.2.0 secret false
   method logout since 0.2.0 secret false function true
   method poweroff since 0.2.0 secret false function true
   method reboot since 0.2.0 secret false function true
@@ -306,6 +333,9 @@ object window since 0.2.0 secret false
   property tag type string since 0.2.0 secret false
   property modal type bool since 0.2.0 secret false
   property unresponsive type bool since 0.2.0 secret false
+  property buffer_scale type double since 0.2.0 secret false
+  property xwayland type bool since 0.2.0 secret false
+  property commit_rate type double since 0.2.0 secret false
   property pid type uint since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method present since 0.2.0 secret false function false
@@ -1089,7 +1119,7 @@ object window since 0.2.0 secret false
 //
 // Namespace: gnoblin
 // Version: 0.2.0
-// Schema: crates/gnoblin-schema/schema (config.toml, eis.toml, idle.toml, input_devices.toml, operation.toml, output.toml, portal_ui.toml, request.toml, session.toml, settings.toml, window.toml, workspace.toml)
+// Schema: crates/gnoblin-schema/schema (config.toml, eis.toml, idle.toml, input_devices.toml, operation.toml, output.toml, plugin_host.toml, portal_ui.toml, request.toml, seat.toml, session.toml, settings.toml, window.toml, workspace.toml)
 
 syntax = "proto3";
 
@@ -1280,6 +1310,26 @@ message Output {
     string renderer_driver = 26;
     // since 0.2.0
     string renderer_driver_info = 27;
+    // since 0.2.0
+    double gpu_memory_target_bytes = 28;
+    // since 0.2.0
+    double gpu_memory_scratch_bytes = 29;
+    // since 0.2.0
+    double gpu_memory_staging_bytes = 30;
+    // since 0.2.0
+    double gpu_memory_views_bytes = 31;
+    // since 0.2.0
+    double gpu_memory_capture_bytes = 32;
+    // since 0.2.0
+    double gpu_memory_bytes = 33;
+    // since 0.2.0
+    double gpu_memory_clients_bytes = 34;
+    // since 0.2.0
+    double gpu_memory_budget_bytes = 35;
+    // since 0.2.0
+    double gpu_memory_refused_total = 36;
+    // since 0.2.0
+    double gpu_memory_evicted_total = 37;
   }
 
   // Method `apply`, since 0.2.0.
@@ -1327,6 +1377,19 @@ message Output {
     string output_id = 1;
     // since 0.2.0; object id of `output`
     string last = 2;
+  }
+}
+
+// Object `plugin_host`, since 0.2.0.
+message PluginHost {
+  // Property values, carried by a property diff. Field numbers never change.
+  message Properties {
+    // since 0.2.0
+    double turn_max_ms = 1;
+    // since 0.2.0
+    string turn_max_plugin = 2;
+    // since 0.2.0; list
+    repeated string strikes = 3;
   }
 }
 
@@ -1647,6 +1710,29 @@ message Request {
   }
 }
 
+// Object `seat`, since 0.2.0.
+message Seat {
+  // Property values, carried by a property diff. Field numbers never change.
+  message Properties {
+    // since 0.2.0
+    string pointer_output = 1;
+    // since 0.2.0
+    double pointer_x = 2;
+    // since 0.2.0
+    double pointer_y = 3;
+    // since 0.2.0
+    string pointer_surface = 4;
+    // since 0.2.0
+    string pointer_owner_kind = 5;
+    // since 0.2.0
+    string pointer_owner = 6;
+    // since 0.2.0
+    string keyboard_layout = 7;
+    // since 0.2.0; list
+    repeated string modifiers = 8;
+  }
+}
+
 // Object `session`, since 0.2.0.
 message Session {
   // Property values, carried by a property diff. Field numbers never change.
@@ -1677,6 +1763,14 @@ message Session {
     bool x11_pending = 12;
     // since 0.2.0
     bool keyring_enabled = 13;
+    // since 0.2.0
+    uint64 window_count = 14;
+    // since 0.2.0
+    uint64 client_count = 15;
+    // since 0.2.0
+    uint64 layer_surface_count = 16;
+    // since 0.2.0
+    uint64 popup_count = 17;
   }
 
   // Method `logout`, since 0.2.0.
@@ -1824,7 +1918,13 @@ message Window {
     // since 0.2.0
     bool unresponsive = 12;
     // since 0.2.0
-    uint64 pid = 13;
+    double buffer_scale = 13;
+    // since 0.2.0
+    bool xwayland = 14;
+    // since 0.2.0
+    double commit_rate = 15;
+    // since 0.2.0
+    uint64 pid = 16;
   }
 
   // Method `focus`, since 0.2.0.

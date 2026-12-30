@@ -214,13 +214,68 @@ their possible values.
 | `input_devices`  | `list`, `get`, `watch`, `call` | `set`, `clear`                                                                                                                                                                                                      | none                                                                                                                           |
 | `operation`      | `list`, `watch`                | none                                                                                                                                                                                                                | `completed`                                                                                                                    |
 | `output`         | `list`, `get`, `watch`, `call` | `apply`                                                                                                                                                                                                             | `closed`, `added`, `changed`, `removed`                                                                                        |
+| `plugin_host`    | `list`, `get`, `watch`         | none                                                                                                                                                                                                                | none                                                                                                                           |
 | `portal_ui`      | `list`, `watch`, `call`        | `file_chooser`, `app_chooser`, `print`, `account`, `wallpaper`, `background`, `dynamic_launcher`, `screen_cast`, `remote_desktop`, `input_capture`, `screenshot`, `pick_color`, `secret`, `cancel`                  | none                                                                                                                           |
 | `portal_outcome` | `list`, `watch`, `call`        | `handled`, `cancelled`, `declined`, `error`                                                                                                                                                                         | none                                                                                                                           |
 | `request`        | `list`, `watch`, `call`        | `claim`, `answer`, `decline`                                                                                                                                                                                        | `offered`, `finished`                                                                                                          |
+| `seat`           | `list`, `get`, `watch`         | none                                                                                                                                                                                                                | none                                                                                                                           |
 | `session`        | `list`, `get`, `watch`, `call` | `logout`, `poweroff`, `reboot`, `suspend`, `hibernate`, `relay_sleep`, `relay_lock`, `delay_sleep`, `release_sleep_delay`                                                                                           | `ready`, `bell`, `reload_requested`, `lock_state_changed`, `before_sleep`, `after_sleep`, `lock_requested`, `unlock_requested` |
 | `settings`       | `list`, `get`, `watch`         | none                                                                                                                                                                                                                | none                                                                                                                           |
 | `window`         | `list`, `get`, `watch`, `call` | `focus`, `present`, `kill`, `close`, `set_minimized`, `set_maximized`, `set_fullscreen`, `move`, `resize`, `set_opacity`, `set_scale`, `set_offset`, `reset_visuals`, `set_workspace`, `set_output`, `request_menu` | `closed`, `created`, `changed`, `menu_requested`                                                                               |
 | `workspace`      | `list`, `get`, `watch`         | none                                                                                                                                                                                                                | `created`, `removed`                                                                                                           |
+
+These figures are for a tool that shows how the session is running. The compositor sets them, so they are read-only. It
+publishes each object at most four times a second, and only while a figure changes. Before the first publication a number
+reads 0 and a text reads empty (`none` for `pointer_surface` and `pointer_owner_kind`).
+
+`gnoblinctl plugin_host get ID` shows what the one thread that runs every plugin is doing. A callback that runs long stalls
+the callbacks of every other plugin until it returns.
+
+| Property          | Type         | Values                                     | Meaning                                                                                            |
+| ----------------- | ------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `turn_max_ms`     | number       | 0 or more milliseconds                     | The longest callback the thread ran in the last second. One still running counts. 0 when none ran. |
+| `turn_max_plugin` | text         | A plugin's name in `config.kdl`, or empty  | The plugin that ran that callback. Empty while `turn_max_ms` is 0.                                 |
+| `strikes`         | list of text | One `name:count` per plugin, in load order | The plugin's callback-budget strikes inside the last 30 seconds. Three degrade the plugin.         |
+
+`gnoblinctl seat get ID` shows where the main seat's pointer is, what is under it and how its keyboard is set.
+
+| Property             | Type         | Values                                                            | Meaning                                                                                                                 |
+| -------------------- | ------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `pointer_output`     | text         | An output's connector, such as `DP-1`, or empty                   | The output the pointer is on. Empty while it is over none.                                                              |
+| `pointer_x`          | number       | Logical pixels                                                    | The pointer's distance from that output's left edge.                                                                    |
+| `pointer_y`          | number       | Logical pixels                                                    | The pointer's distance from that output's top edge.                                                                     |
+| `pointer_surface`    | text         | `window`, `popup`, `layer`, `plugin`, `none`                      | What the pointer is over: a window, a menu or tooltip, a bar or launcher, a node a plugin drew, or the bare background. |
+| `pointer_owner_kind` | text         | `plugin`, `client`, `none`                                        | Whether a plugin or an application owns it.                                                                             |
+| `pointer_owner`      | text         | A plugin's name, an application id, a layer namespace, or empty   | The owner's name. Empty when it is not known.                                                                           |
+| `keyboard_layout`    | text         | An XKB layout such as `us`, or a layout and variant `gb+dvorak`   | The layout in use. Empty while the configuration names none.                                                            |
+| `modifiers`          | list of text | `shift`, `ctrl`, `alt`, `super`, `altgr`, `caps-lock`, `num-lock` | The modifiers in effect, held, latched or locked, in that order.                                                        |
+
+Other objects have figures of the same kind. Each reads 0 or false until it is first published.
+
+| Object    | Property                   | Type   | Meaning                                                                     |
+| --------- | -------------------------- | ------ | --------------------------------------------------------------------------- |
+| `output`  | `gpu_memory_target_bytes`  | number | Bytes of the output's render target.                                        |
+| `output`  | `gpu_memory_scratch_bytes` | number | Bytes of its effect scratch targets.                                        |
+| `output`  | `gpu_memory_staging_bytes` | number | Bytes of its upload and readback buffers.                                   |
+| `output`  | `gpu_memory_views_bytes`   | number | Bytes of the pictures of the Views it draws.                                |
+| `output`  | `gpu_memory_capture_bytes` | number | Bytes that screen capture keeps of its last frame.                          |
+| `output`  | `gpu_memory_bytes`         | number | The sum of those five.                                                      |
+| `output`  | `gpu_memory_clients_bytes` | number | Bytes of every client's live buffers, the same on every output.             |
+| `output`  | `gpu_memory_budget_bytes`  | number | The session's memory budget in bytes, 0 when it is off.                     |
+| `output`  | `gpu_memory_refused_total` | number | Requests the budget refused since the session began.                        |
+| `output`  | `gpu_memory_evicted_total` | number | Bytes the budget evicted from caches since the session began.               |
+| `window`  | `buffer_scale`             | number | The buffer scale the client committed with, 1 or more. 1 for an X11 window. |
+| `window`  | `xwayland`                 | bool   | Whether it is an X11 window.                                                |
+| `window`  | `commit_rate`              | number | How many times a second the client committed, over the last second.         |
+| `session` | `window_count`             | number | How many windows the session manages.                                       |
+| `session` | `client_count`             | number | How many clients are connected to the Wayland socket.                       |
+| `session` | `layer_surface_count`      | number | How many layer surfaces, such as bars and launchers, clients made.          |
+| `session` | `popup_count`              | number | How many menus and tooltips are open.                                       |
+
+```sh
+gnoblinctl plugin_host list
+gnoblinctl plugin_host get 7 turn_max_plugin
+```
 
 The `session` methods `relay_sleep`, `relay_lock`, `delay_sleep` and `release_sleep_delay` carry logind's sleep and lock
 requests to plugins.

@@ -411,6 +411,21 @@ impl Devkit {
         self.client.frames() - before
     }
 
+    /// Fails unless the devkit is still running, has logged no panic, and the client draws: `when` says what the devkit
+    /// was put through.
+    fn stays_up(&mut self, when: &str) {
+        let drawn = self.drawn();
+        let log = self.log();
+        if let Some(status) = self.child.try_wait().expect("the devkit's state") {
+            panic!("the devkit ended {when} ({status})\n{log}");
+        }
+        assert!(!log.contains("panicked"), "the devkit panicked {when}\n{log}");
+        assert!(
+            drawn >= DRAWING,
+            "the client drew {drawn} frames in {WATCH:?} {when}\n{log}"
+        );
+    }
+
     /// Clicks the middle of the client's window through the devkit's window, and waits until the client saw it.
     fn click_reaches_the_client(&mut self, pointer: &mut HostPointer, when: &str) {
         let (x, y, _, _) = self.until("the devkit's window shown", host_window);
@@ -739,4 +754,41 @@ fn a_window_a_client_moves_shows_the_grabbing_cursor_in_the_devkit_window() {
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
     }
     let _ = child.wait();
+}
+
+/// The names of the host's outputs.
+fn output_names() -> Vec<String> {
+    let outputs = swaymsg(&["-t", "get_outputs", "-r"]);
+    outputs
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("\"name\": \""))
+        .filter_map(|rest| rest.split('"').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The window asks its monitor on every frame (where it is and how large), and the monitors are the window stack's own:
+/// a window stack told it entered an output it never made panics on the next frame. A second monitor comes here, takes
+/// the window and goes away again while the window is on it. The devkit must keep running and drawing, and log no panic.
+#[test]
+#[ignore = "needs a running Sway: scripts/real-host-conformance.sh sway"]
+fn the_window_survives_the_monitors_it_is_on_coming_and_going() {
+    let mut devkit = Devkit::start();
+    devkit.client_window();
+    devkit.stays_up("while it is shown on the host's monitor");
+
+    let before = output_names();
+    swaymsg(&["create_output"]);
+    let second = output_names()
+        .into_iter()
+        .find(|name| !before.contains(name))
+        .expect("the host made a second output");
+    swaymsg(&[&format!("[app_id=\"{APP_ID}\"] move to output {second}")]);
+    devkit.stays_up(&format!("on the second monitor {second}"));
+
+    swaymsg(&["output", &second, "unplug"]);
+    // The workspace the window was on goes to the first monitor, which keeps showing its own: bring the window's up.
+    swaymsg(&[&format!("[app_id=\"{APP_ID}\"] focus")]);
+    devkit.until("the window back on the first monitor", host_window);
+    devkit.stays_up("after the monitor it was on went away");
 }

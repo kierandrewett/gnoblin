@@ -13,6 +13,19 @@
 //!   it showed it on (`sync_output`), whose current mode has one;
 //! - until a frame is shown, a desktop with exactly one output has that output's refresh.
 //!
+//! # Outputs
+//!
+//! The devkit binds no `wl_output` on winit's connection. A compositor tells a surface which outputs it is on
+//! (`wl_surface.enter`) for every `wl_output` its client bound, and winit turns each one into a monitor of the window:
+//! an output winit did not make has none of the data winit keeps, and the window's next question about its monitor
+//! (`current_monitor().size()`) panics. So the outputs the devkit reads are read where winit cannot see them:
+//!
+//! - the refresh of the one output before a frame is shown is read once on a connection of the devkit's own
+//!   ([`lone_output_refresh`]), which has no surface and so is told nothing of entering;
+//! - the output a frame was shown on is winit's own `wl_output` (`sync_output` names the client's object), and its
+//!   refresh is read from the data winit keeps for it, if it keeps any. Nothing is held past the answer, so an output
+//!   that goes away leaves nothing to ask.
+//!
 //! Only the root window is asked: the other outputs' windows are on the monitor the root window is on, as far as the
 //! devkit knows. A desktop without `wp_presentation` leaves the session's clients with the rate it started with.
 //!
@@ -30,9 +43,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use smithay_client_toolkit::output::OutputData;
 use wayland_client::backend::ObjectId;
 use wayland_client::protocol::wl_output::{self, WlOutput};
-use wayland_client::protocol::wl_registry::WlRegistry;
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, Proxy as _, QueueHandle, WEnum};
 use wayland_protocols::wp::presentation_time::client::wp_presentation::{self, WpPresentation};
@@ -41,7 +55,7 @@ use wayland_protocols::wp::presentation_time::client::wp_presentation_feedback::
 use crate::host::HostState;
 use gnoblin_devkit::display::Shown;
 
-/// The `wl_output` version bound: 2 has the `done` event a mode change ends with.
+/// The `wl_output` version the devkit's own connection binds: 2 has the `done` event a mode change ends with.
 const OUTPUT_VERSION: u32 = 2;
 
 /// The monotonic clock's id in `wp_presentation.clock_id`.
@@ -64,7 +78,8 @@ struct Inner {
     done: Done,
     /// The refresh rate the desktop last stated for a frame the window painted, in millihertz.
     refresh_mhz: u32,
-    /// The refresh rate of the desktop's one output, in millihertz; zero when it has none or several.
+    /// The refresh rate of the desktop's one output when the devkit started, in millihertz; zero when it had none or
+    /// several.
     fallback_mhz: u32,
 }
 
@@ -72,29 +87,33 @@ fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Inner> {
     shared.inner.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the reader thread keeps of the desktop's presentation: its outputs, its clock and the answers it owes the window.
+/// What the reader thread keeps of the desktop's presentation: its clock and the answers it owes the window.
 pub(crate) struct Binding {
-    /// Every output the desktop has, with the refresh rate of its current mode in millihertz (zero until it says).
-    outputs: Vec<(WlOutput, u32)>,
     presentation: Option<WpPresentation>,
     clock: Option<u32>,
-    /// The output a frame was shown on, by request, from `sync_output`.
-    synced: HashMap<u64, ObjectId>,
+    /// The refresh rate of the output a frame was shown on in millihertz, by request, from `sync_output`.
+    synced: HashMap<u64, u32>,
     shared: Arc<Shared>,
 }
 
 impl Binding {
-    pub(crate) fn new() -> Self {
+    /// A binding for a desktop whose one output refreshes at `lone_output_mhz` millihertz (zero: it has none or several).
+    pub(crate) fn new(lone_output_mhz: u32) -> Self {
         Self {
-            outputs: Vec::new(),
             presentation: None,
             clock: None,
             synced: HashMap::new(),
-            shared: Arc::default(),
+            shared: Arc::new(Shared {
+                inner: Mutex::new(Inner {
+                    fallback_mhz: lone_output_mhz,
+                    ..Inner::default()
+                }),
+                outstanding: AtomicUsize::new(0),
+            }),
         }
     }
 
-    /// Binds a global of the registry the presentation needs: the desktop's outputs and its `wp_presentation`.
+    /// Binds the global of the registry the presentation needs: the desktop's `wp_presentation`. Never an output.
     pub(crate) fn bind(
         &mut self,
         registry: &WlRegistry,
@@ -103,19 +122,8 @@ impl Binding {
         version: u32,
         handle: &QueueHandle<HostState>,
     ) {
-        if interface == WlOutput::interface().name {
-            self.outputs
-                .push((registry.bind(name, version.min(OUTPUT_VERSION), handle, ()), 0));
-        } else if interface == WpPresentation::interface().name && self.presentation.is_none() {
+        if interface == WpPresentation::interface().name && self.presentation.is_none() {
             self.presentation = Some(registry.bind(name, version.min(2), handle, ()));
-        }
-    }
-
-    /// The refresh rate of the desktop's one output, before a frame says which output the window is on.
-    fn only_output_refresh(&self) -> u32 {
-        match self.outputs.as_slice() {
-            [(_, refresh)] => *refresh,
-            _ => 0,
         }
     }
 
@@ -215,32 +223,92 @@ fn period_mhz(refresh_ns: u32) -> u32 {
     u32::try_from((1_000_000_000_000_u64 + u64::from(refresh_ns) / 2) / u64::from(refresh_ns)).unwrap_or(0)
 }
 
-impl Dispatch<WlOutput, ()> for HostState {
-    fn event(
-        state: &mut Self,
-        output: &WlOutput,
-        event: wl_output::Event,
-        (): &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_output::Event::Mode {
-            flags: WEnum::Value(flags),
-            refresh,
-            ..
-        } = event
-            && flags.contains(wl_output::Mode::Current)
-            && let Some(known) = state
-                .presentation
-                .outputs
-                .iter_mut()
-                .find(|(known, _)| known.id() == output.id())
-        {
-            known.1 = u32::try_from(refresh).unwrap_or(0);
-            // A desktop with one output has the window on it before any frame says so.
-            let only = state.presentation.only_output_refresh();
-            lock(&state.presentation.shared).fallback_mhz = only;
+/// The refresh rate of the current mode of `output` in millihertz, from the data winit keeps for the outputs it bound;
+/// zero when it keeps none (an output of another owner, or one the desktop already removed).
+fn output_refresh_mhz(output: &WlOutput) -> u32 {
+    output
+        .data::<OutputData>()
+        .and_then(|data| {
+            data.with_output_info(|info| {
+                info.modes
+                    .iter()
+                    .find(|mode| mode.current)
+                    .map(|mode| mode.refresh_rate)
+            })
+        })
+        .and_then(|mhz| u32::try_from(mhz).ok())
+        .unwrap_or(0)
+}
+
+/// The refresh rate in millihertz of the desktop's one output, or zero when it has none, several, or cannot be asked.
+///
+/// It is read on a connection of the devkit's own, which is closed on return: a client that binds a `wl_output` is told
+/// when its surfaces enter it, and winit must not be told of an output it did not make (see the module documentation).
+pub(crate) fn lone_output_refresh() -> u32 {
+    #[derive(Default)]
+    struct Outputs {
+        refresh: Vec<(ObjectId, u32)>,
+    }
+
+    impl Dispatch<WlRegistry, ()> for Outputs {
+        fn event(
+            _: &mut Self,
+            registry: &WlRegistry,
+            event: wl_registry::Event,
+            (): &(),
+            _: &Connection,
+            handle: &QueueHandle<Self>,
+        ) {
+            if let wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } = event
+                && interface == WlOutput::interface().name
+            {
+                registry.bind::<WlOutput, _, _>(name, version.min(OUTPUT_VERSION), handle, ());
+            }
         }
+    }
+
+    impl Dispatch<WlOutput, ()> for Outputs {
+        fn event(
+            state: &mut Self,
+            output: &WlOutput,
+            event: wl_output::Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let wl_output::Event::Mode {
+                flags: WEnum::Value(flags),
+                refresh,
+                ..
+            } = event
+                && flags.contains(wl_output::Mode::Current)
+            {
+                let refresh = u32::try_from(refresh).unwrap_or(0);
+                match state.refresh.iter_mut().find(|(id, _)| *id == output.id()) {
+                    Some(known) => known.1 = refresh,
+                    None => state.refresh.push((output.id(), refresh)),
+                }
+            }
+        }
+    }
+
+    let Ok(connection) = Connection::connect_to_env() else {
+        return 0;
+    };
+    let mut queue = connection.new_event_queue::<Outputs>();
+    connection.display().get_registry(&queue.handle(), ());
+    let mut state = Outputs::default();
+    // The registry names the outputs on the first round trip, and the outputs state their modes on the second.
+    if queue.roundtrip(&mut state).is_err() || queue.roundtrip(&mut state).is_err() {
+        return 0;
+    }
+    match state.refresh.as_slice() {
+        [(_, refresh)] => *refresh,
+        _ => 0,
     }
 }
 
@@ -271,7 +339,7 @@ impl Dispatch<WpPresentationFeedback, u64> for HostState {
         let binding = &mut state.presentation;
         match event {
             wp_presentation_feedback::Event::SyncOutput { output } => {
-                binding.synced.insert(*tag, output.id());
+                binding.synced.insert(*tag, output_refresh_mhz(&output));
             }
             wp_presentation_feedback::Event::Presented {
                 tv_sec_hi,
@@ -291,15 +359,9 @@ impl Dispatch<WpPresentationFeedback, u64> for HostState {
                 } else {
                     0
                 };
-                let synced = binding.synced.remove(tag);
+                let synced = binding.synced.remove(tag).unwrap_or(0);
                 let stated = period_mhz(refresh);
-                let refresh_mhz = if stated > 0 {
-                    stated
-                } else {
-                    synced
-                        .and_then(|id| binding.outputs.iter().find(|(output, _)| output.id() == id))
-                        .map_or(0, |(_, refresh)| *refresh)
-                };
+                let refresh_mhz = if stated > 0 { stated } else { synced };
                 let shown = Shown {
                     time_ns,
                     refresh_ns: refresh,
