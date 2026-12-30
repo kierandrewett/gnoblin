@@ -86,7 +86,11 @@ fn a_callback_that_sleeps_is_the_longest_turn_of_the_plugin_thread_and_its_plugi
 
 #[test]
 fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_its_owner() {
-    let mut session = Gnoblin::start(Start::Compositor, &plugins().fault, &[], &[]);
+    // The minimal plugin places and shows the client's window, as a plugin that manages windows does.
+    let launch = Launch::compositor(&[])
+        .with_plugin(&plugins().fault)
+        .with_plugin(&plugins().minimal);
+    let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_plugin_runs();
     session.wait_noted("started");
     let mut mapper = Mapper::connect(&session.wayland());
