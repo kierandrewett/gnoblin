@@ -242,13 +242,13 @@ fn tree_class_name(class: u32, what: &str) -> Result<&'static str, i32> {
 
 /// `write_create`.
 pub(crate) fn create(ctx: GnoblinCtx, class: u32) -> Result<u64, i32> {
-    check_ctx(ctx, "write_create", true)?;
+    let generation = check_ctx(ctx, "write_create", true)?;
     let name = tree_class_name(class, "write_create")?;
     session::with(|session| {
-        session
-            .tree()?
-            .create(name)
-            .map_err(|error| (abi::E_ERR, error.to_string()))
+        let tree = session.tree()?;
+        let node = tree.create(name).map_err(|error| (abi::E_ERR, error.to_string()))?;
+        crate::figures::node_made(node, generation, |other| tree.class_of(other).is_some());
+        Ok(node)
     })
     .map_err(|error| fail("write_create", error))
 }
@@ -269,8 +269,13 @@ pub(crate) fn adopt(ctx: GnoblinCtx, class: u32, name: &str, flags: u32) -> Resu
         return Err(abi::E_ERR);
     }
     let ephemeral = flags & abi::NODE_FLAG_EPHEMERAL != 0;
-    session::with(|session| session.adopt_node(owner, class, name, ephemeral))
-        .map_err(|error| fail("node_adopt", error))
+    session::with(|session| {
+        let (node, adopted) = session.adopt_node(owner, class, name, ephemeral)?;
+        let tree = session.tree()?;
+        crate::figures::node_made(node, owner, |other| tree.class_of(other).is_some());
+        Ok((node, adopted))
+    })
+    .map_err(|error| fail("node_adopt", error))
 }
 
 /// `write_destroy`.
@@ -282,11 +287,13 @@ pub(crate) fn destroy(ctx: GnoblinCtx, node: u64) -> i32 {
         session
             .tree()?
             .destroy(node)
-            .map(|_| ())
             .map_err(|error| (abi::E_NO_SUCH_NODE, error.to_string()))
     });
     match result {
-        Ok(()) => abi::E_OK,
+        Ok(removed) => {
+            crate::figures::nodes_gone(&removed);
+            abi::E_OK
+        }
         Err(error) => fail("write_destroy", error),
     }
 }

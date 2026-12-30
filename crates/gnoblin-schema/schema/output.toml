@@ -193,6 +193,63 @@ name = "renderer_driver_info"
 type = "string"
 since = "0.2.0"
 
+# What the output holds in GPU memory, in bytes, the same values as the screen node's `gpu_memory_*`, published at most twice a
+# second and only when they changed: `gpu_memory_target_bytes`, `gpu_memory_scratch_bytes`, `gpu_memory_staging_bytes` and
+# `gpu_memory_views_bytes` are what its renderer holds by kind, `gpu_memory_capture_bytes` what screen capture keeps of its last
+# frame, and `gpu_memory_bytes` the sum of the five. The rest are the session's, the same on every output: `gpu_memory_clients_bytes`
+# the live buffers of every client, `gpu_memory_budget_bytes` the memory budget (0 when it is off), `gpu_memory_refused_total` the
+# requests the budget refused and `gpu_memory_evicted_total` the bytes it evicted from caches, both since the session began. All
+# are 0 until the figures are first published.
+[[object.property]]
+name = "gpu_memory_target_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_scratch_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_staging_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_views_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_capture_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_clients_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_budget_bytes"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_refused_total"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "gpu_memory_evicted_total"
+type = "double"
+since = "0.2.0"
+
 # Apply a new configuration to this output. This is the write half of the
 # `DisplayConfig` mapping: one logical monitor is one output in this slice, so the
 # position, scale, transform and mode arrive here rather than in a separate

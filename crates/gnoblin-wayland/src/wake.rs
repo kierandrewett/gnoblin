@@ -15,6 +15,8 @@
 //! | A window animation (it moves only when the loop turns, and a backend with no display has nothing to turn it) | [`MOTION_TURN`] while one runs |
 //! | The X server's start (its readiness pipe is watched; its deadline and the delay before a restart are not) | the deadline or the delay |
 //! | The memory and frame figures published on the screen nodes | the end of their period, while they differ from the last ones published |
+//! | The windows' commit rates (`window_rates.rs`) | the end of their period, while any window commits or reads more than 0 |
+//! | The seat's pointer and keyboard figures (`seat_figures.rs`) | the end of their period, while the pointer, a modifier, the layout or the windows changed since they were read |
 //! | A release point that waits for the GPU | [`SyncobjServing::POLL`](gnoblin_wayland_protocols::wp_linux_drm_syncobj_v1::SyncobjServing::POLL) |
 //! | What a backend retries (a lost renderer's rebuild, a refused flip) | [`Backend::next_wake`](gnoblin_backend::Backend::next_wake) |
 //!
@@ -27,7 +29,7 @@
 //!    mark or the last figures of a burst of frames appears with the next input, if one comes. Every row of the table is
 //!    a wait this module returns, with a test of its own where one can be made without a display server:
 //!    `the_idle_count_is_waited_for_until_the_next_whole_second`, `liveness::tests`, `gpu_memory::tests`,
-//!    `frame_stats::tests`, `xwayland::wake_tests`, and the loop tests of `tests/idle_loop.rs`.
+//!    `frame_stats::tests`, `window_rates::tests`, `xwayland::wake_tests`, and the loop tests of `tests/idle_loop.rs`.
 //! 2. **The loop spins.** A wait of zero for work the next turn does not finish turns the loop again at once. The
 //!    waits that the turn finishes (a notification, a ping, a period) are positive until it has, and the two that are not
 //!    (a View's slot while its output waits for its display, a ping that was not sent) are floored or left out.
@@ -84,6 +86,8 @@ impl State {
         wake = soonest(wake, self.xwayland_wake(now));
         wake = soonest(wake, self.gpu_memory.wake(now));
         wake = soonest(wake, self.frame_stats.wake(now));
+        wake = soonest(wake, self.seat_figures.wake(now));
+        wake = soonest(wake, self.commit_rates.wake(now));
         soonest(wake, self.syncobj_poll())
     }
 }

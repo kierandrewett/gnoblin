@@ -157,6 +157,8 @@ pub(crate) enum IpcEvent {
     },
     /// A file the configuration reads may have changed. The dispatcher reads the files again once they are quiet.
     ConfigChanged,
+    /// The plugin thread went from idle to busy: its figures are to be read (`PluginControl::watch_figures`).
+    PluginFigures,
     /// Stop serving.
     Shutdown,
     /// The plugin host ran a `plugin.call` (or found nothing to run): the answer for the connection that asked.
@@ -360,7 +362,14 @@ impl IpcServer {
             plugin_host,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
             answers: events.clone(),
+            figures_due: None,
         };
+        if let Some(host) = &dispatcher.plugin_host {
+            let wake = events.clone();
+            host.watch_figures(Arc::new(move || {
+                let _ = wake.send(IpcEvent::PluginFigures);
+            }));
+        }
         if let Some(started) = started {
             dispatcher.apply_started(started);
         }
@@ -881,6 +890,8 @@ struct Dispatcher {
     file_config: Option<FileConfig>,
     /// The sleep delays the connections hold, and the announced sleep that waits for them.
     sleep: SleepGate,
+    /// When the plugin thread's figures are read again, while they change with the clock (`PluginFigures::read_again`).
+    figures_due: Option<Instant>,
 }
 
 /// How many times a reload reads `config.kdl` while the file is replaced during each read, before it gives up until the next
@@ -939,10 +950,7 @@ impl Dispatcher {
             // postpone every deadline it is owed. Nothing owed and no file change due: sleep until an event.
             let owed = clock.owed(self.next_deadline(), self.polling());
             let file_due = self.file_config.as_ref().and_then(|file| file.due);
-            let wake = match (owed, file_due) {
-                (Some(owed), Some(due)) => Some(owed.min(due)),
-                (owed, due) => owed.or(due),
-            };
+            let wake = [owed, file_due, self.figures_due].into_iter().flatten().min();
             let event = match wake {
                 Some(wake) => match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
                     Ok(event) => Some(event),
@@ -962,6 +970,9 @@ impl Dispatcher {
                 self.sweep_deadlines();
             }
             self.reload_changed_files();
+            if self.figures_due.is_some_and(|due| Instant::now() >= due) {
+                self.read_plugin_figures();
+            }
             let Some(event) = event else { continue };
             match event {
                 IpcEvent::Accepted { client, writer, owner } => {
@@ -981,6 +992,7 @@ impl Dispatcher {
                     // The lock is followed here and not only on a sweep, which an idle session does not run.
                     self.pump_portal();
                 }
+                IpcEvent::PluginFigures => self.read_plugin_figures(),
                 IpcEvent::ConfigChanged => {
                     if let Some(file) = &mut self.file_config {
                         file.due = Some(Instant::now() + DEBOUNCE);
@@ -1000,6 +1012,18 @@ impl Dispatcher {
         for client in self.connections.keys().copied().collect::<Vec<_>>() {
             self.close(client, true);
         }
+    }
+
+    /// Reads what the plugin thread did in the last second into the `plugin_host` object, and says when to read again. While the
+    /// thread is idle nothing is read: it wakes the dispatcher when it turns busy.
+    fn read_plugin_figures(&mut self) {
+        let Some(host) = &self.plugin_host else {
+            self.figures_due = None;
+            return;
+        };
+        let figures = host.figures();
+        self.store.publish_plugin_host(&figures);
+        self.figures_due = figures.read_again.map(|after| Instant::now() + after);
     }
 
     /// Moves the clocks the request layer and the compositor's own dialogs read to now.
@@ -3481,6 +3505,12 @@ impl Dispatcher {
                 );
             }
         }
+        // The plugin that drew the node under the pointer is the plugin host's to name.
+        let plugin = match (snapshot.seat().owner.clone(), &self.plugin_host) {
+            (gnoblin_wayland::PointerOwner::Plugin(node), Some(host)) => host.node_owner(node).unwrap_or_default(),
+            _ => String::new(),
+        };
+        self.store.publish_seat(snapshot.seat(), plugin);
         self.settle_sleep();
     }
 

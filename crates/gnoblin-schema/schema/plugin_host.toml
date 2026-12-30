@@ -1,0 +1,43 @@
+# The `plugin_host` object: what the one thread that runs every plugin is doing.
+#
+# Every plugin shares one thread, so a callback that runs long stalls the callbacks of every other plugin until it
+# returns. A tool that wants to show which plugin holds the thread reads these figures. They are read-only: the
+# compositor sets them.
+#
+# A turn is one callback the thread runs for a plugin (a timer, a signal handler, an event, an export call) or a
+# generation's `init`: the unit the callback budget (its strikes show in `gnoblinctl plugin list`) watches. A hook that runs
+# on the compositor thread is not a turn of this thread.
+#
+# The figures are published at most four times a second, and only while turns happen: a session whose plugins are idle
+# publishes nothing, and its figures read as the last second without a turn (0 and empty).
+#
+# It is its own object for the reason `idle` is: an object is additive, and a property on `session` would have to be
+# published by every creator of that object.
+namespace = "gnoblin"
+version = "0.2.0"
+
+[[object]]
+name = "plugin_host"
+since = "0.2.0"
+
+# The longest turn the plugin thread took in the last second, in milliseconds. A turn that has not returned counts for as
+# long as it has run so far, so a callback that holds the thread shows while it holds it. 0 when no turn ran in the last
+# second.
+[[object.property]]
+name = "turn_max_ms"
+type = "double"
+since = "0.2.0"
+
+# The plugin that took the longest turn of the last second, by its name in `config.kdl`; empty when `turn_max_ms` is 0.
+[[object.property]]
+name = "turn_max_plugin"
+type = "string"
+since = "0.2.0"
+
+# Each plugin's callback-budget strikes inside the last 30 seconds, one `name:count` item per plugin in load order, the
+# plugin's name being everything before the last colon. A callback that runs past its budget (2 seconds) is a strike, and
+# three strikes within the window degrade the plugin. A plugin with no strike reads `name:0`.
+[[object.property]]
+name = "strikes"
+type = "list<string>"
+since = "0.2.0"
