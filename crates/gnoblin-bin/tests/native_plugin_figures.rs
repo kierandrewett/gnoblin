@@ -98,10 +98,12 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
 
     let (x, y) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
-    pointer.move_to(x as u32, y as u32);
     session.wait_for("seat names the window under the pointer", |session| {
-        // The client reads its events as an application does, so it answers the configures the session sends it.
+        // The client reads its events as an application does, so it answers the configures the session sends it. The
+        // pointer moves again each turn: the session finds the window under a pointer when it moves, and the window may
+        // not be pickable yet when the first move arrives.
         mapper.roundtrip();
+        pointer.move_to(x as u32, y as u32);
         figure(session, "seat", "pointer_surface") == "window"
     });
     assert_eq!(figure(&session, "seat", "pointer_owner_kind"), "client");
