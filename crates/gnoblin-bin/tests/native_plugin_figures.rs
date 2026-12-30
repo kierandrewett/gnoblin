@@ -30,7 +30,8 @@ fn figure(session: &Gnoblin, object: &str, property: &str) -> String {
         .unwrap_or_else(|| panic!("`gnoblinctl {object} list` lists no object:\n{listed}"));
     let (code, value, err) = ctl(session, &[object, "get", id, property]);
     assert_eq!((code, err.as_str()), (0, ""), "{object} get {id} {property}: {value}");
-    value.trim().to_owned()
+    // Text prints with its quotes; a number or a list prints bare.
+    value.trim().trim_matches('"').to_owned()
 }
 
 fn milliseconds(session: &Gnoblin) -> f64 {
@@ -89,7 +90,9 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     session.wait_plugin_runs();
     session.wait_noted("started");
     let mut mapper = Mapper::connect(&session.wayland());
-    mapper.map_window("org.example.figures", "Figures");
+    // The session gives no pointer focus to a client that has no `wl_pointer`, so the window's client binds one as an application does.
+    mapper.listen_pointer();
+    mapper.map_window_sized("org.example.figures", "Figures", 400, 300);
     let window = wait_for_window(&mut session, "the window is placed", "org.example.figures", |_| true);
     let (width, height) = screen_size(&session.ipc());
     let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
@@ -97,6 +100,8 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     let (x, y) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
     pointer.move_to(x as u32, y as u32);
     session.wait_for("seat names the window under the pointer", |session| {
+        // The client reads its events as an application does, so it answers the configures the session sends it.
+        mapper.roundtrip();
         figure(session, "seat", "pointer_surface") == "window"
     });
     assert_eq!(figure(&session, "seat", "pointer_owner_kind"), "client");
