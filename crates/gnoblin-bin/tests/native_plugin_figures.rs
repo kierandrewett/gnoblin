@@ -93,19 +93,33 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     // The session gives no pointer focus to a client that has no `wl_pointer`, so the window's client binds one as an application does.
     mapper.listen_pointer();
     mapper.map_window_sized("org.example.figures", "Figures", 400, 300);
-    let window = wait_for_window(&mut session, "the window is placed", "org.example.figures", |_| true);
+    let window = wait_for_window(&mut session, "the window is placed", "org.example.figures", |window| {
+        window.width >= 400.0 && window.height >= 300.0
+    });
     let (width, height) = screen_size(&session.ipc());
     let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
 
     let (x, y) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
-    session.wait_for("seat names the window under the pointer", |session| {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
         // The client reads its events as an application does, so it answers the configures the session sends it. The
         // pointer moves again each turn: the session finds the window under a pointer when it moves, and the window may
         // not be pickable yet when the first move arrives.
         mapper.roundtrip();
         pointer.move_to(x as u32, y as u32);
-        figure(session, "seat", "pointer_surface") == "window"
-    });
+        let surface = figure(&session, "seat", "pointer_surface");
+        if surface == "window" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "seat never named the window under the pointer at ({x}, {y}); it says {surface:?} at {} {}\nthe window: {window:?}\n{}",
+            figure(&session, "seat", "pointer_x"),
+            figure(&session, "seat", "pointer_y"),
+            session.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(figure(&session, "seat", "pointer_owner_kind"), "client");
     assert_eq!(figure(&session, "seat", "pointer_owner"), "org.example.figures");
     assert!(
