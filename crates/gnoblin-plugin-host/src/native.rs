@@ -1,9 +1,10 @@
-//! Loading a native plugin module: unique copy, `dlopen`, entry check, `init`, and the bounded retire list.
+//! Loading a native plugin module: unique copy, `dlopen`, entry check, `init`, and the unmapping of what stops.
 //!
 //! The protocol:
 //!
-//! 1. Refuse the load when the retire list is full ([`LoadError::TooManyRetained`]): retired native code is never unmapped,
-//!    so the number kept is bounded, and past the bound the user restarts.
+//! 1. Unmap the libraries of generations that stopped and that nothing can reach any more ([`NativeLoader::sweep`]), then refuse
+//!    the load when the retire list is still full ([`LoadError::TooManyRetained`]): what cannot be unmapped is bounded, and past
+//!    the bound the user restarts.
 //! 2. Copy the module to a private path and `dlopen` the copy with `RTLD_NOW | RTLD_LOCAL`, then unlink the copy. The copy is
 //!    on disk, a reflink where the file system has them, and never in a tmpfs (`copies` has the reasons). Opening
 //!    the same path twice returns the same handle and shares statics, so a reload must be a different file. A plugin that lists
@@ -11,9 +12,10 @@
 //!    no run path and the loader's own path may not hold std; a plugin that does not list it never causes std to be opened.
 //! 3. Look up `gnoplugin_entry_v1` and check the descriptor's ABI major.
 //! 4. Make a generation for it (staged, owned by the plugin it is loaded for) and call `init(api, ctx)` under `catch_unwind`.
-//! 5. A failed module, and a retired one, is never `dlclose`d by default: a callback, a thread or a TLS destructor may still
-//!    reach its code. The one exception is [`NativeModule::try_unload`], which is off unless the policy allows it and the
-//!    module proves (`gnoplugin_unload_safe`) that nothing of it is still running.
+//! 5. A retired or failed module's library stays mapped until [`NativeLoader::sweep`] shows that nothing can reach it: its module
+//!    is gone, its generation holds no registration or post, and no other thread of the process is inside the library
+//!    (`quiesce`). Then it is `dlclose`d. A library that glibc keeps mapped anyway, because a thread-local destructor of a thread
+//!    that still runs reaches it, is pinned for the life of the process.
 //!
 //! This is the one loader. The core library instantiates it over its own function table; a test instantiates it over a
 //! table of its own.
@@ -29,6 +31,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinPluginEntry, GnoblinPluginStats};
 
@@ -36,15 +39,17 @@ use crate::generation::{GenerationHost, GenerationId, GenerationInfo, Generation
 use crate::guard::{PANICS, code_name, last_error, payload_text, set_error};
 use crate::handle::{KIND_CTX, encode};
 use crate::log;
-use crate::retire::{Retained, RetainedStats, RetainedWhy, RetireList, RoomError};
+use crate::retire::{Candidate, RETRIES, Retained, RetainedStats, RetainedWhy, RetireList, RoomError};
 use crate::std_library;
 
 mod copies;
+mod quiesce;
 
 unsafe extern "C" {
     fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
     fn dlclose(handle: *mut c_void) -> c_int;
+    fn dlinfo(handle: *mut c_void, request: c_int, info: *mut c_void) -> c_int;
     fn dlerror() -> *const c_char;
     fn dladdr(address: *const c_void, info: *mut DlInfo) -> c_int;
 }
@@ -60,10 +65,6 @@ struct DlInfo {
 
 const RTLD_NOW: c_int = 2;
 const RTLD_LOCAL: c_int = 0;
-
-/// The optional export of a module that can say it is safe to unload: no thread, callback or TLS destructor of its own is
-/// still running. `extern "C" fn() -> u32`, non-zero for yes.
-const UNLOAD_SAFE_SYMBOL: &CStr = c"gnoplugin_unload_safe";
 
 /// Whether a module is opened from a private copy, or from its own path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,8 +173,9 @@ impl fmt::Display for LoadError {
         match self {
             LoadError::TooManyRetained { retained, max } => write!(
                 f,
-                "{retained} retired plugin libraries are still mapped (the limit is {max}). Retired native code is never \
-                 unloaded, so restart gnoblin to reload a plugin again"
+                "{retained} retired plugin libraries are still mapped (the limit is {max}). A library is unmapped once no thread is \
+                 inside it and nothing of its plugin is registered; these stay because a thread the plugin started still runs or \
+                 a thread-local destructor reaches them, so restart gnoblin to load a plugin again"
             ),
             LoadError::Missing { path } => write!(
                 f,
@@ -255,30 +257,32 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-/// Why [`NativeModule::try_unload`] left the library mapped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnloadRefused {
-    /// The policy does not allow unloading (the default).
-    NotAllowed,
-    /// The generation has not retired.
-    NotRetired,
-    /// Registrations or posts of the generation still exist, so a callback may still reach its code.
-    StillHeld(usize),
-    /// The module does not export `gnoplugin_unload_safe`, or it answered no: a thread or a TLS destructor may remain.
-    NotProven,
+/// What `dlopen` gave for a module: where it is and how big it is.
+#[derive(Clone, Copy, Debug)]
+struct Library {
+    /// The `dlopen` handle; 0 for a test's fake entry, which has no library.
+    handle: usize,
+    /// The addresses it is mapped at, `[start, end)`.
+    span: Option<(usize, usize)>,
+    /// The size of its file.
+    mapped_bytes: u64,
 }
 
-impl fmt::Display for UnloadRefused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotAllowed => write!(f, "unloading retired plugin libraries is not enabled"),
-            Self::NotRetired => write!(f, "the generation has not retired"),
-            Self::StillHeld(count) => write!(f, "{count} registration(s) of the generation still exist"),
-            Self::NotProven => write!(
-                f,
-                "the module does not report (`gnoplugin_unload_safe`) that it has no threads, callbacks or TLS destructors"
-            ),
-        }
+/// Clears the flag that says a sweep is running, when the sweep ends however it ends.
+struct Sweeping<'a>(&'a AtomicBool);
+
+impl Drop for Sweeping<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// How a library on the list is named in the log.
+fn describe(candidate: &Candidate) -> String {
+    match (candidate.generation, candidate.label.is_empty()) {
+        (Some(generation), false) => format!("generation {generation} ({})", candidate.label),
+        (Some(generation), true) => format!("generation {generation}"),
+        (None, _) => "a library that is not a plugin".to_owned(),
     }
 }
 
@@ -291,6 +295,8 @@ pub struct NativeLoader<E: 'static> {
     api: &'static GnoblinApi,
     retained: RetireList,
     copy_seq: AtomicU64,
+    /// Set while a sweep runs, so two never `dlclose` one library.
+    sweeping: AtomicBool,
     /// The entry every module of this crate's test loaders runs, instead of a library's: set by [`Self::with_fake_entry`].
     #[cfg(test)]
     fake_entry: OnceLock<&'static GnoblinPluginEntry>,
@@ -304,6 +310,7 @@ impl<E: 'static> NativeLoader<E> {
             api,
             retained: RetireList::new(),
             copy_seq: AtomicU64::new(1),
+            sweeping: AtomicBool::new(false),
             #[cfg(test)]
             fake_entry: OnceLock::new(),
         }
@@ -330,21 +337,141 @@ impl<E: 'static> NativeLoader<E> {
         self.retained.stats()
     }
 
-    fn keep_mapped(
-        &self,
-        handle: usize,
-        path: &Path,
-        label: &str,
-        why: RetainedWhy,
-        mapped_bytes: u64,
-    ) -> RetainedStats {
-        self.retained.retain(Retained {
-            handle,
-            path: path.to_owned(),
-            label: label.to_owned(),
-            why,
-            mapped_bytes,
-        })
+    /// Puts a library on the retire list. A module with no library (a test's fake entry) has nothing to keep.
+    fn keep_mapped(&self, entry: Retained) -> RetainedStats {
+        if entry.handle == 0 {
+            return self.retained.stats();
+        }
+        if entry.span.is_none() {
+            log::warn!(
+                "{}: the dynamic loader does not say where the library is mapped, so it stays mapped for good",
+                entry.path.display()
+            );
+        }
+        self.retained.retain(entry)
+    }
+
+    /// Puts the library of a module that failed to load on the retire list, let go of: no module of it is left.
+    fn keep_failed(&self, library: &Library, path: &Path, label: &str, generation: Option<GenerationId>) {
+        let mut entry = Retained::new(
+            library.handle,
+            path.to_owned(),
+            label.to_owned(),
+            RetainedWhy::Failed,
+            library.mapped_bytes,
+        );
+        entry.generation = generation;
+        entry.span = library.span;
+        entry.released = true;
+        self.keep_mapped(entry);
+    }
+
+    /// Unmaps the libraries on the retire list that nothing can reach, and arms the next look at those a thread may still be
+    /// inside. Call it on the plugin host thread between callbacks: that thread is not read, because it is outside every retired
+    /// library there.
+    ///
+    /// A library is unmapped when all three hold:
+    ///
+    /// 1. its owner let go of it: the [`NativeModule`] was dropped, or none was ever made (a failed load);
+    /// 2. its generation holds no registration and no post, so no callback of the host reaches it;
+    /// 3. no other thread of the process is inside it (`quiesce`).
+    ///
+    /// A library that fails the second or the third is looked at again after 0.1 s, 0.2 s and so on up to 12.8 s
+    /// ([`RETRIES`] looks), and at every later sweep. A sweep that starts while another runs returns at once.
+    pub fn sweep(&self) {
+        if self.sweeping.swap(true, Ordering::Acquire) {
+            return;
+        }
+        let _running = Sweeping(&self.sweeping);
+        self.sweep_candidates();
+    }
+
+    /// [`sweep`](Self::sweep), when a library that a thread was inside is due for its look again: what the host thread's loop
+    /// calls between turns.
+    pub fn sweep_due(&self) {
+        if self.retained.is_due(Instant::now()) {
+            self.sweep();
+        }
+    }
+
+    /// How long until the next library that a thread may be inside is looked at again; `None` when none waits for that.
+    pub fn next_sweep(&self) -> Option<Duration> {
+        self.retained
+            .next_retry()
+            .map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    fn sweep_candidates(&self) {
+        let mut asked = Vec::new();
+        for candidate in self.retained.candidates() {
+            // A library the dynamic loader could not place cannot be shown to be unreachable: it stays.
+            let Some(span) = candidate.span else { continue };
+            if let Some(generation) = candidate.generation
+                && self.host.held_by(generation) > 0
+            {
+                // A generation that retired from inside its own callback keeps that registration until the callback returns.
+                self.still_reached(&candidate, "its generation still holds a registration or a post");
+                continue;
+            }
+            asked.push((candidate, span));
+        }
+        if asked.is_empty() {
+            return;
+        }
+        let spans: Vec<(usize, usize)> = asked.iter().map(|(_, span)| *span).collect();
+        let inside = match quiesce::who_is_inside(&spans) {
+            Ok(inside) => inside,
+            Err(why) => {
+                static TOLD: AtomicBool = AtomicBool::new(false);
+                if !TOLD.swap(true, Ordering::Relaxed) {
+                    log::warn!("retired plugin libraries stay mapped: {why}");
+                }
+                for (candidate, _) in &asked {
+                    self.retained.note_busy(candidate.handle, Instant::now());
+                }
+                return;
+            }
+        };
+        for ((candidate, span), threads) in asked.into_iter().zip(inside) {
+            match threads.first() {
+                None => self.unmap(&candidate, span),
+                Some(thread) => self.still_reached(
+                    &candidate,
+                    &format!("thread {} is inside it ({:?})", thread.tid, thread.how),
+                ),
+            }
+        }
+    }
+
+    /// Records that something may still reach the library, and says so the first time and when the looks run out.
+    fn still_reached(&self, candidate: &Candidate, why: &str) {
+        let looks = self.retained.note_busy(candidate.handle, Instant::now());
+        let name = describe(candidate);
+        if looks == 1 {
+            log::info!("the library of {name} stays mapped for now: {why}");
+        } else if looks == RETRIES + 1 {
+            log::warn!(
+                "the library of {name} is still mapped after {RETRIES} looks: {why}; it is looked at again when a plugin stops, reloads or loads"
+            );
+        }
+    }
+
+    /// `dlclose`s a library that nothing reaches, and takes it off the list, or marks it pinned when it is mapped still.
+    fn unmap(&self, candidate: &Candidate, span: (usize, usize)) {
+        // SAFETY: the handle is the live `dlopen` handle of a library whose module is gone (nothing of the host calls into it),
+        // whose generation holds no registration or post, and that no other thread is inside; every call into the plugin's code
+        // has returned. The module was the only owner of the handle: each module opens its own unique copy.
+        let rc = unsafe { dlclose(candidate.handle as *mut c_void) };
+        let name = describe(candidate);
+        if mapped_at(span.0) {
+            self.retained.pin(candidate.handle);
+            log::info!(
+                "the library of {name} stays mapped: dlclose returned {rc} and glibc keeps a library that a thread-local destructor of a running thread reaches; {}",
+                self.retained.stats()
+            );
+        } else if self.retained.unloaded(candidate.handle).is_some() {
+            log::info!("unloaded {name}: dlclose returned {rc}; {}", self.retained.stats());
+        }
     }
 
     /// Copies `path` to a fresh private file on disk (see `copies`). `create_new` is `O_CREAT | O_EXCL`, so a planted file or
@@ -369,13 +496,39 @@ impl<E: 'static> NativeLoader<E> {
         copying: Copying,
         reload_count: u32,
     ) -> Result<NativeModule<E>, LoadError> {
+        self.sweep();
+        let loaded = self.load_one(plugin, path, copying, reload_count);
+        if loaded.is_err() {
+            // What a failed load left mapped is looked at at once: it does not wait for the next stop to be unmapped.
+            self.sweep();
+        }
+        loaded
+    }
+
+    fn load_one(
+        &'static self,
+        plugin: &PluginRef,
+        path: &Path,
+        copying: Copying,
+        reload_count: u32,
+    ) -> Result<NativeModule<E>, LoadError> {
         self.retained.check_room()?;
         if matches!(fs::metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound) {
             return Err(LoadError::Missing { path: path.to_owned() });
         }
         #[cfg(test)]
         if let Some(entry) = self.fake_entry.get() {
-            return self.init(plugin, path, 0, entry, 0, reload_count);
+            return self.init(
+                plugin,
+                path,
+                &Library {
+                    handle: 0,
+                    span: None,
+                    mapped_bytes: 0,
+                },
+                entry,
+                reload_count,
+            );
         }
         let target = match copying {
             Copying::Unique => self.unique_copy(path)?,
@@ -414,10 +567,15 @@ impl<E: 'static> NativeLoader<E> {
             },
             _ => classify_dlopen(path, &target, &message),
         })?;
+        let library = Library {
+            handle: handle as usize,
+            span: span_of(handle),
+            mapped_bytes,
+        };
         // SAFETY: `handle` is a live handle from `dlopen`, and the symbol name is a NUL-terminated literal.
         let symbol = unsafe { dlsym(handle, c"gnoplugin_entry_v1".as_ptr()) };
         if symbol.is_null() {
-            self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
+            self.keep_failed(&library, path, "", None);
             return Err(LoadError::NotAPlugin { path: path.to_owned() });
         }
         // SAFETY: a native plugin's one export is `extern "C" fn() -> *const GnoblinPluginEntry` (`gnoplugin_entry_v1`).
@@ -426,21 +584,21 @@ impl<E: 'static> NativeLoader<E> {
         // SAFETY: calling the plugin's entry function; it returns a pointer to a static descriptor in its mapping.
         let entry = catch_unwind(AssertUnwindSafe(|| unsafe { entry_fn() })).unwrap_or(core::ptr::null());
         // SAFETY: the descriptor is a `static` in the module's mapping, which stays mapped for as long as the entry is
-        // used (it is unmapped only by `try_unload`, which consumes the module), so a shared reference is valid.
+        // used (it is unmapped only after its module is gone), so a shared reference is valid.
         let Some(entry) = (unsafe { entry.as_ref() }) else {
-            self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
+            self.keep_failed(&library, path, "", None);
             return Err(LoadError::NotAPlugin { path: path.to_owned() });
         };
         let needed = core::mem::offset_of!(GnoblinPluginEntry, stats);
         if entry.abi_major != abi::ABI_MAJOR || (entry.size as usize) < needed {
-            self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
+            self.keep_failed(&library, path, "", None);
             return Err(LoadError::AbiMajor {
                 path: path.to_owned(),
                 built: entry.abi_major,
                 built_minor: entry.abi_minor_built,
             });
         }
-        self.init(plugin, path, handle as usize, entry, mapped_bytes, reload_count)
+        self.init(plugin, path, &library, entry, reload_count)
     }
 
     /// Makes a staged generation of `plugin` for the module whose library is `handle` and runs its entry's `init` in it.
@@ -448,9 +606,8 @@ impl<E: 'static> NativeLoader<E> {
         &'static self,
         plugin: &PluginRef,
         path: &Path,
-        handle: usize,
+        library: &Library,
         entry: &'static GnoblinPluginEntry,
-        mapped_bytes: u64,
         reload_count: u32,
     ) -> Result<NativeModule<E>, LoadError> {
         let label = if entry.label.ptr.is_null() {
@@ -497,7 +654,7 @@ impl<E: 'static> NativeLoader<E> {
                 message = format!("init returned {} without saying why", code_name(code));
             }
             self.host.finish_retire(generation);
-            self.keep_mapped(handle, path, &label, RetainedWhy::Failed, mapped_bytes);
+            self.keep_failed(library, path, &label, Some(generation));
             return Err(LoadError::Init {
                 path: path.to_owned(),
                 code,
@@ -508,9 +665,8 @@ impl<E: 'static> NativeLoader<E> {
             loader: self,
             generation,
             ctx,
-            handle,
+            library: *library,
             entry,
-            mapped_bytes,
             label,
             path: path.to_owned(),
             ended: AtomicBool::new(false),
@@ -523,9 +679,8 @@ pub struct NativeModule<E: 'static> {
     loader: &'static NativeLoader<E>,
     generation: GenerationId,
     ctx: GnoblinCtx,
-    handle: usize,
+    library: Library,
     entry: &'static GnoblinPluginEntry,
-    mapped_bytes: u64,
     label: String,
     path: PathBuf,
     /// Whether the entry's `shutdown` and the shutdown hooks have run.
@@ -633,9 +788,9 @@ impl<E: 'static> NativeModule<E> {
     }
 
     /// Retires the generation: [`end`](Self::end)s it if it has not ended, removes every registration (running each
-    /// `drop_user`), and marks it so every later call from its code returns `E_RETIRED`. The library stays mapped, is put on
-    /// the retire list, and the retirement is logged with the running count. Returns how many registrations were removed;
-    /// retiring twice does nothing the second time.
+    /// `drop_user`), and marks it so every later call from its code returns `E_RETIRED`. The library stays mapped on the retire
+    /// list until the module is dropped and [`NativeLoader::sweep`] shows that nothing can reach it. Returns how many
+    /// registrations were removed; retiring twice does nothing the second time.
     pub fn retire(&self) -> usize {
         if self.state() == GenerationState::Retired {
             return 0;
@@ -645,7 +800,7 @@ impl<E: 'static> NativeModule<E> {
         let stats = self.keep_mapped(RetainedWhy::Retired);
         log::info!(
             generation = self.generation,
-            "retired generation {} ({}): {removed} registration(s) removed, library NOT dlclosed; {stats}",
+            "retired generation {} ({}): {removed} registration(s) removed, its library is unmapped once nothing can reach it; {stats}",
             self.generation,
             self.label
         );
@@ -662,80 +817,40 @@ impl<E: 'static> NativeModule<E> {
         let stats = self.keep_mapped(RetainedWhy::Abandoned);
         log::info!(
             generation = self.generation,
-            "abandoned generation {} ({}): {removed} registration(s) removed, library NOT dlclosed; {stats}",
+            "abandoned generation {} ({}): {removed} registration(s) removed, its library is unmapped once nothing can reach it; {stats}",
             self.generation,
             self.label
         );
         removed
     }
 
-    /// Puts the module's library on the retire list.
+    /// Puts the module's library on the retire list. It is not let go of: that is for [`Drop`].
     fn keep_mapped(&self, why: RetainedWhy) -> RetainedStats {
-        self.loader
-            .keep_mapped(self.handle, &self.path, &self.label, why, self.mapped_bytes)
+        let mut entry = Retained::new(
+            self.library.handle,
+            self.path.clone(),
+            self.label.clone(),
+            why,
+            self.library.mapped_bytes,
+        );
+        entry.generation = Some(self.generation);
+        entry.span = self.library.span;
+        self.loader.keep_mapped(entry)
     }
 
     /// The `dlopen` handle of the module's mapping, for a test that compares mappings.
     pub fn library_handle(&self) -> usize {
-        self.handle
+        self.library.handle
     }
+}
 
-    /// Unmaps the library of a retired generation, when it is provably unreachable. Off by default: the policy must allow
-    /// it ([`RetirePolicy::allow_unload`](crate::retire::RetirePolicy::allow_unload)), and the module must say
-    /// (`gnoplugin_unload_safe`) that it runs no thread, and holds no callback or TLS destructor, that could still reach
-    /// its code. The generation must have retired and hold no registration or post.
-    ///
-    /// The module is consumed: its entry descriptor lives in the library being unmapped. On refusal it is handed back,
-    /// still mapped, still on the retire list.
-    ///
-    /// # Errors
-    ///
-    /// The module and the reason it stays mapped.
-    pub fn try_unload(self) -> Result<RetainedStats, (Self, UnloadRefused)> {
-        let refuse = |module: Self, why: UnloadRefused| Err((module, why));
-        let handle = self.handle;
-        if !self.loader.retained.policy().allow_unload {
-            return refuse(self, UnloadRefused::NotAllowed);
+impl<E: 'static> Drop for NativeModule<E> {
+    /// The module is the lease on its library's code: a retired generation's library is let go of with it, and the loader's next
+    /// sweep unmaps it once nothing can reach it. A generation that did not retire keeps its library mapped.
+    fn drop(&mut self) {
+        if self.state() == GenerationState::Retired {
+            self.loader.retained.hand_over(self.library.handle);
         }
-        if self.state() != GenerationState::Retired {
-            return refuse(self, UnloadRefused::NotRetired);
-        }
-        let held = self.loader.host.held_by(self.generation);
-        if held > 0 {
-            return refuse(self, UnloadRefused::StillHeld(held));
-        }
-        if !Self::reports_unload_safe(handle) {
-            return refuse(self, UnloadRefused::NotProven);
-        }
-        let Some(retained) = self.loader.retained.release(handle) else {
-            // Not on the list: it never retired through this module (or was already given back).
-            return refuse(self, UnloadRefused::NotRetired);
-        };
-        // SAFETY: the handle is a live `dlopen` handle of this module, the only one (a unique copy), and the generation
-        // holds no registration, post, thread or TLS destructor by the module's own report. The module is consumed here,
-        // so its entry descriptor is not used again.
-        let rc = unsafe { dlclose(handle as *mut c_void) };
-        let stats = self.loader.retained.stats();
-        log::info!(
-            generation = self.generation,
-            "unloaded generation {} ({}): dlclose returned {rc}; {stats}",
-            self.generation,
-            retained.label
-        );
-        Ok(stats)
-    }
-
-    /// Whether the module exports `gnoplugin_unload_safe` and it answers yes.
-    fn reports_unload_safe(handle: usize) -> bool {
-        // SAFETY: `handle` is a live handle from `dlopen`, and the symbol name is a NUL-terminated literal.
-        let symbol = unsafe { dlsym(handle as *mut c_void, UNLOAD_SAFE_SYMBOL.as_ptr()) };
-        if symbol.is_null() {
-            return false;
-        }
-        // SAFETY: the export is `extern "C" fn() -> u32` by the loader's contract (`UNLOAD_SAFE_SYMBOL`).
-        let probe = unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> u32>(symbol) };
-        // SAFETY: calling an export of a library that is still mapped.
-        catch_unwind(AssertUnwindSafe(|| unsafe { probe() })).is_ok_and(|answer| answer != 0)
     }
 }
 
@@ -774,6 +889,86 @@ pub fn library_containing(address: *const ()) -> Option<PathBuf> {
     // SAFETY: `dladdr` returned a NUL-terminated path that lives as long as the mapping.
     let file = unsafe { CStr::from_ptr(info.file) };
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(file.to_bytes())))
+}
+
+/// The program the process runs, for a test that needs a span to look for threads in.
+#[cfg(test)]
+fn span_of_program() -> Option<(usize, usize)> {
+    // SAFETY: a null name asks for the main program's handle, which is never closed.
+    let handle = unsafe { dlopen(core::ptr::null(), RTLD_NOW) };
+    span_of(handle)
+}
+
+/// The head of glibc's `struct link_map` (`<link.h>`), which a handle from `dlopen` is.
+#[repr(C)]
+#[allow(
+    dead_code,
+    reason = "only the load address is read; the rest gives the struct its layout"
+)]
+struct LinkMap {
+    base: usize,
+    name: *const c_char,
+    dynamic: *const c_void,
+    next: *mut LinkMap,
+    prev: *mut LinkMap,
+}
+
+const RTLD_DI_LINKMAP: c_int = 2;
+
+/// Where the library behind `handle` is mapped, `[start, end)` rounded to whole pages; `None` when the dynamic loader cannot say.
+fn span_of(handle: *mut c_void) -> Option<(usize, usize)> {
+    struct Found {
+        base: usize,
+        span: Option<(usize, usize)>,
+    }
+    unsafe extern "C" fn visit(info: *mut libc::dl_phdr_info, _size: usize, data: *mut c_void) -> c_int {
+        // SAFETY: `dl_iterate_phdr` passes a live description of one loaded object, and `data` is the `Found` of the caller.
+        let (info, found) = unsafe { (&*info, &mut *data.cast::<Found>()) };
+        if info.dlpi_addr as usize != found.base {
+            return 0;
+        }
+        // SAFETY: the object's program headers are `dlpi_phnum` entries from `dlpi_phdr`, live while the object is loaded.
+        let headers = unsafe { core::slice::from_raw_parts(info.dlpi_phdr, usize::from(info.dlpi_phnum)) };
+        for header in headers.iter().filter(|header| header.p_type == libc::PT_LOAD) {
+            let start = found.base + header.p_vaddr as usize;
+            let end = start + header.p_memsz as usize;
+            found.span = Some(match found.span {
+                Some((low, high)) => (low.min(start), high.max(end)),
+                None => (start, end),
+            });
+        }
+        1
+    }
+    if handle.is_null() {
+        return None;
+    }
+    let mut map: *mut LinkMap = core::ptr::null_mut();
+    // SAFETY: `handle` is a live handle from `dlopen`; `RTLD_DI_LINKMAP` stores a pointer to its link map in `map`.
+    let rc = unsafe { dlinfo(handle, RTLD_DI_LINKMAP, (&raw mut map).cast()) };
+    if rc != 0 || map.is_null() {
+        return None;
+    }
+    // SAFETY: the link map of an open library is live until it is closed, and its first member is the load address.
+    let base = unsafe { (*map).base };
+    let mut found = Found { base, span: None };
+    // SAFETY: `visit` only reads what the loader passes it and writes `found`, which outlives the call.
+    unsafe { libc::dl_iterate_phdr(Some(visit), (&raw mut found).cast()) };
+    const PAGE: usize = 4096;
+    found
+        .span
+        .map(|(start, end)| (start & !(PAGE - 1), (end + PAGE - 1) & !(PAGE - 1)))
+}
+
+/// Whether the dynamic loader still has an object mapped at `address`.
+fn mapped_at(address: usize) -> bool {
+    let mut info = DlInfo {
+        file: core::ptr::null(),
+        base: core::ptr::null_mut(),
+        symbol_name: core::ptr::null(),
+        symbol_address: core::ptr::null_mut(),
+    };
+    // SAFETY: `dladdr` only looks the address up among the loaded objects and does not read it; `info` is a live local.
+    unsafe { dladdr(address as *const c_void, &raw mut info) != 0 }
 }
 
 /// Opens `libgnoblin-std.so.1` where the install put it and keeps it for the life of the process, as a std plugin's own dependency

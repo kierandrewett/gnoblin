@@ -148,11 +148,6 @@ impl<E: 'static> NativePlugin<E> {
         self.lifecycle.current()
     }
 
-    /// The generations this plugin retired, oldest first. Each is refused every call (`E_RETIRED`); its counters are readable.
-    pub fn retired(&self) -> &[NativeModule<E>] {
-        self.lifecycle.retired()
-    }
-
     /// Runs one dispatch turn through the running generation, waiting up to `timeout_ms` for work. `None` when nothing runs.
     pub fn dispatch(&self, timeout_ms: u32) -> Option<i32> {
         self.current().map(|module| module.dispatch(timeout_ms))

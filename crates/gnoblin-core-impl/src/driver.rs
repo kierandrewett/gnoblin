@@ -67,7 +67,13 @@ pub unsafe extern "C" fn gnoblin_test_main(argc: c_int, argv: *const *const c_ch
             (Some("refused_link"), Some(plugin), _, _) => refused_link(&plugin),
             (Some("wake"), Some(plugin), _, _) => wake(&plugin),
             (Some("retain"), Some(plugin), limit, _) => retain(&plugin, limit.as_deref()),
-            (Some("unload"), Some(safe), Some(unsure), Some(plain)) => unload(&safe, &unsure, &plain),
+            (Some("unload"), Some(plain), Some(poster), Some(forever)) => match args.get(5).map(PathBuf::from) {
+                Some(pinned) => unload(&plain, &poster, &forever, &pinned),
+                None => {
+                    out!("usage: unload PLAIN POSTER FOREVER PINNED");
+                    2
+                }
+            },
             (Some("example01"), Some(plugin), _, _) => crate::driver_examples::minimal(&plugin),
             (Some("example02"), Some(plugin), _, _) => crate::driver_examples::std_prelude(&plugin),
             (Some("example02_spec"), Some(plugin), _, _) => crate::driver_examples::spec_text(&plugin),
@@ -449,24 +455,18 @@ fn plugin_mappings() -> usize {
         .len()
 }
 
-/// Retention is bounded and visible: reload over and over under a small limit. Each reload retires the previous
-/// generation, which stays mapped and counted; the load past the limit is refused with the restart text, and the running
-/// generation keeps serving.
+/// Retention is bounded and visible: reload over and over under a small limit while each retired generation's module is still in
+/// the hand of an owner that may call into it, so its library stays mapped and counted. The load past the limit is refused with
+/// the restart text, and the running generation keeps serving.
 fn retain(plugin: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
     let max = limit
         .and_then(|limit| limit.to_str())
         .and_then(|text| text.parse::<usize>().ok())
         .unwrap_or(3);
-    host::set_retire_policy(RetirePolicy {
-        max_retained: max,
-        allow_unload: false,
-    });
+    host::set_retire_policy(RetirePolicy { max_retained: max });
     let policy = host::retire_policy();
-    out!(
-        "policy max_retained={} allow_unload={}",
-        policy.max_retained,
-        policy.allow_unload
-    );
+    out!("policy max_retained={}", policy.max_retained);
+    let mut in_hand: Vec<Module> = Vec::new();
     let mut running: Option<Module> = None;
     let rounds = u32::try_from(max).unwrap_or(u32::MAX).saturating_add(3);
     for round in 0..rounds {
@@ -478,6 +478,7 @@ fn retain(plugin: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
                 }
                 if let Some(old) = running.take() {
                     old.retire();
+                    in_hand.push(old);
                 }
                 let stats = host::retained_stats();
                 out!(
@@ -506,9 +507,14 @@ fn retain(plugin: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
     1
 }
 
-/// Unloading is opt-in and proven: a retired generation that reports (`gnoplugin_unload_safe`) it has nothing running is
-/// unmapped, and every other case keeps its library mapped with the reason.
-fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::Path) -> i32 {
+/// What a retired generation's library waits for: its module (held or dropped), the threads that are inside it, and what
+/// glibc keeps. Each case prints the numbers the test asserts on.
+fn unload(
+    plain: &std::path::Path,
+    poster: &std::path::Path,
+    forever: &std::path::Path,
+    pinned: &std::path::Path,
+) -> i32 {
     let load = |path: &std::path::Path, count: u32| match load_or_report(path, Copying::Unique, count) {
         Ok(module) => {
             if module.activate().is_err() {
@@ -518,86 +524,82 @@ fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::P
         }
         Err(code) => Err(code),
     };
-    // Off by default: a module that is safe and retired is still kept.
-    let first = match load(safe, 0) {
-        Ok(module) => module,
-        Err(code) => return code,
-    };
-    first.retire();
-    let first = match first.try_unload() {
-        Ok(_) => {
-            out!("UNEXPECTED unloaded with the default policy");
-            return 1;
-        }
-        Err((module, why)) => {
-            out!("default_policy refused={why:?}");
-            module
-        }
-    };
-    out!(
-        "after_default retained={} mappings={}",
-        host::retired_libraries(),
-        plugin_mappings()
-    );
-
-    host::set_retire_policy(RetirePolicy {
-        allow_unload: true,
-        ..host::retire_policy()
-    });
-    // A generation that has not retired is never unloaded.
-    let running = match load(safe, 1) {
-        Ok(module) => module,
-        Err(code) => return code,
-    };
-    let running = match running.try_unload() {
-        Ok(_) => {
-            out!("UNEXPECTED unloaded a running generation");
-            return 1;
-        }
-        Err((module, why)) => {
-            out!("running refused={why:?}");
-            module
-        }
-    };
-    // A module that does not say it is safe is kept, whether it answers no or has no such export.
-    for (name, path) in [("unsure", unsure), ("plain", plain)] {
-        let module = match load(path, 2) {
-            Ok(module) => module,
-            Err(code) => return code,
-        };
-        module.retire();
-        match module.try_unload() {
-            Ok(_) => {
-                out!("UNEXPECTED unloaded {name}");
-                return 1;
-            }
-            Err((_module, why)) => out!("{name} refused={why:?}"),
-        }
-    }
-    out!(
-        "before_unload retained={} mappings={}",
-        host::retired_libraries(),
-        plugin_mappings()
-    );
-
-    // The one that proves it is unmapped, and the list gives its entry back.
-    match first.try_unload() {
-        Ok(stats) => out!(
-            "unloaded retained={} unloaded_total={} mappings={}",
+    let report = |name: &str| {
+        let stats = host::retained_stats();
+        out!(
+            "{name} retained={} unloaded={} pinned={} mappings={} timer={}",
             stats.count,
             stats.unloaded,
-            plugin_mappings()
-        ),
-        Err((_module, why)) => {
-            out!("UNEXPECTED refused {why:?}");
-            return 1;
-        }
-    }
-    // The core serves on: the running generation still gets its events.
+            stats.pinned,
+            plugin_mappings(),
+            host::next_library_sweep().is_some()
+        );
+    };
+
+    // A module that still exists keeps its library, retired or not: its owner may still call into it.
+    let held = match load(plain, 0) {
+        Ok(module) => module,
+        Err(code) => return code,
+    };
+    held.retire();
+    host::sweep_libraries();
+    report("held");
+    // Dropped, it goes at the next sweep: nothing holds a registration and no thread is inside.
+    drop(held);
+    host::sweep_libraries();
+    report("dropped");
+
+    // A generation that serves is never on the list, and a sweep leaves it.
+    let running = match load(plain, 1) {
+        Ok(module) => module,
+        Err(code) => return code,
+    };
+    host::sweep_libraries();
+    report("running");
     publish("lock", "requested", vec![]);
     pump(&running, 2);
-    plugin_stats_line("running_after_unload", &running);
-    core_stats_line("core_after_unload", running.ctx());
+    plugin_stats_line("running_serves", &running);
+    running.retire();
+    drop(running);
+    host::sweep_libraries();
+    report("running_retired");
+
+    // A thread of the plugin that is inside its library keeps it until the thread ends. This one posts to its generation every
+    // 100 ms and ends at the first refusal, which is what the retirement causes.
+    let thread_inside = match load(poster, 2) {
+        Ok(module) => module,
+        Err(code) => return code,
+    };
+    thread_inside.retire();
+    drop(thread_inside);
+    host::sweep_libraries();
+    report("poster_retired");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while host::retired_libraries() > 0 && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(10));
+        host::sweep_libraries_due();
+    }
+    report("poster_ended");
+
+    // A thread that never ends keeps it for good: the looks on the timer run out and the library stays mapped and counted.
+    let stuck = match load(forever, 3) {
+        Ok(module) => module,
+        Err(code) => return code,
+    };
+    stuck.retire();
+    drop(stuck);
+    host::sweep_libraries();
+    report("forever");
+
+    // A thread-local destructor of this thread, which lives, is registered with glibc, and glibc keeps the library at `dlclose`.
+    let pin = match load(pinned, 4) {
+        Ok(module) => module,
+        Err(code) => return code,
+    };
+    pin.retire();
+    drop(pin);
+    host::sweep_libraries();
+    report("pinned");
     0
 }
 

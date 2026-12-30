@@ -192,7 +192,7 @@ const CORE_ROOTS: &[&str] = &["gnoblin-compositor", "gnoblin-core-impl", "gnobli
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
 /// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin`, `gnoblin-core`, `gnoblin-macros`,
 /// `gnoblin-object` and `gnoblin-bridge-client` (the plugin API's table served over a socket) of the SDK, the
-/// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
+/// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (whose test-only features export an entry or call a symbol with `unsafe`), the plugin host (whose
 /// `native` module is the one loader and is the only module that opens libraries, and whose `process::inherit` module hands a
 /// program plugin its socket), the developer viewer `gnoblin-devkit` (whose `host`
 /// module adopts winit's `wl_display` with one call), the screen cast's PipeWire producer `gnoblin-pipewire-export` (whose `buffers`

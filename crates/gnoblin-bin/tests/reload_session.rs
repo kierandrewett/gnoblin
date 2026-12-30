@@ -654,14 +654,14 @@ fn switching_plugins_off_and_on_again_leaves_none_of_their_libraries_mapped() {
 }
 
 #[test]
-fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refused_while_the_plugin_serves_on() {
-    // A retired native generation is never unloaded, so every reload keeps one library mapped for the life of the process. The
-    // bound is 32 libraries, the ones of failed replacements included (a library that was mapped and refused may have left a thread
-    // or a destructor behind, as a retired one may). Past it a reload is refused with a text that says what to do, and nothing else
-    // changes: the running generation serves, the client stays connected.
+fn a_reload_unmaps_the_library_it_replaced_once_the_thread_of_the_old_generation_has_ended() {
+    // Example 10 starts a thread in each generation that posts to it every 50 ms and ends at its first refusal, which the
+    // retirement causes. Each reload leaves the old library mapped for that moment and no longer.
     let hot = hot();
     let mut run = running();
-    let last = run.first + 30;
+    let (copies_at_start, bytes_at_start) = plugin_mappings(&run.session);
+    assert_eq!(copies_at_start, 1, "the first generation's copy");
+    let last = run.first + 5;
     for generation in run.first + 1..=last {
         swap_in(&hot.v1, &run.live);
         wait_reloaded(
@@ -670,28 +670,91 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
             generation,
         );
     }
-    let still = format!("still running generation {last}");
-    // 30 reloads retired 30 generations. Two replacements whose `init` fails and panics are refused, and their libraries stay mapped: 32.
-    for (n, (replacement, why)) in [(&hot.bad, "init failed"), (&hot.panics, "E_PANIC")]
-        .into_iter()
-        .enumerate()
-    {
-        swap_in(replacement, &run.live);
-        wait_count(&mut run.session, &format!("the refusal for {why}"), n + 1, |line| {
-            did_not_reload(line) && line.contains(&still)
+    run.session
+        .wait_for("only the running generation's library is mapped", |session| {
+            plugin_mappings(session).0 == 1
         });
-        assert!(
-            run.session
-                .log_text()
-                .lines()
-                .any(|line| did_not_reload(line) && line.contains(why)),
-            "{}",
-            run.session.log_text()
+    let (copies, bytes) = plugin_mappings(&run.session);
+    assert_eq!(copies, 1, "five reloads left {copies} copies, {bytes} bytes mapped");
+    assert!(
+        bytes <= bytes_at_start + bytes_at_start / 10,
+        "one copy holds what one copy held: {bytes} bytes against {bytes_at_start}"
+    );
+    let unloaded = count(&run.session, |line| line.contains("unloaded generation"));
+    assert_eq!(unloaded, 5, "{}", run.session.log_text());
+    wait_status(&mut run.session, &[&runs(last)]);
+    assert!(run.session.exited().is_none(), "{}", run.session.log_text());
+}
+
+#[test]
+fn a_library_that_a_thread_of_its_plugin_still_runs_in_stays_mapped_and_the_other_libraries_still_go() {
+    // A thread that never ends is inside its library for good: unmapping it would end the session. The library stays, the log says
+    // why, and the reloads after it unmap their own old libraries as before.
+    let hot = hot();
+    let mut run = running();
+    let lingering = run.first + 1;
+    swap_in(&hot.lingering, &run.live);
+    wait_reloaded(
+        &mut run.session,
+        "the generation with the thread that never ends",
+        lingering,
+    );
+    let last = lingering + 4;
+    for generation in lingering + 1..=last {
+        swap_in(&hot.v1, &run.live);
+        wait_reloaded(
+            &mut run.session,
+            &format!("the rebuild reloaded the plugin to generation {generation}"),
+            generation,
         );
     }
-    wait_status(&mut run.session, &["32 of 32 retired plugin libraries retained"]);
+    run.session.wait_log("the log says why one library stays", |line| {
+        line.contains(&format!("the library of generation {lingering} ")) && line.contains("stays mapped for now")
+    });
+    run.session.wait_for(
+        "the lingering library and the running one are all that is mapped",
+        |session| plugin_mappings(session).0 <= 2,
+    );
+    let (copies, bytes) = plugin_mappings(&run.session);
+    assert_eq!(copies, 2, "the running copy and the one a thread is in: {bytes} bytes");
+    assert!(
+        run.session.log_text().contains("is inside it"),
+        "the log names the thread: {}",
+        run.session.log_text()
+    );
+    wait_status(&mut run.session, &[&runs(last)]);
+    assert!(run.session.exited().is_none(), "{}", run.session.log_text());
+}
 
-    // The 33rd library would be one past the bound: a good replacement is refused, before anything is copied or mapped.
+#[test]
+fn the_libraries_that_cannot_be_unmapped_are_bounded_at_32_and_the_load_past_the_limit_is_refused_while_the_plugin_serves_on()
+ {
+    // A retired generation's library goes once nothing can reach it. One that glibc keeps mapped, because the plugin thread (which
+    // lives) has a thread-local destructor of that library registered, stays for good, and those are bounded at 32. Past the bound a
+    // reload is refused with a text that says what to do, and nothing else changes: the running generation serves, the client stays
+    // connected.
+    let hot = hot();
+    let mut run = running();
+    // 33 reloads to the build that registers the destructor: the first generation's library goes, and the next 32 retire pinned.
+    let last = run.first + 33;
+    for generation in run.first + 1..=last {
+        swap_in(&hot.pinned, &run.live);
+        wait_reloaded(
+            &mut run.session,
+            &format!("the rebuild reloaded the plugin to generation {generation}"),
+            generation,
+        );
+    }
+    let still = format!("still running generation {last}");
+    wait_status(
+        &mut run.session,
+        &[
+            "32 of 32 retired plugin libraries retained",
+            "32 pinned by a thread-local destructor",
+        ],
+    );
+
+    // The 33rd library would be one past the bound: a replacement is refused, before anything is copied or mapped.
     swap_in(&hot.v2, &run.live);
     let refused = run.session.wait_log("the reload past the bound is refused", |line| {
         did_not_reload(line) && line.contains("32 retired plugin libraries are still mapped (the limit is 32)")
@@ -706,28 +769,23 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
         "and which generation serves: {}",
         refused.text
     );
-    let copies = run
-        .session
-        .mapped_files()
-        .iter()
-        .filter(|path| is_plugin_copy(path))
-        .count();
+    let (copies, bytes) = plugin_mappings(&run.session);
     assert_eq!(
         copies,
         33,
-        "30 retired generations, 2 refused replacements and the running one stay mapped, and the refused reload mapped nothing: {:#?}",
+        "32 retired generations that glibc keeps and the running one are mapped ({bytes} bytes), and the refused reload mapped nothing: {:#?}",
         run.session.mapped_files()
     );
 
     // The plugin that serves is the last generation, by its own step: a window opened now is placed by it, the client never noticed, and the
-    // session runs on. A chord asking for a reload meets the same refusal and the same running generation.
+    // session runs on.
     run.client.roundtrip();
     run.client.map_window("third", "Third");
     wait_for_window(
         &mut run.session,
-        "the last generation places the third window by its 40 pixel step",
+        "the last generation places the third window by its 80 pixel step",
         "third",
-        |window| at(window, 2, 40.0),
+        |window| at(window, 2, 80.0),
     );
     wait_status(&mut run.session, &[&runs(last)]);
     assert!(run.session.exited().is_none(), "{}", run.session.log_text());

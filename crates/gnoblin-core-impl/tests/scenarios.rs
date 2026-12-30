@@ -30,8 +30,12 @@ struct Stage {
     hot_v1: PathBuf,
     hot_v2: PathBuf,
     hot_bad: PathBuf,
-    /// The reload plugin built so that it reports it is safe to unload (`gnoplugin_unload_safe` answers yes).
-    hot_safe: PathBuf,
+    /// The reload plugin that starts a thread of its own, which posts to its generation and ends at the first refusal.
+    hot_poster: PathBuf,
+    /// The reload plugin that starts a thread that never ends.
+    hot_forever: PathBuf,
+    /// The reload plugin that touches a thread-local that needs `Drop` on the loading thread.
+    hot_pinned: PathBuf,
     rlib_control: PathBuf,
     /// A core built as ABI 1.1 and the plugin built against it, next to the same launcher binary.
     next_dir: PathBuf,
@@ -89,9 +93,9 @@ fn build_stage() -> Result<Stage, String> {
         &core_dir.join("plugins/libplugin_wake.so"),
     );
 
-    // The reload generations: one source, three labels.
+    // The reload generations: one source, labels chosen at build time.
     let mut hot = Vec::new();
-    for label in ["v1", "v2", "bad", "safe"] {
+    for label in ["v1", "v2", "bad", "poster", "forever", "pinned"] {
         cargo_build(
             &main_target,
             &["-p", "gnoblin-fixture-plugin-hot"],
@@ -134,7 +138,9 @@ fn build_stage() -> Result<Stage, String> {
         hot_v1: hot[0].clone(),
         hot_v2: hot[1].clone(),
         hot_bad: hot[2].clone(),
-        hot_safe: hot[3].clone(),
+        hot_poster: hot[3].clone(),
+        hot_forever: hot[4].clone(),
+        hot_pinned: hot[5].clone(),
         rlib_control,
         next_dir,
         next_plugin_min,
@@ -412,14 +418,15 @@ fn an_abandoned_reload_drops_its_registrations_without_calling_them() {
 }
 
 #[test]
-fn retired_generations_stay_mapped_but_the_count_is_bounded_visible_and_a_reload_past_the_limit_is_refused() {
+fn retired_generations_an_owner_still_holds_stay_mapped_and_the_count_is_bounded_visible_and_a_reload_past_the_limit_is_refused()
+ {
     let stage = stage();
     // The limit is the last word of the command line, after the module.
     let output = scenario(&stage.dir, &[Path::new("retain"), &stage.hot_v1, Path::new("3")]);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert_eq!(output.status.code(), Some(0), "{stdout}\n{stderr}");
-    assert!(stdout.contains("policy max_retained=3 allow_unload=false"), "{stdout}");
+    assert!(stdout.contains("policy max_retained=3"), "{stdout}");
 
     // Each reload retires the previous generation and keeps its library: the count grows by one a round, and so does the
     // size of what is mapped.
@@ -465,40 +472,57 @@ fn retired_generations_stay_mapped_but_the_count_is_bounded_visible_and_a_reload
 }
 
 #[test]
-fn unloading_a_retired_generation_is_opt_in_and_only_when_the_module_proves_it_is_unreachable() {
+fn a_retired_generations_library_is_unmapped_once_its_module_is_gone_and_no_thread_is_inside_it() {
     let stage = stage();
     let output = scenario(
         &stage.dir,
-        &[Path::new("unload"), &stage.hot_safe, &stage.hot_v1, &stage.plugin_min],
+        &[
+            Path::new("unload"),
+            &stage.hot_v1,
+            &stage.hot_poster,
+            &stage.hot_forever,
+            &stage.hot_pinned,
+        ],
     );
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert_eq!(output.status.code(), Some(0), "{stdout}\n{stderr}");
+    let numbers = |prefix: &str| {
+        (
+            num(&stdout, prefix, "retained"),
+            num(&stdout, prefix, "unloaded"),
+            num(&stdout, prefix, "pinned"),
+            num(&stdout, prefix, "mappings"),
+        )
+    };
+    let timer = |prefix: &str| field(&stdout, prefix, "timer").as_deref() == Some("true");
 
-    // Off by default, even for a module that says it is safe.
-    assert!(stdout.contains("default_policy refused=NotAllowed"), "{stdout}");
-    assert_eq!(num(&stdout, "after_default", "retained"), 1, "{stdout}");
-    // A generation that has not retired is never unloaded.
-    assert!(stdout.contains("running refused=NotRetired"), "{stdout}");
-    // A module that answers no, and one with no such export, are kept.
-    assert!(stdout.contains("unsure refused=NotProven"), "{stdout}");
-    assert!(stdout.contains("plain refused=NotProven"), "{stdout}");
-    let before = num(&stdout, "before_unload", "mappings");
-    assert_eq!(num(&stdout, "before_unload", "retained"), 3, "{stdout}");
-
-    // The one that proved it is unmapped, and the list gave its entry back.
-    assert_eq!(num(&stdout, "unloaded", "retained"), 2, "{stdout}");
-    assert_eq!(num(&stdout, "unloaded", "unloaded_total"), 1, "{stdout}");
+    // A module that still exists keeps its library, retired or not (retained, unloaded, pinned, mappings).
+    assert_eq!(numbers("held "), (1, 0, 0, 1), "{stdout}");
+    // Dropped, the library goes at the next sweep, and the list counts it as unloaded.
     assert_eq!(
-        num(&stdout, "unloaded", "mappings"),
-        before - 1,
+        numbers("dropped "),
+        (0, 1, 0, 0),
         "the library really left the address space: {stdout}"
     );
-    // The core and the running generation are untouched by it.
-    assert_eq!(num(&stdout, "running_after_unload", "calls"), 1, "{stdout}");
-    assert!(stdout.contains("core_after_unload rc=0"), "{stdout}");
-    // Three generations retired and one is running: what is registered is the running one's callback and root object.
-    assert_eq!(num(&stdout, "core_after_unload", "registrations"), 2, "{stdout}");
+    // A generation that serves is not on the list: a sweep leaves it mapped and serving.
+    assert_eq!(numbers("running "), (0, 1, 0, 1), "{stdout}");
+    assert_eq!(num(&stdout, "running_serves", "calls"), 1, "{stdout}");
+    assert_eq!(numbers("running_retired "), (0, 2, 0, 0), "{stdout}");
+
+    // A thread of the plugin is inside its library: it stays, with a look on the timer, until the thread has ended.
+    assert_eq!(numbers("poster_retired "), (1, 2, 0, 1), "{stdout}");
+    assert!(timer("poster_retired "), "the next look is armed: {stdout}");
+    assert_eq!(numbers("poster_ended "), (0, 3, 0, 0), "{stdout}");
+
+    // A thread that never ends keeps it, and it is counted against the limit.
+    assert_eq!(numbers("forever "), (1, 3, 0, 1), "{stdout}");
+    assert!(timer("forever "), "{stdout}");
+
+    // glibc keeps a library that a thread-local destructor of a live thread reaches: it stays, counted as pinned, and is not
+    // looked at again. The timer is still armed for the library a thread is in.
+    assert_eq!(numbers("pinned "), (2, 3, 1, 2), "{stdout}");
+    assert!(timer("pinned "), "{stdout}");
 }
 
 #[test]

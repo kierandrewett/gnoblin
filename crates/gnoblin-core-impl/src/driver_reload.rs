@@ -168,7 +168,6 @@ impl ReloadScene {
             "limit" => {
                 host::set_retire_policy(RetirePolicy {
                     max_retained: usize::try_from(number(argument)?).unwrap_or(usize::MAX),
-                    allow_unload: false,
                 });
                 out!("limit {}", host::retired_libraries());
             }
@@ -307,19 +306,16 @@ impl ReloadScene {
             crate::driver::plugin_stats_line("current", module);
             crate::driver::core_stats_line("core", module.ctx());
         }
-        for module in self.plugin.retired() {
-            match module.plugin_stats() {
-                Some(stats) => out!(
-                    "retired generation={} registered={} calls={} drops={}",
-                    module.generation(),
-                    stats.registered,
-                    stats.calls,
-                    stats.drops
-                ),
-                None => out!("retired generation={} unavailable", module.generation()),
-            }
+        // A retired generation's library goes once the threads it started have ended: the example's own thread ends within
+        // 50 ms of the retirement, and the loader looks at the library again on its timer.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while host::next_library_sweep().is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+            host::sweep_libraries_due();
         }
         out!("retained={}", host::retired_libraries());
+        let stats = host::retained_stats();
+        out!("unloaded={} pinned={}", stats.unloaded, stats.pinned);
         crate::driver::maps_line();
     }
 }
