@@ -188,6 +188,32 @@ The run command's output and the devkit's own lines, such as the renderer that s
 to the log window, tagged `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and
 `GNOBLIN_LOG` and `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
+### Find an item in the menu
+
+A search field at the top of the menu has the keyboard when the menu opens. Type to narrow the menu to the items whose
+label has every word you typed, in any case:
+
+- The search lists the items of every submenu one after the other, each section under its header: the actions, the
+  output sizes, scales and supersample factors, the input switches, the key chords, the plugins and the renderers.
+- A section with no match is left out.
+- Text typed while an item has the keyboard goes to the field too.
+
+| Key                | What it does                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Enter              | Picks the only or the first item that matches, as a click does; nothing if none does |
+| Escape             | Clears the search, and then closes the menu                                          |
+| Up and Down        | Move the keyboard from the field to the items and from item to item                  |
+| Page Up, Page Down | Move by a page of items                                                              |
+| Home and End       | Move to the first and the last item                                                  |
+
+A menu, or a submenu, taller than the window scrolls:
+
+- The mouse wheel and the keys above move through it, and the item with the keyboard stays in view.
+- The field and the lines under the items stay where they are.
+- A menu is never wider than the window. A longer label is cut and shows whole under the pointer.
+
+The keys typed in the menu never go to the session.
+
 ### The stats overlay
 
 **Show stats**, or Ctrl+Shift+F12, shows the stats overlay over each window's picture. It takes no input, so you can
