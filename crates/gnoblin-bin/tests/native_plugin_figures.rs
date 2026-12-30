@@ -97,24 +97,28 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     // The session gives no pointer focus to a client that has no `wl_pointer`, so the window's client binds one as an application does.
     mapper.listen_pointer();
     mapper.map_window_sized("org.example.figures", "Figures", 400, 300);
-    let window = wait_for_window(&mut session, "the window is placed", "org.example.figures", |window| {
-        window.width >= 400.0 && window.height >= 300.0
-    });
     let (width, height) = screen_size(&session.ipc());
     let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
 
-    let (x, y) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
+    // The window is placed after it is mapped, so each turn aims at where it is now, as a hand follows a window that moves.
     let deadline = Instant::now() + PATIENCE;
-    for turn in 0u32.. {
-        // The client reads its events as an application does, so it answers the configures the session sends it. The
-        // pointer moves again each turn: the session finds the window under a pointer when it moves, and the window may
-        // not be pickable yet when the first move arrives.
+    let mut turn = 0u32;
+    let (x, y) = loop {
+        turn += 1;
+        // The client reads its events as an application does, so it answers the configures the session sends it.
         mapper.roundtrip();
-        // Each turn moves it a pixel the other way too, since a move to where the pointer already is changes nothing.
+        let window = wait_for_window(&mut session, "the window is placed", "org.example.figures", |window| {
+            window.width >= 400.0 && window.height >= 300.0
+        });
+        let (x, y) = (
+            (window.x + window.width / 2.0).trunc(),
+            (window.y + window.height / 2.0).trunc(),
+        );
+        // Each turn moves the pointer a pixel the other way too, since a move to where it already is changes nothing.
         pointer.move_to(x as u32 + turn % 2, y as u32);
         let surface = figure(&session, "seat", "pointer_surface");
         if surface == "window" {
-            break;
+            break (x, y);
         }
         assert!(
             Instant::now() < deadline,
@@ -124,12 +128,12 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
             session.log_text()
         );
         std::thread::sleep(Duration::from_millis(50));
-    }
+    };
     pointer.move_to(x as u32, y as u32);
     session.wait_for("seat to read the position the pointer ended at", |session| {
         figure(session, "seat", "pointer_x")
             .parse::<f64>()
-            .is_ok_and(|read| read == x.trunc())
+            .is_ok_and(|read| read == x)
     });
     assert_eq!(figure(&session, "seat", "pointer_owner_kind"), "client");
     assert_eq!(figure(&session, "seat", "pointer_owner"), "org.example.figures");
@@ -139,11 +143,11 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     );
     assert_eq!(
         figure(&session, "seat", "pointer_x").parse::<f64>().expect("a number"),
-        x.trunc()
+        x
     );
     assert_eq!(
         figure(&session, "seat", "pointer_y").parse::<f64>().expect("a number"),
-        y.trunc()
+        y
     );
 
     // Off the window, and on the output's far corner, nothing is under the pointer.
