@@ -557,6 +557,26 @@ waiting for 30 seconds, Gnoblin lets go of them all:
 
 Keep callbacks short, and move long work to a thread of your own.
 
+## What keeps a retired library mapped
+
+Each generation runs from a copy of your library. When a generation stops or a reload replaces it, Gnoblin unmaps that copy
+once nothing can reach it, so switching a plugin off and on again does not grow the session. A copy goes when:
+
+- The generation holds nothing. Its listeners, keys, timers, hooks and posted calls are removed when it retires.
+- No thread is inside the library. Each thread you started has ended or is parked outside your code.
+
+Gnoblin looks again at a copy that cannot go yet, after waits that double from 0.1 s to 12.8 s, and whenever any plugin
+stops, reloads or loads. The log says which thread is inside it. Two things keep a copy until the session ends:
+
+- A thread you started that never ends. End it in a shutdown hook (`g.on_shutdown`), or when `Poster::post` fails, which it
+  does once the generation retires.
+- A `thread_local!` of a type with a destructor (`RefCell<Vec<_>>`, `Rc<_>`) that the plugin thread used. Keep the value in
+  a `Cell` that holds a leaked `&'static` reference, so the slot has nothing to drop.
+
+`gnoblinctl plugin list` shows `N of LIMIT retired plugin libraries retained`, with the size they hold and how many stay for
+the reason above. At the limit, a plugin that loads again is refused with that reason, and the running generation keeps
+serving. Log out and back in to unmap them.
+
 ## When a call fails
 
 A call that Gnoblin refuses returns `Err(Fail)`. Pass it on with `?`, or read it:

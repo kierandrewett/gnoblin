@@ -232,7 +232,8 @@ A plugin reloads when:
 - You change its `path` in `config.kdl`.
 - It was `failed`, `stopped` or `degraded` and you edit its block in `config.kdl`, its own settings included.
 
-The other plugins are not touched.
+The other plugins are not touched. The old generation's library is unmapped once nothing of it runs; see
+[What keeps a retired library mapped](/write-a-plugin#what-keeps-a-retired-library-mapped).
 
 A program's reload starts the new program beside the running one. The new one takes over when it says it is ready, and
 the old one is stopped. A new program that fails, or is not ready within 5 seconds, leaves the old one serving.

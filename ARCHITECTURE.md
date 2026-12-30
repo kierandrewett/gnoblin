@@ -212,8 +212,12 @@ change, not a patch.
   host starts every plugin again when the call returns. A callback that never returns stops every plugin for good,
   because they share the thread.
 - **A retired generation cannot call back in.** After a reload the old generation's registrations are removed and its
-  calls return `E_RETIRED`. A native module is never `dlclose`d; each reload loads a unique copy. One plugin's reload or
-  failure never touches another plugin's generation chain.
+  calls return `E_RETIRED`. Each reload loads a unique copy. The loader `dlclose`s a retired generation's library when its
+  module is gone, the generation holds no registration or post, and no other thread has a frame in it
+  (`native::quiesce` in `gnoblin-plugin-host` reads each thread's stack). A thread of the plugin that still runs keeps the
+  library mapped, and the loader looks again. glibc keeps a library for the thread-local destructor of a live thread, for
+  the life of the process. The retire list counts both and refuses a load at 32. One plugin's reload or failure never
+  touches another plugin's generation chain.
 - **Policy is std's or a plugin's, mechanism is the core's.** The test: can a complete tiling plugin be written without
   it? If yes, it belongs in std or a plugin. The core draws no UI: a locked session with no lock screen shows the blank
   cover and takes no input, and the bundled `lock-screen` plugin draws the password entry.
