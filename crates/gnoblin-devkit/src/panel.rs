@@ -1789,8 +1789,9 @@ fn frame_chart(view: &HudView<'_>) -> Option<Chart> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let count = (CHART_WIDTH / FRAME_BAR) as usize;
     let bars = frame_bars(history, count, view.refresh);
-    // One frame has no interval before it: a chart with no bar says nothing, so it is not drawn.
-    if bars.is_empty() {
+    // One frame has no interval before it, and a run of gaps of a still session has no frame time: a chart with no bar
+    // to read says nothing, so it is not drawn.
+    if bars.iter().all(Option::is_none) {
         return None;
     }
     Some(Chart {
@@ -3592,6 +3593,12 @@ mod tests {
         let one = history(start, 16, 1);
         let with_one = view(Some(&one), &none, start + Duration::from_millis(20));
         assert_eq!(frame_chart(&with_one), None, "one frame has no interval before it");
+        let mut gaps = FrameHistory::new(start);
+        gaps.record(start + Duration::from_millis(500), Duration::ZERO, 1);
+        gaps.record(start + Duration::from_millis(1500), Duration::ZERO, 2);
+        gaps.record(start + Duration::from_millis(2500), Duration::ZERO, 3);
+        let with_gaps = view(Some(&gaps), &none, start + Duration::from_millis(2600));
+        assert_eq!(frame_chart(&with_gaps), None, "gaps of a still session only");
         let two = history(start, 16, 2);
         let with_two = view(Some(&two), &none, start + Duration::from_millis(40));
         assert_eq!(frame_chart(&with_two).map(|chart| chart.bars.len()), Some(1));
