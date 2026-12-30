@@ -228,6 +228,10 @@ fn two_windows() -> (Graph, ObjectId, ObjectId) {
     session.insert("x11_display".to_owned(), Value::Text(String::new()));
     session.insert("x11_pending".to_owned(), Value::Bool(false));
     session.insert("keyring_enabled".to_owned(), Value::Bool(true));
+    session.insert("window_count".to_owned(), Value::Uint(0));
+    session.insert("client_count".to_owned(), Value::Uint(0));
+    session.insert("layer_surface_count".to_owned(), Value::Uint(0));
+    session.insert("popup_count".to_owned(), Value::Uint(0));
     graph
         .create(TypeKey::gnoblin("session"), session)
         .expect("session is in the schema");

@@ -101,6 +101,7 @@ pub fn reset_session() {
     // The session joined the threads of its connections when it dropped them, so what they queued is all there is to discard.
     crate::registry::discard_events();
     crate::budget::reset();
+    crate::figures::reset();
     crate::document::reset();
     crate::plugin_exports::reset();
     crate::plugin_events::reset();
