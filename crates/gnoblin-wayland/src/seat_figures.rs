@@ -16,6 +16,7 @@
 //! 3. **The figures are read for a seat that has no output:** the pointer is over none, and the figures say so (`none`, no output)
 //!    instead of a position on an output that is gone.
 
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use smithay::desktop::{PopupManager, find_popup_root_surface};
@@ -23,6 +24,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::wayland::compositor::{get_parent, get_role};
 use smithay::wayland::shell::xdg::XDG_POPUP_ROLE;
 
+use crate::glue::ClientState;
 use crate::gpu_memory::Publisher;
 use crate::observation::{ObservedCounts, ObservedSeat, PointerOwner, PointerSurface};
 use crate::state::State;
@@ -39,6 +41,8 @@ pub(crate) struct SeatFigures {
     stale: bool,
     seat: ObservedSeat,
     counts: ObservedCounts,
+    /// The state of every client that connected, held weakly: it is gone once the connection is.
+    clients: Vec<Weak<ClientState>>,
 }
 
 impl Default for SeatFigures {
@@ -52,6 +56,7 @@ impl Default for SeatFigures {
             stale: false,
             seat: ObservedSeat::default(),
             counts: ObservedCounts::default(),
+            clients: Vec::new(),
         }
     }
 }
@@ -60,6 +65,18 @@ impl SeatFigures {
     /// Something that moves the figures happened: the next period reads them again.
     pub(crate) fn mark_stale(&mut self) {
         self.stale = true;
+    }
+
+    /// A client connected: it is counted until its connection ends.
+    pub(crate) fn track_client(&mut self, client: &Arc<ClientState>) {
+        self.clients.retain(|held| held.strong_count() > 0);
+        self.clients.push(Arc::downgrade(client));
+        self.stale = true;
+    }
+
+    /// How many clients are connected.
+    fn live_clients(&self) -> usize {
+        self.clients.iter().filter(|held| held.strong_count() > 0).count()
     }
 
     /// The seat as last read.
@@ -115,7 +132,7 @@ impl State {
                     .map(|entry| entry.surface.wl_surface().clone()),
             );
         ObservedCounts {
-            clients: self.display_handle.backend_handle().all_clients().count(),
+            clients: self.seat_figures.live_clients(),
             popups: roots.map(|root| PopupManager::popups_for_surface(&root).count()).sum(),
         }
     }
@@ -194,7 +211,9 @@ impl State {
             root = parent;
         }
         if get_role(&root) == Some(XDG_POPUP_ROLE) {
-            let owner = PopupManager::find_popup(&root)
+            let owner = self
+                .popups
+                .find_popup(&root)
                 .and_then(|popup| find_popup_root_surface(&popup).ok())
                 .map(|owner| self.client_name_of(&owner))
                 .unwrap_or_default();

@@ -1321,7 +1321,7 @@ impl State {
             stream,
             Arc::clone(&data) as Arc<dyn smithay::reexports::wayland_server::backend::ClientData>,
         )?;
-        self.seat_figures.mark_stale();
+        self.seat_figures.track_client(&data);
         // The pid and the process's start time are read now, while the peer still holds
         // the pid. The start time tells the process apart from a later one that reuses
         // the number, so a kill can refuse a process that has changed.
