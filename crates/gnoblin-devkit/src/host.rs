@@ -15,8 +15,8 @@
 //!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
 //!   reports whether it granted that in [`HostFlags::grab_active`].
 //!
-//! The reader also keeps the desktop's outputs and its `wp_presentation` ([`crate::presentation`]), which tells the
-//! window how fast the monitor it is on refreshes and when each of its paints was shown.
+//! The reader also keeps the desktop's `wp_presentation` ([`crate::presentation`]), which tells the window how fast the
+//! monitor it is on refreshes and when each of its paints was shown. It binds no `wl_output` here: see that module.
 //!
 //! This module makes the crate's first `unsafe` call: adopting winit's `wl_display` ([`adopt`]). The second is in
 //! [`crate::presentation`], which makes a proxy of the window's `wl_surface`.
@@ -41,7 +41,7 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard
 
 use gnoblin_devkit::display::DisplayHandle;
 
-use crate::presentation::{Binding, HostPresentation};
+use crate::presentation::{Binding, HostPresentation, lone_output_refresh};
 
 /// The `wl_seat` version bound: 5 has every keyboard event the devkit reads.
 const SEAT_VERSION: u32 = 5;
@@ -190,15 +190,15 @@ impl HostInput {
             inhibitors: Vec::new(),
             held: BTreeSet::new(),
             down: BTreeSet::new(),
-            presentation: Binding::new(),
+            presentation: Binding::new(lone_output_refresh()),
         };
         queue
             .roundtrip(&mut state)
             .map_err(|error| format!("the desktop's registry could not be read: {error}"))?;
-        // The outputs bound above state their modes, and the presentation its clock, on the next round trip.
+        // The presentation bound above states its clock on the next round trip.
         queue
             .roundtrip(&mut state)
-            .map_err(|error| format!("the desktop's outputs could not be read: {error}"))?;
+            .map_err(|error| format!("the desktop's presentation clock could not be read: {error}"))?;
         state.flags.can_grab.store(state.manager.is_some(), Ordering::Relaxed);
         let presentation = state.presentation.handle(&connection, &state.handle);
         if state.seat.is_none() {
@@ -295,7 +295,7 @@ pub(crate) struct HostState {
     held: BTreeSet<u32>,
     /// Every key of the host keyboard held down on a devkit surface, whether it went to the session or not.
     down: BTreeSet<u32>,
-    /// The desktop's outputs and presentation feedback ([`crate::presentation`]).
+    /// The desktop's presentation feedback ([`crate::presentation`]).
     pub(crate) presentation: Binding,
 }
 
@@ -527,7 +527,7 @@ mod tests {
             inhibitors: Vec::new(),
             held: [30, 42].into_iter().collect(),
             down: BTreeSet::new(),
-            presentation: Binding::new(),
+            presentation: Binding::new(lone_output_refresh()),
         };
         (state, received, flags)
     }

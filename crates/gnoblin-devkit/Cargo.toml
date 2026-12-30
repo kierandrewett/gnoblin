@@ -69,6 +69,9 @@ libloading = "0.8.9"
 wayland-client = "0.31.15"
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
+# The data winit keeps for each `wl_output` it bound (`src/presentation.rs` reads the refresh of the output a frame was shown
+# on from it): the release winit has, so no package is added. No features: only the `output` module is used.
+smithay-client-toolkit = { version = "0.19.2", default-features = false }
 
 [dev-dependencies]
 # The tests' private homes and prefixes.
