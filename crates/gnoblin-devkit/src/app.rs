@@ -21,16 +21,22 @@
 //!   [`SETTLE`], the output is driven at that size (in pixels at the output's scale); when the output's size changes
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
 //!
-//! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
-//! command…* (a small run dialog); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
+//! The menu ([`actions_menu_ui`]) is short and grouped by what people do: a search field, then *Screenshot*, *Reload
+//! session* and *Run command…* (a small run dialog); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
 //! with its state beside it (*Input* holds *Send keys*, the chords of [`gnoblin_devkit::chords`]); *Show log*, *Show
-//! stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
-//! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
-//! sizes, and the session thread serves the new one). The frame rate and what a frame costs the window go to the log
-//! every [`STATS_LOG_PERIOD`], and to the stats overlay over each output's picture ([`crate::panel`]).
+//! stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each state that is not the normal one. Its button
+//! stays pressed while it is open. The *Renderer* submenu starts a session the devkit started again with another
+//! renderer (a thread of its own stops it and starts the next at the outputs' sizes, and the session thread serves
+//! the new one). The frame rate and what a frame costs the window go to the log every [`STATS_LOG_PERIOD`], and to the
+//! stats overlay over each output's picture ([`crate::panel`]).
+//!
+//! The menu and each submenu scroll when they are taller than the window ([`crate::search::List::scroll`]). The search
+//! field has the keyboard when the menu opens; what is typed in it narrows the menu to the rows of every submenu whose
+//! label has all the words, one section after the other ([`crate::search`]).
 //!
 //! The menus are drawn with the devkit's own rows on egui's style as [`crate::style`] sets it: square, flat, the title
-//! bar's colours, each menu as wide as its longest row's measured text, every row one line high.
+//! bar's colours, each menu as wide as its longest row's measured text (and no wider than the window), every row one
+//! line high.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -54,6 +60,7 @@ use crate::SessionPlan;
 use crate::egl::Egl;
 use crate::host::{HostFlags, HostInput, HostSeat, STATS_SHORTCUT};
 use crate::panel::{FramePath, HudView, StatsPanel};
+use crate::search::{Hit, Jump, List, MenuSearch};
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::OutputTexture;
 use crate::worker::{SessionCommand, SessionWorker, Update};
@@ -178,6 +185,12 @@ mod label {
     pub const SHOW_STATS: &str = "Show stats";
     pub const STATS_SHORTCUT: &str = "Ctrl+Shift+F12";
     pub const PLUGINS_ON: &str = " on";
+    pub const SEARCH_HINT: &str = "Search";
+    pub const NO_MATCH: &str = "No match";
+    pub const ACTIONS: &str = "Actions";
+    pub const OUTPUTS_SIZE: &str = "Outputs: Size";
+    pub const OUTPUTS_SCALE: &str = "Outputs: Scale";
+    pub const OUTPUTS_SUPERSAMPLE: &str = "Outputs: Supersample";
 
     /// Every text above.
     #[cfg(test)]
@@ -237,6 +250,12 @@ mod label {
         RESTARTING,
         AUTOMATIC,
         RENDERER_UNKNOWN,
+        SEARCH_HINT,
+        NO_MATCH,
+        ACTIONS,
+        OUTPUTS_SIZE,
+        OUTPUTS_SCALE,
+        OUTPUTS_SUPERSAMPLE,
     ];
 }
 
@@ -473,29 +492,120 @@ struct MenuModel<'a> {
     show_log: &'a mut bool,
     /// The stats overlay: shown, its corner and its detail.
     stats: DevkitState,
+    /// What is typed in the menu's search field.
+    search: &'a mut MenuSearch,
     /// A line for each state that is not the normal one (the session gone, input not connected, the
     /// shortcuts not granted, a restart under way, an action that failed), in its colour; none when all is well. Each
     /// is cut to the menu's width and shown whole under the pointer: the menu does not grow for them.
     alerts: Vec<(String, Color32)>,
 }
 
-/// The actions menu, short and grouped by what people do: the one-shot actions (*Screenshot*, *Reload session*,
-/// *Run command…*), then a submenu each for the outputs, the input, the plugins and the renderer (each with its state
-/// beside it), then the two windows it shows or hides (*Show log*, *Show stats*), and last, only when something is not
-/// as it should be, a line for each such state. It holds no text field and no row that cannot be used. It is as wide
-/// as its widest row, and each submenu as wide as its own. Answers what was asked.
+/// The actions menu: a search field, and under it the rows, in a scroll area no taller than the window.
+///
+/// The rows are short and grouped by what people do: the one-shot actions (*Screenshot*, *Reload session*, *Run
+/// command…*), then a submenu each for the outputs, the input, the plugins and the renderer (each with its state
+/// beside it), then the two windows it shows or hides (*Show log*, *Show stats*). Last, and not in the scroll area,
+/// only when something is not as it should be, a line for each such state. It holds no row that cannot be used. It is as
+/// wide as its widest row, and each submenu as wide as its own.
+///
+/// With something typed in the field, the menu shows instead the rows of every submenu one after the other, only those
+/// whose label has every word typed, each section under its header; a section with no match is left out. Enter picks
+/// the first of them. Answers what was asked.
 fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuAction> {
+    let keys = model.search.keys(ui.ctx());
+    let flat = model.search.is_searching();
     let mut actions = Vec::new();
+
+    let mut probe = List::measure(model.search.query());
+    menu_rows(ui, &mut probe, model, &mut actions);
+    style::set_menu_width(ui, [probe.widest()]);
+    let mut height = probe.height();
+    if flat && probe.drawn() == 0 {
+        height += style::LINE_HEIGHT;
+    }
+
+    model.search.field(ui, label::SEARCH_HINT);
+    style::separator(ui);
+    let footer = if model.alerts.is_empty() {
+        0.0
+    } else {
+        style::SEPARATOR_HEIGHT + model.alerts.len() as f32 * style::LINE_HEIGHT
+    };
+    let top = model.search.take_fresh();
+    let mut list = if flat {
+        List::matching(model.search.query(), keys.enter)
+    } else {
+        List::all()
+    };
+    list.scroll(ui, height, footer, top, keys.jump, |ui, list| {
+        menu_rows(ui, list, model, &mut actions);
+        if flat && list.drawn() == 0 {
+            style::status_line(ui, label::NO_MATCH, colour::TEXT_BACKDROP);
+        }
+    });
+
+    if !model.alerts.is_empty() {
+        style::separator(ui);
+        for (text, colour) in &model.alerts {
+            style::status_line(ui, text, *colour);
+        }
+    }
+    actions
+}
+
+/// Whether a row that was shown was picked.
+fn picked(hit: Option<Hit>) -> bool {
+    hit.is_some_and(|hit| hit.picked)
+}
+
+/// A row that was shown, with `hint` under the pointer.
+fn hinted(hit: Option<Hit>, hint: &str) -> Option<Hit> {
+    hit.map(|hit| hit.hover(hint))
+}
+
+/// The rows of the actions menu, through `list`: submenus as they are, or every submenu's rows after each other for a
+/// search (what the list is for says which).
+fn menu_rows(ui: &mut egui::Ui, list: &mut List, model: &mut MenuModel<'_>, actions: &mut Vec<MenuAction>) {
     let output = model.output;
+    let renderer_enabled = !model.restarting;
+    list.section(ui, None, label::ACTIONS);
+    session_rows(ui, list, actions);
+    if list.is_flat() {
+        window_rows(ui, list, model, actions);
+        if let Some(action) = outputs_menu(ui, list, output, model.removable) {
+            actions.push(action);
+            ui.close();
+        }
+        let grab = GrabState {
+            offered: model.can_grab,
+            on: model.grab,
+            granted: model.granted,
+        };
+        if let Some(action) = input_menu(ui, list, grab, &mut *model.touch, model.chords) {
+            if matches!(action, MenuAction::SendKeys(_)) {
+                ui.close();
+            }
+            actions.push(action);
+        }
+        let rows = plugin_menu(ui, list, model.switches);
+        if let Some((name, _)) = rows.iter().find(|(_, switch)| switch.changed()) {
+            actions.push(MenuAction::TogglePlugin(name.clone()));
+        }
+        if picked(list.row(ui, Row::new(label::REFRESH))) {
+            actions.push(MenuAction::RefreshPlugins);
+        }
+        if renderer_enabled && let Some(choice) = renderer_menu(ui, list, model.choice, model.renderer) {
+            actions.push(MenuAction::Renderer(choice));
+            ui.close();
+        }
+        return;
+    }
+
     let weak = colour::TEXT_BACKDROP;
     let input_state = input_state(model.grab, *model.touch);
     let on = model.switches.rows().filter(|row| row.on()).count();
     let plugins_state = format!("{on}/{}{}", model.switches.rows().len(), label::PLUGINS_ON);
     let renderer_state = renderer_label(model.renderer, model.choice);
-    let renderer_enabled = !model.restarting;
-    let screenshot = Row::new(label::SCREENSHOT);
-    let reload = Row::new(label::RELOAD);
-    let run = Row::new(label::RUN_COMMAND);
     let outputs = Row::new(label::OUTPUTS).submenu();
     let input = match &input_state {
         Some(state) => Row::new(label::INPUT).state(state, weak),
@@ -507,89 +617,127 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
         .state(&renderer_state, weak)
         .submenu()
         .enabled(renderer_enabled);
-    let log = Row::new(label::SHOW_LOG).mark(Mark::Check(*model.show_log));
-    let stats = Row::new(label::SHOW_STATS)
-        .mark(Mark::Check(model.stats.open))
-        .state(label::STATS_SHORTCUT, weak);
-    let painter = ui.painter().clone();
-    ui.set_width(style::menu_width(
-        [screenshot, reload, run, outputs, input, plugins, renderer, log, stats]
-            .iter()
-            .map(|row| row.width(&painter)),
-    ));
 
-    if style::row(ui, screenshot).clicked() {
-        actions.push(MenuAction::Screenshot);
-        ui.close();
-    }
-    if style::row(ui, reload).on_hover_text(label::RELOAD_HINT).clicked() {
-        actions.push(MenuAction::Reload);
-        ui.close();
-    }
-    if style::row(ui, run).clicked() {
-        actions.push(MenuAction::OpenRun);
-        ui.close();
-    }
-
-    style::separator(ui);
-    let response = style::row(ui, outputs);
-    SubMenu::new().show(ui, &response, |ui| {
-        if let Some(action) = outputs_menu(ui, output, model.removable) {
-            actions.push(action);
-            ui.close();
-        }
-    });
-    let response = style::row(ui, input);
-    SubMenu::new().show(ui, &response, |ui| {
-        let grab = GrabState {
-            offered: model.can_grab,
-            on: model.grab,
-            granted: model.granted,
-        };
-        if let Some(action) = input_menu(ui, grab, &mut *model.touch, model.chords) {
-            if matches!(action, MenuAction::SendKeys(_)) {
-                // The menu closes, so what the keys did in the session is in sight.
+    list.rule(ui);
+    if let Some(hit) = list.row(ui, outputs) {
+        SubMenu::new().show(ui, &hit.response, |ui| {
+            let (action, _) = list_menu(ui, &[], |ui, list| outputs_menu(ui, list, output, model.removable));
+            if let Some(action) = action {
+                actions.push(action);
                 ui.close();
             }
-            actions.push(action);
-        }
-    });
-    let response = style::row(ui, plugins);
-    SubMenu::new().show(ui, &response, |ui| {
-        let rows = plugin_menu(ui, model.switches);
-        if let Some((name, _)) = rows.iter().find(|(_, switch)| switch.changed()) {
-            actions.push(MenuAction::TogglePlugin(name.clone()));
-        }
-        style::separator(ui);
-        if style::row(ui, Row::new(label::REFRESH)).clicked() {
-            actions.push(MenuAction::RefreshPlugins);
-        }
-    });
-    let response = style::row(ui, renderer);
-    if renderer_enabled {
-        SubMenu::new().show(ui, &response, |ui| {
-            if let Some(choice) = renderer_menu(ui, model.choice, model.renderer) {
+        });
+    }
+    if let Some(hit) = list.row(ui, input) {
+        SubMenu::new().show(ui, &hit.response, |ui| {
+            let grab = GrabState {
+                offered: model.can_grab,
+                on: model.grab,
+                granted: model.granted,
+            };
+            let (action, _) = list_menu(ui, &[], |ui, list| {
+                input_menu(ui, list, grab, &mut *model.touch, model.chords)
+            });
+            if let Some(action) = action {
+                if matches!(action, MenuAction::SendKeys(_)) {
+                    // The menu closes, so what the keys did in the session is in sight.
+                    ui.close();
+                }
+                actions.push(action);
+            }
+        });
+    }
+    if let Some(hit) = list.row(ui, plugins) {
+        SubMenu::new().show(ui, &hit.response, |ui| {
+            let (rows, pinned) = list_menu(ui, &[Row::new(label::REFRESH)], |ui, list| {
+                plugin_menu(ui, list, model.switches)
+            });
+            if let Some((name, _)) = rows.iter().find(|(_, switch)| switch.changed()) {
+                actions.push(MenuAction::TogglePlugin(name.clone()));
+            }
+            if pinned.iter().any(egui::Response::clicked) {
+                actions.push(MenuAction::RefreshPlugins);
+            }
+        });
+    }
+    if let Some(hit) = list.row(ui, renderer)
+        && renderer_enabled
+    {
+        SubMenu::new().show(ui, &hit.response, |ui| {
+            let (choice, _) = list_menu(ui, &[], |ui, list| {
+                renderer_menu(ui, list, model.choice, model.renderer)
+            });
+            if let Some(choice) = choice {
                 actions.push(MenuAction::Renderer(choice));
                 ui.close();
             }
         });
     }
 
-    style::separator(ui);
-    if style::row(ui, log).clicked() {
+    list.rule(ui);
+    window_rows(ui, list, model, actions);
+}
+
+/// The one-shot actions: *Screenshot*, *Reload session* and *Run command…*.
+fn session_rows(ui: &mut egui::Ui, list: &mut List, actions: &mut Vec<MenuAction>) {
+    if picked(list.row(ui, Row::new(label::SCREENSHOT))) {
+        actions.push(MenuAction::Screenshot);
+        ui.close();
+    }
+    if picked(hinted(list.row(ui, Row::new(label::RELOAD)), label::RELOAD_HINT)) {
+        actions.push(MenuAction::Reload);
+        ui.close();
+    }
+    if picked(list.row(ui, Row::new(label::RUN_COMMAND))) {
+        actions.push(MenuAction::OpenRun);
+        ui.close();
+    }
+}
+
+/// The two windows the devkit shows or hides: the log and the stats overlay.
+fn window_rows(ui: &mut egui::Ui, list: &mut List, model: &mut MenuModel<'_>, actions: &mut Vec<MenuAction>) {
+    let log = Row::new(label::SHOW_LOG).mark(Mark::Check(*model.show_log));
+    if picked(list.row(ui, log)) {
         *model.show_log = !*model.show_log;
     }
-    if style::row(ui, stats).clicked() {
+    let stats = Row::new(label::SHOW_STATS)
+        .mark(Mark::Check(model.stats.open))
+        .state(label::STATS_SHORTCUT, colour::TEXT_BACKDROP);
+    if picked(list.row(ui, stats)) {
         actions.push(MenuAction::ShowStats(!model.stats.open));
     }
+}
 
-    if !model.alerts.is_empty() {
+/// A submenu's rows: as wide as its widest row (and the `pinned` rows drawn under the list), and in a scroll area no
+/// taller than the window, with the `pinned` rows under it, always in view. `emit` draws the rows through its list; it
+/// runs twice, once to measure them. Answers what `emit` did in the second run, and the pinned rows' responses.
+fn list_menu<R>(
+    ui: &mut egui::Ui,
+    pinned: &[Row<'_>],
+    mut emit: impl FnMut(&mut egui::Ui, &mut List) -> R,
+) -> (R, Vec<egui::Response>) {
+    let mut probe = List::measure("");
+    emit(ui, &mut probe);
+    for row in pinned {
+        probe.reserve(ui, *row);
+    }
+    style::set_menu_width(ui, [probe.widest()]);
+    let reserve = if pinned.is_empty() {
+        0.0
+    } else {
+        style::SEPARATOR_HEIGHT + pinned.len() as f32 * style::ROW_HEIGHT
+    };
+    let result = List::all().scroll(ui, probe.height(), reserve, false, Jump::default(), |ui, list| {
+        emit(ui, list)
+    });
+    let mut responses = Vec::with_capacity(pinned.len());
+    if !pinned.is_empty() {
         style::separator(ui);
-        for (text, colour) in &model.alerts {
-            style::status_line(ui, text, *colour);
+        for row in pinned {
+            responses.push(style::row(ui, *row));
         }
     }
-    actions
+    (result, responses)
 }
 
 /// What the *Input* row says beside it: the switches that are on (none when both are off).
@@ -611,14 +759,13 @@ fn supersample_label(percent: u32) -> String {
     format!("{}x", factor.trim_end_matches('0').trim_end_matches('.'))
 }
 
-/// The *Outputs* submenu: the output's two lines (the same as everywhere an output is shown), then the size presets,
+/// The *Outputs* rows: the output's two lines (the same as everywhere an output is shown), then the size presets,
 /// the scales and the supersample factors under their headers, then adding this output's twin and removing this output
 /// (which is not offered for the session's last output). Answers what a click asked for.
-fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Option<MenuAction> {
+fn outputs_menu(ui: &mut egui::Ui, list: &mut List, output: &DevkitOutput, removable: bool) -> Option<MenuAction> {
     let pixels = output.pixels().unwrap_or((output.width, output.height));
     let scale_percent = output.scale_percent();
     let supersample_percent = link::percent(output.supersample);
-    let lines = output.lines();
     let sizes: Vec<String> = SIZE_PRESETS
         .iter()
         .map(|&(width, height)| size_label(width, height))
@@ -628,25 +775,14 @@ fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Op
         .iter()
         .map(|&factor| supersample_label(factor))
         .collect();
-    let painter = ui.painter().clone();
-    ui.set_width(style::menu_width(
-        sizes
-            .iter()
-            .chain(&scales)
-            .chain(&supersamples)
-            .map(|text| Row::new(text).mark(Mark::Radio(true)).width(&painter))
-            .chain([label::ADD_OUTPUT, label::REMOVE_OUTPUT].map(|text| Row::new(text).width(&painter)))
-            .chain([label::SIZE, label::SCALE, label::SUPERSAMPLE].map(|text| style::header_width(&painter, text)))
-            .chain(lines.iter().map(|line| style::mono_width(&painter, line))),
-    ));
-    for line in &lines {
-        style::mono_line(ui, line, colour::TEXT);
+    for line in &output.lines() {
+        list.mono(ui, line, colour::TEXT);
     }
-    style::separator(ui);
+    list.rule(ui);
     let mut action = None;
-    style::header(ui, label::SIZE);
+    list.section(ui, Some(label::SIZE), label::OUTPUTS_SIZE);
     for (&(width, height), text) in SIZE_PRESETS.iter().zip(&sizes) {
-        if style::row(ui, Row::new(text).mark(Mark::Radio(pixels == (width, height)))).clicked() {
+        if picked(list.row(ui, Row::new(text).mark(Mark::Radio(pixels == (width, height))))) {
             action = Some(MenuAction::Resize {
                 width,
                 height,
@@ -654,9 +790,9 @@ fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Op
             });
         }
     }
-    style::header(ui, label::SCALE);
+    list.section(ui, Some(label::SCALE), label::OUTPUTS_SCALE);
     for (&scale, text) in SCALE_PRESETS.iter().zip(&scales) {
-        if style::row(ui, Row::new(text).mark(Mark::Radio(scale_percent == scale))).clicked() {
+        if picked(list.row(ui, Row::new(text).mark(Mark::Radio(scale_percent == scale)))) {
             // The same logical size at the new scale, so the window keeps its size.
             action = Some(MenuAction::Resize {
                 width: scaled(output.width, scale),
@@ -665,20 +801,21 @@ fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Op
             });
         }
     }
-    style::header(ui, label::SUPERSAMPLE);
+    list.section(ui, Some(label::SUPERSAMPLE), label::OUTPUTS_SUPERSAMPLE);
     for (&factor, text) in SUPERSAMPLE_PRESETS.iter().zip(&supersamples) {
-        if style::row(ui, Row::new(text).mark(Mark::Radio(supersample_percent == factor))).clicked() {
+        if picked(list.row(ui, Row::new(text).mark(Mark::Radio(supersample_percent == factor)))) {
             action = Some(MenuAction::Supersample(factor));
         }
     }
-    style::separator(ui);
-    if style::row(ui, Row::new(label::ADD_OUTPUT))
-        .on_hover_text(label::ADD_OUTPUT_HINT)
-        .clicked()
-    {
+    list.rule(ui);
+    list.section(ui, None, label::OUTPUTS);
+    if picked(hinted(
+        list.row(ui, Row::new(label::ADD_OUTPUT)),
+        label::ADD_OUTPUT_HINT,
+    )) {
         action = Some(MenuAction::AddOutput);
     }
-    if removable && style::row(ui, Row::new(label::REMOVE_OUTPUT)).clicked() {
+    if removable && picked(list.row(ui, Row::new(label::REMOVE_OUTPUT))) {
         action = Some(MenuAction::RemoveOutput);
     }
     action
@@ -693,10 +830,17 @@ struct GrabState {
     granted: bool,
 }
 
-/// The *Input* submenu: *Grab input* (when the desktop offers it; switched on and not granted, it says so beside it),
+/// The *Input* rows: *Grab input* (when the desktop offers it; switched on and not granted, it says so beside it),
 /// *Emulate touch*, which flips in place, and the *Send keys* submenu. Answers a grab that was switched, or a chord to
 /// send.
-fn input_menu(ui: &mut egui::Ui, grab: GrabState, touch: &mut bool, chords: &[Chord]) -> Option<MenuAction> {
+fn input_menu(
+    ui: &mut egui::Ui,
+    list: &mut List,
+    grab: GrabState,
+    touch: &mut bool,
+    chords: &[Chord],
+) -> Option<MenuAction> {
+    list.section(ui, None, label::INPUT);
     let grab_row = Row::new(label::GRAB_INPUT)
         .mark(Mark::Check(grab.on))
         .enabled(grab.offered);
@@ -706,101 +850,89 @@ fn input_menu(ui: &mut egui::Ui, grab: GrabState, touch: &mut bool, chords: &[Ch
         grab_row
     };
     let touch_row = Row::new(label::EMULATE_TOUCH).mark(Mark::Check(*touch));
-    let send_row = Row::new(label::SEND_KEYS).submenu();
-    let painter = ui.painter().clone();
-    ui.set_width(style::menu_width(
-        [grab_row, touch_row, send_row].iter().map(|row| row.width(&painter)),
-    ));
     let mut action = None;
-    let response = style::row(ui, grab_row);
-    let response = if grab.offered {
-        response.on_hover_text(label::GRAB_INPUT_HINT)
+    let grab_hint = if grab.offered {
+        label::GRAB_INPUT_HINT
     } else {
-        response.on_hover_text(label::GRAB_INPUT_DISABLED)
+        label::GRAB_INPUT_DISABLED
     };
-    if response.clicked() {
+    if picked(hinted(list.row(ui, grab_row), grab_hint)) {
         action = Some(MenuAction::Grab(!grab.on));
     }
-    if style::row(ui, touch_row)
-        .on_hover_text(label::EMULATE_TOUCH_HINT)
-        .clicked()
-    {
+    if picked(hinted(list.row(ui, touch_row), label::EMULATE_TOUCH_HINT)) {
         *touch = !*touch;
     }
-    style::separator(ui);
-    let response = style::row(ui, send_row);
-    SubMenu::new().show(ui, &response, |ui| {
-        if let Some(chord) = send_keys_menu(ui, chords) {
+    if list.is_flat() {
+        if let Some(chord) = send_keys_menu(ui, list, chords) {
             action = Some(MenuAction::SendKeys(chord.keys.clone()));
         }
-    });
+    } else {
+        list.rule(ui);
+        if let Some(hit) = list.row(ui, Row::new(label::SEND_KEYS).submenu()) {
+            SubMenu::new().show(ui, &hit.response, |ui| {
+                let (chord, _) = list_menu(ui, &[], |ui, list| send_keys_menu(ui, list, chords));
+                if let Some(chord) = chord {
+                    action = Some(MenuAction::SendKeys(chord.keys.clone()));
+                }
+            });
+        }
+    }
     action
 }
 
-/// The *Send keys* submenu: each chord ([`chords::menu`]), with what it does beside it. Answers the chord that was
-/// clicked.
-fn send_keys_menu<'a>(ui: &mut egui::Ui, chords: &'a [Chord]) -> Option<&'a Chord> {
-    let row = |chord: &'a Chord| match &chord.action {
-        Some(action) => Row::new(&chord.name).state(action, colour::TEXT_BACKDROP),
-        None => Row::new(&chord.name),
-    };
-    let painter = ui.painter().clone();
-    ui.set_width(style::menu_width(chords.iter().map(|chord| row(chord).width(&painter))));
-    let mut clicked = None;
+/// The *Send keys* rows: each chord ([`chords::menu`]), with what it does beside it. Answers the chord that was
+/// picked.
+fn send_keys_menu<'a>(ui: &mut egui::Ui, list: &mut List, chords: &'a [Chord]) -> Option<&'a Chord> {
+    list.section(ui, None, label::SEND_KEYS);
+    let mut picked_chord = None;
     for chord in chords {
-        if style::row(ui, row(chord))
-            .on_hover_text(label::SEND_KEYS_HINT)
-            .clicked()
-        {
-            clicked = Some(chord);
+        let row = match &chord.action {
+            Some(action) => Row::new(&chord.name).state(action, colour::TEXT_BACKDROP),
+            None => Row::new(&chord.name),
+        };
+        if picked(hinted(list.row(ui, row), label::SEND_KEYS_HINT)) {
+            picked_chord = Some(chord);
         }
     }
-    clicked
+    picked_chord
 }
 
-/// The *Renderer* submenu: each choice, the one `current` marked, and what *As config.kdl says* resolved to beside
-/// it. Answers another choice that was clicked.
-fn renderer_menu(ui: &mut egui::Ui, current: RendererChoice, drawing: Option<Renderer>) -> Option<RendererChoice> {
+/// The *Renderer* rows: each choice, the one `current` marked, and what *As config.kdl says* resolved to beside it.
+/// Answers another choice that was picked.
+fn renderer_menu(
+    ui: &mut egui::Ui,
+    list: &mut List,
+    current: RendererChoice,
+    drawing: Option<Renderer>,
+) -> Option<RendererChoice> {
+    list.section(ui, None, label::RENDERER);
     let resolved = renderer_label(drawing, RendererChoice::Config);
-    let row = |choice: RendererChoice| {
+    let mut chosen = None;
+    for choice in RendererChoice::ALL {
         let row = Row::new(choice.label()).mark(Mark::Radio(current == choice));
-        if choice == RendererChoice::Config && current == RendererChoice::Config {
+        let row = if choice == RendererChoice::Config && current == RendererChoice::Config {
             row.state(&resolved, colour::TEXT_BACKDROP)
         } else {
             row
-        }
-    };
-    let painter = ui.painter().clone();
-    ui.set_width(style::menu_width(
-        RendererChoice::ALL.iter().map(|&choice| row(choice).width(&painter)),
-    ));
-    let mut picked = None;
-    for choice in RendererChoice::ALL {
-        let clicked = style::row(ui, row(choice))
-            .on_hover_text(label::RENDERER_HINT)
-            .clicked();
-        if clicked && current != choice {
-            picked = Some(choice);
+        };
+        if picked(hinted(list.row(ui, row), label::RENDERER_HINT)) && current != choice {
+            chosen = Some(choice);
         }
     }
-    picked
+    chosen
 }
 
-/// The plugin menu's rows: each plugin's switch with its name, and its state right-aligned beside it, the plugins in
+/// The plugin rows: each plugin's switch with its name, and its state right-aligned beside it, the plugins in
 /// alphabetical order ([`PluginSwitches::rows`]). Every row keeps its place, its id (salted with the plugin's name, not
 /// its position) and its size through a switch and a new list: the menu is as wide as its longest name with the
 /// longest state a row can show beside it. The plugin's error shows under the pointer. Answers each row's plugin and
-/// switch; the one whose switch was clicked has `changed()`.
-fn plugin_menu(ui: &mut egui::Ui, switches: &PluginSwitches) -> Vec<(String, egui::Response)> {
-    let painter = ui.painter().clone();
+/// switch (the rows the search leaves out are not answered); the one whose switch was picked has `changed()`.
+fn plugin_menu(ui: &mut egui::Ui, list: &mut List, switches: &PluginSwitches) -> Vec<(String, egui::Response)> {
     if switches.is_empty() {
-        ui.set_width(style::menu_width([
-            style::header_width(&painter, label::NO_PLUGINS),
-            Row::new(label::REFRESH).width(&painter),
-        ]));
-        style::status_line(ui, label::NO_PLUGINS, colour::TEXT_BACKDROP);
+        list.status(ui, label::NO_PLUGINS, colour::TEXT_BACKDROP);
         return Vec::new();
     }
+    list.section(ui, None, label::PLUGINS);
     let states: Vec<(String, Color32)> = switches.rows().map(|row| state_text(&row.state())).collect();
     let widest = [
         label::SWITCHING_ON,
@@ -814,26 +946,21 @@ fn plugin_menu(ui: &mut egui::Ui, switches: &PluginSwitches) -> Vec<(String, egu
     .into_iter()
     .chain(states.iter().map(|(state, _)| state.as_str()))
     .max_by(|a, b| {
-        let width = |text: &str| style::text_width(&painter, text, style::TEXT_SIZE);
+        let width = |text: &str| style::text_width(ui.painter(), text, style::TEXT_SIZE);
         width(a).total_cmp(&width(b))
     })
     .unwrap_or_default();
-    ui.set_width(style::menu_width(
-        switches
-            .rows()
-            .map(|row| {
-                Row::new(row.name())
-                    .mark(Mark::Check(true))
-                    .state(widest, colour::TEXT)
-                    .width(&painter)
-            })
-            .chain([Row::new(label::REFRESH).width(&painter)]),
-    ));
+    for row in switches.rows() {
+        list.reserve(
+            ui,
+            Row::new(row.name()).mark(Mark::Check(true)).state(widest, colour::TEXT),
+        );
+    }
     let mut rows = Vec::with_capacity(switches.rows().len());
     for (row, (state, state_colour)) in switches.rows().zip(&states) {
-        let mut switch = ui
+        let hit = ui
             .push_id(("plugin-switch", row.name()), |ui| {
-                style::row(
+                list.row(
                     ui,
                     Row::new(row.name())
                         .mark(Mark::Check(row.on()))
@@ -841,7 +968,11 @@ fn plugin_menu(ui: &mut egui::Ui, switches: &PluginSwitches) -> Vec<(String, egu
                 )
             })
             .inner;
-        if switch.clicked() {
+        let Some(hit) = hit else {
+            continue;
+        };
+        let mut switch = hit.response;
+        if hit.picked {
             switch.mark_changed();
         }
         if let Some(detail) = row.detail() {
@@ -1143,6 +1274,8 @@ struct Devkit {
     run_dialog: Option<u64>,
     /// Whether the run dialog's field takes the keyboard on its next frame (it just opened).
     run_focus: bool,
+    /// The actions menu's search.
+    menu_search: MenuSearch,
     /// Why the last command could not be run.
     run_error: Option<String>,
     /// Whether the log window is open.
@@ -1225,6 +1358,7 @@ impl Devkit {
             command_line: String::new(),
             run_dialog: None,
             run_focus: false,
+            menu_search: MenuSearch::default(),
             run_error: None,
             show_log: false,
             log: VecDeque::new(),
@@ -1472,6 +1606,7 @@ impl Devkit {
                 // The button takes the keyboard from the stream: keys stay the menu's (its arrows move through it)
                 // while it is open.
                 button.request_focus();
+                self.menu_search.open();
                 self.send(SessionCommand::RefreshPlugins);
                 self.send(SessionCommand::ReadShortcuts);
             }
@@ -1553,6 +1688,7 @@ impl Devkit {
             restarting: self.restarting.is_some(),
             show_log: &mut self.show_log,
             stats: self.memory.state(),
+            search: &mut self.menu_search,
             alerts,
         };
         let actions = actions_menu_ui(ui, &mut model);
@@ -2594,6 +2730,8 @@ mod tests {
     struct MenuFrame {
         button: Rect,
         open: bool,
+        /// The menu's frame.
+        menu: Rect,
         /// Each row's plugin, its switch's id, place and state.
         rows: Vec<(String, egui::Id, Rect, bool)>,
     }
@@ -2609,6 +2747,7 @@ mod tests {
         let mut shown = MenuFrame {
             button: Rect::NOTHING,
             open: false,
+            menu: Rect::NOTHING,
             rows: Vec::new(),
         };
         let mut changed = None;
@@ -2616,8 +2755,14 @@ mod tests {
             ui.add_space(20.0);
             let button = ui.button(label::MENU_HINT);
             shown.button = button.rect;
-            let menu = actions_menu(&button).show(|ui| plugin_menu(ui, switches));
+            let menu = actions_menu(&button).show(|ui| {
+                list_menu(ui, &[Row::new(label::REFRESH)], |ui, list| {
+                    plugin_menu(ui, list, switches)
+                })
+                .0
+            });
             shown.open = menu.is_some();
+            shown.menu = menu.as_ref().map_or(Rect::NOTHING, |menu| menu.response.rect);
             let rows = menu.map(|menu| menu.inner).unwrap_or_default();
             changed = rows
                 .iter()
@@ -2864,6 +3009,7 @@ mod tests {
         switches: &'a PluginSwitches,
         touch: &'a mut bool,
         log: &'a mut bool,
+        search: &'a mut MenuSearch,
         alerts: Vec<(String, Color32)>,
     ) -> MenuModel<'a> {
         MenuModel {
@@ -2880,23 +3026,29 @@ mod tests {
             restarting: false,
             show_log: log,
             stats: DevkitState { open: true, grab: true },
+            search,
             alerts,
         }
     }
 
     #[test]
-    fn the_menu_is_short_grouped_and_holds_no_field_and_no_dead_row() {
+    fn the_menu_is_short_grouped_and_has_a_search_field_and_no_dead_row() {
         let output = test_output();
         let mut switches = PluginSwitches::default();
         switches.report(vec![plugin("dock", "running"), plugin("launcher", "disabled")]);
         let (mut touch, mut log) = (false, true);
+        let mut search = MenuSearch::default();
         let (_, drawn) = open_menu(1.0, |ui| {
-            actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, Vec::new()));
+            actions_menu_ui(
+                ui,
+                &mut model(&output, &switches, &mut touch, &mut log, &mut search, Vec::new()),
+            );
         });
         let texts: Vec<&str> = drawn.iter().map(|(text, ..)| text.as_str()).collect();
         assert_eq!(
             texts,
             [
+                label::SEARCH_HINT,
                 label::SCREENSHOT,
                 label::RELOAD,
                 label::RUN_COMMAND,
@@ -2911,14 +3063,17 @@ mod tests {
                 label::STATS_SHORTCUT,
                 label::SHOW_STATS,
             ],
-            "the rows in order (a row paints its state, then its label); no header, no field, no Remove output, no status \
-             footer"
+            "the search field, then the rows in order (a row paints its state, then its label); no header, no Remove \
+             output, no status footer"
         );
 
         // A state that is not the normal one gets one short line, under a rule; the normal states get none.
         let alerts = vec![(label::SHORTCUTS_NOT_GRABBED.to_owned(), colour::WARN)];
         let (_, drawn) = open_menu(1.0, |ui| {
-            actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, alerts.clone()));
+            actions_menu_ui(
+                ui,
+                &mut model(&output, &switches, &mut touch, &mut log, &mut search, alerts.clone()),
+            );
         });
         assert_eq!(
             drawn.last().map(|(text, ..)| text.as_str()),
@@ -2938,17 +3093,21 @@ mod tests {
         switches.toggle("window-menu", Instant::now());
         for scale in [1.0, 2.0] {
             let (mut touch, mut log) = (false, true);
+            let mut search = MenuSearch::default();
             let alerts = vec![
                 (label::INPUT_NOT_CONNECTED.to_owned(), colour::WARN),
                 (LONG_STATUS.to_owned(), colour::WARN),
             ];
             let (menu, drawn) = open_menu(scale, |ui| {
-                actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, alerts.clone()));
+                actions_menu_ui(
+                    ui,
+                    &mut model(&output, &switches, &mut touch, &mut log, &mut search, alerts.clone()),
+                );
             });
             assert_fits("the actions menu", scale, menu, &drawn, &[LONG_STATUS]);
 
             let (menu, drawn) = open_menu(scale, |ui| {
-                outputs_menu(ui, &output, true);
+                list_menu(ui, &[], |ui, list| outputs_menu(ui, list, &output, true));
             });
             assert_fits("Outputs", scale, menu, &drawn, &[]);
             for text in [
@@ -2965,10 +3124,17 @@ mod tests {
                 label::REMOVE_OUTPUT,
                 "125 %",
             ] {
-                assert!(drawn.iter().any(|(drawn, ..)| drawn == text), "{text:?} in Outputs");
+                assert!(
+                    drawn.iter().any(|(drawn, ..)| drawn == text),
+                    "{text:?} in Outputs at {scale}: the menu is {menu:?}, drawn {:?}",
+                    drawn
+                        .iter()
+                        .map(|(text, rect, ..)| (text.as_str(), rect.top()))
+                        .collect::<Vec<_>>()
+                );
             }
             let (_, drawn) = open_menu(scale, |ui| {
-                outputs_menu(ui, &output, false);
+                list_menu(ui, &[], |ui, list| outputs_menu(ui, list, &output, false));
             });
             assert!(
                 !drawn.iter().any(|(text, ..)| text == label::REMOVE_OUTPUT),
@@ -2981,7 +3147,7 @@ mod tests {
                 granted: false,
             };
             let (menu, drawn) = open_menu(scale, |ui| {
-                input_menu(ui, grab, &mut touch, &[]);
+                list_menu(ui, &[], |ui, list| input_menu(ui, list, grab, &mut touch, &[]));
             });
             assert_fits("Input", scale, menu, &drawn, &[]);
             assert!(
@@ -2994,7 +3160,7 @@ mod tests {
                 binding: "Super+Shift+Escape".to_owned(),
             }]);
             let (menu, drawn) = open_menu(scale, |ui| {
-                send_keys_menu(ui, &chords);
+                list_menu(ui, &[], |ui, list| send_keys_menu(ui, list, &chords));
             });
             assert_fits("Send keys", scale, menu, &drawn, &[]);
             for chord in &chords {
@@ -3013,9 +3179,9 @@ mod tests {
             }
 
             let (menu, drawn) = open_menu(scale, |ui| {
-                plugin_menu(ui, &switches);
-                style::separator(ui);
-                style::row(ui, Row::new(label::REFRESH));
+                list_menu(ui, &[Row::new(label::REFRESH)], |ui, list| {
+                    plugin_menu(ui, list, &switches)
+                });
             });
             assert_fits("Plugins", scale, menu, &drawn, &[LONG_PLUGIN]);
             assert!(
@@ -3024,7 +3190,9 @@ mod tests {
             );
 
             let (menu, drawn) = open_menu(scale, |ui| {
-                renderer_menu(ui, RendererChoice::Config, Some(Renderer::Software));
+                list_menu(ui, &[], |ui, list| {
+                    renderer_menu(ui, list, RendererChoice::Config, Some(Renderer::Software))
+                });
             });
             assert_fits("Renderer", scale, menu, &drawn, &[]);
             assert!(
@@ -3042,6 +3210,7 @@ mod tests {
         let output = test_output();
         let switches = PluginSwitches::default();
         let (mut touch, mut log) = (false, false);
+        let mut search = MenuSearch::default();
         let key = |key: egui::Key| egui::Event::Key {
             key,
             physical_key: None,
@@ -3062,9 +3231,12 @@ mod tests {
                 if open {
                     button.request_focus();
                 }
-                let shown = actions_menu(&button)
-                    .open(true)
-                    .show(|ui| actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, Vec::new())));
+                let shown = actions_menu(&button).open(true).show(|ui| {
+                    actions_menu_ui(
+                        ui,
+                        &mut model(&output, &switches, &mut touch, &mut log, &mut search, Vec::new()),
+                    )
+                });
                 actions = shown.map(|shown| shown.inner).unwrap_or_default();
             });
             output_frame.textures_delta.clear();
@@ -3072,14 +3244,526 @@ mod tests {
         };
         frame(Vec::new(), true);
         frame(Vec::new(), true);
-        // Down from the menu button enters the menu at its first row, Down again moves to the second, and Enter picks
-        // it.
-        frame(vec![key(egui::Key::ArrowDown)], false);
-        frame(Vec::new(), false);
-        frame(vec![key(egui::Key::ArrowDown)], false);
-        frame(Vec::new(), false);
+        // Down from the menu button enters the menu at its first stop, the search field; Down moves to the first row
+        // and Down again to the second, and Enter picks it.
+        for _ in 0..3 {
+            frame(vec![key(egui::Key::ArrowDown)], false);
+            frame(Vec::new(), false);
+        }
         let picked = frame(vec![key(egui::Key::Enter)], false);
         assert_eq!(picked, vec![MenuAction::Reload]);
+    }
+
+    /// A press of `key`.
+    fn press(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// `text` typed.
+    fn typed(text: &str) -> egui::Event {
+        egui::Event::Text(text.to_owned())
+    }
+
+    /// What one frame of a [`MenuWindow`] showed.
+    struct Seen {
+        button: Rect,
+        open: bool,
+        /// The menu's frame.
+        menu: Rect,
+        /// Each text drawn, but the button's.
+        texts: Vec<(String, Rect, usize, bool)>,
+        /// The row with the keyboard focus (its highlight), and what it is clipped to.
+        focused: Option<(Rect, Rect)>,
+        /// Whether the host keyboard's keys would go to the session: its picture has the focus.
+        forward: bool,
+    }
+
+    impl Seen {
+        fn has(&self, text: &str) -> bool {
+            self.texts.iter().any(|(drawn, ..)| drawn == text)
+        }
+
+        /// The label of the row with the keyboard focus.
+        fn focused_label(&self) -> Option<&str> {
+            let (row, _) = self.focused?;
+            self.texts
+                .iter()
+                .filter(|(_, rect, ..)| row.contains(rect.center()))
+                .min_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x))
+                .map(|(text, ..)| text.as_str())
+        }
+
+        /// Whether the row with the keyboard focus is wholly inside the area it scrolls in.
+        fn focused_in_view(&self) -> bool {
+            self.focused
+                .is_some_and(|(row, clip)| row.top() >= clip.top() - 0.5 && row.bottom() <= clip.bottom() + 0.5)
+        }
+    }
+
+    /// The row highlight of the keyboard focus (not the menu button's): its rectangle and its clip.
+    fn focused_row(output: &egui::FullOutput, button: Rect) -> Option<(Rect, Rect)> {
+        fn walk(shape: &egui::Shape, clip: Rect, button: Rect, found: &mut Option<(Rect, Rect)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, clip, button, found)),
+                egui::Shape::Rect(rect)
+                    if rect.fill == colour::HOVER
+                        && (rect.rect.height() - style::ROW_HEIGHT).abs() < 0.5
+                        && !rect.rect.intersects(button) =>
+                {
+                    *found = Some((rect.rect, clip));
+                }
+                _ => {}
+            }
+        }
+        let mut found = None;
+        for clipped in &output.shapes {
+            walk(&clipped.shape, clipped.clip_rect, button, &mut found);
+        }
+        found
+    }
+
+    /// The whole actions menu in a window, frame by frame: the menu button at the window's right end, the plugins'
+    /// switches, and a picture that has the keyboard (where the host's keys would go) until the menu takes it.
+    struct MenuWindow {
+        ctx: egui::Context,
+        size: Vec2,
+        output: DevkitOutput,
+        switches: PluginSwitches,
+        chords: Vec<Chord>,
+        touch: bool,
+        log: bool,
+        search: MenuSearch,
+        picture: egui::Id,
+        focus_picture: bool,
+        /// Every action the menu asked for.
+        asked: Vec<MenuAction>,
+    }
+
+    impl MenuWindow {
+        /// A window of `size` whose session has `plugins` plugins: *dock*, *launcher*, *window-menu* and the rest
+        /// *plugin-01* on.
+        fn new(plugins: usize, size: Vec2) -> Self {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(fonts());
+            style::apply(&ctx);
+            let mut list = vec![
+                plugin("dock", "running"),
+                plugin("launcher", "disabled"),
+                plugin("window-menu", "running"),
+            ];
+            list.extend(
+                (1..=plugins.saturating_sub(3)).map(|number| plugin(&format!("plugin-{number:02}"), "running")),
+            );
+            let mut switches = PluginSwitches::default();
+            switches.report(list);
+            Self {
+                ctx,
+                size,
+                output: test_output(),
+                switches,
+                chords: chords::menu(&[]),
+                touch: false,
+                log: false,
+                search: MenuSearch::default(),
+                picture: egui::Id::unique("picture"),
+                focus_picture: true,
+                asked: Vec::new(),
+            }
+        }
+
+        /// One frame with `events`; applies what a click on a plugin asked, as the window does.
+        fn frame(&mut self, events: Vec<egui::Event>) -> Seen {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut seen = Seen {
+                button: Rect::NOTHING,
+                open: false,
+                menu: Rect::NOTHING,
+                texts: Vec::new(),
+                focused: None,
+                forward: false,
+            };
+            let mut actions = Vec::new();
+            let (size, picture) = (self.size, self.picture);
+            let focus_picture = std::mem::take(&mut self.focus_picture);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(size.x - 150.0);
+                    let button = ui.button(label::MENU_HINT);
+                    seen.button = button.rect;
+                    if button.clicked() {
+                        button.request_focus();
+                        self.search.open();
+                    }
+                    let shown = actions_menu(&button).show(|ui| {
+                        let mut model = MenuModel {
+                            output: &self.output,
+                            removable: false,
+                            can_grab: true,
+                            grab: false,
+                            granted: false,
+                            touch: &mut self.touch,
+                            chords: &self.chords,
+                            switches: &self.switches,
+                            choice: RendererChoice::Config,
+                            renderer: Some(Renderer::Software),
+                            restarting: false,
+                            show_log: &mut self.log,
+                            stats: DevkitState {
+                                open: false,
+                                grab: false,
+                            },
+                            search: &mut self.search,
+                            alerts: Vec::new(),
+                        };
+                        actions_menu_ui(ui, &mut model)
+                    });
+                    seen.open = shown.is_some();
+                    if let Some(shown) = shown {
+                        seen.menu = shown.response.rect;
+                        actions = shown.inner;
+                    }
+                });
+                let at = Rect::from_min_size(Pos2::new(10.0, 40.0), Vec2::new(200.0, 60.0));
+                let response = ui.interact(at, picture, Sense::click_and_drag());
+                if focus_picture {
+                    response.request_focus();
+                }
+                seen.forward = response.has_focus();
+            });
+            output.textures_delta.clear();
+            seen.texts = texts(&output);
+            seen.texts.retain(|(text, ..)| text != label::MENU_HINT);
+            seen.focused = focused_row(&output, seen.button);
+            for action in &actions {
+                if let MenuAction::TogglePlugin(name) = action {
+                    self.switches.toggle(name, Instant::now());
+                }
+            }
+            self.asked.extend(actions);
+            seen
+        }
+
+        /// Frames with nothing happening, enough for a menu to open, a scroll to end, a focus to move.
+        fn settle(&mut self) -> Seen {
+            let mut seen = self.frame(Vec::new());
+            for _ in 0..30 {
+                seen = self.frame(Vec::new());
+            }
+            seen
+        }
+
+        /// `events` in one frame, then the frames after it.
+        fn send(&mut self, events: Vec<egui::Event>) -> Seen {
+            self.frame(events);
+            self.settle()
+        }
+
+        /// Clicks the menu button, as a person opens the menu.
+        fn open(&mut self) -> Seen {
+            let at = self.settle().button.center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            self.frame(vec![egui::Event::PointerMoved(at), button(true)]);
+            self.frame(vec![button(false)]);
+            self.settle()
+        }
+
+        /// Empties the field and types `text` in it.
+        fn search_for(&mut self, text: &str) -> Seen {
+            for _ in 0..self.search.query().chars().count() {
+                self.send(vec![press(egui::Key::Backspace)]);
+            }
+            self.send(vec![typed(text)])
+        }
+    }
+
+    #[test]
+    fn typing_narrows_every_section_by_label_and_hides_the_sections_without_a_match() {
+        let mut window = MenuWindow::new(40, Vec2::new(1000.0, 800.0));
+        let seen = window.open();
+        assert!(seen.open);
+        assert!(seen.has(label::SCREENSHOT), "nothing typed: the menu's own rows");
+        assert!(!seen.has("dock"), "the plugins are in their submenu");
+        assert!(seen.has(label::SEARCH_HINT), "the field asks for a search");
+
+        // The field has the keyboard as the menu opens, so typed text lands in it; the case does not matter.
+        let seen = window.send(vec![typed("DOCK")]);
+        assert_eq!(window.search.query(), "DOCK");
+        assert!(
+            seen.has("dock") && seen.has(label::PLUGINS),
+            "the plugin, under its header"
+        );
+        for gone in [
+            "launcher",
+            label::SCREENSHOT,
+            label::ACTIONS,
+            label::OUTPUTS_SIZE,
+            label::INPUT,
+            label::RENDERER,
+        ] {
+            assert!(!seen.has(gone), "{gone:?} does not match DOCK");
+        }
+
+        let seen = window.search_for("1280");
+        assert!(
+            seen.has(label::OUTPUTS_SIZE) && seen.has("1280 × 800"),
+            "a size, under its header"
+        );
+        assert!(!seen.has("1024 × 768") && !seen.has("dock") && !seen.has(label::PLUGINS));
+
+        let seen = window.search_for("soft");
+        assert!(seen.has(label::RENDERER) && seen.has("Software"), "a renderer choice");
+        assert!(!seen.has("OpenGL ES") && !seen.has(label::OUTPUTS_SIZE));
+
+        let seen = window.search_for("super");
+        assert!(seen.has(label::SEND_KEYS) && seen.has("Super+L"), "the chords");
+        assert!(!seen.has(label::PLUGINS) && !seen.has(label::RENDERER));
+
+        let seen = window.search_for("grab");
+        assert!(seen.has(label::INPUT) && seen.has(label::GRAB_INPUT), "an input switch");
+        assert!(!seen.has(label::SEND_KEYS));
+
+        let seen = window.search_for("show");
+        assert!(
+            seen.has(label::SHOW_LOG) && seen.has(label::SHOW_STATS) && seen.has(label::ACTIONS),
+            "the actions"
+        );
+
+        let seen = window.search_for("window menu");
+        assert!(seen.has("window-menu"), "every word, not the phrase");
+
+        let seen = window.search_for("zzz");
+        assert!(seen.has(label::NO_MATCH), "{:?}", seen.texts);
+        for header in [
+            label::ACTIONS,
+            label::PLUGINS,
+            label::INPUT,
+            label::RENDERER,
+            label::OUTPUTS_SIZE,
+        ] {
+            assert!(!seen.has(header), "no section is left with no row: {header:?}");
+        }
+    }
+
+    #[test]
+    fn enter_picks_the_only_or_the_first_match_and_nothing_when_nothing_matches() {
+        let mut window = MenuWindow::new(40, Vec2::new(1000.0, 800.0));
+        window.open();
+        window.send(vec![press(egui::Key::Enter)]);
+        assert!(window.asked.is_empty(), "nothing typed: nothing to pick");
+
+        window.send(vec![typed("zzz")]);
+        window.send(vec![press(egui::Key::Enter)]);
+        assert!(window.asked.is_empty(), "no match: nothing to pick");
+
+        window.search_for("window-menu");
+        let seen = window.send(vec![press(egui::Key::Enter)]);
+        assert_eq!(window.asked, [MenuAction::TogglePlugin("window-menu".to_owned())]);
+        assert!(
+            seen.open && window.search.query() == "window-menu",
+            "a switch keeps the menu and the search"
+        );
+
+        // Several match: the first, which is in the order of the menu (the actions come first).
+        window.search_for("o");
+        window.send(vec![press(egui::Key::Enter)]);
+        assert_eq!(
+            window.asked.last(),
+            Some(&MenuAction::Screenshot),
+            "Screenshot is the first row with an o"
+        );
+        assert!(!window.send(Vec::new()).open, "an action closes the menu");
+
+        let mut window = MenuWindow::new(40, Vec2::new(1000.0, 800.0));
+        window.open();
+        window.send(vec![typed("reload")]);
+        window.send(vec![press(egui::Key::Enter)]);
+        assert_eq!(window.asked, [MenuAction::Reload]);
+    }
+
+    #[test]
+    fn escape_clears_the_search_first_and_then_closes_the_menu() {
+        let mut window = MenuWindow::new(40, Vec2::new(1000.0, 800.0));
+        window.open();
+        window.send(vec![typed("dock")]);
+        let seen = window.send(vec![press(egui::Key::Escape)]);
+        assert!(seen.open, "the first Escape leaves the menu open");
+        assert_eq!(window.search.query(), "");
+        assert!(seen.has(label::SCREENSHOT), "the whole menu is back");
+
+        window.send(vec![typed("x")]);
+        assert_eq!(window.search.query(), "x", "the field kept the keyboard");
+        window.send(vec![press(egui::Key::Escape)]);
+        let seen = window.send(vec![press(egui::Key::Escape)]);
+        assert!(!seen.open, "the next one closes it");
+    }
+
+    #[test]
+    fn keys_typed_in_the_menu_never_reach_the_session() {
+        let mut window = MenuWindow::new(40, Vec2::new(1000.0, 800.0));
+        assert!(window.settle().forward, "before the menu: the picture has the keyboard");
+        let seen = window.open();
+        assert!(
+            seen.open && !seen.forward,
+            "the menu took the keyboard from the picture"
+        );
+        for events in [
+            vec![typed("do")],
+            vec![press(egui::Key::Backspace)],
+            vec![press(egui::Key::ArrowDown)],
+            vec![press(egui::Key::PageDown)],
+            vec![press(egui::Key::Home)],
+            vec![press(egui::Key::End)],
+            vec![press(egui::Key::ArrowUp)],
+            vec![typed("c")],
+        ] {
+            let seen = window.send(events.clone());
+            assert!(!seen.forward, "{events:?} went to the picture");
+        }
+        assert_eq!(
+            window.search.query(),
+            "dc",
+            "text typed in the menu is the search's, wherever the keyboard is"
+        );
+        assert!(window.asked.is_empty());
+    }
+
+    #[test]
+    fn text_typed_while_a_row_has_the_keyboard_goes_to_the_field() {
+        let mut window = MenuWindow::new(40, Vec2::new(1000.0, 800.0));
+        window.open();
+        let seen = window.send(vec![press(egui::Key::ArrowDown)]);
+        assert_eq!(
+            seen.focused_label(),
+            Some(label::SCREENSHOT),
+            "Down from the field: the first row"
+        );
+        window.send(vec![typed("re")]);
+        assert_eq!(window.search.query(), "re");
+        // Space picks the row that has the keyboard; it is not text for the field.
+        let seen = window.send(vec![press(egui::Key::ArrowDown)]);
+        assert!(seen.focused.is_some());
+        window.send(vec![typed(" ")]);
+        assert_eq!(window.search.query(), "re");
+        let seen = window.send(vec![typed("l")]);
+        assert_eq!(window.search.query(), "rel");
+        assert!(seen.has(label::RELOAD) && !seen.has(label::SCREENSHOT));
+    }
+
+    #[test]
+    fn a_search_taller_than_the_window_scrolls_and_the_keys_keep_the_focused_row_in_view() {
+        let mut window = MenuWindow::new(40, Vec2::new(900.0, 400.0));
+        window.open();
+        let seen = window.send(vec![typed("plugin")]);
+        assert!(
+            seen.menu.bottom() <= 400.0,
+            "the menu is no taller than the window: {:?}",
+            seen.menu
+        );
+        assert!(
+            seen.has("plugin-01") && !seen.has("plugin-37"),
+            "the end of the list is out of view"
+        );
+
+        let seen = window.send(vec![press(egui::Key::End)]);
+        assert_eq!(seen.focused_label(), Some("plugin-37"), "End: the last row");
+        assert!(seen.focused_in_view());
+        let seen = window.send(vec![press(egui::Key::Home)]);
+        assert_eq!(seen.focused_label(), Some("plugin-01"), "Home: the first");
+        assert!(seen.focused_in_view());
+
+        let seen = window.send(vec![press(egui::Key::PageDown)]);
+        let paged: usize = seen
+            .focused_label()
+            .and_then(|text| text[7..].parse().ok())
+            .expect("a plugin row");
+        assert!(
+            (3..37).contains(&paged),
+            "Page Down: a page on, not a row: plugin-{paged:02}"
+        );
+        assert!(seen.focused_in_view());
+        let seen = window.send(vec![press(egui::Key::PageUp)]);
+        assert_eq!(seen.focused_label(), Some("plugin-01"), "Page Up: back a page");
+
+        // The arrow keys walk the whole list, and the focused row never leaves the window.
+        for number in 2..=37 {
+            let seen = window.send(vec![press(egui::Key::ArrowDown)]);
+            assert_eq!(seen.focused_label(), Some(format!("plugin-{number:02}").as_str()));
+            assert!(seen.focused_in_view(), "plugin-{number:02} is in view");
+        }
+        for number in (1..37).rev() {
+            let seen = window.send(vec![press(egui::Key::ArrowUp)]);
+            assert_eq!(seen.focused_label(), Some(format!("plugin-{number:02}").as_str()));
+            assert!(seen.focused_in_view(), "plugin-{number:02} is in view");
+        }
+    }
+
+    #[test]
+    fn the_mouse_wheel_scrolls_the_menus_list() {
+        let mut window = MenuWindow::new(40, Vec2::new(900.0, 400.0));
+        window.open();
+        let before = window.send(vec![typed("plugin")]);
+        let first = |seen: &Seen| {
+            seen.texts
+                .iter()
+                .find(|(text, ..)| text == "plugin-01")
+                .map(|(_, rect, ..)| rect.top())
+        };
+        let top = first(&before).expect("the first plugin is in view");
+        let over = before.menu.center();
+        window.frame(vec![egui::Event::PointerMoved(over)]);
+        for _ in 0..6 {
+            window.frame(vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -120.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        let after = window.settle();
+        assert!(
+            first(&after).is_none_or(|now| now < top - 100.0),
+            "the wheel scrolled the list: {top} then {:?}",
+            first(&after)
+        );
+    }
+
+    #[test]
+    fn no_menu_is_wider_or_taller_than_the_window() {
+        for size in [Vec2::new(220.0, 150.0), Vec2::new(300.0, 260.0)] {
+            let mut window = MenuWindow::new(40, size);
+            window.switches.report(vec![plugin(LONG_PLUGIN, "failed")]);
+            let window_rect = Rect::from_min_size(Pos2::ZERO, size);
+            let seen = window.open();
+            assert!(
+                window_rect.contains_rect(seen.menu),
+                "{size:?}: the menu {:?} is inside the window",
+                seen.menu
+            );
+            for query in ["a", "plugin", LONG_PLUGIN] {
+                let seen = window.search_for(query);
+                assert!(
+                    window_rect.contains_rect(seen.menu),
+                    "{size:?}, searching {query:?}: the menu {:?} is inside the window",
+                    seen.menu
+                );
+            }
+        }
     }
 
     #[test]
@@ -3120,7 +3804,7 @@ mod tests {
                 let button = ui.button(label::MENU_HINT);
                 clicked = actions_menu(&button)
                     .open(true)
-                    .show(|ui| send_keys_menu(ui, &chords).cloned())
+                    .show(|ui| list_menu(ui, &[], |ui, list| send_keys_menu(ui, list, &chords).cloned()).0)
                     .and_then(|shown| shown.inner);
             });
             let drawn = texts(&output);
