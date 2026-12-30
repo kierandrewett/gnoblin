@@ -510,18 +510,21 @@ fn a_retired_generations_library_is_unmapped_once_its_module_is_gone_and_no_thre
     assert_eq!(num(&stdout, "running_serves", "calls"), 1, "{stdout}");
     assert_eq!(numbers("running_retired "), (0, 2, 0, 0), "{stdout}");
 
-    // A thread of the plugin is inside its library: it stays, with a look on the timer, until the thread has ended.
+    // A thread of the plugin is inside its library: it stays, with a look on the timer, until the thread has ended. Then the
+    // library is `dlclose`d and glibc keeps it: `std::thread::spawn` left a destructor on the thread that started the thread (std's
+    // output-capture slot), and that thread lives. It is counted as pinned and is not looked at again.
     assert_eq!(numbers("poster_retired "), (1, 2, 0, 1), "{stdout}");
     assert!(timer("poster_retired "), "the next look is armed: {stdout}");
-    assert_eq!(numbers("poster_ended "), (0, 3, 0, 0), "{stdout}");
+    assert_eq!(numbers("poster_ended "), (1, 2, 1, 1), "{stdout}");
+    assert!(!timer("poster_ended "), "{stdout}");
 
     // A thread that never ends keeps it, and it is counted against the limit.
-    assert_eq!(numbers("forever "), (1, 3, 0, 1), "{stdout}");
+    assert_eq!(numbers("forever "), (2, 2, 1, 2), "{stdout}");
     assert!(timer("forever "), "{stdout}");
 
-    // glibc keeps a library that a thread-local destructor of a live thread reaches: it stays, counted as pinned, and is not
-    // looked at again. The timer is still armed for the library a thread is in.
-    assert_eq!(numbers("pinned "), (2, 3, 1, 2), "{stdout}");
+    // A thread-local destructor of this thread, which lives, keeps the library without any thread of the plugin: pinned. The timer
+    // is still armed for the library a thread is in.
+    assert_eq!(numbers("pinned "), (3, 2, 2, 3), "{stdout}");
     assert!(timer("pinned "), "{stdout}");
 }
 

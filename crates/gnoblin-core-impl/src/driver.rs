@@ -575,7 +575,7 @@ fn unload(
     host::sweep_libraries();
     report("poster_retired");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while host::retired_libraries() > 0 && std::time::Instant::now() < deadline {
+    while host::next_library_sweep().is_some() && std::time::Instant::now() < deadline {
         thread::sleep(std::time::Duration::from_millis(10));
         host::sweep_libraries_due();
     }

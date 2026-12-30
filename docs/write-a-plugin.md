@@ -566,10 +566,12 @@ once nothing can reach it, so switching a plugin off and on again does not grow 
 - No thread is inside the library. Each thread you started has ended or is parked outside your code.
 
 Gnoblin looks again at a copy that cannot go yet, after waits that double from 0.1 s to 12.8 s, and whenever any plugin
-stops, reloads or loads. The log says which thread is inside it. Two things keep a copy until the session ends:
+stops, reloads or loads. The log says which thread is inside it. These keep a copy until the session ends:
 
 - A thread you started that never ends. End it in a shutdown hook (`g.on_shutdown`), or when `Poster::post` fails, which it
   does once the generation retires.
+- A thread started with `std::thread::spawn` on the plugin thread. Rust's standard library leaves a thread-local destructor on
+  the thread that spawns, so the copy stays mapped even after the new thread has ended.
 - A `thread_local!` of a type with a destructor (`RefCell<Vec<_>>`, `Rc<_>`) that the plugin thread used. Keep the value in
   a `Cell` that holds a leaked `&'static` reference, so the slot has nothing to drop.
 
