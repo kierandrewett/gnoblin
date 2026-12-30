@@ -362,7 +362,8 @@ mod tests {
         });
         let worker_tid = tid.recv().expect("the worker's id");
         let program = this_program();
-        let elsewhere = (1usize, 2usize);
+        // A span no stack word or register can hold: not canonical on x86-64, so never an address and never a small count.
+        let elsewhere = (0xdead_beef_0000_0000usize, 0xdead_beef_0000_1000usize);
 
         // The worker may not have reached `recv` yet: it is looked at until it is parked.
         let mut how = None;
