@@ -1838,7 +1838,7 @@ fn draw_chart(view: &HudView<'_>) -> Option<Chart> {
         floor: 0.0,
         guides: frame_guides(view.refresh).into_iter().take(1).collect(),
         unit: label::MS,
-        decimals: 2,
+        decimals: 1,
     })
 }
 
