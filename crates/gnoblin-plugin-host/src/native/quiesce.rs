@@ -124,9 +124,16 @@ fn current_tid() -> Result<u32, String> {
         .ok_or_else(|| format!("/proc/thread-self points at {}", link.display()))
 }
 
-/// Whether the thread `tid` is gone (its entry in `/proc` is).
+/// Whether the thread `tid` is gone: its entry in `/proc` is, or it has exited and only waits to be reaped (state `Z` or `X`),
+/// when its memory and its `syscall` file can no longer be read.
 fn ended(tid: u32) -> bool {
-    !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists()
+    match fs::read_to_string(format!("/proc/self/task/{tid}/stat")) {
+        Ok(stat) => stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.trim_start().chars().next())
+            .is_some_and(|state| matches!(state, 'Z' | 'X')),
+        Err(_) => !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
+    }
 }
 
 /// What thread `tid` is doing, `None` when it ended meanwhile.
