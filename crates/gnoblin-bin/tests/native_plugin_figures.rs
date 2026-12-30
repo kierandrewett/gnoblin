@@ -105,12 +105,13 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
 
     let (x, y) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
     let deadline = Instant::now() + PATIENCE;
-    loop {
+    for turn in 0u32.. {
         // The client reads its events as an application does, so it answers the configures the session sends it. The
         // pointer moves again each turn: the session finds the window under a pointer when it moves, and the window may
         // not be pickable yet when the first move arrives.
         mapper.roundtrip();
-        pointer.move_to(x as u32, y as u32);
+        // Each turn moves it a pixel the other way too, since a move to where the pointer already is changes nothing.
+        pointer.move_to(x as u32 + turn % 2, y as u32);
         let surface = figure(&session, "seat", "pointer_surface");
         if surface == "window" {
             break;
@@ -124,6 +125,12 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    pointer.move_to(x as u32, y as u32);
+    session.wait_for("seat to read the position the pointer ended at", |session| {
+        figure(session, "seat", "pointer_x")
+            .parse::<f64>()
+            .is_ok_and(|read| read == x.trunc())
+    });
     assert_eq!(figure(&session, "seat", "pointer_owner_kind"), "client");
     assert_eq!(figure(&session, "seat", "pointer_owner"), "org.example.figures");
     assert!(
