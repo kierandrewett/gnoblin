@@ -659,6 +659,47 @@ fn switching_plugins_off_and_on_again_leaves_none_of_their_libraries_mapped() {
 }
 
 #[test]
+fn a_plugin_the_host_calls_a_closure_of_leaves_no_library_mapped_after_it_is_switched_off() {
+    // The host calling a closure of a plugin makes the SDK lend the answer on the plugin thread. The slot that holds it must not need
+    // dropping, or glibc keeps the plugin's library mapped for as long as the thread runs.
+    let plugins = plugins();
+    let home = Home::new();
+    fs::create_dir_all(home.user_plugins()).expect("the plugin folder");
+    std::os::unix::fs::symlink(&plugins.root, home.user_plugins().join("libp_root.so")).expect("a link");
+    let names = vec!["p-root".to_owned()];
+    let config = home.write("config/gnoblin/config.kdl", "p-root true\n");
+    let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
+    session.wait_serving();
+    let stuck = settle(&mut session, &names, "running", PATIENCE);
+    assert!(stuck.is_empty(), "{stuck:?} did not start:\n{}", session.log_text());
+    // Its timer is a closure of the plugin that the host calls.
+    session.wait_log("the host called the plugin's timer closure", |line| {
+        line.contains("root: the timer fired after its time: true")
+    });
+    assert_eq!(plugin_mappings(&session).0, 1, "the plugin's library is mapped");
+    fs::write(&config, "p-root false\n").expect("switch the plugin off");
+    let still_on = settle(&mut session, &names, "disabled", Duration::from_secs(30));
+    assert!(
+        still_on.is_empty(),
+        "{still_on:?} did not stop:\n{}",
+        session.log_text()
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut copies = plugin_mappings(&session).0;
+    while copies > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(POLL);
+        copies = plugin_mappings(&session).0;
+    }
+    assert_eq!(
+        copies,
+        0,
+        "the stopped plugin's library is still mapped:\n{}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
 fn a_library_that_a_thread_of_its_plugin_still_runs_in_stays_mapped_and_the_session_serves_on() {
     // A thread that never ends is inside its library for good: unmapping it would end the session. The library stays, and the log
     // says why.
