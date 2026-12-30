@@ -50,6 +50,7 @@ mod egl;
 mod host;
 mod panel;
 mod search;
+mod stats_menu;
 mod style;
 mod texture;
 mod worker;

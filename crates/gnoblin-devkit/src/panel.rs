@@ -1,32 +1,52 @@
-//! The stats overlay, after Minecraft's F3 debug screen: plain lines of monospace text, each on a tight dark
-//! translucent strip of its own with a light shadow, and two charts with proper axes. No panel, no titles; colour only
-//! in the charts and in a bad value (yellow, or red when worse).
+//! The stats overlay, after a debug screen: plain lines of monospace text, each on a tight dark translucent strip of its
+//! own with a light shadow, and charts with proper axes. No frame, no titles; colour only in the charts and in a bad
+//! value (yellow, or red when worse).
 //!
-//! - Top left, the session: `Gnoblin devkit <version>`; `58 fps  16.6 ms` (the frames the window showed in the last
-//!   second, then their mean interval over the last two seconds, worked out only while frames arrive at
-//!   [`stats::ACTIVE_RATE`] a second or more and kept with its age afterwards); `draw 0.92 ms  show 0.65 ms` (the
-//!   compositor's mean draw time over the last period it published, the IPC `output` object's `frame_*`, and what
-//!   putting a frame on screen took the window); `missed 2 / 1200` (frames presented a refresh late, of all it
-//!   presented); the output's two lines ([`gnoblin_client::display`]); then the session's configuration
-//!   ([`config_lines`]): `Config: ~/.config/gnoblin/devkit.kdl`, `rev 4  reloaded 12 s ago` and `0 problems`; then its
-//!   plugins ([`plugin_lines`]): `Plugins: 7 loaded  1 off  0 failed` and a line for each plugin with its state, in
-//!   two columns when there are more than [`PLUGIN_ROWS`]. Both are read by the session thread once a
+//! The overlay is a set of panels ([`Panel`]) in six slots ([`Slot`]): the four corners and the middle of the left and
+//! right edges. [`Layout`] says which panels are shown and where; the Stats menu changes it and the devkit keeps it. A
+//! slot stacks its panels in the order [`Panel::ALL`] gives (top slots grow down, bottom slots grow up, middle slots are
+//! centred), and [`arrange`] keeps panels from overlapping. The panels, with where [`Layout::default`] puts them:
+//!
+//! - Top left, the session, the output, the configuration and the plugins. The session is `Gnoblin devkit <version>`;
+//!   `58 fps  16.6 ms` (the frames the window showed in the last second, then their mean interval over the last two
+//!   seconds, worked out only while frames arrive at [`stats::ACTIVE_RATE`] a second or more and kept with its age
+//!   afterwards); `draw 0.92 ms  show 0.65 ms` (the compositor's mean draw time over the last period it published, the
+//!   IPC `output` object's `frame_*`, and what putting a frame on screen took the window); `missed 2 / 1200` (frames
+//!   presented a refresh late, of all it presented). The output is its two lines ([`gnoblin_client::display`]). The
+//!   configuration ([`config_lines`]) is `Config: ~/.config/gnoblin/devkit.kdl`, `rev 4  reloaded 12 s ago` and
+//!   `0 problems`. The plugins ([`plugin_lines`]) are `Plugins: 7 loaded  1 off  0 failed` and a line for each plugin
+//!   with its state, in two columns when there are more than [`PLUGIN_ROWS`]. The session thread reads both once a
 //!   [`gnoblin_devkit::status::POLL`] while the overlay is shown ([`gnoblin_devkit::status`]).
-//! - Top right, right-aligned, the system: `Renderer:`, `GPU:` and `Driver:` as the session reports them
-//!   (`renderer_*`); `CPU: 18% compositor  9% devkit` (shares of one core) and `Mem: 312 MB compositor  85 MB devkit`
-//!   (resident memory), read from `/proc` once a second while the overlay is shown; `Frames:` how frames reach the
-//!   window; `Input grabbed`, or `Input grab refused` in yellow, while *Grab input* is on ([`stats::Grab`]).
-//! - Bottom left, the frame-time chart: one bar per frame the window showed, newest at the right, green on time, yellow
-//!   a refresh late, red two or more late ([`lateness`]), grey for a gap of a still session; lines at the refresh's
-//!   frame time and twice it, labelled `60 FPS` and `30 FPS` from the output's real refresh; `min`, `avg` and `max`
-//!   above.
+//! - Top right, right-aligned: the renderer (`Renderer:`, `GPU:` and `Driver:` as the session reports them,
+//!   `renderer_*`); the CPU and memory (`CPU: 18% compositor  9% devkit`, shares of one core, and
+//!   `Mem: 312 MB compositor  85 MB devkit`, resident memory, read from `/proc` once a second while the overlay is
+//!   shown); `Frames:` how frames reach the window; `Input grabbed`, or `Input grab refused` in yellow, while *Grab
+//!   input* is on ([`stats::Grab`]).
+//! - Bottom left, the frame-time chart: one bar per frame the window showed, newest at the right, green on time,
+//!   yellow a refresh late, red two or more late ([`lateness`]), grey for a gap of a still session; lines at the
+//!   refresh's frame time and twice it, labelled `60 FPS` and `30 FPS` from the output's real refresh; `min`, `avg`
+//!   and `max` above.
 //! - Bottom right, the compositor's CPU over the last minute, one bar a reading, styled the same, with lines at 50 %
 //!   and 100 % of a core.
 //!
-//! A value that is not known is not shown, and a line with nothing known is absent. It is an overlay, not a window: it
-//! is painted on a layer of its own above the stream after the stream has taken its input and allocates no widget, so
-//! a press, a scroll or a key over it goes to the session as if it were not there. *Show stats* in the menu and
-//! Ctrl+Shift+F12 show and hide all of it; that is kept in `$XDG_STATE_HOME/gnoblin/devkit-state`
+//! The panels that are off until the Stats menu switches them on:
+//!
+//! - GPU memory of the output ([`gpu_memory_lines`]): the compositor's and the clients' memory against the budget, what
+//!   the targets, scratch, views, staging and capture take, and the evictions and refusals.
+//! - The focused window ([`focused_window_lines`]), the session's counts ([`counts_line`]) and the plugin thread
+//!   ([`plugin_thread_lines`]), and the pointer and keyboard ([`input_lines`]), from the session's `window`, `session`,
+//!   `plugin_host` and `seat` objects.
+//! - The host's GPU ([`host_gpu_line`]): busy share, video memory and temperature, each where the driver publishes it.
+//! - The leak watch ([`leak_lines`]): the compositor's resident memory over ten minutes as a chart, its open files and
+//!   threads, and the plugin libraries retired and still mapped.
+//! - The last warnings and errors of the session's log ([`log_lines`]).
+//! - The compositor's draw time, a bar for each period it published, against the refresh period.
+//! - The plugins in short ([`compact_plugin_lines`]): the counts and the plugins that are off, failed or degraded.
+//!
+//! A value that is not known is not shown, and a panel with nothing known is absent. It is an overlay, not a window: it
+//! is painted on a layer of its own above the stream after the stream has taken its input and allocates no widget, so a
+//! press, a scroll or a key over it goes to the session as if it were not there. *Show stats* in the menu and
+//! Ctrl+Shift+F12 show and hide all of it; that and the layout are kept in `$XDG_STATE_HOME/gnoblin/devkit-state`
 //! ([`stats::DevkitMemory`], which the window keeps).
 
 use std::path::Path;
@@ -35,7 +55,12 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Stroke, Vec2};
 use gnoblin_client::wire::PluginRow;
+use gnoblin_devkit::figures::{
+    self, FocusedWindow, GpuMemory, HostGpu, LeakFigures, LogEntry, LogLevel, PluginHost, Seat, SessionCounts,
+};
 use gnoblin_devkit::launch;
+use gnoblin_devkit::layout::{Edge, Layout, Panel, Slot};
+use gnoblin_devkit::link::SessionFigures;
 use gnoblin_devkit::stats::{self, CompositorFrames, CpuMeter, FrameHistory, Grab, RendererReport};
 use gnoblin_devkit::status::{PluginState, SessionStatus};
 
@@ -51,6 +76,28 @@ const TREE_PERIOD: Duration = Duration::from_secs(5);
 
 /// How many CPU readings the CPU chart keeps: a minute.
 const CPU_HISTORY: usize = 60;
+
+/// How often the compositor's resident memory is kept for the leak watch.
+const LEAK_PERIOD: Duration = Duration::from_secs(5);
+
+/// How many memory readings the leak watch keeps: ten minutes at [`LEAK_PERIOD`].
+const LEAK_HISTORY: usize = 120;
+
+/// How many readings of the compositor's draw time the draw chart keeps.
+pub const DRAW_HISTORY: usize = 120;
+
+/// How many warnings and errors of the log the log panel shows.
+pub const LOG_ENTRIES: usize = 5;
+
+/// How many characters a log line is cut to.
+const LOG_WIDTH: usize = 72;
+
+/// A plugin-thread turn this long is past the compositor's callback budget (2 s), where the plugin earns a strike; half
+/// of it is yellow.
+const TURN_BUDGET_MS: f64 = 2000.0;
+
+/// The strikes within the strike window at which the plugin host degrades a plugin.
+const STRIKES_DEGRADE: u64 = 3;
 
 /// Figures older than this are marked with their age.
 const STALE: Duration = Duration::from_secs(1);
@@ -145,6 +192,49 @@ pub mod label {
     pub const IDLE: &str = "idle";
     pub const MORE: &str = " more";
     pub const ELLIPSIS: &str = "…";
+    pub const GPU_MEMORY: &str = "GPU memory: ";
+    pub const OF_BUDGET: &str = " of ";
+    pub const IN_USE: &str = " in use";
+    pub const TARGETS: &str = "targets ";
+    pub const SCRATCH: &str = "scratch ";
+    pub const CAPTURE: &str = "capture ";
+    pub const VIEWS: &str = "views ";
+    pub const STAGING: &str = "staging ";
+    pub const CLIENTS_MEMORY: &str = "clients ";
+    pub const EVICTED: &str = "evicted ";
+    pub const REFUSED_COUNT: &str = "refused ";
+    pub const FOCUS: &str = "Focus: ";
+    pub const NO_APP_ID: &str = "(no app id)";
+    pub const WAYLAND: &str = "Wayland";
+    pub const X11: &str = "X11";
+    pub const COMMITS: &str = " commits/s";
+    pub const UNRESPONSIVE: &str = "unresponsive";
+    pub const WINDOWS: &str = "Windows ";
+    pub const CLIENTS: &str = "Clients ";
+    pub const LAYERS: &str = "Layers ";
+    pub const POPUPS: &str = "Popups ";
+    pub const PLUGIN_THREAD: &str = "Plugin thread: ";
+    pub const LONGEST: &str = " longest";
+    pub const STRIKES: &str = "strikes: ";
+    pub const NO_STRIKES: &str = "no strikes";
+    pub const POINTER: &str = "Pointer: ";
+    pub const OVER: &str = "  over ";
+    pub const NOTHING: &str = "nothing";
+    pub const KEYBOARD: &str = "Keyboard: ";
+    pub const HOST_GPU: &str = "Host GPU: ";
+    pub const BUSY: &str = "% busy";
+    pub const VRAM: &str = "VRAM ";
+    pub const DEGREES: &str = " °C";
+    pub const LEAK_MEMORY: &str = "Compositor: ";
+    pub const LEAK_IN: &str = " in ";
+    pub const FILES: &str = "files ";
+    pub const THREADS: &str = "threads ";
+    pub const RETIRED: &str = "retired libs ";
+    pub const WARN_LEVEL: &str = "WARN";
+    pub const ERROR_LEVEL: &str = "ERROR";
+    pub const KB: &str = " KB";
+    pub const GB: &str = " GB";
+    pub const BYTES: &str = " B";
 
     /// Every text above.
     #[cfg(test)]
@@ -191,6 +281,49 @@ pub mod label {
         IDLE,
         MORE,
         ELLIPSIS,
+        GPU_MEMORY,
+        OF_BUDGET,
+        IN_USE,
+        TARGETS,
+        SCRATCH,
+        CAPTURE,
+        VIEWS,
+        STAGING,
+        CLIENTS_MEMORY,
+        EVICTED,
+        REFUSED_COUNT,
+        FOCUS,
+        NO_APP_ID,
+        WAYLAND,
+        X11,
+        COMMITS,
+        UNRESPONSIVE,
+        WINDOWS,
+        CLIENTS,
+        LAYERS,
+        POPUPS,
+        PLUGIN_THREAD,
+        LONGEST,
+        STRIKES,
+        NO_STRIKES,
+        POINTER,
+        OVER,
+        NOTHING,
+        KEYBOARD,
+        HOST_GPU,
+        BUSY,
+        VRAM,
+        DEGREES,
+        LEAK_MEMORY,
+        LEAK_IN,
+        FILES,
+        THREADS,
+        RETIRED,
+        WARN_LEVEL,
+        ERROR_LEVEL,
+        KB,
+        GB,
+        BYTES,
     ];
 }
 
@@ -213,7 +346,8 @@ impl FramePath {
     }
 }
 
-/// The last CPU and memory readings: shares of one core in percent, resident memory in KiB.
+/// The last CPU and memory readings: shares of one core in percent, resident memory in KiB; and what the leak watch and
+/// the host GPU panel read from the host.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CpuShown {
     pub devkit: Option<f64>,
@@ -222,6 +356,12 @@ pub struct CpuShown {
     pub compositor_kib: Option<u64>,
     /// The compositor's shares of the last minute, oldest first, one a reading.
     pub compositor_history: Vec<f64>,
+    /// The compositor's resident memory in KiB, oldest first, one a [`LEAK_PERIOD`]: the last ten minutes.
+    pub memory_history: Vec<u64>,
+    /// The compositor's open files and threads, while the leak watch is shown.
+    pub leak: LeakFigures,
+    /// The host GPU's figures, while its panel is shown and the driver has any.
+    pub host_gpu: Option<HostGpu>,
 }
 
 /// What the overlay of one output shows this frame.
@@ -247,6 +387,16 @@ pub struct HudView<'a> {
     pub gpu_asked: bool,
     /// What *Grab input* came to.
     pub grab: Grab,
+    /// Which panels are shown, and where.
+    pub layout: &'a Layout,
+    /// The compositor's GPU memory on the output.
+    pub gpu_memory: Option<GpuMemory>,
+    /// What the session says of the focused window, its counts, the plugin thread and the seat.
+    pub figures: &'a SessionFigures,
+    /// The compositor's mean draw time over each period it published for the output, oldest first, in milliseconds.
+    pub draw_history: &'a [f32],
+    /// The last warnings and errors of the session's log, oldest first.
+    pub log: &'a [LogEntry],
 }
 
 /// What a value's colour says.
@@ -399,35 +549,76 @@ fn toned(text: impl Into<String>, tone: Tone) -> Run {
 /// A line of text: its runs.
 pub type Line = Vec<Run>;
 
-/// The overlay's two columns of text.
+/// One part of a panel: lines of text, or a chart.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Block {
+    Lines(Vec<Line>),
+    Chart(Chart),
+}
+
+/// One panel's contents: its blocks, top to bottom.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelBody {
+    pub panel: Panel,
+    pub blocks: Vec<Block>,
+}
+
+/// The overlay's panels that are shown and have something to show, in the order of [`Panel::ALL`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hud {
-    /// Top left: the session.
-    pub left: Vec<Line>,
-    /// Top right, right-aligned: the system.
-    pub right: Vec<Line>,
+    pub panels: Vec<PanelBody>,
+}
+
+impl Hud {
+    /// The body of `panel`, when it is shown and has something to show.
+    #[must_use]
+    pub fn body(&self, panel: Panel) -> Option<&PanelBody> {
+        self.panels.iter().find(|body| body.panel == panel)
+    }
 }
 
 #[cfg(test)]
 impl Hud {
-    /// Each column's lines as plain text.
+    /// The text lines of `panel` as plain text; empty for a panel that is not shown.
     #[must_use]
-    pub fn plain(&self) -> (Vec<String>, Vec<String>) {
-        let text = |lines: &[Line]| -> Vec<String> {
-            lines
+    pub fn lines_of(&self, panel: Panel) -> Vec<String> {
+        self.body(panel).map_or_else(Vec::new, |body| {
+            body.blocks
                 .iter()
+                .filter_map(|block| match block {
+                    Block::Lines(lines) => Some(lines),
+                    Block::Chart(_) => None,
+                })
+                .flatten()
                 .map(|line| line.iter().map(|run| run.text.as_str()).collect())
                 .collect()
-        };
-        (text(&self.left), text(&self.right))
+        })
     }
 
-    /// Every run with `tone`, in order.
+    /// The text of the panels of the default top left slot, then of the default top right slot, as plain text: the
+    /// overlay's two columns before it had slots.
+    #[must_use]
+    pub fn plain(&self) -> (Vec<String>, Vec<String>) {
+        let column =
+            |panels: &[Panel]| -> Vec<String> { panels.iter().flat_map(|panel| self.lines_of(*panel)).collect() };
+        let layout = Layout::default();
+        (
+            column(&layout.stack(Slot::TopLeft)),
+            column(&layout.stack(Slot::TopRight)),
+        )
+    }
+
+    /// Every run of text with `tone`, panel by panel in order.
     #[must_use]
     pub fn toned(&self, tone: Tone) -> Vec<&str> {
-        self.left
+        self.panels
             .iter()
-            .chain(&self.right)
+            .flat_map(|body| &body.blocks)
+            .filter_map(|block| match block {
+                Block::Lines(lines) => Some(lines),
+                Block::Chart(_) => None,
+            })
+            .flatten()
             .flatten()
             .filter(|run| run.tone == tone)
             .map(|run| run.text.as_str())
@@ -549,23 +740,26 @@ fn chars(text: &str) -> usize {
     text.chars().count()
 }
 
-/// The session's plugins: `Plugins: 7 loaded  1 off  0 failed` (a reloading plugin counts as loaded, a failed count
-/// above 0 is red), then each plugin ([`plugin_cell`]) in load order, down one column, or down two side by side when
-/// there are more than [`PLUGIN_ROWS`]. The first column is padded so the second lines up.
-#[must_use]
-pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
-    let entries: Vec<(&str, PluginState, &str)> = rows
-        .iter()
+/// A plugin as the overlay lists it: its name, its state and the word it shows for it.
+type PluginEntry<'a> = (&'a str, PluginState, &'a str);
+
+/// `rows` as [`PluginEntry`]s.
+fn plugin_entries(rows: &[PluginRow]) -> Vec<PluginEntry<'_>> {
+    rows.iter()
         .map(|row| {
             let (state, word) = PluginState::of(row);
             (row.name.as_str(), state, word)
         })
-        .collect();
+        .collect()
+}
+
+/// `Plugins: 7 loaded  1 off  0 failed`: a reloading plugin counts as loaded, a failed count above 0 is red.
+fn plugin_count_line(entries: &[PluginEntry<'_>]) -> Line {
     let count = |wanted: &[PluginState]| entries.iter().filter(|(_, state, _)| wanted.contains(state)).count();
     let loaded = count(&[PluginState::Loaded, PluginState::Reloading]);
     let off = count(&[PluginState::Off]);
     let failed = count(&[PluginState::Failed]);
-    let mut lines = vec![vec![
+    vec![
         key(label::PLUGINS),
         plain(loaded.to_string()),
         key(label::LOADED),
@@ -575,15 +769,21 @@ pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
         key("  "),
         toned(failed.to_string(), if failed > 0 { Tone::Bad } else { Tone::Plain }),
         key(label::FAILED),
-    ]];
+    ]
+}
+
+/// `entries` ([`plugin_cell`]) in order, down one column, or down two side by side when there are more than
+/// [`PLUGIN_ROWS`]. The first column is padded so the second lines up.
+fn plugin_columns(entries: &[PluginEntry<'_>]) -> Vec<Line> {
     let height = if entries.len() > PLUGIN_ROWS {
         entries.len().div_ceil(2)
     } else {
         entries.len()
     };
     let (first, second) = entries.split_at(height);
-    let cell = |&(name, state, word): &(&str, PluginState, &str)| plugin_cell(name, state, word);
+    let cell = |&(name, state, word): &PluginEntry<'_>| plugin_cell(name, state, word);
     let width = first.iter().map(|entry| cell(entry).1).max().unwrap_or(0);
+    let mut lines = Vec::new();
     for (index, entry) in first.iter().enumerate() {
         let (runs, used) = cell(entry);
         let mut line = vec![key(label::INDENT)];
@@ -597,11 +797,356 @@ pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
     lines
 }
 
-/// The overlay's text for `view`: measured values only, bad ones toned, unknown ones absent.
+/// The session's plugins: the counts ([`plugin_count_line`]), then each plugin ([`plugin_cell`]) in load order, down
+/// one column, or down two side by side when there are more than [`PLUGIN_ROWS`].
 #[must_use]
-pub fn hud(view: &HudView<'_>) -> Hud {
+pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
+    let entries = plugin_entries(rows);
+    let mut lines = vec![plugin_count_line(&entries)];
+    lines.extend(plugin_columns(&entries));
+    lines
+}
+
+/// The session's plugins in short: the counts, then only the plugins that are off, failed or degraded, listed as
+/// [`plugin_lines`] lists them. A plugin that is loaded, reloading or in a state the devkit does not know is in the
+/// counts only.
+#[must_use]
+pub fn compact_plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
+    let entries = plugin_entries(rows);
+    let mut lines = vec![plugin_count_line(&entries)];
+    let unwell: Vec<PluginEntry<'_>> = entries
+        .iter()
+        .copied()
+        .filter(|(_, state, _)| matches!(state, PluginState::Off | PluginState::Failed))
+        .collect();
+    lines.extend(plugin_columns(&unwell));
+    lines
+}
+
+/// A byte count at the unit its size warrants, in at most seven characters: `512 B`, `12 KB`, `8.0 MB`, `412 MB`,
+/// `2.00 GB`. A megabyte is 2^20 bytes.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn size_text(bytes: u64) -> String {
+    const KIB: u64 = 1 << 10;
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let megabytes = bytes as f64 / MIB as f64;
+    if bytes < KIB {
+        format!("{bytes}{}", label::BYTES)
+    } else if bytes < MIB {
+        format!("{}{}", bytes / KIB, label::KB)
+    } else if bytes < 10 * MIB {
+        format!("{megabytes:.1}{}", label::MB)
+    } else if bytes < GIB {
+        format!("{megabytes:.0}{}", label::MB)
+    } else {
+        format!("{:.2}{}", bytes as f64 / GIB as f64, label::GB)
+    }
+}
+
+/// The compositor's GPU memory on an output: `GPU memory: 412 MB of 2.00 GB` (the compositor's own and the clients',
+/// against the budget; yellow past three quarters of it, red past nine tenths; `in use` when the budget is off), then
+/// what its targets, scratch, capture, views and staging take, the clients' share, and the evictions and refusals
+/// (yellow when a request was refused).
+#[must_use]
+pub fn gpu_memory_lines(memory: &GpuMemory) -> Vec<Line> {
+    let used = memory.used();
+    let tone = if memory.budget == 0 {
+        Tone::Plain
+    } else if used.saturating_mul(10) > memory.budget.saturating_mul(9) {
+        Tone::Bad
+    } else if used.saturating_mul(4) > memory.budget.saturating_mul(3) {
+        Tone::Warn
+    } else {
+        Tone::Plain
+    };
+    let mut first = vec![key(label::GPU_MEMORY), toned(size_text(used), tone)];
+    if memory.budget == 0 {
+        first.push(key(label::IN_USE));
+    } else {
+        first.extend([key(label::OF_BUDGET), plain(size_text(memory.budget))]);
+    }
+    let pair = |name: &'static str, bytes: u64| [key(name), plain(size_text(bytes))];
+    let join = |parts: Vec<[Run; 2]>| -> Line {
+        let mut line = vec![key(label::INDENT)];
+        for (index, part) in parts.into_iter().enumerate() {
+            if index > 0 {
+                line.push(key("  "));
+            }
+            line.extend(part);
+        }
+        line
+    };
+    let refused = if memory.refused > 0 { Tone::Warn } else { Tone::Plain };
+    vec![
+        first,
+        join(vec![
+            pair(label::TARGETS, memory.target),
+            pair(label::SCRATCH, memory.scratch),
+            pair(label::CAPTURE, memory.capture),
+        ]),
+        join(vec![
+            pair(label::VIEWS, memory.views),
+            pair(label::STAGING, memory.staging),
+            pair(label::CLIENTS_MEMORY, memory.clients),
+        ]),
+        vec![
+            key(label::INDENT),
+            key(label::EVICTED),
+            plain(size_text(memory.evicted)),
+            key("  "),
+            key(label::REFUSED_COUNT),
+            toned(memory.refused.to_string(), refused),
+        ],
+    ]
+}
+
+/// The focused window: `Focus: org.example.Notes`, its title cut to `width` characters, and `640x480 @1.50  Wayland
+/// 59.5 commits/s` with `unresponsive` in red, each only where the session says.
+#[must_use]
+pub fn focused_window_lines(window: &FocusedWindow, width: usize) -> Vec<Line> {
+    let app = if window.app_id.is_empty() {
+        label::NO_APP_ID
+    } else {
+        &window.app_id
+    };
+    let mut lines = vec![vec![key(label::FOCUS), plain(app)]];
+    if !window.title.is_empty() {
+        lines.push(vec![
+            key(label::INDENT),
+            plain(cut(&window.title, width.saturating_sub(chars(label::INDENT)))),
+        ]);
+    }
+    let mut detail = vec![key(label::INDENT), plain(format!("{}x{}", window.width, window.height))];
+    if let Some(scale) = window.scale {
+        detail.extend([key(" @"), plain(format!("{scale:.2}"))]);
+    }
+    if let Some(xwayland) = window.xwayland {
+        detail.extend([key("  "), plain(if xwayland { label::X11 } else { label::WAYLAND })]);
+    }
+    if let Some(rate) = window.commit_rate {
+        detail.extend([key("  "), plain(format!("{rate:.1}")), key(label::COMMITS)]);
+    }
+    if window.unresponsive {
+        detail.extend([key("  "), toned(label::UNRESPONSIVE, Tone::Bad)]);
+    }
+    lines.push(detail);
+    lines
+}
+
+/// What the session counts of itself on one line, `Windows 5  Clients 4  Layers 2  Popups 1`, each only where it says.
+#[must_use]
+pub fn counts_line(counts: &SessionCounts) -> Option<Line> {
+    let mut line = Vec::new();
+    for (name, count) in [
+        (label::WINDOWS, counts.windows),
+        (label::CLIENTS, counts.clients),
+        (label::LAYERS, counts.layer_surfaces),
+        (label::POPUPS, counts.popups),
+    ] {
+        if let Some(count) = count {
+            if !line.is_empty() {
+                line.push(key("  "));
+            }
+            line.extend([key(name), plain(count.to_string())]);
+        }
+    }
+    (!line.is_empty()).then_some(line)
+}
+
+/// The plugin thread: `Plugin thread: 12.5 ms longest (dock)` for the longest turn of the last second (yellow past
+/// half the callback budget, red past it; `idle` when there was none), then the plugins that have budget strikes
+/// (yellow, red at the strikes that degrade a plugin) or `no strikes`.
+#[must_use]
+pub fn plugin_thread_lines(host: &PluginHost) -> Vec<Line> {
+    let mut first = vec![key(label::PLUGIN_THREAD)];
+    if host.turn_max_ms > 0.0 {
+        let tone = if host.turn_max_ms > TURN_BUDGET_MS {
+            Tone::Bad
+        } else if host.turn_max_ms > TURN_BUDGET_MS / 2.0 {
+            Tone::Warn
+        } else {
+            Tone::Plain
+        };
+        first.extend([
+            toned(millis(host.turn_max_ms), tone),
+            key(label::MS),
+            key(label::LONGEST),
+        ]);
+        if !host.turn_max_plugin.is_empty() {
+            first.extend([key(" ("), plain(host.turn_max_plugin.clone()), key(")")]);
+        }
+    } else {
+        first.push(key(label::IDLE));
+    }
+    let mut second = vec![key(label::INDENT)];
+    for (name, strikes) in host.strikes.iter().filter(|(_, strikes)| *strikes > 0) {
+        if second.len() > 1 {
+            second.push(key("  "));
+        }
+        let tone = if *strikes >= STRIKES_DEGRADE {
+            Tone::Bad
+        } else {
+            Tone::Warn
+        };
+        second.extend([plain(name.clone()), key(" "), toned(strikes.to_string(), tone)]);
+    }
+    if second.len() == 1 {
+        second.push(key(label::NO_STRIKES));
+    } else {
+        second.insert(1, key(label::STRIKES));
+    }
+    vec![first, second]
+}
+
+/// The pointer and the keyboard: `Pointer: HEADLESS-1 412, 300` and what is under it (`over window  client
+/// org.example.Notes`), then `Keyboard: us  shift ctrl`; each only where the session says.
+#[must_use]
+pub fn input_lines(seat: &Seat) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if !seat.pointer_output.is_empty() {
+        lines.push(vec![
+            key(label::POINTER),
+            plain(seat.pointer_output.clone()),
+            key("  "),
+            plain(format!("{:.0}, {:.0}", seat.pointer_x, seat.pointer_y)),
+        ]);
+        let mut under = vec![key(label::OVER)];
+        if seat.pointer_surface.is_empty() || seat.pointer_surface == "none" {
+            under.push(key(label::NOTHING));
+        } else {
+            under.push(plain(seat.pointer_surface.clone()));
+            if !seat.pointer_owner.is_empty() {
+                under.extend([
+                    key("  "),
+                    key(match seat.pointer_owner_kind.as_str() {
+                        "none" | "" => String::new(),
+                        kind => format!("{kind} "),
+                    }),
+                    plain(seat.pointer_owner.clone()),
+                ]);
+            }
+        }
+        lines.push(under);
+    }
+    if !seat.keyboard_layout.is_empty() || !seat.modifiers.is_empty() {
+        let mut keyboard = vec![key(label::KEYBOARD)];
+        if !seat.keyboard_layout.is_empty() {
+            keyboard.push(plain(seat.keyboard_layout.clone()));
+        }
+        for modifier in &seat.modifiers {
+            keyboard.extend([key("  "), plain(modifier.clone())]);
+        }
+        lines.push(keyboard);
+    }
+    lines
+}
+
+/// The host GPU on one line, `Host GPU: 37% busy  VRAM 1.00 GB / 16.0 GB  64 °C`, each part only where the driver
+/// publishes it; `None` when it publishes none.
+#[must_use]
+pub fn host_gpu_line(gpu: &HostGpu) -> Option<Line> {
+    if !gpu.is_known() {
+        return None;
+    }
+    let mut line = vec![key(label::HOST_GPU)];
+    let separate = |line: &mut Line| {
+        if line.len() > 1 {
+            line.push(key("  "));
+        }
+    };
+    if let Some(busy) = gpu.busy_percent {
+        separate(&mut line);
+        line.extend([plain(busy.to_string()), key(label::BUSY)]);
+    }
+    match (gpu.vram_used, gpu.vram_total) {
+        (Some(used), Some(total)) => {
+            separate(&mut line);
+            line.extend([
+                key(label::VRAM),
+                plain(size_text(used)),
+                key(" / "),
+                plain(size_text(total)),
+            ]);
+        }
+        (Some(bytes), None) | (None, Some(bytes)) => {
+            separate(&mut line);
+            line.extend([key(label::VRAM), plain(size_text(bytes))]);
+        }
+        (None, None) => {}
+    }
+    if let Some(degrees) = gpu.temperature {
+        separate(&mut line);
+        line.extend([plain(format!("{degrees:.0}")), key(label::DEGREES)]);
+    }
+    Some(line)
+}
+
+/// The text of the leak watch: `Compositor: 312 MB  +4.2 MB in 10 min` (its resident memory now, and how far it moved
+/// over the readings kept, `history` in KiB oldest first, [`LEAK_PERIOD`] apart) and `files 84  threads 31  retired
+/// libs 2`, each only where it is known.
+#[must_use]
+pub fn leak_lines(history: &[u64], leak: &LeakFigures, retired: Option<u64>) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if let (Some(&first), Some(&last)) = (history.first(), history.last()) {
+        let mut line = vec![key(label::LEAK_MEMORY), plain(size_text(last.saturating_mul(1024)))];
+        if history.len() > 1 {
+            let (sign, moved) = if last >= first {
+                ('+', last - first)
+            } else {
+                ('-', first - last)
+            };
+            let span = LEAK_PERIOD * u32::try_from(history.len() - 1).unwrap_or(u32::MAX);
+            let (value, unit) = since(span);
+            line.extend([
+                key("  "),
+                plain(format!("{sign}{}", size_text(moved.saturating_mul(1024)))),
+                key(format!("{}{value}{unit}", label::LEAK_IN)),
+            ]);
+        }
+        lines.push(line);
+    }
+    let mut counts = Vec::new();
+    for (name, count) in [
+        (label::FILES, leak.open_files),
+        (label::THREADS, leak.threads),
+        (label::RETIRED, retired),
+    ] {
+        if let Some(count) = count {
+            if !counts.is_empty() {
+                counts.push(key("  "));
+            }
+            counts.extend([key(name), plain(count.to_string())]);
+        }
+    }
+    if !counts.is_empty() {
+        lines.push(counts);
+    }
+    lines
+}
+
+/// The last warnings and errors of the log, each `WARN compositor/render message` cut to [`LOG_WIDTH`] characters,
+/// the level yellow or red.
+#[must_use]
+pub fn log_lines(entries: &[LogEntry]) -> Vec<Line> {
+    entries
+        .iter()
+        .map(|entry| {
+            let (word, tone) = match entry.level {
+                LogLevel::Warn => (label::WARN_LEVEL, Tone::Warn),
+                LogLevel::Error => (label::ERROR_LEVEL, Tone::Bad),
+            };
+            let room = LOG_WIDTH.saturating_sub(chars(word) + 1);
+            vec![toned(word, tone), key(" "), plain(cut(&entry.text, room))]
+        })
+        .collect()
+}
+
+/// The session's `Gnoblin devkit <version>` line, the frame rate, the timing and the missed frames.
+fn session_lines(view: &HudView<'_>) -> Vec<Line> {
     let period = view.refresh.map(|refresh| 1000.0 / f64::from(refresh));
-    let mut left = vec![vec![key(label::DEVKIT), plain(env!("CARGO_PKG_VERSION"))]];
+    let mut lines = vec![vec![key(label::DEVKIT), plain(env!("CARGO_PKG_VERSION"))]];
 
     let recent = view.history.and_then(|history| history.recent(view.now));
     let rate = view.history.map_or(0, |history| history.rate(view.now));
@@ -630,7 +1175,7 @@ pub fn hud(view: &HudView<'_>) -> Hud {
             fps.push(key(format!("  ({}{}", age.as_secs(), label::AGO)));
         }
     }
-    left.push(fps);
+    lines.push(fps);
 
     let mut timing = Vec::new();
     if let Some(frames) = view.frames {
@@ -648,7 +1193,7 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         timing.push(key(label::MS));
     }
     if !timing.is_empty() {
-        left.push(timing);
+        lines.push(timing);
     }
     if let Some(frames) = view.frames {
         let missed = match frames.missed {
@@ -657,42 +1202,39 @@ pub fn hud(view: &HudView<'_>) -> Hud {
             missed if missed.saturating_mul(100) > frames.presented => Tone::Bad,
             _ => Tone::Warn,
         };
-        left.push(vec![
+        lines.push(vec![
             key(label::MISSED),
             toned(frames.missed.to_string(), missed),
             key(label::OF),
             plain(frames.presented.to_string()),
         ]);
     }
-    left.extend(view.output.iter().map(|line| output_runs(line)));
-    let width = view
-        .output
-        .iter()
-        .map(|line| chars(line))
-        .max()
-        .unwrap_or(0)
-        .max(NOTE_WIDTH);
-    left.extend(config_lines(view.status, view.now, view.home, width));
-    if let Some(plugins) = &view.status.plugins {
-        left.extend(plugin_lines(plugins));
-    }
+    lines
+}
 
-    let mut right = Vec::new();
+/// The renderer, the GPU and the driver the session reports.
+fn system_lines(view: &HudView<'_>) -> Vec<Line> {
+    let mut lines = Vec::new();
     if let Some(renderer) = view.renderer {
         // Software drawing where a GPU renderer was asked for: the session fell back.
         let fell_back = view.gpu_asked && renderer.kind == "software";
-        right.push(vec![
+        lines.push(vec![
             key(label::RENDERER),
             toned(renderer.name(), if fell_back { Tone::Warn } else { Tone::Plain }),
         ]);
         if !renderer.device.is_empty() {
-            right.push(vec![key(label::GPU), plain(renderer.device.clone())]);
+            lines.push(vec![key(label::GPU), plain(renderer.device.clone())]);
         }
         if let Some(driver) = renderer.driver_line() {
-            right.push(vec![key(label::DRIVER), plain(driver)]);
+            lines.push(vec![key(label::DRIVER), plain(driver)]);
         }
     }
-    let cpu = &view.cpu;
+    lines
+}
+
+/// The CPU shares and the resident memory of the compositor and the devkit.
+fn cpu_memory_lines(cpu: &CpuShown) -> Vec<Line> {
+    let mut lines = Vec::new();
     let mut shares = Vec::new();
     for (share, name) in [(cpu.compositor, label::COMPOSITOR), (cpu.devkit, label::DEVKIT_PROCESS)] {
         if let Some(share) = share {
@@ -704,7 +1246,7 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         }
     }
     if !shares.is_empty() {
-        right.push(shares);
+        lines.push(shares);
     }
     let mut memory = Vec::new();
     for (kib, name) in [
@@ -718,21 +1260,108 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         }
     }
     if !memory.is_empty() {
-        right.push(memory);
+        lines.push(memory);
     }
-    if let Some(path) = view.path {
-        right.push(vec![key(label::FRAMES), plain(path.label())]);
-    }
-    // A grab the desktop refused is yellow; none is shown while the grab is off.
-    if let Some(text) = view.grab.label() {
-        let tone = if view.grab == Grab::Asked {
-            Tone::Warn
+    lines
+}
+
+/// How wide the configuration's problem lines are: as wide as the output's lines, at least [`NOTE_WIDTH`].
+fn note_width(view: &HudView<'_>) -> usize {
+    view.output
+        .iter()
+        .map(|line| chars(line))
+        .max()
+        .unwrap_or(0)
+        .max(NOTE_WIDTH)
+}
+
+/// The blocks of `panel` for `view`; none when it has nothing known to show.
+fn blocks_of(panel: Panel, view: &HudView<'_>) -> Vec<Block> {
+    let text = |lines: Vec<Line>| {
+        if lines.is_empty() {
+            Vec::new()
         } else {
-            Tone::Plain
-        };
-        right.push(vec![toned(text, tone)]);
+            vec![Block::Lines(lines)]
+        }
+    };
+    let one = |line: Option<Line>| text(line.into_iter().collect());
+    let chart = |chart: Option<Chart>| chart.map(Block::Chart).into_iter().collect();
+    let figures = view.figures;
+    match panel {
+        Panel::Session => text(session_lines(view)),
+        Panel::Output => text(view.output.iter().map(|line| output_runs(line)).collect()),
+        Panel::Config => text(config_lines(view.status, view.now, view.home, note_width(view))),
+        Panel::Plugins => text(view.status.plugins.as_deref().map(plugin_lines).unwrap_or_default()),
+        Panel::PluginsCompact => text(
+            view.status
+                .plugins
+                .as_deref()
+                .map(compact_plugin_lines)
+                .unwrap_or_default(),
+        ),
+        Panel::System => text(system_lines(view)),
+        Panel::CpuMemory => text(cpu_memory_lines(view.cpu)),
+        Panel::FramePath => one(view.path.map(|path| vec![key(label::FRAMES), plain(path.label())])),
+        Panel::Grab => one(view.grab.label().map(|text| {
+            // A grab the desktop refused is yellow; none is shown while the grab is off.
+            let tone = if view.grab == Grab::Asked {
+                Tone::Warn
+            } else {
+                Tone::Plain
+            };
+            vec![toned(text, tone)]
+        })),
+        Panel::FocusedWindow => text(
+            figures
+                .focused
+                .as_ref()
+                .map(|window| focused_window_lines(window, note_width(view)))
+                .unwrap_or_default(),
+        ),
+        Panel::SessionCounts => one(figures.counts.as_ref().and_then(counts_line)),
+        Panel::PluginThread => text(
+            figures
+                .plugin_host
+                .as_ref()
+                .map(plugin_thread_lines)
+                .unwrap_or_default(),
+        ),
+        Panel::Input => text(
+            figures
+                .seat
+                .as_ref()
+                .filter(|seat| seat.is_known())
+                .map(input_lines)
+                .unwrap_or_default(),
+        ),
+        Panel::GpuMemory => text(view.gpu_memory.as_ref().map(gpu_memory_lines).unwrap_or_default()),
+        Panel::HostGpu => one(view.cpu.host_gpu.as_ref().and_then(host_gpu_line)),
+        Panel::LeakWatch => {
+            let retired = view.status.plugins.as_deref().and_then(figures::retired_libraries);
+            let mut blocks = text(leak_lines(&view.cpu.memory_history, &view.cpu.leak, retired));
+            blocks.extend(chart(memory_chart(&view.cpu.memory_history)));
+            blocks
+        }
+        Panel::LogTail => text(log_lines(view.log)),
+        Panel::FrameChart => chart(frame_chart(view)),
+        Panel::DrawChart => chart(draw_chart(view)),
+        Panel::CpuChart => chart(cpu_chart(view.cpu)),
     }
-    Hud { left, right }
+}
+
+/// The overlay's panels for `view`: the ones the layout shows, with measured values only, bad ones toned, unknown ones
+/// absent, in the order of [`Panel::ALL`].
+#[must_use]
+pub fn hud(view: &HudView<'_>) -> Hud {
+    let panels = Panel::ALL
+        .into_iter()
+        .filter(|panel| view.layout.is_on(*panel))
+        .filter_map(|panel| {
+            let blocks = blocks_of(panel, view);
+            (!blocks.is_empty()).then_some(PanelBody { panel, blocks })
+        })
+        .collect();
+    Hud { panels }
 }
 
 /// One bar of a chart: its value and what its colour says; `None` for a gap of a still session (grey, full height).
@@ -819,6 +1448,10 @@ const CHART_HEAD: f32 = 13.0;
 const FRAME_BAR: f32 = 1.0;
 /// A CPU bar's pitch: a reading a pitch, so a minute fills the chart.
 const CPU_BAR: f32 = 4.0;
+/// A draw-time bar's pitch: [`DRAW_HISTORY`] readings fill the chart.
+const DRAW_BAR: f32 = 2.0;
+/// A memory bar's pitch: [`LEAK_HISTORY`] readings fill the chart.
+const LEAK_BAR: f32 = 2.0;
 
 fn font(size: f32) -> FontId {
     FontId::monospace(size)
@@ -862,13 +1495,16 @@ fn paint_column(painter: &egui::Painter, lines: &[Line], x: f32, top: f32, right
     covered
 }
 
-/// A chart: its bars oldest first and their pitch, its top value, its guide lines (label and value), the unit after
-/// min, avg and max, and the precision they are written at.
-struct Chart {
+/// A chart: its bars oldest first and their pitch, the values at its bottom and its top, its guide lines (label and
+/// value), the unit after min, avg and max, and the precision they are written at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chart {
     bars: Vec<Bar>,
     /// The bars the chart has room for: those not read yet show as empty slots left of the oldest.
     slots: usize,
     pitch: f32,
+    /// The value at the bottom of the bars; 0 for a chart of a quantity that starts there.
+    floor: f32,
     top: f32,
     guides: Vec<(String, f32)>,
     unit: &'static str,
@@ -881,7 +1517,9 @@ struct Chart {
 fn paint_chart(painter: &egui::Painter, rect: Rect, chart: &Chart) {
     painter.rect_filled(rect, CornerRadius::ZERO, tint::CHART);
     let bars = Rect::from_min_max(Pos2::new(rect.min.x, rect.min.y + CHART_HEAD), rect.max);
-    let y = |value: f32| bars.max.y - (value.min(chart.top) / chart.top) * bars.height();
+    let y = |value: f32| {
+        bars.max.y - ((value.clamp(chart.floor, chart.top) - chart.floor) / (chart.top - chart.floor)) * bars.height()
+    };
     for index in 0..chart.slots.max(chart.bars.len()) {
         #[allow(clippy::cast_precision_loss)]
         let right = bars.max.x - index as f32 * chart.pitch;
@@ -930,13 +1568,181 @@ fn paint_chart(painter: &egui::Painter, rect: Rect, chart: &Chart) {
     }
 }
 
-/// Where the overlay painted: its two text columns and its two charts (absent before they have anything to show).
+/// The room between a chart and what stacks next to it, in points; text panels stack with their strips touching.
+const CHART_GAP: f32 = 4.0;
+
+/// How tall and wide a panel is, and whether it holds a chart, as [`arrange`] needs them.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Measured {
+    pub panel: Panel,
+    pub size: Vec2,
+    pub chart: bool,
+}
+
+/// The room between panels that stack next to each other in a slot: none for two text panels, [`CHART_GAP`] when either
+/// holds a chart.
+fn gap_between(above: &Measured, below: &Measured) -> f32 {
+    if above.chart || below.chart { CHART_GAP } else { 0.0 }
+}
+
+/// The rectangles of `stack` (the panels of `slot`, in stacking order) in `room`, each panel at its slot's side: a top
+/// slot grows down from the top of `room`, a bottom slot up from its bottom, and a middle slot is centred on its
+/// middle. Not checked against the edges of `room` or against other panels.
+fn stack_rects(slot: Slot, room: Rect, stack: &[&Measured]) -> Vec<(Panel, Rect)> {
+    let gaps: Vec<f32> = stack.windows(2).map(|pair| gap_between(pair[0], pair[1])).collect();
+    let at = |top: f32, panel: &Measured| {
+        let x = if slot.is_right() {
+            room.max.x - panel.size.x
+        } else {
+            room.min.x
+        };
+        Rect::from_min_size(Pos2::new(x, top), panel.size)
+    };
+    let mut rects = Vec::with_capacity(stack.len());
+    match slot.edge() {
+        Edge::Top | Edge::Middle => {
+            let total: f32 = stack.iter().map(|panel| panel.size.y).sum::<f32>() + gaps.iter().sum::<f32>();
+            let mut top = if slot.edge() == Edge::Top {
+                room.min.y
+            } else {
+                (room.center().y - total / 2.0).round()
+            };
+            for (index, panel) in stack.iter().enumerate() {
+                rects.push((panel.panel, at(top, panel)));
+                top += panel.size.y + gaps.get(index).copied().unwrap_or(0.0);
+            }
+        }
+        Edge::Bottom => {
+            let mut bottom = room.max.y;
+            for (index, panel) in stack.iter().enumerate() {
+                rects.push((panel.panel, at(bottom - panel.size.y, panel)));
+                bottom -= panel.size.y + gaps.get(index).copied().unwrap_or(0.0);
+            }
+        }
+    }
+    rects
+}
+
+/// Whether two rectangles cover some of the same area; touching edges do not.
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
+}
+
+/// The slots in the order [`arrange`] places them: the top slots first, then the bottom ones, then the middle ones.
+const PLACING: [Slot; 6] = [
+    Slot::TopLeft,
+    Slot::TopRight,
+    Slot::BottomLeft,
+    Slot::BottomRight,
+    Slot::LeftMiddle,
+    Slot::RightMiddle,
+];
+
+/// Where each of `measured` goes in `area` under `layout`: a slot stacks its panels as its edge says
+/// ([`stack_rects`]), [`INSET`] in from the picture's edges.
+///
+/// Nothing overlaps and nothing leaves the picture, and what does not fit is dropped, never squeezed or cut:
+///
+/// - Slots are placed in the order of [`PLACING`], so on a small window the top slots keep their panels over the bottom
+///   slots', and the middle slots, centred in what is left, give way to both.
+/// - Within a slot the stack is tried whole, and when it does not fit the last panel of it is dropped and the stack
+///   tried again, so the panel furthest from the slot's corner is the one that goes. A panel that does not fit on its own
+///   (wider than the picture, taller than it, or on top of a panel already placed) is dropped.
+///
+/// Answers the placed panels' rectangles, in the order they were placed.
+#[must_use]
+pub fn arrange(area: Rect, layout: &Layout, measured: &[Measured]) -> Vec<(Panel, Rect)> {
+    let room = area.shrink(INSET);
+    let mut placed: Vec<(Panel, Rect)> = Vec::new();
+    for slot in PLACING {
+        let stack: Vec<&Measured> = layout
+            .stack(slot)
+            .into_iter()
+            .filter_map(|panel| measured.iter().find(|candidate| candidate.panel == panel))
+            .collect();
+        for keep in (1..=stack.len()).rev() {
+            let rects = stack_rects(slot, room, &stack[..keep]);
+            let fits = rects.iter().all(|(_, rect)| {
+                room.expand(0.01).contains_rect(*rect) && placed.iter().all(|(_, other)| !overlap(*rect, *other))
+            });
+            if fits {
+                placed.extend(rects);
+                break;
+            }
+        }
+    }
+    placed
+}
+
+/// The width of a line's strip: its text and the room either side of it.
+fn strip_width(painter: &egui::Painter, line: &[Run]) -> f32 {
+    (layout(painter, line, SIZE).size().x + STRIP_PAD * 2.0).ceil()
+}
+
+/// How big `body` is when painted with `painter`'s fonts.
+fn measure(painter: &egui::Painter, body: &PanelBody) -> Measured {
+    measure_with(body, |line| strip_width(painter, line))
+}
+
+/// How big `body` is when each line's strip is `strip` points wide.
+fn measure_with(body: &PanelBody, strip: impl Fn(&[Run]) -> f32) -> Measured {
+    let mut size = Vec2::ZERO;
+    for (index, block) in body.blocks.iter().enumerate() {
+        let block_size = match block {
+            Block::Lines(lines) => {
+                #[allow(clippy::cast_precision_loss)]
+                let height = lines.len() as f32 * LINE;
+                Vec2::new(lines.iter().map(|line| strip(line)).fold(0.0, f32::max), height)
+            }
+            Block::Chart(_) => Vec2::new(CHART_WIDTH, CHART_HEAD + CHART_HEIGHT),
+        };
+        size.x = size.x.max(block_size.x);
+        size.y += block_size.y + if index > 0 { CHART_GAP } else { 0.0 };
+    }
+    Measured {
+        panel: body.panel,
+        size,
+        chart: body.blocks.iter().any(|block| matches!(block, Block::Chart(_))),
+    }
+}
+
+/// Paints `body` in `rect`: its blocks from the top, left-aligned or, in a right slot (`right`), against the right
+/// edge.
+fn paint_body(painter: &egui::Painter, rect: Rect, body: &PanelBody, right: bool) {
+    let mut top = rect.min.y;
+    for block in &body.blocks {
+        match block {
+            Block::Lines(lines) => {
+                let x = if right { rect.max.x } else { rect.min.x };
+                let covered = paint_column(painter, lines, x, top, right);
+                top = covered.max.y.max(top) + CHART_GAP;
+            }
+            Block::Chart(chart) => {
+                let size = Vec2::new(CHART_WIDTH, CHART_HEAD + CHART_HEIGHT);
+                let x = if right { rect.max.x - size.x } else { rect.min.x };
+                paint_chart(painter, Rect::from_min_size(Pos2::new(x, top), size), chart);
+                top += size.y + CHART_GAP;
+            }
+        }
+    }
+}
+
+/// Where the overlay painted: each panel that fitted, with the rectangle it covers.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawn {
-    pub left: Rect,
-    pub right: Rect,
-    pub frames: Option<Rect>,
-    pub cpu: Option<Rect>,
+    pub panels: Vec<(Panel, Rect)>,
+}
+
+#[cfg(test)]
+impl Drawn {
+    /// Where `panel` was painted; `None` when it was off, had nothing to show or did not fit.
+    #[must_use]
+    pub fn rect(&self, panel: Panel) -> Option<Rect> {
+        self.panels
+            .iter()
+            .find(|(painted, _)| *painted == panel)
+            .map(|(_, rect)| *rect)
+    }
 }
 
 /// Paints the overlay of `view` over `area` (the output's picture), on a layer of its own above the window's panels
@@ -949,57 +1755,114 @@ pub fn paint(ctx: &egui::Context, area: Rect, view: &HudView<'_>) -> Drawn {
         ))
         .with_clip_rect(area);
     let hud = hud(view);
-    let left = paint_column(&painter, &hud.left, area.min.x + INSET, area.min.y + INSET, false);
-    let right = paint_column(&painter, &hud.right, area.max.x - INSET, area.min.y + INSET, true);
-
-    let size = Vec2::new(CHART_WIDTH, CHART_HEAD + CHART_HEIGHT);
-    let bottom = area.max.y - INSET - size.y;
-    let frames = view
-        .history
-        .filter(|history| !history.samples().is_empty())
-        .map(|history| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let count = (CHART_WIDTH / FRAME_BAR) as usize;
-            let bars = frame_bars(history, count, view.refresh);
-            let chart = Chart {
-                top: frame_top(&bars, view.refresh),
-                bars,
-                slots: 0,
-                pitch: FRAME_BAR,
-                guides: frame_guides(view.refresh),
-                unit: label::MS,
-                decimals: 1,
-            };
-            let rect = Rect::from_min_size(Pos2::new(area.min.x + INSET, bottom), size);
-            paint_chart(&painter, rect, &chart);
-            rect
-        });
-    let history = &view.cpu.compositor_history;
-    let cpu = (!history.is_empty()).then(|| {
-        let most = history.iter().copied().fold(0.0, f64::max);
-        #[allow(clippy::cast_possible_truncation)]
-        let chart = Chart {
-            bars: history.iter().map(|&share| Some((share as f32, Tone::Plain))).collect(),
-            slots: CPU_HISTORY,
-            pitch: CPU_BAR,
-            // A core at the top, 50 % at mid-height; more when the compositor uses more than a core.
-            top: ((most / 50.0).ceil() * 50.0).max(100.0) as f32,
-            guides: [100_u16, 50]
-                .map(|share| (format!("{share}{}", label::CPU_GUIDE), f32::from(share)))
-                .to_vec(),
-            unit: "%",
-            decimals: 0,
-        };
-        let rect = Rect::from_min_size(Pos2::new(area.max.x - INSET - size.x, bottom), size);
-        paint_chart(&painter, rect, &chart);
-        rect
-    });
-    Drawn {
-        left,
-        right,
-        frames,
-        cpu,
+    let measured: Vec<Measured> = hud.panels.iter().map(|body| measure(&painter, body)).collect();
+    let panels = arrange(area, view.layout, &measured);
+    for (panel, rect) in &panels {
+        if let Some(body) = hud.body(*panel) {
+            paint_body(&painter, *rect, body, view.layout.slot(*panel).is_right());
+        }
     }
+    Drawn { panels }
+}
+
+/// The frame-time chart of the window's frames: one bar per frame, newest at the right; `None` before the window showed
+/// one.
+fn frame_chart(view: &HudView<'_>) -> Option<Chart> {
+    let history = view.history.filter(|history| !history.samples().is_empty())?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let count = (CHART_WIDTH / FRAME_BAR) as usize;
+    let bars = frame_bars(history, count, view.refresh);
+    Some(Chart {
+        top: frame_top(&bars, view.refresh),
+        bars,
+        slots: 0,
+        pitch: FRAME_BAR,
+        floor: 0.0,
+        guides: frame_guides(view.refresh),
+        unit: label::MS,
+        decimals: 1,
+    })
+}
+
+/// The compositor's CPU over the last minute, one bar a reading; `None` before the first.
+fn cpu_chart(cpu: &CpuShown) -> Option<Chart> {
+    let history = &cpu.compositor_history;
+    if history.is_empty() {
+        return None;
+    }
+    let most = history.iter().copied().fold(0.0, f64::max);
+    #[allow(clippy::cast_possible_truncation)]
+    Some(Chart {
+        bars: history.iter().map(|&share| Some((share as f32, Tone::Plain))).collect(),
+        slots: CPU_HISTORY,
+        pitch: CPU_BAR,
+        // A core at the top, 50 % at mid-height; more when the compositor uses more than a core.
+        top: ((most / 50.0).ceil() * 50.0).max(100.0) as f32,
+        floor: 0.0,
+        guides: [100_u16, 50]
+            .map(|share| (format!("{share}{}", label::CPU_GUIDE), f32::from(share)))
+            .to_vec(),
+        unit: "%",
+        decimals: 0,
+    })
+}
+
+/// The compositor's draw time, a bar for each period it published, green under half the refresh period, yellow under
+/// all of it and red over; `None` before it published any. With a known refresh the top is two periods and a line marks
+/// one; without, the first of 10, 20, 40 and 80 ms above the longest draw.
+fn draw_chart(view: &HudView<'_>) -> Option<Chart> {
+    if view.draw_history.is_empty() {
+        return None;
+    }
+    let period = view.refresh.map(|refresh| 1000.0 / f64::from(refresh));
+    let longest = view.draw_history.iter().copied().fold(0.0, f32::max);
+    #[allow(clippy::cast_possible_truncation)]
+    let top = period.map_or_else(
+        || {
+            [10.0, 20.0, 40.0]
+                .into_iter()
+                .find(|top| longest < *top)
+                .unwrap_or(80.0)
+        },
+        |period| (period * 2.0) as f32,
+    );
+    Some(Chart {
+        bars: view
+            .draw_history
+            .iter()
+            .map(|&ms| Some((ms, budget(f64::from(ms), period))))
+            .collect(),
+        slots: DRAW_HISTORY,
+        pitch: DRAW_BAR,
+        top,
+        floor: 0.0,
+        guides: frame_guides(view.refresh).into_iter().take(1).collect(),
+        unit: label::MS,
+        decimals: 1,
+    })
+}
+
+/// The compositor's resident memory over the readings kept, in megabytes. The chart starts below the lowest reading, so
+/// a slow climb shows as one; `None` before the first reading.
+fn memory_chart(history: &[u64]) -> Option<Chart> {
+    let (&least, &most) = (history.iter().min()?, history.iter().max()?);
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let megabytes = |kib: u64| (kib as f64 / 1024.0) as f32;
+    let (least, most) = (megabytes(least), megabytes(most));
+    // A step of a tenth of the spread, at least a megabyte, below and above what was read.
+    let step = ((most - least) / 10.0).max(1.0);
+    let floor = ((least - step) / step).floor().max(0.0) * step;
+    let top = ((most + step) / step).ceil() * step;
+    Some(Chart {
+        bars: history.iter().map(|&kib| Some((megabytes(kib), Tone::Plain))).collect(),
+        slots: LEAK_HISTORY,
+        pitch: LEAK_BAR,
+        top,
+        floor,
+        guides: Vec::new(),
+        unit: label::MB,
+        decimals: 0,
+    })
 }
 
 /// The CPU and memory of the devkit and the compositor, read while the overlay is shown.
@@ -1012,12 +1875,18 @@ struct Cpu {
     root: Option<u32>,
     compositor_pid: Option<u32>,
     looked: Option<Instant>,
+    /// When the compositor's memory was last kept for the leak watch.
+    leak_kept: Option<Instant>,
+    /// The sysfs directory of the host GPU the host GPU panel reads, found when the compositor is looked for.
+    gpu_device: Option<std::path::PathBuf>,
     shown: CpuShown,
 }
 
 impl Cpu {
-    /// Reads the CPU times and memory once [`CPU_PERIOD`] has passed since the last reading.
-    fn sample(&mut self, now: Instant, root: Option<u32>) {
+    /// Reads the CPU times and memory once [`CPU_PERIOD`] has passed since the last reading. The compositor's memory is
+    /// kept every [`LEAK_PERIOD`] whatever the layout shows, so the leak watch has its ten minutes when it is switched
+    /// on; its open files and threads and the host GPU are read only while their panels are shown.
+    fn sample(&mut self, now: Instant, root: Option<u32>, layout: &Layout) {
         if self.at.is_some_and(|at| now.saturating_duration_since(at) < CPU_PERIOD) {
             return;
         }
@@ -1032,6 +1901,8 @@ impl Cpu {
             self.shown.compositor = None;
             self.shown.compositor_kib = None;
             self.shown.compositor_history.clear();
+            self.shown.memory_history.clear();
+            self.leak_kept = None;
         }
         if let Some(root) = root
             && self
@@ -1043,7 +1914,10 @@ impl Cpu {
             if found != self.compositor_pid {
                 self.compositor_pid = found;
                 self.compositor.reset();
+                self.shown.memory_history.clear();
+                self.leak_kept = None;
             }
+            self.gpu_device = figures::gpu_device(proc, Path::new("/sys"), self.compositor_pid);
         }
         let own = std::process::id();
         self.shown.devkit = stats::read_ticks(proc, own).and_then(|ticks| self.devkit.sample(now, ticks));
@@ -1061,6 +1935,27 @@ impl Cpu {
         }
         self.shown.compositor = reading.or(self.shown.compositor.filter(|_| self.compositor_pid.is_some()));
         self.shown.compositor_kib = self.compositor_pid.and_then(|pid| stats::read_rss_kib(proc, pid));
+        if let Some(kib) = self.shown.compositor_kib
+            && self
+                .leak_kept
+                .is_none_or(|at| now.saturating_duration_since(at) >= LEAK_PERIOD)
+        {
+            self.leak_kept = Some(now);
+            let history = &mut self.shown.memory_history;
+            if history.len() == LEAK_HISTORY {
+                history.remove(0);
+            }
+            history.push(kib);
+        }
+        self.shown.leak = match self.compositor_pid {
+            Some(pid) if layout.is_on(Panel::LeakWatch) => figures::read_leak_figures(proc, pid),
+            _ => LeakFigures::default(),
+        };
+        self.shown.host_gpu = self
+            .gpu_device
+            .as_deref()
+            .filter(|_| layout.is_on(Panel::HostGpu))
+            .and_then(figures::read_host_gpu);
     }
 }
 
@@ -1078,18 +1973,30 @@ impl StatsPanel {
     }
 
     /// Once a frame while the overlay is shown: reads the CPU and memory (`root` is a started session's root process)
-    /// and has the window drawn again after [`REFRESH`].
-    pub fn tick(&mut self, ctx: &egui::Context, now: Instant, root: Option<u32>) {
-        self.cpu.sample(now, root);
+    /// and what the panels of `layout` need from the host, and has the window drawn again after [`REFRESH`].
+    pub fn tick(&mut self, ctx: &egui::Context, now: Instant, root: Option<u32>, layout: &Layout) {
+        self.cpu.sample(now, root, layout);
         ctx.request_repaint_after(REFRESH);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use gnoblin_devkit::status::{Note, Problems};
 
     use super::*;
+
+    static DEFAULT_LAYOUT: LazyLock<Layout> = LazyLock::new(Layout::default);
+
+    /// A session that said nothing of the focused window, the counts, the plugin thread or the seat.
+    static NO_FIGURES: SessionFigures = SessionFigures {
+        focused: None,
+        counts: None,
+        plugin_host: None,
+        seat: None,
+    };
 
     const OUTPUT: [&str; 2] = [
         "NESTED-1  1280x800@60  scale 1.50  supersample 2.00",
@@ -1142,6 +2049,11 @@ mod tests {
             renderer: None,
             gpu_asked: false,
             grab: Grab::Off,
+            layout: &DEFAULT_LAYOUT,
+            gpu_memory: None,
+            figures: &NO_FIGURES,
+            draw_history: &[],
+            log: &[],
         }
     }
 
@@ -1196,6 +2108,7 @@ mod tests {
             devkit_kib: Some(85 * 1024 + 300),
             compositor_kib: Some(312 * 1024),
             compositor_history: vec![18.4],
+            ..CpuShown::default()
         };
         let renderer = renderer();
         let reported = HudView {
@@ -1412,20 +2325,123 @@ mod tests {
         assert_eq!(frame_top(&bars, None), 70.0, "room above the longest frame");
     }
 
-    /// One frame of an 800x600 window whose whole area is the stream (a click-and-drag response, as the window's) with
-    /// the overlay painted over it, with `events`; answers whether the stream was clicked and hovered, and the overlay.
-    fn frame(ctx: &egui::Context, events: Vec<egui::Event>) -> (bool, bool, Drawn) {
+    /// A session that says something of everything the panels show.
+    struct Rich {
+        status: SessionStatus,
+        figures: SessionFigures,
+        cpu: CpuShown,
+        draw: Vec<f32>,
+        log: Vec<LogEntry>,
+        renderer: RendererReport,
+    }
+
+    impl Rich {
+        fn new() -> Self {
+            Self {
+                status: SessionStatus {
+                    config: Some("/home/k/.config/gnoblin/devkit.kdl".into()),
+                    revision: Some(4),
+                    reloaded: None,
+                    problems: Some(Problems {
+                        count: 0,
+                        refused: false,
+                    }),
+                    notes: Vec::new(),
+                    plugins: Some(vec![
+                        row("window-menu", "running"),
+                        row("tiler", "disabled"),
+                        row("clock", "failed"),
+                    ]),
+                },
+                figures: SessionFigures {
+                    focused: Some(FocusedWindow {
+                        app_id: "org.example.Notes".to_owned(),
+                        title: "Quarterly notes".to_owned(),
+                        width: 640,
+                        height: 480,
+                        scale: Some(1.5),
+                        xwayland: Some(false),
+                        commit_rate: Some(59.5),
+                        unresponsive: false,
+                    }),
+                    counts: Some(SessionCounts {
+                        windows: Some(5),
+                        clients: Some(4),
+                        layer_surfaces: Some(2),
+                        popups: Some(1),
+                    }),
+                    plugin_host: Some(PluginHost {
+                        turn_max_ms: 12.5,
+                        turn_max_plugin: "dock".to_owned(),
+                        strikes: vec![("dock".to_owned(), 1)],
+                    }),
+                    seat: Some(Seat {
+                        pointer_output: "HEADLESS-1".to_owned(),
+                        pointer_x: 412.0,
+                        pointer_y: 300.0,
+                        pointer_surface: "window".to_owned(),
+                        pointer_owner_kind: "client".to_owned(),
+                        pointer_owner: "org.example.Notes".to_owned(),
+                        keyboard_layout: "us".to_owned(),
+                        modifiers: vec!["shift".to_owned()],
+                    }),
+                },
+                cpu: CpuShown {
+                    devkit: Some(3.0),
+                    compositor: Some(40.0),
+                    devkit_kib: Some(85 * 1024),
+                    compositor_kib: Some(312 * 1024),
+                    compositor_history: vec![30.0, 40.0],
+                    memory_history: (0..30).map(|step| (300 + step) * 1024).collect(),
+                    leak: LeakFigures {
+                        open_files: Some(84),
+                        threads: Some(31),
+                    },
+                    host_gpu: Some(HostGpu {
+                        busy_percent: Some(37),
+                        vram_used: Some(1 << 30),
+                        vram_total: Some(16 << 30),
+                        temperature: Some(64.2),
+                    }),
+                },
+                draw: vec![1.0, 2.5, 4.0, 9.0],
+                log: vec![
+                    LogEntry {
+                        level: LogLevel::Warn,
+                        text: "compositor/render a buffer was refused".to_owned(),
+                    },
+                    LogEntry {
+                        level: LogLevel::Error,
+                        text: "plugins/dock the plugin failed to load".to_owned(),
+                    },
+                ],
+                renderer: renderer(),
+            }
+        }
+    }
+
+    const MEMORY: GpuMemory = GpuMemory {
+        target: 24 << 20,
+        scratch: 12 << 20,
+        staging: 1 << 20,
+        views: 140 << 20,
+        capture: 8 << 20,
+        total: 185 << 20,
+        clients: 227 << 20,
+        budget: 2 << 30,
+        refused: 0,
+        evicted: 12 << 20,
+    };
+
+    /// One frame of a window of `size` whose whole area is the stream (a click-and-drag response, as the window's) with
+    /// the overlay of `layout` painted over it, with `events`; answers whether the stream was clicked and hovered, and
+    /// the overlay. The session says something of everything.
+    fn frame_of(ctx: &egui::Context, size: Vec2, layout: &Layout, events: Vec<egui::Event>) -> (bool, bool, Drawn) {
         let start = Instant::now();
         let busy = history(start, 16, 60);
-        let renderer = renderer();
-        let cpu = CpuShown {
-            devkit: Some(3.0),
-            compositor: Some(40.0),
-            compositor_history: vec![30.0, 40.0],
-            ..CpuShown::default()
-        };
+        let rich = Rich::new();
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             events,
             ..egui::RawInput::default()
         };
@@ -1435,8 +2451,15 @@ mod tests {
             let stream = ui.allocate_rect(area, egui::Sense::click_and_drag());
             let view = HudView {
                 frames: Some(FRAMES),
-                renderer: Some(&renderer),
-                ..view(Some(&busy), &cpu, start + Duration::from_millis(16 * 60))
+                renderer: Some(&rich.renderer),
+                layout,
+                status: &rich.status,
+                figures: &rich.figures,
+                gpu_memory: Some(MEMORY),
+                draw_history: &rich.draw,
+                log: &rich.log,
+                home: Some(Path::new("/home/k")),
+                ..view(Some(&busy), &rich.cpu, start + Duration::from_millis(16 * 60))
             };
             let drawn = paint(ui.ctx(), area, &view);
             shown = Some((stream.clicked(), stream.hovered(), drawn));
@@ -1445,33 +2468,45 @@ mod tests {
         shown.expect("painted")
     }
 
+    fn frame(ctx: &egui::Context, events: Vec<egui::Event>) -> (bool, bool, Drawn) {
+        frame_of(ctx, Vec2::new(800.0, 600.0), &DEFAULT_LAYOUT, events)
+    }
+
     #[test]
     fn the_overlay_takes_no_input_and_keeps_to_the_corners() {
         let ctx = egui::Context::default();
         crate::style::apply(&ctx);
         let (_, _, drawn) = frame(&ctx, Vec::new());
-        assert_eq!(drawn.left.min, Pos2::new(INSET, INSET), "the session at the top left");
-        assert_eq!(drawn.left.height(), LINE * 6.0, "six lines whose strips touch");
+        let session = drawn.rect(Panel::Session).expect("the session");
+        assert_eq!(session.min, Pos2::new(INSET, INSET), "the session at the top left");
+        assert_eq!(session.height(), LINE * 4.0, "four lines whose strips touch");
+        let output = drawn.rect(Panel::Output).expect("the output");
         assert_eq!(
-            (drawn.right.max.x, drawn.right.min.y),
+            (output.min.x, output.min.y, output.height()),
+            (INSET, session.max.y, LINE * 2.0),
+            "the output's lines right under the session's"
+        );
+        let system = drawn.rect(Panel::System).expect("the system");
+        assert_eq!(
+            (system.max.x, system.min.y),
             (800.0 - INSET, INSET),
             "the system at the top right"
         );
-        let frames = drawn.frames.expect("a frame chart");
+        let frames = drawn.rect(Panel::FrameChart).expect("a frame chart");
         assert_eq!(
             (frames.min.x, frames.max.y),
             (INSET, 600.0 - INSET),
             "the frame chart at the bottom left"
         );
         assert_eq!(frames.size(), Vec2::new(CHART_WIDTH, CHART_HEAD + CHART_HEIGHT));
-        let cpu = drawn.cpu.expect("a CPU chart");
+        let cpu = drawn.rect(Panel::CpuChart).expect("a CPU chart");
         assert_eq!(
             cpu.max,
             Pos2::new(800.0 - INSET, 600.0 - INSET),
             "the CPU chart at the bottom right"
         );
 
-        let at = drawn.left.center();
+        let at = session.center();
         let button = |pressed| egui::Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,
@@ -1482,6 +2517,171 @@ mod tests {
         let (clicked, hovered, _) = frame(&ctx, vec![button(false)]);
         assert!(hovered, "the stream under the overlay is hovered");
         assert!(clicked, "a click on the overlay is the stream's");
+    }
+
+    fn measured(panel: Panel, width: f32, height: f32) -> Measured {
+        Measured {
+            panel,
+            size: Vec2::new(width, height),
+            chart: false,
+        }
+    }
+
+    fn rect_of(placed: &[(Panel, Rect)], panel: Panel) -> Option<Rect> {
+        placed
+            .iter()
+            .find(|(placed, _)| *placed == panel)
+            .map(|(_, rect)| *rect)
+    }
+
+    #[test]
+    fn a_slot_stacks_its_panels_down_from_the_top_up_from_the_bottom_and_centred_in_the_middle() {
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+        let mut layout = Layout::default();
+        for panel in Panel::ALL {
+            layout.set_on(panel, false);
+        }
+        for (panel, slot) in [
+            (Panel::Session, Slot::TopLeft),
+            (Panel::Output, Slot::TopLeft),
+            (Panel::System, Slot::TopRight),
+            (Panel::CpuMemory, Slot::TopRight),
+            (Panel::FrameChart, Slot::BottomLeft),
+            (Panel::DrawChart, Slot::BottomLeft),
+            (Panel::CpuChart, Slot::BottomRight),
+            (Panel::FocusedWindow, Slot::LeftMiddle),
+            (Panel::SessionCounts, Slot::LeftMiddle),
+            (Panel::GpuMemory, Slot::RightMiddle),
+        ] {
+            layout.set_on(panel, true);
+            layout.set_slot(panel, slot);
+        }
+        let sizes = [
+            measured(Panel::Session, 100.0, 28.0),
+            measured(Panel::Output, 120.0, 14.0),
+            measured(Panel::System, 90.0, 28.0),
+            measured(Panel::CpuMemory, 70.0, 14.0),
+            Measured {
+                chart: true,
+                ..measured(Panel::FrameChart, 60.0, 40.0)
+            },
+            Measured {
+                chart: true,
+                ..measured(Panel::DrawChart, 60.0, 30.0)
+            },
+            Measured {
+                chart: true,
+                ..measured(Panel::CpuChart, 60.0, 40.0)
+            },
+            measured(Panel::FocusedWindow, 80.0, 28.0),
+            measured(Panel::SessionCounts, 50.0, 14.0),
+            measured(Panel::GpuMemory, 100.0, 56.0),
+        ];
+        let placed = arrange(area, &layout, &sizes);
+        assert_eq!(placed.len(), 10, "all fit");
+        let at = |panel| rect_of(&placed, panel).expect("placed");
+        // Top slots: down from the top, first panel nearest the corner, strips touching.
+        assert_eq!(at(Panel::Session).min, Pos2::new(INSET, INSET));
+        assert_eq!(at(Panel::Output).min, Pos2::new(INSET, INSET + 28.0));
+        assert_eq!(
+            at(Panel::System).max.x,
+            400.0 - INSET,
+            "a right slot is against the right edge"
+        );
+        assert_eq!(at(Panel::CpuMemory).min.y, INSET + 28.0);
+        // Bottom slots: up from the bottom, the first panel nearest the corner, a chart four points off its neighbour.
+        assert_eq!(at(Panel::FrameChart).max.y, 300.0 - INSET);
+        assert_eq!(at(Panel::DrawChart).max.y, 300.0 - INSET - 40.0 - CHART_GAP);
+        assert_eq!(at(Panel::CpuChart).max, Pos2::new(400.0 - INSET, 300.0 - INSET));
+        // Middle slots: the stack's middle is the picture's middle.
+        let left = at(Panel::FocusedWindow).union(at(Panel::SessionCounts));
+        assert_eq!(left.height(), 42.0);
+        assert_eq!(left.center().y, 150.0, "centred vertically");
+        assert_eq!(at(Panel::SessionCounts).min.y, at(Panel::FocusedWindow).max.y);
+        assert_eq!(at(Panel::GpuMemory).center().y, 150.0);
+        assert_eq!(at(Panel::GpuMemory).max.x, 400.0 - INSET);
+        // And nothing overlaps.
+        for (index, (_, rect)) in placed.iter().enumerate() {
+            for (_, other) in &placed[index + 1..] {
+                assert!(!overlap(*rect, *other), "{rect:?} and {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn panels_that_do_not_fit_are_dropped_the_last_of_a_stack_first_and_nothing_overlaps() {
+        let mut layout = Layout::default();
+        for panel in Panel::ALL {
+            layout.set_on(panel, false);
+        }
+        for (panel, slot) in [
+            (Panel::Session, Slot::TopLeft),
+            (Panel::Output, Slot::TopLeft),
+            (Panel::Plugins, Slot::TopLeft),
+            (Panel::System, Slot::TopRight),
+            (Panel::FrameChart, Slot::BottomLeft),
+            (Panel::FocusedWindow, Slot::LeftMiddle),
+        ] {
+            layout.set_on(panel, true);
+            layout.set_slot(panel, slot);
+        }
+        let sizes = [
+            measured(Panel::Session, 100.0, 56.0),
+            measured(Panel::Output, 150.0, 28.0),
+            measured(Panel::Plugins, 90.0, 100.0),
+            measured(Panel::System, 120.0, 28.0),
+            Measured {
+                chart: true,
+                ..measured(Panel::FrameChart, 240.0, 77.0)
+            },
+            measured(Panel::FocusedWindow, 100.0, 42.0),
+        ];
+        let placed_in = |width: f32, height: f32| {
+            let placed = arrange(
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height)),
+                &layout,
+                &sizes,
+            );
+            for (index, (_, rect)) in placed.iter().enumerate() {
+                assert!(
+                    Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height)).contains_rect(*rect),
+                    "{rect:?} is inside the picture"
+                );
+                for (_, other) in &placed[index + 1..] {
+                    assert!(!overlap(*rect, *other), "{rect:?} and {other:?}");
+                }
+            }
+            placed.into_iter().map(|(panel, _)| panel).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            placed_in(600.0, 500.0),
+            [
+                Panel::Session,
+                Panel::Output,
+                Panel::Plugins,
+                Panel::System,
+                Panel::FrameChart,
+                Panel::FocusedWindow
+            ],
+            "a roomy window has them all"
+        );
+        // 250 high: the top left's three panels (184) fit; the chart under them (77) would sit on the plugins, and the
+        // middle panel on the plugins too: the top slots win, the bottom and middle slots give way.
+        assert_eq!(
+            placed_in(600.0, 250.0),
+            [Panel::Session, Panel::Output, Panel::Plugins, Panel::System]
+        );
+        // 150 high: the three (184) do not fit, so the last of the stack, the plugins, is dropped.
+        assert_eq!(placed_in(600.0, 150.0), [Panel::Session, Panel::Output, Panel::System]);
+        // 80 high: the session and the output (84) do not fit either: the output goes too.
+        assert_eq!(placed_in(600.0, 80.0), [Panel::Session, Panel::System]);
+        // 200 wide: the system's 120 would sit on the session's 100; the chart is 240 wide in a picture of 192.
+        assert_eq!(
+            placed_in(200.0, 500.0),
+            [Panel::Session, Panel::Output, Panel::Plugins, Panel::FocusedWindow],
+            "a panel wider than the picture, or on another panel, is dropped"
+        );
+        assert!(placed_in(40.0, 40.0).is_empty(), "a tiny picture shows nothing");
     }
 
     fn row(name: &str, state: &str) -> PluginRow {
@@ -1773,6 +2973,562 @@ mod tests {
             hud(&view(None, &none, start)).plain().0[1],
             "idle",
             "no stream, no frame"
+        );
+    }
+
+    fn text(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| line.iter().map(|run| run.text.as_str()).collect())
+            .collect()
+    }
+
+    fn toned_runs(lines: &[Line], tone: Tone) -> Vec<&str> {
+        lines
+            .iter()
+            .flatten()
+            .filter(|run| run.tone == tone)
+            .map(|run| run.text.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_size_is_written_at_the_unit_its_size_warrants() {
+        assert_eq!(size_text(0), "0 B");
+        assert_eq!(size_text(1023), "1023 B");
+        assert_eq!(size_text(1024), "1 KB");
+        assert_eq!(size_text(12 * 1024 + 5), "12 KB");
+        assert_eq!(size_text(1 << 20), "1.0 MB");
+        assert_eq!(size_text(8 << 20), "8.0 MB");
+        assert_eq!(size_text(412 << 20), "412 MB");
+        assert_eq!(size_text(1 << 30), "1.00 GB");
+        assert_eq!(size_text(16 << 30), "16.00 GB");
+    }
+
+    #[test]
+    fn gpu_memory_is_the_compositors_and_the_clients_against_the_budget() {
+        let lines = gpu_memory_lines(&MEMORY);
+        assert_eq!(
+            text(&lines),
+            [
+                "GPU memory: 412 MB of 2.00 GB",
+                "  targets 24 MB  scratch 12 MB  capture 8.0 MB",
+                "  views 140 MB  staging 1.0 MB  clients 227 MB",
+                "  evicted 12 MB  refused 0",
+            ]
+        );
+        assert!(toned_runs(&lines, Tone::Warn).is_empty() && toned_runs(&lines, Tone::Bad).is_empty());
+
+        let past_three_quarters = GpuMemory {
+            total: 600 << 20,
+            clients: 1000 << 20,
+            refused: 3,
+            ..MEMORY
+        };
+        let lines = gpu_memory_lines(&past_three_quarters);
+        assert_eq!(
+            toned_runs(&lines, Tone::Warn),
+            ["1.56 GB", "3"],
+            "the use and the refusals are yellow"
+        );
+        let past_nine_tenths = GpuMemory {
+            clients: 1900 << 20,
+            ..MEMORY
+        };
+        assert_eq!(toned_runs(&gpu_memory_lines(&past_nine_tenths), Tone::Bad), ["2.04 GB"]);
+        let no_budget = GpuMemory { budget: 0, ..MEMORY };
+        let lines = gpu_memory_lines(&no_budget);
+        assert_eq!(text(&lines)[0], "GPU memory: 412 MB in use", "no budget, no range");
+        assert!(toned_runs(&lines, Tone::Warn).is_empty());
+    }
+
+    #[test]
+    fn the_focused_window_says_what_the_session_says_of_it() {
+        let window = FocusedWindow {
+            app_id: "org.example.Notes".to_owned(),
+            title: "Quarterly notes".to_owned(),
+            width: 640,
+            height: 480,
+            scale: Some(1.5),
+            xwayland: Some(false),
+            commit_rate: Some(59.5),
+            unresponsive: false,
+        };
+        assert_eq!(
+            text(&focused_window_lines(&window, 40)),
+            [
+                "Focus: org.example.Notes",
+                "  Quarterly notes",
+                "  640x480 @1.50  Wayland  59.5 commits/s"
+            ]
+        );
+        let stuck = FocusedWindow {
+            xwayland: Some(true),
+            unresponsive: true,
+            ..window.clone()
+        };
+        let lines = focused_window_lines(&stuck, 40);
+        assert_eq!(text(&lines)[2], "  640x480 @1.50  X11  59.5 commits/s  unresponsive");
+        assert_eq!(toned_runs(&lines, Tone::Bad), ["unresponsive"]);
+        let sparse = FocusedWindow {
+            app_id: String::new(),
+            title: "Quarterly notes".to_owned(),
+            scale: None,
+            xwayland: None,
+            commit_rate: None,
+            ..window
+        };
+        assert_eq!(
+            text(&focused_window_lines(&sparse, 10)),
+            ["Focus: (no app id)", "  Quarter…", "  640x480"],
+            "only what the session says; a title is cut to the width"
+        );
+    }
+
+    #[test]
+    fn the_counts_are_one_line_of_what_the_session_counts() {
+        let all = SessionCounts {
+            windows: Some(5),
+            clients: Some(4),
+            layer_surfaces: Some(2),
+            popups: Some(1),
+        };
+        assert_eq!(
+            text(&[counts_line(&all).expect("counts")]),
+            ["Windows 5  Clients 4  Layers 2  Popups 1"]
+        );
+        let some = SessionCounts {
+            clients: Some(0),
+            popups: Some(7),
+            ..SessionCounts::default()
+        };
+        assert_eq!(text(&[counts_line(&some).expect("counts")]), ["Clients 0  Popups 7"]);
+        assert_eq!(counts_line(&SessionCounts::default()), None);
+    }
+
+    #[test]
+    fn the_plugin_thread_shows_its_longest_turn_and_the_strikes() {
+        let host = PluginHost {
+            turn_max_ms: 12.5,
+            turn_max_plugin: "dock".to_owned(),
+            strikes: vec![("dock".to_owned(), 1), ("menu".to_owned(), 0), ("osd".to_owned(), 3)],
+        };
+        let lines = plugin_thread_lines(&host);
+        assert_eq!(
+            text(&lines),
+            ["Plugin thread: 12.5 ms longest (dock)", "  strikes: dock 1  osd 3"]
+        );
+        assert_eq!(toned_runs(&lines, Tone::Warn), ["1"], "a strike is yellow");
+        assert_eq!(
+            toned_runs(&lines, Tone::Bad),
+            ["3"],
+            "the strikes that degrade a plugin are red"
+        );
+
+        let half_the_budget = PluginHost {
+            turn_max_ms: 1200.0,
+            ..host.clone()
+        };
+        assert_eq!(
+            toned_runs(&plugin_thread_lines(&half_the_budget), Tone::Warn)[0],
+            "1200"
+        );
+        let past_it = PluginHost {
+            turn_max_ms: 2500.0,
+            ..host
+        };
+        assert_eq!(toned_runs(&plugin_thread_lines(&past_it), Tone::Bad)[0], "2500");
+
+        let idle = PluginHost {
+            strikes: vec![("dock".to_owned(), 0)],
+            ..PluginHost::default()
+        };
+        assert_eq!(
+            text(&plugin_thread_lines(&idle)),
+            ["Plugin thread: idle", "  no strikes"]
+        );
+    }
+
+    #[test]
+    fn the_pointer_and_the_keyboard_are_shown_where_the_session_says() {
+        let seat = Seat {
+            pointer_output: "HEADLESS-1".to_owned(),
+            pointer_x: 412.4,
+            pointer_y: 300.6,
+            pointer_surface: "window".to_owned(),
+            pointer_owner_kind: "client".to_owned(),
+            pointer_owner: "org.example.Notes".to_owned(),
+            keyboard_layout: "us".to_owned(),
+            modifiers: vec!["shift".to_owned(), "ctrl".to_owned()],
+        };
+        assert_eq!(
+            text(&input_lines(&seat)),
+            [
+                "Pointer: HEADLESS-1  412, 301",
+                "  over window  client org.example.Notes",
+                "Keyboard: us  shift  ctrl"
+            ]
+        );
+        let on_nothing = Seat {
+            pointer_surface: "none".to_owned(),
+            pointer_owner_kind: "none".to_owned(),
+            pointer_owner: String::new(),
+            modifiers: Vec::new(),
+            ..seat.clone()
+        };
+        assert_eq!(
+            text(&input_lines(&on_nothing)),
+            ["Pointer: HEADLESS-1  412, 301", "  over nothing", "Keyboard: us"]
+        );
+        let off_screen = Seat {
+            pointer_output: String::new(),
+            ..seat
+        };
+        assert_eq!(
+            text(&input_lines(&off_screen)),
+            ["Keyboard: us  shift  ctrl"],
+            "a pointer on no output has no lines"
+        );
+    }
+
+    #[test]
+    fn the_host_gpu_line_has_only_what_the_driver_gives() {
+        let all = HostGpu {
+            busy_percent: Some(37),
+            vram_used: Some(1 << 30),
+            vram_total: Some(16 << 30),
+            temperature: Some(64.2),
+        };
+        assert_eq!(
+            text(&[host_gpu_line(&all).expect("a line")]),
+            ["Host GPU: 37% busy  VRAM 1.00 GB / 16.00 GB  64 °C"]
+        );
+        let busy_only = HostGpu {
+            busy_percent: Some(5),
+            ..HostGpu::default()
+        };
+        assert_eq!(
+            text(&[host_gpu_line(&busy_only).expect("a line")]),
+            ["Host GPU: 5% busy"]
+        );
+        let memory_only = HostGpu {
+            vram_used: Some(512 << 20),
+            ..HostGpu::default()
+        };
+        assert_eq!(
+            text(&[host_gpu_line(&memory_only).expect("a line")]),
+            ["Host GPU: VRAM 512 MB"]
+        );
+        assert_eq!(host_gpu_line(&HostGpu::default()), None);
+    }
+
+    #[test]
+    fn the_leak_watch_says_how_far_memory_moved_and_what_else_a_leak_grows() {
+        let leak = LeakFigures {
+            open_files: Some(84),
+            threads: Some(31),
+        };
+        let history = [300 * 1024, 304 * 1024, 312 * 1024];
+        assert_eq!(
+            text(&leak_lines(&history, &leak, Some(2))),
+            [
+                "Compositor: 312 MB  +12 MB in 10 s",
+                "files 84  threads 31  retired libs 2"
+            ]
+        );
+        assert_eq!(
+            text(&leak_lines(&[312 * 1024, 300 * 1024], &LeakFigures::default(), None)),
+            ["Compositor: 300 MB  -12 MB in 5 s"],
+            "memory that fell, and no count that is known"
+        );
+        assert_eq!(
+            text(&leak_lines(&[312 * 1024], &LeakFigures::default(), None)),
+            ["Compositor: 312 MB"],
+            "one reading has no change yet"
+        );
+        assert!(leak_lines(&[], &LeakFigures::default(), None).is_empty());
+        assert_eq!(
+            text(&leak_lines(&[], &leak, None)),
+            ["files 84  threads 31"],
+            "the counts need no history"
+        );
+    }
+
+    #[test]
+    fn the_memory_chart_starts_below_the_lowest_reading_so_a_slow_climb_shows() {
+        assert_eq!(memory_chart(&[]), None);
+        let history: Vec<u64> = (0..120).map(|step| (300 * 1024) + step * 100).collect();
+        let chart = memory_chart(&history).expect("a chart");
+        assert_eq!(chart.bars.len(), 120);
+        assert_eq!(chart.slots, LEAK_HISTORY);
+        assert!(chart.floor > 250.0 && chart.floor <= 300.0, "{}", chart.floor);
+        assert!(chart.top > 311.0 && chart.top < 330.0, "{}", chart.top);
+        let flat = memory_chart(&[300 * 1024; 4]).expect("a chart");
+        assert!(flat.floor < 300.0 && flat.top > 300.0, "a flat line still has a range");
+    }
+
+    #[test]
+    fn the_log_tail_colours_the_level_and_cuts_long_messages() {
+        let entries = [
+            LogEntry {
+                level: LogLevel::Warn,
+                text: "compositor/render a buffer was refused".to_owned(),
+            },
+            LogEntry {
+                level: LogLevel::Error,
+                text: "plugins/dock the plugin failed to load ".repeat(4),
+            },
+        ];
+        let lines = log_lines(&entries);
+        let shown = text(&lines);
+        assert_eq!(shown[0], "WARN compositor/render a buffer was refused");
+        assert!(
+            shown[1].starts_with("ERROR plugins/dock the plugin failed"),
+            "{shown:?}"
+        );
+        assert_eq!(shown[1].chars().count(), LOG_WIDTH, "cut to the width");
+        assert!(shown[1].ends_with('…'));
+        assert_eq!(toned_runs(&lines, Tone::Warn), ["WARN"]);
+        assert_eq!(toned_runs(&lines, Tone::Bad), ["ERROR"]);
+        assert!(log_lines(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_compact_plugins_panel_lists_only_the_plugins_that_are_not_well() {
+        let rows = [
+            row("window-menu", "running"),
+            row("tiler", "disabled"),
+            row("clock", "failed"),
+            row("dock", "running"),
+            row("notes", "missing"),
+            row("osd", "stopped"),
+            row("keys", "running"),
+        ];
+        let lines = compact_plugin_lines(&rows);
+        assert_eq!(
+            text(&lines),
+            [
+                "Plugins: 3 loaded  2 off  2 failed",
+                "  tiler  off",
+                "  clock  failed",
+                "  notes  missing",
+                "  osd  stopped",
+            ]
+        );
+        assert_eq!(
+            toned_runs(&lines, Tone::Bad),
+            ["2", "clock", "failed", "notes", "missing"]
+        );
+        assert_eq!(
+            text(&compact_plugin_lines(&rows[..1])),
+            ["Plugins: 1 loaded  0 off  0 failed"],
+            "all well: the counts only"
+        );
+    }
+
+    #[test]
+    fn the_draw_chart_is_a_bar_a_period_against_the_refresh_period() {
+        let none = CpuShown::default();
+        let start = Instant::now();
+        let draw = [1.0_f32, 9.0, 20.0];
+        let with = HudView {
+            draw_history: &draw,
+            ..view(None, &none, start)
+        };
+        let chart = draw_chart(&with).expect("a chart");
+        assert_eq!(
+            chart.bars,
+            [
+                Some((1.0, Tone::Plain)),
+                Some((9.0, Tone::Warn)),
+                Some((20.0, Tone::Bad))
+            ],
+            "yellow past half a 60 Hz period, red past all of it"
+        );
+        assert!((chart.top - 1000.0 / 30.0).abs() < 1e-3, "two periods: {}", chart.top);
+        assert_eq!(
+            chart.guides.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>(),
+            ["60 FPS"]
+        );
+        assert_eq!(draw_chart(&view(None, &none, start)), None, "nothing published yet");
+        let unknown_refresh = HudView {
+            refresh: None,
+            draw_history: &draw,
+            ..view(None, &none, start)
+        };
+        let chart = draw_chart(&unknown_refresh).expect("a chart");
+        assert_eq!(chart.top, 40.0, "room above the longest draw");
+        assert!(chart.guides.is_empty());
+        assert!(chart.bars.iter().flatten().all(|(_, tone)| *tone == Tone::Plain));
+    }
+
+    #[test]
+    fn only_the_panels_the_layout_shows_and_has_figures_for_are_in_the_overlay() {
+        let rich = Rich::new();
+        let start = Instant::now();
+        let mut layout = Layout::default();
+        for panel in Panel::ALL {
+            layout.set_on(panel, false);
+        }
+        for panel in [
+            Panel::GpuMemory,
+            Panel::LogTail,
+            Panel::FocusedWindow,
+            Panel::SessionCounts,
+            Panel::PluginThread,
+            Panel::Input,
+            Panel::HostGpu,
+            Panel::LeakWatch,
+            Panel::DrawChart,
+            Panel::PluginsCompact,
+            // On, but with no figures: no frame yet, no memory read.
+            Panel::FrameChart,
+        ] {
+            layout.set_on(panel, true);
+        }
+        let shown = |layout: &Layout, gpu: Option<GpuMemory>, figures: &SessionFigures| {
+            let view = HudView {
+                layout,
+                gpu_memory: gpu,
+                figures,
+                draw_history: &rich.draw,
+                log: &rich.log,
+                status: &rich.status,
+                ..view(None, &rich.cpu, start)
+            };
+            hud(&view).panels.iter().map(|body| body.panel).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            shown(&layout, Some(MEMORY), &rich.figures),
+            [
+                Panel::PluginsCompact,
+                Panel::FocusedWindow,
+                Panel::SessionCounts,
+                Panel::PluginThread,
+                Panel::Input,
+                Panel::GpuMemory,
+                Panel::HostGpu,
+                Panel::LeakWatch,
+                Panel::LogTail,
+                Panel::DrawChart,
+            ],
+            "in the order panels stack in; the frame chart has no frames"
+        );
+        assert_eq!(
+            shown(&layout, None, &NO_FIGURES),
+            [
+                Panel::PluginsCompact,
+                Panel::HostGpu,
+                Panel::LeakWatch,
+                Panel::LogTail,
+                Panel::DrawChart
+            ],
+            "a session that says nothing of memory, the window, the counts, the plugin thread or the seat has none"
+        );
+        let leak = hud(&HudView {
+            layout: &layout,
+            status: &rich.status,
+            ..view(None, &rich.cpu, start)
+        });
+        let body = leak.body(Panel::LeakWatch).expect("the leak watch");
+        assert!(
+            matches!(body.blocks.as_slice(), [Block::Lines(_), Block::Chart(_)]),
+            "its text, then its chart"
+        );
+        assert_eq!(
+            leak.lines_of(Panel::LeakWatch)[1],
+            "files 84  threads 31",
+            "no plugin row says anything of retired libraries"
+        );
+    }
+
+    /// Every rectangle is inside `area` and no two overlap.
+    fn assert_tidy(drawn: &Drawn, area: Rect) {
+        for (index, (panel, rect)) in drawn.panels.iter().enumerate() {
+            assert!(area.contains_rect(*rect), "{panel:?} {rect:?} is outside {area:?}");
+            for (other, rect_other) in &drawn.panels[index + 1..] {
+                assert!(!overlap(*rect, *rect_other), "{panel:?} and {other:?} overlap");
+            }
+        }
+    }
+
+    #[test]
+    fn a_layout_using_all_six_slots_paints_each_where_its_slot_is_and_nothing_overlaps() {
+        let ctx = egui::Context::default();
+        crate::style::apply(&ctx);
+        let mut layout = Layout::default();
+        for panel in Panel::ALL {
+            layout.set_on(panel, false);
+        }
+        for (panel, slot) in [
+            (Panel::Session, Slot::TopLeft),
+            (Panel::Config, Slot::TopLeft),
+            (Panel::System, Slot::TopRight),
+            (Panel::GpuMemory, Slot::TopRight),
+            (Panel::FocusedWindow, Slot::LeftMiddle),
+            (Panel::Input, Slot::LeftMiddle),
+            (Panel::PluginThread, Slot::RightMiddle),
+            (Panel::LogTail, Slot::RightMiddle),
+            (Panel::FrameChart, Slot::BottomLeft),
+            (Panel::LeakWatch, Slot::BottomLeft),
+            (Panel::CpuChart, Slot::BottomRight),
+            (Panel::DrawChart, Slot::BottomRight),
+        ] {
+            layout.set_on(panel, true);
+            layout.set_slot(panel, slot);
+        }
+        let size = Vec2::new(1000.0, 800.0);
+        let (_, _, drawn) = frame_of(&ctx, size, &layout, Vec::new());
+        let area = Rect::from_min_size(Pos2::ZERO, size);
+        assert_eq!(drawn.panels.len(), 12, "every panel fits a picture this big");
+        assert_tidy(&drawn, area);
+        let at = |panel| drawn.rect(panel).expect("painted");
+        assert_eq!(at(Panel::Session).min, Pos2::new(INSET, INSET));
+        assert_eq!(at(Panel::Config).min.y, at(Panel::Session).max.y, "stacked down");
+        assert_eq!(at(Panel::System).max.x, 1000.0 - INSET);
+        assert_eq!(at(Panel::GpuMemory).min.y, at(Panel::System).max.y);
+        // Bottom slots stack up from the corner, in the order of the panels: the leak watch before the frame chart.
+        assert_eq!(at(Panel::LeakWatch).max.y, 800.0 - INSET);
+        assert_eq!(at(Panel::LeakWatch).min.x, INSET);
+        assert!(at(Panel::FrameChart).max.y < at(Panel::LeakWatch).min.y, "stacked up");
+        assert_eq!(at(Panel::DrawChart).max, Pos2::new(1000.0 - INSET, 800.0 - INSET));
+        assert!(at(Panel::CpuChart).max.y < at(Panel::DrawChart).min.y);
+        let left = at(Panel::FocusedWindow).union(at(Panel::Input));
+        assert!((left.center().y - 400.0).abs() <= 1.0, "centred: {left:?}");
+        assert_eq!(left.min.x, INSET);
+        let right = at(Panel::PluginThread).union(at(Panel::LogTail));
+        assert!((right.center().y - 400.0).abs() <= 1.0, "centred: {right:?}");
+        assert_eq!(right.max.x, 1000.0 - INSET);
+    }
+
+    #[test]
+    fn a_small_window_drops_panels_it_has_no_room_for_and_overlaps_none() {
+        let ctx = egui::Context::default();
+        crate::style::apply(&ctx);
+        let mut layout = Layout::default();
+        layout.set_on(Panel::PluginsCompact, true);
+        layout.set_on(Panel::FocusedWindow, true);
+        layout.set_on(Panel::GpuMemory, true);
+        for size in [
+            Vec2::new(420.0, 260.0),
+            Vec2::new(300.0, 200.0),
+            Vec2::new(200.0, 120.0),
+        ] {
+            let (_, _, drawn) = frame_of(&ctx, size, &layout, Vec::new());
+            assert_tidy(&drawn, Rect::from_min_size(Pos2::ZERO, size));
+        }
+        // 160 high: the session, the output and the configuration (9 lines, 126 points) fit in the 152 left after the
+        // inset; the plugins (4 lines more) do not, and the compact plugins after them go with them.
+        let (_, _, small) = frame_of(&ctx, Vec2::new(420.0, 160.0), &layout, Vec::new());
+        assert!(
+            small.rect(Panel::Session).is_some(),
+            "the first panel of the top left stays"
+        );
+        assert!(small.rect(Panel::Config).is_some());
+        assert!(small.rect(Panel::Plugins).is_none(), "no room for the plugins");
+        assert!(
+            small.rect(Panel::PluginsCompact).is_none(),
+            "the last of the stack goes first"
         );
     }
 }

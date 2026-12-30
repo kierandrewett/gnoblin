@@ -19,6 +19,7 @@ use gnoblin_client::wire::{OutputRow, PluginRow};
 use gnoblin_client::{Client, ClientError, Event};
 use gnoblin_model::{Fields, Filter, ObjectId, Observation, OperationOutcome, Value};
 
+use crate::figures::{FocusedWindow, GpuMemory, PluginHost, Seat, SessionCounts};
 use crate::plugins::{self, SwitchError};
 use crate::stats::{CompositorFrames, RendererReport};
 
@@ -108,6 +109,8 @@ pub struct DevkitOutput {
     pub frames: Option<CompositorFrames>,
     /// What draws it (`renderer_*`), once the session reported it.
     pub renderer: Option<RendererReport>,
+    /// The compositor's GPU memory on it (`gpu_memory_*`), once the session measured some.
+    pub gpu_memory: Option<GpuMemory>,
 }
 
 impl DevkitOutput {
@@ -156,6 +159,26 @@ pub struct DevkitWindow {
     pub width: u32,
     /// Its height.
     pub height: u32,
+    /// Whether it has the focus.
+    pub focused: bool,
+    /// Whether it stopped answering the compositor's pings.
+    pub unresponsive: bool,
+    /// Its buffer scale (`buffer_scale`), when the session says.
+    pub scale: Option<f64>,
+    /// Whether it is an X11 window (`xwayland`), when the session says.
+    pub xwayland: Option<bool>,
+    /// How many times a second it committed over the last second (`commit_rate`), when the session says.
+    pub commit_rate: Option<f64>,
+}
+
+/// What the session says of itself besides its outputs, for the stats overlay: the focused window, the counts, the
+/// plugin thread and the seat. Each is `None` while the session does not say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionFigures {
+    pub focused: Option<FocusedWindow>,
+    pub counts: Option<SessionCounts>,
+    pub plugin_host: Option<PluginHost>,
+    pub seat: Option<Seat>,
 }
 
 /// One object of the graph the devkit keeps: its type and properties.
@@ -303,6 +326,7 @@ impl DevkitLink {
                     mode: text(properties, "mode"),
                     frames: compositor_frames(properties),
                     renderer: renderer_report(properties),
+                    gpu_memory: gpu_memory(properties),
                 })
             })
             .collect();
@@ -313,19 +337,14 @@ impl DevkitLink {
     /// The session's windows, as of the last [`DevkitLink::pump`].
     #[must_use]
     pub fn windows(&self) -> Vec<DevkitWindow> {
-        self.objects
-            .iter()
-            .filter(|(_, kept)| kept.ty == "window")
-            .map(|(object, kept)| DevkitWindow {
-                object: *object,
-                title: text(&kept.properties, "title"),
-                app_id: text(&kept.properties, "app_id"),
-                x: int(&kept.properties, "x"),
-                y: int(&kept.properties, "y"),
-                width: uint(&kept.properties, "width"),
-                height: uint(&kept.properties, "height"),
-            })
-            .collect()
+        windows_in(&self.objects)
+    }
+
+    /// What the session says of the focused window, its counts, the plugin thread and the seat, as of the last
+    /// [`DevkitLink::pump`].
+    #[must_use]
+    pub fn figures(&self) -> SessionFigures {
+        figures_of(&self.objects)
     }
 
     /// The file the session reads its configuration from (its `session` object's `config_file`), as of the last
@@ -582,7 +601,7 @@ impl DevkitLink {
 
     /// Keeps a `session`, `output` or `window` object.
     fn keep(&mut self, object: ObjectId, ty: &str, properties: Fields) {
-        if matches!(ty, "session" | "output" | "window") {
+        if matches!(ty, "session" | "output" | "window" | "plugin_host" | "seat") {
             self.objects.insert(
                 object,
                 KeptObject {
@@ -659,6 +678,134 @@ fn compositor_frames(properties: &Fields) -> Option<CompositorFrames> {
     })
 }
 
+/// The `window` objects of `objects`.
+fn windows_in(objects: &BTreeMap<ObjectId, KeptObject>) -> Vec<DevkitWindow> {
+    objects
+        .iter()
+        .filter(|(_, kept)| kept.ty == "window")
+        .map(|(object, kept)| DevkitWindow {
+            object: *object,
+            title: text(&kept.properties, "title"),
+            app_id: text(&kept.properties, "app_id"),
+            x: int(&kept.properties, "x"),
+            y: int(&kept.properties, "y"),
+            width: uint(&kept.properties, "width"),
+            height: uint(&kept.properties, "height"),
+            focused: flag(&kept.properties, "focused").unwrap_or(false),
+            unresponsive: flag(&kept.properties, "unresponsive").unwrap_or(false),
+            scale: double(&kept.properties, "buffer_scale"),
+            xwayland: flag(&kept.properties, "xwayland"),
+            commit_rate: double(&kept.properties, "commit_rate"),
+        })
+        .collect()
+}
+
+/// What `objects` say of the focused window, the session's counts, the plugin thread and the seat.
+fn figures_of(objects: &BTreeMap<ObjectId, KeptObject>) -> SessionFigures {
+    let of_type = |ty: &str| objects.values().find(|kept| kept.ty == ty).map(|kept| &kept.properties);
+    let windows = windows_in(objects);
+    let counts = of_type("session").map(|properties| SessionCounts {
+        // A session that does not count its windows still lists them.
+        windows: count(properties, "window_count").or_else(|| u64::try_from(windows.len()).ok()),
+        clients: count(properties, "client_count"),
+        layer_surfaces: count(properties, "layer_surface_count"),
+        popups: count(properties, "popup_count"),
+    });
+    SessionFigures {
+        focused: windows
+            .into_iter()
+            .find(|window| window.focused)
+            .map(|window| FocusedWindow {
+                app_id: window.app_id,
+                title: window.title,
+                width: window.width,
+                height: window.height,
+                scale: window.scale,
+                xwayland: window.xwayland,
+                commit_rate: window.commit_rate,
+                unresponsive: window.unresponsive,
+            }),
+        counts,
+        plugin_host: of_type("plugin_host").map(plugin_host),
+        seat: of_type("seat").map(seat),
+    }
+}
+
+fn flag(properties: &Fields, name: &str) -> Option<bool> {
+    match properties.get(name) {
+        Some(Value::Bool(value)) => Some(*value),
+        _ => None,
+    }
+}
+
+/// A count the session publishes as an unsigned integer.
+fn count(properties: &Fields, name: &str) -> Option<u64> {
+    match properties.get(name) {
+        Some(Value::Uint(value)) => Some(*value),
+        Some(Value::Int(value)) => u64::try_from(*value).ok(),
+        _ => None,
+    }
+}
+
+/// The texts of a list property; none for a property that is not a list.
+fn texts(properties: &Fields, name: &str) -> Vec<String> {
+    match properties.get(name) {
+        Some(Value::List(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                Value::Text(value) => Some(value.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// An output's GPU memory from its `gpu_memory_*` properties, or `None` before the session measured any (or from a
+/// session that does not publish them).
+fn gpu_memory(properties: &Fields) -> Option<GpuMemory> {
+    // A byte count published as a double is a whole number below 2^53, which the conversion keeps.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let bytes = |name: &str| double(properties, name).map_or(0, |value| value.max(0.0) as u64);
+    let memory = GpuMemory {
+        target: bytes("gpu_memory_target_bytes"),
+        scratch: bytes("gpu_memory_scratch_bytes"),
+        staging: bytes("gpu_memory_staging_bytes"),
+        views: bytes("gpu_memory_views_bytes"),
+        capture: bytes("gpu_memory_capture_bytes"),
+        total: bytes("gpu_memory_bytes"),
+        clients: bytes("gpu_memory_clients_bytes"),
+        budget: bytes("gpu_memory_budget_bytes"),
+        refused: bytes("gpu_memory_refused_total"),
+        evicted: bytes("gpu_memory_evicted_total"),
+    };
+    memory.is_known().then_some(memory)
+}
+
+/// The `plugin_host` object's figures.
+fn plugin_host(properties: &Fields) -> PluginHost {
+    let strikes = texts(properties, "strikes");
+    PluginHost {
+        turn_max_ms: double(properties, "turn_max_ms").unwrap_or(0.0),
+        turn_max_plugin: text(properties, "turn_max_plugin"),
+        strikes: PluginHost::strikes_of(strikes.iter().map(String::as_str)),
+    }
+}
+
+/// The `seat` object's figures.
+fn seat(properties: &Fields) -> Seat {
+    Seat {
+        pointer_output: text(properties, "pointer_output"),
+        pointer_x: double(properties, "pointer_x").unwrap_or(0.0),
+        pointer_y: double(properties, "pointer_y").unwrap_or(0.0),
+        pointer_surface: text(properties, "pointer_surface"),
+        pointer_owner_kind: text(properties, "pointer_owner_kind"),
+        pointer_owner: text(properties, "pointer_owner"),
+        keyboard_layout: text(properties, "keyboard_layout"),
+        modifiers: texts(properties, "modifiers"),
+    }
+}
+
 /// What draws an output, from an `output` object's properties, or `None` before the session reported it (or from a
 /// session that does not).
 fn renderer_report(properties: &Fields) -> Option<RendererReport> {
@@ -717,6 +864,7 @@ mod tests {
             mode: "960x600@60".to_owned(),
             frames: None,
             renderer: None,
+            gpu_memory: None,
         };
         assert_eq!(output.pixels(), Some((960, 600)));
         assert_eq!(output.scale_percent(), 150);
@@ -735,6 +883,119 @@ mod tests {
             ..output
         };
         assert_eq!(unread.pixels(), None);
+    }
+
+    fn fields(entries: Vec<(&str, Value)>) -> Fields {
+        entries
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect()
+    }
+
+    #[test]
+    fn gpu_memory_is_read_from_the_outputs_properties_and_absent_when_nothing_was_measured() {
+        assert_eq!(gpu_memory(&fields(vec![])), None, "a session that publishes none");
+        assert_eq!(
+            gpu_memory(&fields(vec![("gpu_memory_bytes", Value::Double(0.0))])),
+            None,
+            "an output with nothing measured yet"
+        );
+        let memory = gpu_memory(&fields(vec![
+            ("gpu_memory_target_bytes", Value::Double(8_294_400.0)),
+            ("gpu_memory_scratch_bytes", Value::Double(1_000.0)),
+            ("gpu_memory_bytes", Value::Double(9_000_000.0)),
+            ("gpu_memory_clients_bytes", Value::Double(50_000_000.0)),
+            ("gpu_memory_budget_bytes", Value::Double(2e9)),
+            ("gpu_memory_refused_total", Value::Double(3.0)),
+            ("gpu_memory_evicted_total", Value::Double(4096.0)),
+        ]))
+        .expect("measured");
+        assert_eq!(
+            (
+                memory.target,
+                memory.scratch,
+                memory.total,
+                memory.clients,
+                memory.budget
+            ),
+            (8_294_400, 1_000, 9_000_000, 50_000_000, 2_000_000_000)
+        );
+        assert_eq!((memory.refused, memory.evicted, memory.views), (3, 4096, 0));
+    }
+
+    #[test]
+    fn the_figures_of_the_session_come_from_its_objects_and_each_is_absent_while_unsaid() {
+        let mut link_objects = BTreeMap::new();
+        let mut add = |id: u64, ty: &str, entries: Vec<(&str, Value)>| {
+            link_objects.insert(
+                ObjectId::new(id),
+                KeptObject {
+                    ty: ty.to_owned(),
+                    properties: fields(entries),
+                },
+            );
+        };
+        add(
+            1,
+            "session",
+            vec![("client_count", Value::Uint(3)), ("popup_count", Value::Uint(1))],
+        );
+        add(
+            2,
+            "window",
+            vec![
+                ("title", Value::Text("Notes".to_owned())),
+                ("app_id", Value::Text("org.example.Notes".to_owned())),
+                ("width", Value::Uint(640)),
+                ("height", Value::Uint(480)),
+                ("focused", Value::Bool(true)),
+                ("buffer_scale", Value::Double(1.5)),
+                ("xwayland", Value::Bool(false)),
+                ("commit_rate", Value::Double(59.5)),
+            ],
+        );
+        add(3, "window", vec![("focused", Value::Bool(false))]);
+        add(
+            4,
+            "plugin_host",
+            vec![
+                ("turn_max_ms", Value::Double(12.5)),
+                ("turn_max_plugin", Value::Text("dock".to_owned())),
+                (
+                    "strikes",
+                    Value::List(vec![Value::Text("dock:1".to_owned()), Value::Text("menu:0".to_owned())]),
+                ),
+            ],
+        );
+        let link = figures_of(&link_objects);
+        assert_eq!(
+            link.focused,
+            Some(FocusedWindow {
+                app_id: "org.example.Notes".to_owned(),
+                title: "Notes".to_owned(),
+                width: 640,
+                height: 480,
+                scale: Some(1.5),
+                xwayland: Some(false),
+                commit_rate: Some(59.5),
+                unresponsive: false,
+            })
+        );
+        assert_eq!(
+            link.counts,
+            Some(SessionCounts {
+                windows: Some(2),
+                clients: Some(3),
+                layer_surfaces: None,
+                popups: Some(1),
+            }),
+            "the windows are counted from the objects when the session does not count them"
+        );
+        let host = link.plugin_host.expect("the plugin host");
+        assert_eq!((host.turn_max_ms, host.turn_max_plugin.as_str()), (12.5, "dock"));
+        assert_eq!(host.strikes, [("dock".to_owned(), 1), ("menu".to_owned(), 0)]);
+        assert_eq!(link.seat, None, "the session published no seat");
+        assert_eq!(figures_of(&BTreeMap::new()), SessionFigures::default());
     }
 
     #[test]
