@@ -389,7 +389,8 @@ fn a_reload_by_unique_copy_swaps_generations_with_no_stale_call_and_no_dlclose()
         2,
         "only the running generation's callback and root object are left: {stdout}"
     );
-    assert!(stdout.lines().any(|line| line == "retired_libraries=2"), "{stdout}");
+    // The failed generation's library is unmapped at once: nothing ever ran in it, so only the retired first generation is kept.
+    assert!(stdout.lines().any(|line| line == "retired_libraries=1"), "{stdout}");
 }
 
 #[test]
