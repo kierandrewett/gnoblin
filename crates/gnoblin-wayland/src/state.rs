@@ -4031,8 +4031,6 @@ impl State {
 
     /// Publishes the window state for the tests and for a diagnostics reader.
     pub(crate) fn publish(&mut self) {
-        // What is under a still pointer follows the windows.
-        self.seat_figures.mark_stale();
         // A covered window keeps the recorded focus so the reveal can restore it, but it holds no keyboard
         // focus: the lock gate routes keys to the lock surface or to nothing, so the snapshot says nothing is
         // focused.
@@ -4113,6 +4111,16 @@ impl State {
         // The plugin reads the same answer on the window's node.
         for (window, unresponsive) in liveness {
             self.composer.set_window_unresponsive(window, unresponsive);
+        }
+        // What is under a still pointer follows the windows, so a change of the stack or of a window is read again. A
+        // publication that only carries the idle count changes neither, and an idle session wakes nothing for it.
+        let unchanged = self
+            .observation
+            .lock()
+            .is_ok_and(|old| old.stack == snapshot.stack && old.windows == snapshot.windows);
+        let moved = !unchanged;
+        if moved {
+            self.seat_figures.mark_stale();
         }
         match self.observation.lock() {
             Ok(mut guard) => {
