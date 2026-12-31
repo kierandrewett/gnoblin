@@ -40,6 +40,7 @@ mod check_role;
 pub mod document;
 mod events;
 mod exports;
+mod heap;
 pub mod hooks;
 pub mod host;
 mod listen;

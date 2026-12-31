@@ -641,14 +641,14 @@ fn apply_op(
         TreeOp::Set {
             node,
             key,
-            value,
+            mut value,
             timing,
         } => {
             let exempt = observer && observer_write(work, created, node, &key, timing.is_some())?;
             if !exempt {
                 check_writable(work, classes, node, &key, created)?;
             }
-            set_value(work, classes, node, &key, &value, timing.as_ref(), applied)
+            set_value(work, classes, node, &key, &mut value, timing.as_ref(), applied)
         }
     }
 }
@@ -865,7 +865,7 @@ fn set_value(
     classes: &dyn ClassInfo,
     node: NodeId,
     key: &str,
-    value: &TreeValue,
+    value: &mut TreeValue,
     timing: Option<&Timing>,
     applied: &mut TreeApplied,
 ) -> Result<(), Code> {
@@ -887,7 +887,7 @@ fn set_value(
         check_value(work, classes, value, &info.kind)?;
     }
     // A picture is echoed without its rows (`pixels::echoed`); every other value as it was written.
-    let echoed = match value {
+    let echoed = match &*value {
         TreeValue::Bytes(bytes) if work.class(node) == Some("buffer") && key == "pixels" => {
             TreeValue::Bytes(crate::pixels::echoed(bytes))
         }
@@ -913,7 +913,7 @@ fn set_value(
         }
         check_timing(timing)?;
         check_group(work, timing.group)?;
-        match value {
+        match &*value {
             TreeValue::ListDouble(axes) if axes.len() != 3 => return Err(Code::BadValue),
             // A size is whole pixels whether it lands at once or in steps: a fraction is refused here, not
             // when the track ends.
@@ -933,7 +933,7 @@ fn set_value(
         }));
         return Ok(());
     }
-    write_value(work, node, key, value)?;
+    write_value_owned(work, node, key, value)?;
     if info.animated {
         applied.motion.push(Motion::Settle {
             node,
@@ -1245,9 +1245,26 @@ fn pass_has_non_finite(pass: &Pass) -> bool {
     }
 }
 
+/// [`write_value`] for a value the caller is done with: a picture moves into the scene instead of being copied, which at
+/// a supersampled output is one copy of 6 to 56 MiB fewer in the middle of a frame.
+fn write_value_owned(work: &mut Scene, node: NodeId, key: &str, value: &mut TreeValue) -> Result<(), Code> {
+    check_write(work, node, key, value)?;
+    let owned = match value {
+        TreeValue::Bytes(bytes) => TreeValue::Bytes(std::mem::take(bytes)),
+        other => other.clone(),
+    };
+    store_value(work, node, key, owned)
+}
+
 /// Write one validated, non-animated value into the scene, then keep it as the node's value for
 /// `key` so the snapshot can carry it. A key the scene draws from is written to its typed field.
 fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> Result<(), Code> {
+    check_write(work, node, key, value)?;
+    store_value(work, node, key, value.clone())
+}
+
+/// The checks of a write, and the typed field a key the scene draws from takes.
+fn check_write(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> Result<(), Code> {
     if let ("corner_radius", TreeValue::Double(radius)) = (key, value)
         && *radius < 0.0
     {
@@ -1400,14 +1417,17 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
         _ => return Err(Code::WrongType),
     };
     result.map_err(|error| scene_code(&error))?;
-    if let TreeValue::Bytes(bytes) = value
-        && key == "pixels"
-        && work.class(node) == Some("buffer")
-    {
-        return work.set_pixels(node, bytes.clone()).map_err(|error| scene_code(&error));
+    Ok(())
+}
+
+/// Keeps `value` as the node's value for `key`; a `buffer`'s picture is held for the composer to take.
+fn store_value(work: &mut Scene, node: NodeId, key: &str, value: TreeValue) -> Result<(), Code> {
+    match value {
+        TreeValue::Bytes(bytes) if key == "pixels" && work.class(node) == Some("buffer") => {
+            work.set_pixels(node, bytes).map_err(|error| scene_code(&error))
+        }
+        value => work.set_value(node, key, value).map_err(|error| scene_code(&error)),
     }
-    work.set_value(node, key, value.clone())
-        .map_err(|error| scene_code(&error))
 }
 
 /// The scene's effect chain for the passes of an `effects` list. The list was checked against
