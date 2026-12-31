@@ -7,6 +7,9 @@
 //! - `hold` never answers. The client waits, which is how a plugin suspends a window it does not show.
 //! - `throttle` answers at most `frame_rate` times a second.
 //!
+//! An output that no display clocks (headless with no viewer, [`gnoblin_backend::Backend::frame_period`]) answers every
+//! window no faster than its refresh as well, whatever the window's policy says.
+//!
 //! The pacer decides each window's answer when [`State::send_frame_callbacks`](crate::State) runs, and keeps what it
 //! needs between frames: when a throttled window was last answered, and whether one is still waiting for its time.
 //!
@@ -23,8 +26,14 @@
 //!    sets it back to `auto` when the plugin lets go, so a crashed plugin cannot leave a window frozen:
 //!    `a_held_window_is_answered_again_when_the_plugin_lets_go_of_the_tree`.
 //! 4. **A closed window's record lingers.** Each pass drops the records of windows the session no longer has.
+//! 5. **A client on an output nothing shows draws hundreds of times a second:** a headless output with no viewer has
+//!    no display to clock its frames, so every commit was answered at once and a client that draws on its callback ran
+//!    as fast as the loop turned. [`CallbackPacer::tick`] lets a pass answer once a period of the mode's refresh, on
+//!    the output's clock and not the window's, and an output a display clocks is not held:
+//!    `tests/frame_pacing.rs`.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use gnoblin_backend::render::compose::FramePolicy;
 use gnoblin_types::WindowId;
@@ -47,10 +56,12 @@ pub(crate) struct CallbackPacer {
     last: BTreeMap<WindowId, u32>,
     /// The policy each window had when [`CallbackPacer::changed`] last looked.
     seen: BTreeMap<WindowId, FramePolicy>,
-    /// Whether the last pass left a throttled window with callbacks waiting for its time.
+    /// Whether the last pass left callbacks waiting for their time.
     waiting: bool,
-    /// Whether a timer is armed to wake the loop for that.
-    timer_armed: bool,
+    /// When the soonest armed timer fires, if one is armed to wake the loop for that.
+    timer_due: Option<Instant>,
+    /// When an output with no clock of its own last let a pass answer ([`CallbackPacer::tick`]).
+    last_tick: Option<Instant>,
 }
 
 impl CallbackPacer {
@@ -91,16 +102,48 @@ impl CallbackPacer {
         self.last.retain(|window, _| live(*window));
     }
 
-    /// Notes that a throttled window has callbacks waiting for its time, and returns whether a timer must be armed
-    /// for it: `true` once, until the timer fires.
-    pub(crate) fn wait_for(&mut self) -> bool {
+    /// Notes that a pass left callbacks waiting for `remaining` (a throttled window's time, or the rest of the output's
+    /// period), and returns whether a timer must be armed for it: `true` unless a timer armed earlier fires at that
+    /// time or sooner.
+    pub(crate) fn wait_for(&mut self, remaining: Duration, now: Instant) -> bool {
         self.waiting = true;
-        !std::mem::replace(&mut self.timer_armed, true)
+        let due = now + remaining;
+        let sooner = self.timer_due.is_none_or(|armed| due < armed);
+        if sooner {
+            self.timer_due = Some(due);
+        }
+        sooner
     }
 
-    /// The armed timer fired.
+    /// A timer fired.
     pub(crate) fn timer_fired(&mut self) {
-        self.timer_armed = false;
+        self.timer_due = None;
+    }
+
+    /// What the output's clock says of a pass at `now`: how long the pass must wait before it answers any client, or
+    /// `None` to answer now. `period` is [`gnoblin_backend::Backend::frame_period`] of the session's outputs: `None` for
+    /// outputs a display clocks, which are never held here. The first pass after a rest, and the first one a whole
+    /// period after the last answer, is answered at once, so a frame an idle session draws costs no latency.
+    pub(crate) fn tick(&mut self, period: Option<Duration>, now: Instant) -> Option<Duration> {
+        let Some(period) = period else {
+            self.last_tick = None;
+            return None;
+        };
+        if let Some(left) = self
+            .last_tick
+            .and_then(|last| period.checked_sub(now.saturating_duration_since(last)))
+            .filter(|left| !left.is_zero())
+        {
+            return Some(left);
+        }
+        self.last_tick = Some(now);
+        None
+    }
+
+    /// Notes an answer sent off the output's clock (the commit wait's), which starts the period the next pass waits
+    /// out. An output a display clocks forgets it at its next pass.
+    pub(crate) fn tick_forced(&mut self, now: Instant) {
+        self.last_tick = Some(now);
     }
 
     /// Whether the last pass left a window waiting for its time, so the next iteration must run the pass again.
@@ -180,7 +223,10 @@ mod tests {
         let mut pacer = CallbackPacer::default();
         pacer.pace(WindowId::new(1), THROTTLE_50MS, 10);
         pacer.pace(WindowId::new(2), THROTTLE_50MS, 10);
-        assert!(pacer.wait_for(), "the first wait arms the timer");
+        assert!(
+            pacer.wait_for(Duration::from_millis(30), Instant::now()),
+            "the first wait arms the timer"
+        );
         assert!(pacer.waiting());
         pacer.begin_pass(|window| window == WindowId::new(2));
         assert!(!pacer.waiting(), "a pass starts with nothing waiting");
@@ -189,12 +235,64 @@ mod tests {
     }
 
     #[test]
-    fn one_timer_is_armed_until_it_fires() {
+    fn a_timer_is_armed_only_for_a_wait_sooner_than_the_one_armed() {
         let mut pacer = CallbackPacer::default();
-        assert!(pacer.wait_for());
-        assert!(!pacer.wait_for(), "armed already");
+        let now = Instant::now();
+        assert!(pacer.wait_for(Duration::from_millis(50), now));
+        assert!(
+            !pacer.wait_for(Duration::from_millis(50), now),
+            "armed for that time already"
+        );
+        assert!(
+            !pacer.wait_for(Duration::from_millis(80), now),
+            "armed for a sooner time"
+        );
+        assert!(
+            pacer.wait_for(Duration::from_millis(15), now),
+            "a sooner wait arms its own timer: the one armed is for a throttled window that waits longer"
+        );
         pacer.timer_fired();
-        assert!(pacer.wait_for(), "armed again after it fired");
+        assert!(
+            pacer.wait_for(Duration::from_millis(50), now),
+            "armed again after it fired"
+        );
+    }
+
+    #[test]
+    fn an_output_with_no_clock_lets_a_pass_answer_once_a_period() {
+        let mut pacer = CallbackPacer::default();
+        let period = Duration::from_micros(16_667);
+        let start = Instant::now();
+        assert_eq!(
+            pacer.tick(Some(period), start),
+            None,
+            "the first pass after a rest is answered at once"
+        );
+        assert_eq!(
+            pacer.tick(Some(period), start + Duration::from_millis(5)),
+            Some(Duration::from_micros(11_667)),
+            "a pass inside the period waits for what is left of it"
+        );
+        assert_eq!(
+            pacer.tick(Some(period), start + Duration::from_millis(16)),
+            Some(Duration::from_micros(667))
+        );
+        assert_eq!(pacer.tick(Some(period), start + period), None, "the period is over");
+        assert_eq!(
+            pacer.tick(Some(period), start + period + Duration::from_millis(1)),
+            Some(period - Duration::from_millis(1)),
+            "and the next one counts from the pass that answered"
+        );
+        assert_eq!(
+            pacer.tick(None, start + period + Duration::from_millis(2)),
+            None,
+            "an output a display clocks is never held"
+        );
+        assert_eq!(
+            pacer.tick(Some(period), start + period + Duration::from_millis(3)),
+            None,
+            "and leaves no tick behind it"
+        );
     }
 
     #[test]
