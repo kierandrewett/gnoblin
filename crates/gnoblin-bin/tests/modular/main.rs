@@ -50,6 +50,7 @@ mod native_workspaces;
 mod no_workspaces;
 mod output_profiles;
 mod overview_motion;
+mod pinned_frames;
 mod plugin_hooks;
 mod popups;
 mod program_languages;

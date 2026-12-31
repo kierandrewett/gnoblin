@@ -35,7 +35,7 @@ pub(crate) const DEFAULT_MS: f64 = 250.0;
 pub(crate) const DURATION_RANGE_MS: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
 
 /// The least time between two steps, in milliseconds: one frame at 60 Hz, the rate of a resize drag.
-const FRAME_MS: f64 = 16.0;
+pub(super) const FRAME_MS: f64 = 16.0;
 
 /// How the progress of a motion follows time: `window_state.maximise_easing`. Each maps time from 0 to 1 onto progress from 0 to 1
 /// and is exact at both ends.
@@ -89,17 +89,17 @@ impl Curve {
 
 /// One leg of the motion: the progress from `from` to `to` over `ms`, from `started`, on the core's clock, along `curve`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Leg {
-    from: f64,
-    to: f64,
-    started: f64,
-    ms: f64,
-    curve: Curve,
+pub(super) struct Leg {
+    pub(super) from: f64,
+    pub(super) to: f64,
+    pub(super) started: f64,
+    pub(super) ms: f64,
+    pub(super) curve: Curve,
 }
 
 impl Leg {
     /// How far the motion has come at `now`.
-    fn progress(&self, now: f64) -> f64 {
+    pub(super) fn progress(&self, now: f64) -> f64 {
         if self.ms <= 0.0 {
             return self.to;
         }
@@ -107,7 +107,7 @@ impl Leg {
     }
 
     /// The leg from where this one was at `at` to `to`, starting `now`, over the share of `full_ms` left to cover, on the same curve.
-    fn toward(&self, to: f64, at: f64, now: f64, full_ms: f64) -> Leg {
+    pub(super) fn toward(&self, to: f64, at: f64, now: f64, full_ms: f64) -> Leg {
         let from = self.progress(at);
         Leg {
             from,
@@ -119,7 +119,7 @@ impl Leg {
     }
 
     /// Whether the leg has played to its end at `now`.
-    fn over(&self, now: f64) -> bool {
+    pub(super) fn over(&self, now: f64) -> bool {
         now - self.started >= self.ms
     }
 }
@@ -162,7 +162,7 @@ impl Glide {
 }
 
 /// The token of `rt` that marks the motions it writes.
-fn token(rt: &Runtime) -> usize {
+pub(super) fn token(rt: &Runtime) -> usize {
     std::ptr::from_ref(rt) as usize
 }
 

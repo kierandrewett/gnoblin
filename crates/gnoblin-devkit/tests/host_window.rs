@@ -10,6 +10,8 @@
 //!   animating client in the session keeps drawing, and a click on the window reaches the client;
 //! - the host moves the window to a workspace it does not show, so it sends the window no frame callbacks: the client
 //!   keeps drawing (slower), and once the window is shown again a click reaches it.
+//! - the session shows nothing new: the window asks the host for no frames and its key reader sleeps, on a 144 Hz output,
+//!   so an idle devkit costs the desktop next to nothing;
 //! - a GTK 4 window in the session is dragged by its header bar through the devkit's window: the devkit shows the
 //!   `grabbing` cursor the session draws while the drag runs, and an arrow after the release.
 //!
@@ -293,6 +295,16 @@ struct Devkit {
 
 impl Devkit {
     fn start() -> Self {
+        Self::launch(true, false)
+    }
+
+    /// A devkit whose session draws nothing: its client draws once. `debug_wayland` has the devkit's Wayland library
+    /// print every request it sends to `devkit.log` (`WAYLAND_DEBUG=client`).
+    fn start_idle() -> Self {
+        Self::launch(false, true)
+    }
+
+    fn launch(animated: bool, debug_wayland: bool) -> Self {
         let home = tempfile::Builder::new()
             .prefix("gnoblin-devkit-host-")
             .tempdir()
@@ -302,7 +314,11 @@ impl Devkit {
         std::fs::write(&config, "").expect("an empty config.kdl");
         let log = root.join("devkit.log");
         let output = std::fs::File::create(&log).expect("the devkit's log");
-        let child = Command::new(env!("CARGO_BIN_EXE_gnoblin-devkit"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_gnoblin-devkit"));
+        if debug_wayland {
+            command.env("WAYLAND_DEBUG", "client");
+        }
+        let child = command
             .arg("--gnoblin")
             .arg(prefix().join("bin/gnoblin"))
             .args(["--renderer", "software", "--size", "640x400", "--config"])
@@ -332,10 +348,12 @@ impl Devkit {
             .unwrap_or_else(|error| panic!("the test connects to the session: {error}\n{}", log_text()));
         link.wait_for("the first output", PATIENCE, |link| link.outputs().into_iter().next())
             .unwrap_or_else(|error| panic!("{error}\n{}", log_text()));
-        let client = TestClient::start_animated(
-            &directory.join(gnoblin_devkit::launch::WAYLAND_SOCKET_NAME),
-            "host-window",
-        );
+        let socket = directory.join(gnoblin_devkit::launch::WAYLAND_SOCKET_NAME);
+        let client = if animated {
+            TestClient::start_animated(&socket, "host-window")
+        } else {
+            TestClient::start(&socket, "host-window")
+        };
         let devkit = Self {
             child,
             link,
@@ -409,6 +427,21 @@ impl Devkit {
         let before = self.client.frames();
         std::thread::sleep(WATCH);
         self.client.frames() - before
+    }
+
+    /// Fails unless the devkit is still running, has logged no panic, and the client draws: `when` says what the devkit
+    /// was put through.
+    fn stays_up(&mut self, when: &str) {
+        let drawn = self.drawn();
+        let log = self.log();
+        if let Some(status) = self.child.try_wait().expect("the devkit's state") {
+            panic!("the devkit ended {when} ({status})\n{log}");
+        }
+        assert!(!log.contains("panicked"), "the devkit panicked {when}\n{log}");
+        assert!(
+            drawn >= DRAWING,
+            "the client drew {drawn} frames in {WATCH:?} {when}\n{log}"
+        );
     }
 
     /// Clicks the middle of the client's window through the devkit's window, and waits until the client saw it.
@@ -739,4 +772,155 @@ fn a_window_a_client_moves_shows_the_grabbing_cursor_in_the_devkit_window() {
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
     }
     let _ = child.wait();
+}
+
+/// The names of the host's outputs.
+fn output_names() -> Vec<String> {
+    let outputs = swaymsg(&["-t", "get_outputs", "-r"]);
+    outputs
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("\"name\": \""))
+        .filter_map(|rest| rest.split('"').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The window asks its monitor on every frame (where it is and how large), and the monitors are the window stack's own:
+/// a window stack told it entered an output it never made panics on the next frame. A second monitor comes here, takes
+/// the window and goes away again while the window is on it. The devkit must keep running and drawing, and log no panic.
+#[test]
+#[ignore = "needs a running Sway: scripts/real-host-conformance.sh sway"]
+fn the_window_survives_the_monitors_it_is_on_coming_and_going() {
+    let mut devkit = Devkit::start();
+    devkit.client_window();
+    devkit.stays_up("while it is shown on the host's monitor");
+
+    let before = output_names();
+    swaymsg(&["create_output"]);
+    let second = output_names()
+        .into_iter()
+        .find(|name| !before.contains(name))
+        .expect("the host made a second output");
+    swaymsg(&[&format!("[app_id=\"{APP_ID}\"] move to output {second}")]);
+    devkit.stays_up(&format!("on the second monitor {second}"));
+
+    swaymsg(&["output", &second, "unplug"]);
+    // The workspace the window was on goes to the first monitor, which keeps showing its own: bring the window's up.
+    swaymsg(&[&format!("[app_id=\"{APP_ID}\"] focus")]);
+    devkit.until("the window back on the first monitor", host_window);
+    devkit.stays_up("after the monitor it was on went away");
+}
+
+/// The sum of the context switches of the threads of process `pid` named `name`, voluntary and involuntary.
+fn switches_of(pid: u32, name: &str) -> u64 {
+    let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return 0;
+    };
+    tasks
+        .flatten()
+        .filter(|task| std::fs::read_to_string(task.path().join("comm")).is_ok_and(|comm| comm.trim_end() == name))
+        .filter_map(|task| std::fs::read_to_string(task.path().join("status")).ok())
+        .flat_map(|status| {
+            status
+                .lines()
+                .filter(|line| line.contains("ctxt_switches:"))
+                .filter_map(|line| line.split_whitespace().last()?.parse::<u64>().ok())
+                .collect::<Vec<_>>()
+        })
+        .sum()
+}
+
+/// How many times the devkit's Wayland library sent `request` of an object of `interface`, in the lines of `log` from
+/// byte `from` on (`WAYLAND_DEBUG=client` prints ` -> wl_surface#27.frame(new id wl_callback#35)`).
+fn requests_sent(log: &str, from: usize, interface: &str, request: &str) -> usize {
+    let prefix = format!(" -> {interface}#");
+    let suffix = format!(".{request}(");
+    log.get(from..)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(&prefix) && line.contains(&suffix))
+        .count()
+}
+
+/// Puts the host's output back on the mode it had when the guard was made.
+struct OutputMode(String);
+
+impl OutputMode {
+    /// Sets every output to `width`x`height` at 144 Hz, the refresh of a gaming monitor, which is where a window that
+    /// asked the host for a frame at every refresh costs the most.
+    fn fast(width: u32, height: u32) -> Self {
+        let outputs = swaymsg(&["-t", "get_outputs", "-r"]);
+        let mode = outputs.find("\"current_mode\"").map(|at| &outputs[at..]);
+        let number = |key: &str| mode.and_then(|mode| numbers_in(mode, key));
+        let before = match (number("\"width\":"), number("\"height\":"), number("\"refresh\":")) {
+            (Some(width), Some(height), Some(refresh)) => {
+                format!("{width}x{height}@{}.{:03}Hz", refresh / 1000, refresh % 1000)
+            }
+            _ => format!("{width}x{height}@60Hz"),
+        };
+        swaymsg(&["output", "*", "mode", &format!("{width}x{height}@144Hz")]);
+        Self(before)
+    }
+}
+
+impl Drop for OutputMode {
+    fn drop(&mut self) {
+        swaymsg(&["output", "*", "mode", &self.0]);
+    }
+}
+
+/// The integer after the first `key` in `text`.
+fn numbers_in(text: &str, key: &str) -> Option<i64> {
+    let after = &text[text.find(key)? + key.len()..];
+    let digits: String = after
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// The longest an idle session may keep the host busy, over [`IDLE_WATCH`] on a 144 Hz output: frames the window asks the
+/// host for (`wl_surface.frame`), presentation feedbacks it asks for (`wp_presentation.feedback`), and wakes of its key
+/// reader thread. An idle window repaints about once a second (the stats overlay's clock) and the session shows a frame
+/// now and then; a window that asked for a frame at every refresh would ask for hundreds, and a reader that polled while
+/// it waited for the host's answer would wake hundreds of times. The numbers measured in a headless Sway, 6 s, are a few
+/// requests and a few wakes.
+const IDLE_WATCH: Duration = Duration::from_secs(6);
+const IDLE_MAX_FRAMES: usize = 24;
+const IDLE_MAX_FEEDBACKS: usize = 12;
+const IDLE_MAX_READER_WAKES: u64 = 30;
+
+#[test]
+#[ignore = "needs a running Sway: scripts/real-host-conformance.sh sway"]
+fn an_idle_session_asks_the_host_for_next_to_no_frames() {
+    let (width, height) = layout_size();
+    let _fast = OutputMode::fast(width, height);
+    let mut devkit = Devkit::start_idle();
+    devkit.client_window();
+    // The window and the session settle: first frames, the first feedback, the monitor's refresh stated to the session.
+    std::thread::sleep(Duration::from_secs(4));
+    let log_from = devkit.log().len();
+    let wakes_before = switches_of(devkit.child.id(), "devkit-keys");
+    std::thread::sleep(IDLE_WATCH);
+    let wakes = switches_of(devkit.child.id(), "devkit-keys") - wakes_before;
+    let log = devkit.log();
+    let frames = requests_sent(&log, log_from, "wl_surface", "frame");
+    let feedbacks = requests_sent(&log, log_from, "wp_presentation", "feedback");
+    assert!(
+        frames <= IDLE_MAX_FRAMES,
+        "an idle devkit asked the host for {frames} frames in {IDLE_WATCH:?} on a 144 Hz output\n{log}"
+    );
+    assert!(
+        feedbacks <= IDLE_MAX_FEEDBACKS,
+        "an idle devkit asked the host for {feedbacks} presentation feedbacks in {IDLE_WATCH:?}\n{log}"
+    );
+    assert!(
+        wakes <= IDLE_MAX_READER_WAKES,
+        "the key reader woke {wakes} times in {IDLE_WATCH:?} of an idle session"
+    );
+    if let Some(status) = devkit.child.try_wait().expect("the devkit's state") {
+        panic!("the devkit ended while it idled ({status})\n{log}");
+    }
+    assert!(!log.contains("panicked"), "the devkit panicked while it idled\n{log}");
 }
