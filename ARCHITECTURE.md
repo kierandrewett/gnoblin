@@ -139,7 +139,9 @@ compiler), `deny.toml` (dependency policy) and `.pre-commit-config.yaml` (the li
   the host its renderer's answers in one value (`Backend::capabilities`).
 - `crates/gnoblin-render*`: the scene graph and effects (`gnoblin-render`), the renderer-neutral frame
   (`gnoblin-render-frame`: the frame, what a layer's effects mean in pixels, the shared shaders) and the GLES, Vulkan
-  and software renderers. All live inside the core library and are chosen at run time. `gnoblin-render` also holds the
+  and software renderers. `gnoblin-blur` compiles the one blur program, the file `crates/gnoblin/src/blur.rs`, which
+  a plugin's `gnoblin::blur` compiles too, so every blur runs the same passes. All of them live inside the core library
+  and the host chooses at run time. `gnoblin-render` also holds the
   tree's rules with no I/O: the transaction validator, the revision rule, the schema's tree classes and the wire codec,
   which the compositor and the test kit's fake compositor share.
 - `crates/gnoblin-input`, `crates/gnoblin-input-eis`, `crates/gnoblin-output`, `crates/gnoblin-cursor`,

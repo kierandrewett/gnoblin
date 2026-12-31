@@ -38,6 +38,26 @@ fn the_vulkan_renderer_lists_every_kind_it_draws() {
     );
 }
 
+/// A filter's blur is drawn by the first frame that holds it, as GLES draws it: the renderer builds the blur program's
+/// pipelines before it answers, so no frame shows the layer unblurred while a worker catches up.
+#[test]
+fn a_filter_blur_is_drawn_by_the_first_frame_that_has_it() {
+    let mut layer = Solid::new(Rect::new(20, 20, 24, 24), Color::new(0.9, 0.47, 0.12, 1.0));
+    layer.effects = chain(vec![Pass::Filter(FilterParams {
+        blur: 8.0,
+        ..FilterParams::default()
+    })]);
+    let Some(image) = drawn(Size::new(64, 64), Scale::IDENTITY, BLUE, vec![layer]) else {
+        return;
+    };
+    // The corner pixel of an unblurred square is the square's colour (red 230); blurred it holds about a quarter of it.
+    assert!(
+        probe(&image, 20, 20)[0] < 150,
+        "the layer's corner is blurred on the first frame, not drawn sharp: {:?}",
+        probe(&image, 20, 20)
+    );
+}
+
 fn stroke(width: f32, offset: f32, inset: bool, color: Color) -> Pass {
     Pass::Border(Border {
         width,
@@ -103,10 +123,7 @@ fn the_shared_scenes_match_their_goldens_on_vulkan() {
         let Some(vulkan) = vulkan.get_or_insert_with(|| renderer(golden::SIZE)).as_mut() else {
             return;
         };
-        vulkan
-            .draw(&golden::frame_of(case), Scale::IDENTITY)
-            .expect("the frame");
-        let image = vulkan.screenshot().expect("a readback");
+        let image = drawn_when_built(vulkan, &golden::frame_of(case), Scale::IDENTITY);
         golden::check(case, "Vulkan", &image);
         clean(vulkan);
     }

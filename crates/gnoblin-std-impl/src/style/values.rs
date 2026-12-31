@@ -27,7 +27,7 @@ pub(crate) const MAX_SHADERS: usize = 4;
 /// passes one program runs, how far around the window it reads in logical pixels, and the scales a pass's picture is drawn at.
 pub(crate) const MAX_PROGRAM_PASSES: usize = 20;
 pub(crate) const MAX_PROGRAM_PAD: f64 = 2048.0;
-pub(crate) const PROGRAM_DOWNSCALES: [u64; 4] = [1, 2, 4, 8];
+pub(crate) const PROGRAM_DOWNSCALES: [u64; 6] = [1, 2, 4, 8, 16, 32];
 
 /// A colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
 pub(crate) type Color = String;
@@ -447,7 +447,7 @@ fn program_from(draft: &Draft<'_>, path: &str) -> Res<Entry> {
             if !PROGRAM_DOWNSCALES.contains(&pass.downscale) {
                 return Err(fail(
                     &format!("{path}.downscale"),
-                    &format!("must be 1, 2, 4 or 8, got {}", pass.downscale),
+                    &format!("must be 1, 2, 4, 8, 16 or 32, got {}", pass.downscale),
                 ));
             }
             Ok(Pass {
