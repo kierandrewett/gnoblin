@@ -20,7 +20,7 @@
 //! 3. The new generation takes over (`activated`): the old claims are released and the new ones sent behind them in one
 //!    transaction, the programs it asked for start, and its registrations receive events from now.
 //! 4. The old generation retires: its registrations go and each release runs once, observers hear `retired(old, Active)`, and
-//!    its library joins the retire list without being unmapped.
+//!    its module is let go of. Its library goes on the retire list, and the loader unmaps it once nothing can reach it.
 //!
 //! Every refusal (the load, `init`, `vet`) comes before the first shutdown hook. Every generation, an abandoned one included,
 //! ends `Retired`: an abandoned one is heard as `retired(id, Staged)` and never as `ending`.
@@ -75,16 +75,13 @@ impl<E: 'static> Drop for Staged<E> {
     }
 }
 
-/// The generations of one plugin on its host thread: the one that serves, and the ones that retired.
+/// The generation of one plugin on its host thread that serves. A generation that retired is not kept: its library is the loader's.
 ///
 /// Not `Send`: it lives on the thread that loaded the plugin, which is the host thread, and every method runs there.
 pub struct Lifecycle<E: 'static> {
     loader: &'static NativeLoader<E>,
     plugin: PluginRef,
     current: Option<NativeModule<E>>,
-    /// The generations that retired, oldest first. Their libraries are mapped for good, so keeping the handles costs nothing,
-    /// and a test or `gnoblinctl plugin list` can read each one's last counters.
-    retired: Vec<NativeModule<E>>,
     /// Reloads that committed: the next staged generation's `reload_count` is this plus one.
     committed: u32,
 }
@@ -96,7 +93,6 @@ impl<E: 'static> Lifecycle<E> {
             loader,
             plugin,
             current: None,
-            retired: Vec::new(),
             committed: 0,
         }
     }
@@ -114,11 +110,6 @@ impl<E: 'static> Lifecycle<E> {
     /// The generation that serves, if the plugin has started and not stopped.
     pub fn current(&self) -> Option<&NativeModule<E>> {
         self.current.as_ref()
-    }
-
-    /// The generations that retired, oldest first. Each is refused every call (`E_RETIRED`); its counters are readable.
-    pub fn retired(&self) -> &[NativeModule<E>] {
-        &self.retired
     }
 
     /// Loads the plugin for the first time: stage, `init` (a native `init` timed as every native `init` is), and the takeover
@@ -211,16 +202,15 @@ impl<E: 'static> Lifecycle<E> {
         if let Err(message) = self.loader.host().activate(new.generation()) {
             return Err(self.refuse(new, |_| message));
         }
-        // 4. The old generation retires.
+        // 4. The old generation retires and its module is let go of, so its library is the loader's to unmap.
         let (previous, removed) = match self.current.take() {
             Some(old) => {
                 let removed = old.retire();
-                let id = old.generation();
-                self.retired.push(old);
-                (Some(id), removed)
+                (Some(old.generation()), removed)
             }
             None => (None, 0),
         };
+        self.loader.sweep();
         let generation = new.generation();
         self.committed += 1;
         let label = new.label().to_owned();
@@ -246,17 +236,17 @@ impl<E: 'static> Lifecycle<E> {
     /// Throws the staged generation away unserved: its registrations are removed without a callback and its calls are refused
     /// from now on. Returns how many registrations it had.
     pub fn abandon(&mut self, staged: Staged<E>) -> usize {
-        staged.into_module().abandon()
+        let removed = staged.into_module().abandon();
+        self.loader.sweep();
+        removed
     }
 
     /// Ends the plugin: observers hear `ending(id, None)`, the serving generation's shutdown hooks and `shutdown` run, and it
     /// retires. Returns how many registrations it had.
     pub fn stop(&mut self) -> usize {
-        self.current.take().map_or(0, |module| {
-            let removed = module.retire();
-            self.retired.push(module);
-            removed
-        })
+        let removed = self.current.take().map_or(0, |module| module.retire());
+        self.loader.sweep();
+        removed
     }
 
     /// The failure of a reload of `path`, logged: the generation that serves is still the one that serves.
@@ -280,7 +270,10 @@ impl<E: 'static> Lifecycle<E> {
     fn refuse(&self, new: NativeModule<E>, why: impl FnOnce(GenerationId) -> String) -> ReloadFailure {
         let message = why(new.generation());
         new.abandon();
-        self.failed(new.path(), ReloadError::Commit(message))
+        let path = new.path().to_owned();
+        drop(new);
+        self.loader.sweep();
+        self.failed(&path, ReloadError::Commit(message))
     }
 }
 
