@@ -126,6 +126,12 @@ error: invalid value 'nosuch' for '[PROPERTY]'
 - `gnoblinctl lock` locks the session and waits until the cover is up, then prints `locked`. It exits 0 at once on a
   session that is already locked, and exits 1 with `not-locked` when the lock falls back or does not confirm within
   5 seconds. It never unlocks: only the lock screen's password check does.
+- `gnoblinctl logout` ends the session. `poweroff`, `reboot`, `suspend` and `hibernate` ask logind to do what their names say.
+    - Each calls the `session` method of the same name and prints the operation's outcome, as
+      `gnoblinctl session call ID METHOD` does. It exits 0 when the outcome is `done` and 1 when it `failed`.
+    - None asks first: the [power menu](/plugins#bundled-plugins) is the one that does.
+    - A session [in a window](/starting-gnoblin#in-a-window) refuses `poweroff`, `reboot` and `suspend` as `unavailable`,
+      and `hibernate` is refused `unsupported` when the machine cannot.
 - `gnoblinctl version` prints the Gnoblin and IPC versions.
 
 ```sh

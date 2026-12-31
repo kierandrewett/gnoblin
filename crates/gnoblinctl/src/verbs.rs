@@ -30,6 +30,8 @@ pub(crate) enum Verb {
     Status,
     /// Take the session lock and wait until the cover is up.
     Lock,
+    /// Ask the session to end, or to hand the machine to logind: the session's method of this name.
+    Session(SessionAction),
     /// The Gnoblin version and the IPC version this connection speaks.
     Version,
     /// The configuration document the compositor last accepted.
@@ -44,6 +46,62 @@ pub(crate) enum Verb {
     PluginCall { name: String, arguments: Vec<String> },
     /// The dry run of one plugin file, without a session.
     PluginCheck { path: PathBuf },
+}
+
+/// The session methods that have a verb of their own. Each takes no arguments and asks the session to do what
+/// its name says; the session decides, and the answer is the operation's outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SessionAction {
+    /// End the session.
+    Logout,
+    /// Power the machine off through logind.
+    Poweroff,
+    /// Restart the machine through logind.
+    Reboot,
+    /// Suspend the machine through logind.
+    Suspend,
+    /// Hibernate the machine through logind.
+    Hibernate,
+}
+
+impl SessionAction {
+    /// The verb, which is also the name of the session method it calls.
+    pub(crate) const ALL: [SessionAction; 5] = [
+        SessionAction::Logout,
+        SessionAction::Poweroff,
+        SessionAction::Reboot,
+        SessionAction::Suspend,
+        SessionAction::Hibernate,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            SessionAction::Logout => "logout",
+            SessionAction::Poweroff => "poweroff",
+            SessionAction::Reboot => "reboot",
+            SessionAction::Suspend => "suspend",
+            SessionAction::Hibernate => "hibernate",
+        }
+    }
+
+    /// The one line `--help` shows.
+    pub(crate) fn about(self) -> &'static str {
+        match self {
+            SessionAction::Logout => "End the session.",
+            SessionAction::Poweroff => {
+                "Power the machine off. Asks nothing: the power menu is the one that asks first."
+            }
+            SessionAction::Reboot => "Restart the machine. Asks nothing: the power menu is the one that asks first.",
+            SessionAction::Suspend => "Suspend the machine. Asks nothing: the power menu is the one that asks first.",
+            SessionAction::Hibernate => {
+                "Hibernate the machine; refused `unsupported` when the machine cannot. Asks nothing."
+            }
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<SessionAction> {
+        Self::ALL.into_iter().find(|action| action.name() == name)
+    }
 }
 
 /// Run a verb that needs the compositor.
@@ -61,6 +119,7 @@ pub(crate) fn execute<T: Transport>(
         Verb::Ping => ping(json, out),
         Verb::Status => status(client, json, out),
         Verb::Lock => lock(client, json, out),
+        Verb::Session(action) => session_action(client, *action, json, out),
         Verb::Version => version(client, json, out),
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
@@ -145,6 +204,32 @@ fn lock<T: Transport>(client: &mut Client<T>, json: bool, out: &mut dyn Write) -
     };
     result.map_err(Failure::Io)?;
     Ok(0)
+}
+
+/// `logout`, `poweroff`, `reboot`, `suspend` and `hibernate`: the session object's method of the same name, and the
+/// operation's outcome, as `session call` prints it.
+fn session_action<T: Transport>(
+    client: &mut Client<T>,
+    action: SessionAction,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<u8, Failure> {
+    let snapshot = client.subscribe(Filter::All).map_err(Failure::Client)?;
+    let session = find(&snapshot, "session").ok_or_else(|| Failure::Refusal {
+        code: "no-session".to_owned(),
+        message: format!(
+            "the compositor publishes no session object, so it cannot {}",
+            action.name()
+        ),
+    })?;
+    crate::commands::call(
+        client,
+        session.id().get(),
+        action.name(),
+        &gnoblin_model::Fields::new(),
+        json,
+        out,
+    )
 }
 
 /// What `status` reports. The lock is absent from a compositor that publishes no

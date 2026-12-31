@@ -7,8 +7,9 @@
 //! frames to the same rules in `gnoblin-capture` and to the same pixel copy; the
 //! rest of this module is that shared part. [`CapturePixels`] implements
 //! [`gnoblin_capture::CaptureSource`] over the last frame each output drew, so an
-//! output and a window are cropped out of the frame the compositor already presented
-//! rather than composed a second time.
+//! output is cropped out of the frame the compositor already presented rather than
+//! composed a second time, and over the picture of each window and View, so those
+//! are never read out of a frame at all.
 //!
 //! ## What a capture reads
 //!
@@ -74,6 +75,11 @@
 //!    approved: `a_cast_of_a_view_masks_a_secure_gpu_window`, `the_session_lock_ends_a_cast_of_a_view_and_refuses_a_new_one`,
 //!    `a_cast_of_a_view_ends_cleanly_when_the_view_is_destroyed` (`tests/view_capture_e2e.rs`) and
 //!    `a_view_start_with_no_recorded_consent_is_refused_and_makes_no_node` (`gnoblin-compositor/tests/cast.rs`).
+//! 7. A window capture shows another window that lies over the window, or misses its popups, its frame and what the client
+//!    drew outside its rectangle: a window is read from its picture, the subtree of its node over its extent, which the
+//!    CPU rig and every GPU renderer draw alike.
+//!    `a_window_picture_is_the_extent_with_the_frame_and_the_popup_and_nothing_outside_it` (`window_picture_tests.rs` in
+//!    `gnoblin-backend`) and `a_capture_of_a_window_holds_its_popup_and_not_the_window_over_it` (`tests/capture.rs`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -157,22 +163,23 @@ impl Cached {
 pub(super) struct Targets {
     /// Every output, in physical pixels.
     outputs: BTreeMap<OutputId, Size>,
-    /// Every window: the output it is drawn on and its physical origin in that frame.
-    windows: BTreeMap<WindowId, CapturedPlacement>,
+    /// Every window that has a picture: what it is drawn from and how large it is.
+    windows: BTreeMap<WindowId, CapturedWindow>,
     /// Every View, at the size it is drawn, in physical pixels.
     views: BTreeMap<NodeId, Size>,
-    /// The picture each View drew last, which is what a View capture copies.
+    /// The picture each View and each window a consumer reads drew last, by node, which is what a capture of either
+    /// copies.
     view_pictures: BTreeMap<NodeId, Arc<Image>>,
 }
 
-/// Where a window is drawn.
+/// A window a capture can read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct CapturedPlacement {
-    /// The output whose frame holds it.
-    output: OutputId,
-    /// Its top-left corner inside that output's frame, in physical pixels.
-    origin: Point,
-    /// Its size, in physical pixels.
+struct CapturedWindow {
+    /// The output the window is on, which paces a stream of it. `None` for a window on no output.
+    output: Option<OutputId>,
+    /// The window's node, which names its picture.
+    node: NodeId,
+    /// The picture's size, in physical pixels: the window's extent at the scale of its output.
     size: Size,
 }
 
@@ -181,37 +188,41 @@ impl Targets {
     fn bounds(&self, target: Target) -> Option<Rect> {
         match target {
             Target::Output(output) => self.outputs.get(&output).map(|size| Rect::from_size(*size)),
-            Target::Window(window) => self
-                .windows
-                .get(&window)
-                .map(|placement| Rect::from_size(placement.size)),
+            Target::Window(window) => self.windows.get(&window).map(|captured| Rect::from_size(captured.size)),
             Target::View(view) => self.views.get(&view).map(|size| Rect::from_size(*size)),
         }
     }
 
-    /// The output whose frame a target is copied out of.
+    /// The output whose frame a target is copied out of: an output's own. A window and a View are not cropped out of a
+    /// frame; they are pictures of their own ([`Targets::picture_node`]).
     fn output(&self, target: Target) -> Option<OutputId> {
         match target {
             Target::Output(output) => Some(output),
-            Target::Window(window) => self.windows.get(&window).map(|placement| placement.output),
+            Target::Window(_) | Target::View(_) => None,
+        }
+    }
+
+    /// The output whose refresh paces a stream of `target`: an output's own, the one a window is on, none for a View.
+    fn pacing_output(&self, target: Target) -> Option<OutputId> {
+        match target {
+            Target::Output(output) => Some(output),
+            Target::Window(window) => self.windows.get(&window)?.output,
             Target::View(_) => None,
         }
     }
 
-    /// The picture a View capture copies from, when the View has drawn one.
-    fn view_picture(&self, view: NodeId) -> Option<&Arc<Image>> {
-        self.view_pictures.get(&view)
+    /// The node whose picture a capture of `target` copies: the View's, or the window's. An output has none.
+    fn picture_node(&self, target: Target) -> Option<NodeId> {
+        match target {
+            Target::Output(_) => None,
+            Target::Window(window) => self.windows.get(&window).map(|captured| captured.node),
+            Target::View(view) => Some(view),
+        }
     }
 
-    /// Where a target's own origin sits in its output's frame.
-    fn origin(&self, target: Target) -> Point {
-        match target {
-            Target::Output(_) | Target::View(_) => Point::new(0, 0),
-            Target::Window(window) => self
-                .windows
-                .get(&window)
-                .map_or_else(|| Point::new(0, 0), |placement| placement.origin),
-        }
+    /// The picture a capture of a View or a window copies from, when one has been drawn.
+    fn picture(&self, target: Target) -> Option<&Arc<Image>> {
+        self.view_pictures.get(&self.picture_node(target)?)
     }
 }
 
@@ -245,6 +256,9 @@ pub(crate) struct CaptureTables {
     /// The picture of each View drawn on the GPU that a consumer read back, with the revision of the scene it was
     /// read from. It is dropped when the composer draws the View again.
     pub(crate) view_readbacks: BTreeMap<NodeId, (u64, Arc<Image>)>,
+    /// The window each window node is, for the windows that have one: a picture is named by its node, and what a new
+    /// picture damages is the window's capture. Refreshed once per loop iteration.
+    pub(super) window_nodes: BTreeMap<NodeId, WindowId>,
     /// The plugin's `capture` calls on Views drawn on the GPU, which wait for the loop to read the picture back.
     pub(crate) view_stills: Vec<gnoblin_render::transaction::TreeCall>,
     /// The frames of sessions of Views drawn on the GPU that were asked for before the View had a picture.
@@ -316,6 +330,7 @@ impl CaptureTables {
             views: BTreeMap::new(),
             view_pictures: BTreeMap::new(),
             view_readbacks: BTreeMap::new(),
+            window_nodes: BTreeMap::new(),
             view_stills: Vec::new(),
             view_copies: Vec::new(),
             sessions: Vec::new(),
@@ -503,11 +518,34 @@ impl CaptureTables {
         true
     }
 
-    /// Whether the PipeWire casts are all that read the frame cache: no screencopy frame waits and every session is a
-    /// cast's. A cast reads an output's frame only when its interval is up, so the cache is then read back for the
-    /// casts alone ([`State::pump_casts`]) and not on every frame drawn.
+    /// Whether anything reads the frame an output presents: a screencopy frame that waits, or an open session of an
+    /// output. A session of a window or a View reads a picture of its own.
+    fn reads_output_frames(&self) -> bool {
+        !self.screencopy_frames.is_empty()
+            || self
+                .table
+                .sessions()
+                .any(|session| matches!(session.target(), Target::Output(_)))
+    }
+
+    /// Whether the PipeWire casts are all that read the frame cache: no screencopy frame waits and every session of an
+    /// output is a cast's. A cast reads an output's frame only when its interval is up, so the cache is then read back
+    /// for the casts alone ([`State::pump_casts`]) and not on every frame drawn.
     fn casts_only(&self) -> bool {
-        self.screencopy_frames.is_empty() && self.table.sessions().all(|session| self.pipewire.serves(session.id()))
+        self.screencopy_frames.is_empty()
+            && self
+                .table
+                .sessions()
+                .filter(|session| matches!(session.target(), Target::Output(_)))
+                .all(|session| self.pipewire.serves(session.id()))
+    }
+
+    /// The target whose capture the picture named by `node` is: a window's when `node` is a window's node, else the
+    /// View `node`.
+    pub(super) fn picture_target(&self, node: NodeId) -> Target {
+        self.window_nodes
+            .get(&node)
+            .map_or(Target::View(node), |window| Target::Window(*window))
     }
 }
 
@@ -572,10 +610,9 @@ pub(super) fn key_of(data: &UserDataMap) -> Option<SessionId> {
 
 /// The pixels of whatever a session captures.
 ///
-/// It reads the last frame its output presented and crops it: an output is its own
-/// frame, a window is the part of its output's frame it occupies right now. That is
-/// what makes a window capture follow the window rather than a rectangle remembered
-/// when the session opened.
+/// An output is read from the last frame it presented. A window and a View are read from a picture of their own: a
+/// View's is the one its node draws, a window's is its subtree drawn over its extent ([`Composer::window_picture`]),
+/// so a window capture shows the window and what it draws outside its rectangle, and nothing that lies over it.
 pub(super) struct CapturePixels<'a> {
     /// Where every target is.
     pub(super) targets: Targets,
@@ -623,16 +660,16 @@ impl PixelSource for CapturePixels<'_> {
     /// session never offered, or that is smaller than the size it advertised, is refused by the protocol layer before
     /// this runs, with the frame's `failed` event: `a_buffer_smaller_than_the_view_is_refused_and_left_untouched`.
     fn copy(&mut self, target: Target, region: Rect, _format: Format) -> Copied {
-        if let Target::View(view) = target {
-            // A View is copied from its own picture: it has no output frame, no
-            // origin inside one, and no cursor drawn over it.
-            let Some(picture) = self.targets.view_picture(view) else {
+        if !matches!(target, Target::Output(_)) {
+            // A View and a window are copied from their own picture: it has no output frame, no origin inside one,
+            // and no cursor drawn over it.
+            let Some(picture) = self.targets.picture(target) else {
                 return Copied::Nothing;
             };
             return match copy_into(picture, region, Point::new(0, 0), &self.buffer) {
                 Ok(_) => Copied::Copied,
                 Err(error) => {
-                    log::warn!(area = "capture", %error, %target, "the View picture could not be written into the client's buffer");
+                    log::warn!(area = "capture", %error, %target, "the picture could not be written into the client's buffer");
                     Copied::Nothing
                 }
             };
@@ -643,11 +680,7 @@ impl PixelSource for CapturePixels<'_> {
         let Some(cached) = self.frames.get(&output) else {
             return Copied::Nothing;
         };
-        let origin = self.targets.origin(target);
-        let from = Point::new(
-            origin.x.saturating_add(self.offset.x),
-            origin.y.saturating_add(self.offset.y),
-        );
+        let from = self.offset;
         let image = match (self.with_cursor, cached.cursored.as_ref()) {
             (true, Some(cursored)) => cursored,
             _ => &cached.image,
@@ -670,8 +703,8 @@ impl PixelSource for CapturePixels<'_> {
     }
 }
 
-/// The pixels a PipeWire stream reads, written into one plane of a stream buffer: the last frame of an output
-/// cropped to the target the stream serves, or the picture a View drew last.
+/// The pixels a PipeWire stream reads, written into one plane of a stream buffer: the last frame of an output, or the
+/// picture a View or a window drew last.
 struct PlanePixels<'a> {
     /// Where every target is.
     targets: Targets,
@@ -694,22 +727,22 @@ impl PlaneSource for PlanePixels<'_> {
         self.targets.bounds(target)
     }
 
-    /// An output's or a window's picture is the output's last presented frame; a View's is the one it last drew.
+    /// An output's picture is its last presented frame; a View's or a window's is the one it last drew.
     fn drawn_at(&self, target: Target) -> Option<Tick> {
         match target {
-            Target::View(view) => self.view_drawn.get(&view).copied(),
-            Target::Output(_) | Target::Window(_) => self
+            Target::Output(output) => self.presented.get(&output).copied(),
+            Target::View(_) | Target::Window(_) => self
                 .targets
-                .output(target)
-                .and_then(|output| self.presented.get(&output).copied()),
+                .picture_node(target)
+                .and_then(|node| self.view_drawn.get(&node).copied()),
         }
     }
 
     fn copy_into(&mut self, target: Target, region: Rect, format: Format, plane: &mut [u8]) -> Copied {
-        if let Target::View(view) = target {
-            // The View's capture picture: the one a View capture reads, with every secure node already masked.
+        if !matches!(target, Target::Output(_)) {
+            // The picture of a View or a window: the one a capture of it reads, with every secure node already masked.
             // It has no output frame, no origin inside one and no cursor.
-            let Some(picture) = self.targets.view_picture(view) else {
+            let Some(picture) = self.targets.picture(target) else {
                 return Copied::Nothing;
             };
             return write_region(picture, region, format, plane);
@@ -726,12 +759,11 @@ impl PlaneSource for PlanePixels<'_> {
         else {
             return Copied::Nothing;
         };
-        let origin = self.targets.origin(target);
-        write_region(&cached.image, region.translate(origin.x, origin.y), format, plane)
+        write_region(&cached.image, region, format, plane)
     }
 
-    /// An output's or a window's region of the frame its output presented last, copied on the GPU into the cast's
-    /// buffer: nothing is read back. A View has no GPU buffers (its stream offers shared memory alone).
+    /// An output's region of the frame it presented last, copied on the GPU into the cast's buffer: nothing is read
+    /// back. A window and a View have no GPU buffers (their streams offer shared memory alone).
     fn copy_into_buffer(&mut self, session: SessionId, target: Target, region: Rect, buffer: usize) -> Copied {
         let Some(dmabuf) = self.gpu.get(&session).and_then(|buffers| buffers.get(buffer)) else {
             return Copied::Nothing;
@@ -747,7 +779,7 @@ impl PlaneSource for PlanePixels<'_> {
             output,
             with_cursor: self.with_cursor,
         };
-        let from = self.targets.origin(target);
+        let from = Point::new(0, 0);
         match self.backend.copy_to_dmabuf(source, dmabuf, DmabufCopy { region, from }) {
             Ok(()) => Copied::Copied,
             Err(error) => {
@@ -807,12 +839,12 @@ impl State {
     /// A session that is already locked is refused, because a user who consented to a cast
     /// did not consent to one of a locked desktop.
     ///
-    /// The target is an output, a window or a View. A window's stream carries the pixels of the output frame inside
-    /// the window's rectangle, which is the capture a toplevel source gives, so a secure window or an output-wide
-    /// secure layer is what an output capture shows of it (the session's treatment, never the window's pixels) and
-    /// the stream follows the window when it moves or is resized. A View's stream carries the picture the View's
-    /// capture reads, at the size the View is drawn at. Starting a stream is an audited act, and it is a session in
-    /// the table like any other, so the privacy indicator is lit from the moment this answers.
+    /// The target is an output, a window or a View. A window's stream carries the window's picture: its subtree drawn
+    /// over its extent, with its frame and its popups and nothing that lies outside the extent, at the scale of its
+    /// output. A secure node in it is what an output capture shows of a secure layer (the session's treatment, never
+    /// the node's pixels), and the stream follows the window when it moves or is resized. A View's stream carries the
+    /// picture the View's capture reads, at the size the View is drawn at. Starting a stream is an audited act, and it
+    /// is a session in the table like any other, so the privacy indicator is lit from the moment this answers.
     pub(crate) fn start_cast(&mut self, client: ClientId, target: Target) -> Result<CastStream, CastRefusal> {
         if self.lock_capture(CaptureStream::Granted) != Capture::Desktop || !self.capture_allowed() {
             log::info!(area = "capture", %target, "a screen cast was refused: the session is locked");
@@ -836,7 +868,7 @@ impl State {
         // export's default.
         let refresh_mhz = self
             .capture_targets()
-            .output(target)
+            .pacing_output(target)
             .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
             .map_or(0, |entry| entry.mode.refresh_mhz);
         // A cast of an output offers GPU buffers besides shared memory when the backend can copy a frame into one.
@@ -881,7 +913,8 @@ impl State {
     }
 
     /// Where a target sits in the layout, and how large it is there, in logical pixels: an output's rectangle, a
-    /// window's frame as it is shown now, or a View at its own size, which has no place in the layout.
+    /// window's picture (its extent, where the window is shown now), or a View at its own size, which has no place in
+    /// the layout.
     fn capture_layout(&self, target: Target, bounds: Rect) -> Rect {
         match target {
             Target::Output(output) => self.output_rect(output).unwrap_or(Rect::from_size(bounds.size())),
@@ -889,7 +922,11 @@ impl State {
                 .wm
                 .windows()
                 .find(|managed| managed.id == window)
-                .map(|managed| self.geometry_of(window).unwrap_or(managed.geometry))
+                .zip(self.composer.window_picture(window))
+                .map(|(managed, picture)| {
+                    let shown = self.geometry_of(window).unwrap_or(managed.geometry);
+                    picture.extent.translate(shown.x, shown.y)
+                })
                 .unwrap_or(Rect::from_size(bounds.size())),
             Target::View(_) => Rect::from_size(bounds.size()),
         }
@@ -921,8 +958,16 @@ impl State {
     pub(crate) fn poll_capture(&mut self) {
         self.capture.tick = self.capture.tick.saturating_add(1);
         self.capture.views = self.composer.views().into_iter().collect();
+        self.capture.window_nodes = self
+            .wm
+            .windows()
+            .filter_map(|managed| Some((self.composer.window_node(managed.id)?, managed.id)))
+            .collect();
         self.publish_view_pictures();
         let views_gone = self.capture.views_closed();
+        if self.capture_allowed() {
+            self.follow_window_sizes();
+        }
         if (!self.capture_allowed() && self.capture.stop_all()) || views_gone {
             self.publish();
         }
@@ -1089,9 +1134,8 @@ impl State {
                     .get(view)
                     .is_some_and(|previous| Arc::ptr_eq(previous, picture));
                 if !unchanged {
-                    self.capture
-                        .table
-                        .note_damage(Target::View(*view), Rect::from_size(picture.size()));
+                    let target = self.capture.picture_target(*view);
+                    self.capture.table.note_damage(target, Rect::from_size(picture.size()));
                     self.capture.view_drawn.insert(*view, tick);
                 }
             }
@@ -1188,10 +1232,11 @@ impl State {
         self.capture.pixels.get(&output).map_or(0, Cached::bytes)
     }
 
-    /// Whether anything reads the frame cache now or may before the next frame: an open session (a stream, a portal
-    /// cast) or a screencopy frame that has not been answered.
+    /// Whether anything reads the frame cache now or may before the next frame: an open session of an output (a stream,
+    /// a portal cast) or a screencopy frame that has not been answered. A session of a window or a View reads its own
+    /// picture.
     fn capture_in_use(&self) -> bool {
-        !self.capture.table.is_empty() || !self.capture.screencopy_frames.is_empty()
+        self.capture.reads_output_frames()
     }
 
     /// The bytes capture keeps that the budget may take back: a frame the last capture left in the turn it ended,
@@ -1297,23 +1342,15 @@ impl State {
             targets.outputs.insert(output, scale_size(rect.size(), scale));
         }
         for managed in self.wm.windows() {
-            let window = managed.id;
-            let shown = self.geometry_of(window).unwrap_or(managed.geometry);
-            let Some(output) = managed.output else {
-                continue;
-            };
-            let (Some(monitor), Some(scale)) = (self.monitor_of(window), scale_of(output)) else {
+            let Some(picture) = self.composer.window_picture(managed.id) else {
                 continue;
             };
             targets.windows.insert(
-                window,
-                CapturedPlacement {
-                    output,
-                    origin: Point::new(
-                        scale_axis(shown.x.saturating_sub(monitor.x), scale),
-                        scale_axis(shown.y.saturating_sub(monitor.y), scale),
-                    ),
-                    size: scale_size(shown.size(), scale),
+                managed.id,
+                CapturedWindow {
+                    output: managed.output,
+                    node: picture.node,
+                    size: picture.pixels(),
                 },
             );
         }
@@ -1412,16 +1449,6 @@ fn scale_extent(value: u32, scale: f64) -> u32 {
     let physical = f64::from(value) * scale;
     if physical.is_finite() && physical > 0.0 {
         physical.round() as u32
-    } else {
-        0
-    }
-}
-
-/// One logical coordinate as a physical one.
-fn scale_axis(value: i32, scale: f64) -> i32 {
-    let physical = f64::from(value) * scale;
-    if physical.is_finite() {
-        physical.round() as i32
     } else {
         0
     }

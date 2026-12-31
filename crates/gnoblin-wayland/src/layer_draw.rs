@@ -22,6 +22,10 @@
 //! pointer: a bar covers the windows and the plugin's nodes of the bands under it, and a node of the plugin's at
 //! `overlay` covers the bar.
 //!
+//! On an output where a fullscreen window covers the panel level (`Composer::panels_covered`), the frame leaves out the
+//! `top` layer and the plugin's nodes at the `top` band, so the pointer does not find them there either: it finds the
+//! fullscreen window where its bar was. Nothing at `overlay` is covered.
+//!
 //! # Who has the keyboard
 //!
 //! An exclusive surface on the `top` or `overlay` layer holds the keyboard from the moment it is drawn (the protocol
@@ -174,6 +178,9 @@ impl State {
 
     /// What a pointer at `position` finds in one part of the stacking other than the windows'.
     fn stratum_at(&self, position: Point<f64, Logical>, stratum: Stratum) -> Option<Over> {
+        if stratum.is_covered_by_fullscreen() && self.composer.panels_covered_at(PointF::new(position.x, position.y)) {
+            return None;
+        }
         let surface = |pick| {
             self.layer_surface_under(position, pick)
                 .map(|(surface, origin)| Over::Surface(surface, origin))
@@ -251,7 +258,13 @@ impl State {
     pub(crate) fn answer_layer_frame_callbacks(&self, time: u32) {
         for entry in &self.layers.entries {
             let hidden = entry.node.is_none_or(|node| self.composer.layer_hidden(node));
-            if entry.mapped && entry.output.is_some() && !hidden {
+            // A panel a fullscreen window covers is not on the screen, so it is left waiting like a hidden one.
+            let covered = entry.output.is_some_and(|output| self.composer.panels_covered(output))
+                && entry
+                    .node
+                    .and_then(|node| self.composer.layer_band(node))
+                    .is_some_and(|band| Stratum::Layer(band).is_covered_by_fullscreen());
+            if entry.mapped && entry.output.is_some() && !hidden && !covered {
                 Self::done_frame_callbacks(entry.surface.wl_surface(), time);
             }
         }

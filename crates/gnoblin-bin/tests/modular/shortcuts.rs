@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::support::native_plugin::{Gnoblin, KEY_E, KEY_T, KEY_X, Typist};
+use crate::support::native_plugin::{Gnoblin, KEY_R, KEY_T, KEY_X, Typist};
 
 use super::bundled_plugins::start;
 
@@ -20,7 +20,7 @@ fn block(dir: &Path, head: &str) -> String {
     let file = |name: &str| dir.join(name).display().to_string();
     format!(
         "shortcuts {{\n{head}    pressed binding=\"<Super><Shift>T\" command=\"touch '{}'\"\n    \
-         released binding=\"Super+Shift+e\" {{\n        command \"touch\" \"{}\"\n        trigger \"release\"\n    }}\n    \
+         released binding=\"Super+Shift+r\" {{\n        command \"touch\" \"{}\"\n        trigger \"release\"\n    }}\n    \
          off {{\n        binding \"Super+Shift+x\"\n        command \"touch\" \"{}\"\n        enable false\n    }}\n    \
          twice binding=\"Super+Shift+x\" command=\"true\" {{\n        binding \"Super+Shift+x\"\n    }}\n}}\n",
         file("pressed with space"),
@@ -45,7 +45,7 @@ fn a_shortcut_runs_its_command_on_its_edge_and_one_switched_off_binds_nothing() 
         )
     });
     // The shortcuts are bound when the compositor holds their chords: a press before that reaches no shortcut. `off` binds nothing.
-    session.wait_chords_held(&["Super+Shift+T".into(), "Super+Shift+e".into()]);
+    session.wait_chords_held(&["Super+Shift+T".into(), "Super+Shift+r".into()]);
     let mut keys = Typist::connect(&session.wayland());
     keys.super_shift_plus(KEY_T);
     wait_file(
@@ -53,7 +53,7 @@ fn a_shortcut_runs_its_command_on_its_edge_and_one_switched_off_binds_nothing() 
         &dir.path().join("pressed with space"),
         "the press shortcut ran, written as properties, its quoted word kept whole, the letter in either case",
     );
-    keys.super_shift_plus(KEY_E);
+    keys.super_shift_plus(KEY_R);
     wait_file(
         &mut session,
         &dir.path().join("released"),
@@ -71,7 +71,7 @@ fn with_the_shortcuts_plugin_off_no_shortcut_of_its_block_is_bound() {
     let (_prefix, mut session) = start(&block(dir.path(), "    enabled false\n"));
     let mut keys = Typist::connect(&session.wayland());
     keys.super_shift_plus(KEY_T);
-    keys.super_shift_plus(KEY_E);
+    keys.super_shift_plus(KEY_R);
     std::thread::sleep(QUIET);
     assert!(
         !dir.path().join("pressed with space").exists(),

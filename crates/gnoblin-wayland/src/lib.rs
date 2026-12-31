@@ -263,6 +263,7 @@ mod selection_bridge;
 mod server;
 mod session_lock;
 mod shader_wake;
+mod size_hold;
 mod state;
 mod subsurface_position;
 mod surface_override;

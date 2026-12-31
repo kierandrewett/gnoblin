@@ -18,10 +18,13 @@
 //!   the kernel reports the page flip, with the kernel's own timestamp and vblank sequence and the
 //!   `hw_clock` and `hw_completion` flags ([`answer_feedback`]). A frame that is never shown
 //!   tells its requests `discarded`.
-//! - **An output whose frame is as shown as it will be when it is drawn (headless, nested).** The
+//! - **An output whose frame is as shown as it will be when it is drawn (headless).** The
 //!   reply is sent from the frame hook after the backend drew the output, with a reading of
 //!   Smithay's [`Clock<Monotonic>`] taken then and the compositor's own frame count
 //!   ([`PresentationExt::present_feedback`]).
+//! - **A nested session:** its parent shows the frame, so the backend reports what the parent's own
+//!   presentation feedback said (time, refresh, sequence, flags) when it arrives, the way a flipping
+//!   display does, and the requests wait for it as they do for a flip.
 //!
 //! # Failure modes
 //!
@@ -108,7 +111,7 @@ pub trait PresentationExt: Host {
         }
         let time: Duration = Clock::<Monotonic>::new().now().into();
         let sequence = self.presentation_tables().next_sequence();
-        answer_feedback(take_feedback(surfaces), output, time, refresh, sequence, false);
+        answer_feedback(take_feedback(surfaces), output, time, refresh, sequence, false, true);
         Some(time)
     }
 }
@@ -135,9 +138,10 @@ pub fn take_feedback(surfaces: &[WlSurface]) -> Vec<PresentationFeedbackCallback
 
 /// Answers `callbacks` for a frame `output` showed at `time` (`CLOCK_MONOTONIC`) as its refresh number `sequence`.
 ///
-/// `hardware` is whether the time and the completion are the display's own (the kernel's page-flip event): the
-/// feedback then carries `hw_clock` and `hw_completion` beside `vsync`, which tells a client it may pace against the
-/// time. Otherwise it is the compositor's reading taken once the frame was drawn.
+/// `hardware` is whether the time and the completion are the display's own (the kernel's page-flip event, or the
+/// parent compositor's feedback that said so): the feedback then carries `hw_clock` and `hw_completion`. `vsync` is
+/// whether the frame was shown at a vertical blank, which tells a client it may pace against the time. Otherwise the
+/// time is the compositor's reading taken once the frame was drawn.
 pub fn answer_feedback(
     callbacks: Vec<PresentationFeedbackCallback>,
     output: &Output,
@@ -145,20 +149,22 @@ pub fn answer_feedback(
     refresh: Refresh,
     sequence: u64,
     hardware: bool,
+    vsync: bool,
 ) {
-    let kind = if hardware {
-        wp_presentation_feedback::Kind::Vsync
-            | wp_presentation_feedback::Kind::HwClock
-            | wp_presentation_feedback::Kind::HwCompletion
-    } else {
-        wp_presentation_feedback::Kind::Vsync
-    };
+    let mut kind = wp_presentation_feedback::Kind::empty();
+    if vsync {
+        kind |= wp_presentation_feedback::Kind::Vsync;
+    }
+    if hardware {
+        kind |= wp_presentation_feedback::Kind::HwClock | wp_presentation_feedback::Kind::HwCompletion;
+    }
     for callback in callbacks {
         log::debug!(
             area = "presentation",
             milliseconds = time.as_millis(),
             sequence,
             hardware,
+            vsync,
             "a frame was presented"
         );
         callback.presented(output, time, refresh, sequence, kind);
