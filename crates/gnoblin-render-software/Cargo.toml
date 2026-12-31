@@ -16,6 +16,8 @@ gnoblin-types.workspace = true
 gnoblin-render-frame = { path = "../gnoblin-render-frame" }
 # `[tag]` log lines for a refused operation or a skipped layer.
 gnoblin-log = { path = "../gnoblin-log" }
+# The blur program a filter's blur runs, which `blur.rs` draws pass for pass.
+gnoblin-blur.workspace = true
 # The scene graph a View draws: `render_view` walks its subtree through the camera.
 gnoblin-render = { path = "../gnoblin-render" }
 

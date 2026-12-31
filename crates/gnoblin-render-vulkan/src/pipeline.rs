@@ -2,8 +2,8 @@
 //! The render pass, the pipelines, the samplers and the descriptor pools.
 //!
 //! One render pass per target format draws into the target and keeps what is already there (`LOAD`), because a
-//! frame repaints only its damage. Six pipelines per format ([`PassSet`]) share a layout and a vertex stage: `solid`,
-//! `surface`, `shadow`, `inset_shadow`, `border` and `blur`, which are the GLES renderer's passes of the same names. All blend
+//! frame repaints only its damage. Five pipelines per format ([`PassSet`]) share a layout and a vertex stage: `solid`,
+//! `surface`, `shadow`, `inset_shadow` and `border`, which are the GLES renderer's passes of the same names. All blend
 //! premultiplied colour (`ONE`, `ONE_MINUS_SRC_ALPHA`, for colour and for alpha), which is
 //! what the software renderer's compositing and every GLES pass agree on.
 //!
@@ -88,14 +88,12 @@ pub(super) struct ShaderSources<'a> {
     pub inset_shadow: &'a str,
     /// The border's fragment stage.
     pub border: &'a str,
-    /// One sweep of the blur, which also grades, tints and grains what it writes.
-    pub blur: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The sources the GLES renderer draws with.
     pub(super) fn shared() -> Self {
-        use gnoblin_render_frame::shader::sources::{BLUR, BORDER, INSET_SHADOW, SHADOW, SOLID, SURFACE, VERTEX};
+        use gnoblin_render_frame::shader::sources::{BORDER, INSET_SHADOW, SHADOW, SOLID, SURFACE, VERTEX};
         Self {
             vertex: VERTEX,
             solid: SOLID,
@@ -103,7 +101,6 @@ impl ShaderSources<'static> {
             shadow: SHADOW,
             inset_shadow: INSET_SHADOW,
             border: BORDER,
-            blur: BLUR,
         }
     }
 }
@@ -119,7 +116,6 @@ pub(super) struct Compiled {
     shadow: Vec<u32>,
     inset_shadow: Vec<u32>,
     border: Vec<u32>,
-    blur: Vec<u32>,
 }
 
 impl Compiled {
@@ -136,7 +132,6 @@ impl Compiled {
             shadow: compile("shadow", sources.shadow, StageKind::Fragment)?,
             inset_shadow: compile("inset-shadow", sources.inset_shadow, StageKind::Fragment)?,
             border: compile("border", sources.border, StageKind::Fragment)?,
-            blur: compile("blur", sources.blur, StageKind::Fragment)?,
         })
     }
 }
@@ -295,7 +290,6 @@ impl Pipelines {
             shadow: vk::Pipeline::null(),
             inset_shadow: vk::Pipeline::null(),
             border: vk::Pipeline::null(),
-            blur: vk::Pipeline::null(),
         };
         made.render_pass = colour_pass(&self.context.device, format)?;
         let built = self.graphics_context(made.render_pass).build(&self.modules.fragments)?;
@@ -304,7 +298,6 @@ impl Pipelines {
         made.shadow = built[2];
         made.inset_shadow = built[3];
         made.border = built[4];
-        made.blur = built[5];
         Ok(made)
     }
 
@@ -383,8 +376,8 @@ fn colour_pass(device: &ash::Device, format: vk::Format) -> Result<vk::RenderPas
         .map_err(|result| VulkanError::driver("vkCreateRenderPass", result))
 }
 
-/// The render pass of one target format and the six shipped pipelines made for it: `solid`, `surface`, `shadow`,
-/// `inset_shadow`, `border` and `blur`.
+/// The render pass of one target format and the five shipped pipelines made for it: `solid`, `surface`, `shadow`,
+/// `inset_shadow` and `border`.
 pub(super) struct PassSet {
     context: Rc<VkContext>,
     /// The format of the images the pass draws into.
@@ -395,7 +388,6 @@ pub(super) struct PassSet {
     pub(super) shadow: vk::Pipeline,
     pub(super) inset_shadow: vk::Pipeline,
     pub(super) border: vk::Pipeline,
-    pub(super) blur: vk::Pipeline,
 }
 
 impl Drop for PassSet {
@@ -404,14 +396,7 @@ impl Drop for PassSet {
         // SAFETY: the device waited for its last frame before its drawings were dropped, and every handle is null or was
         // made on it. Destroying a null handle is a no-op.
         unsafe {
-            for pipeline in [
-                self.solid,
-                self.surface,
-                self.shadow,
-                self.inset_shadow,
-                self.border,
-                self.blur,
-            ] {
+            for pipeline in [self.solid, self.surface, self.shadow, self.inset_shadow, self.border] {
                 device.destroy_pipeline(pipeline, None);
             }
             device.destroy_render_pass(self.render_pass, None);
@@ -708,15 +693,15 @@ impl Drop for Pipelines {
 /// The fragment modules of the shipped passes, kept for the pass set of each format.
 struct ShaderModules {
     context: Rc<VkContext>,
-    /// Solid, surface, shadow, inset shadow, border and blur, in the order [`Pipelines::pass_set`] makes pipelines from them.
-    fragments: [vk::ShaderModule; 6],
+    /// Solid, surface, shadow, inset shadow and border, in the order [`Pipelines::pass_set`] makes pipelines from them.
+    fragments: [vk::ShaderModule; 5],
 }
 
 impl ShaderModules {
     fn new(context: &Rc<VkContext>, compiled: &Compiled) -> Result<Self, VulkanError> {
         let mut made = Self {
             context: Rc::clone(context),
-            fragments: [vk::ShaderModule::null(); 6],
+            fragments: [vk::ShaderModule::null(); 5],
         };
         for (slot, (name, words)) in made.fragments.iter_mut().zip([
             ("solid", &compiled.solid),
@@ -724,7 +709,6 @@ impl ShaderModules {
             ("shadow", &compiled.shadow),
             ("inset-shadow", &compiled.inset_shadow),
             ("border", &compiled.border),
-            ("blur", &compiled.blur),
         ]) {
             *slot = module(context, name, words)?;
         }
@@ -1045,25 +1029,37 @@ impl ShaderPipelines {
     pub(super) fn begin_frame(&mut self) {
         self.touched.clear();
         let Some(worker) = &self.worker else { return };
-        while let Ok(done) = worker.results.try_recv() {
+        let finished: Vec<BuildResult> = worker.results.try_iter().collect();
+        for done in finished {
             self.pending.retain(|key| *key != done.key);
-            let outcome = match done.outcome {
-                Ok(made) => Ok(made),
-                Err(refusal) => {
-                    log::warn!(
-                        area = "render",
-                        key = done.key.get(),
-                        code = refusal.code,
-                        reason = refusal.reason.as_str(),
-                        "a shader pass was refused; its node is drawn without it"
-                    );
-                    Err(refusal.code)
-                }
-            };
-            if let Some((_, Ok(evicted))) = self.cache.insert(done.key, outcome) {
-                self.retired.push(evicted.pipeline);
-            }
+            let _ = self.settle(done.key, done.outcome);
         }
+    }
+
+    /// Keeps what a build made, or the code of why it made nothing, in the cache under `key`, and answers it. A refusal's
+    /// detail goes to the log here, once.
+    fn settle(
+        &mut self,
+        key: ShaderKey,
+        outcome: Result<UserPipeline, PipelineRefusal>,
+    ) -> Result<UserPipeline, &'static str> {
+        let outcome = match outcome {
+            Ok(made) => Ok(made),
+            Err(refusal) => {
+                log::warn!(
+                    area = "render",
+                    key = key.get(),
+                    code = refusal.code,
+                    reason = refusal.reason.as_str(),
+                    "a shader pass was refused; its node is drawn without it"
+                );
+                Err(refusal.code)
+            }
+        };
+        if let Some((_, Ok(evicted))) = self.cache.insert(key, outcome) {
+            self.retired.push(evicted.pipeline);
+        }
+        outcome
     }
 
     /// The pipeline for `pass`'s source, or the code of why this frame cannot draw it.
@@ -1076,22 +1072,27 @@ impl ShaderPipelines {
     ///
     /// [`COMPILING`], [`CACHE_FULL`], [`COMPILE_FAILED`] or [`PIPELINE_FAILED`].
     pub(super) fn resolve(&mut self, pass: &ShaderPass) -> Result<UserPipeline, &'static str> {
-        self.resolve_source(pass.key(), false, || std::sync::Arc::clone(pass.shared_source()))
+        self.resolve_source(pass.key(), false, false, || std::sync::Arc::clone(pass.shared_source()))
     }
 
     /// The pipeline for a program pass's source, as [`Self::resolve`] answers for a shader pass's.
     ///
+    /// With `wait` a source the cache has not seen is built here, before the answer, as the GLES renderer compiles a
+    /// program at once: the renderer's own programs (a filter's blur) use it, so no frame draws them unbuilt. Without it
+    /// the source goes to the worker, as a plugin's does.
+    ///
     /// # Errors
     ///
-    /// As [`Self::resolve`].
-    pub(super) fn resolve_program(&mut self, pass: &ProgramPass) -> Result<UserPipeline, &'static str> {
-        self.resolve_source(pass.key(), true, || std::sync::Arc::from(pass.source()))
+    /// As [`Self::resolve`]; never [`COMPILING`] with `wait`.
+    pub(super) fn resolve_program(&mut self, pass: &ProgramPass, wait: bool) -> Result<UserPipeline, &'static str> {
+        self.resolve_source(pass.key(), true, wait, || std::sync::Arc::from(pass.source()))
     }
 
     fn resolve_source(
         &mut self,
         key: ShaderKey,
         program: bool,
+        wait: bool,
         source: impl FnOnce() -> std::sync::Arc<str>,
     ) -> Result<UserPipeline, &'static str> {
         if !self.touched.contains(&key) {
@@ -1102,6 +1103,14 @@ impl ShaderPipelines {
         }
         if let Some(held) = self.cache.get(key) {
             return *held;
+        }
+        if wait {
+            #[cfg(test)]
+            let fail = self.context.faults.pipeline.take();
+            #[cfg(not(test))]
+            let fail = None;
+            let outcome = build(&self.graphics, &source(), program, fail);
+            return self.settle(key, outcome);
         }
         if self.pending.contains(&key) {
             return Err(COMPILING);

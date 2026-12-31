@@ -34,6 +34,7 @@ use crate::metadata::{Dep, DepKind, Graph, Lints, Package};
 /// its outputs without an engine-to-engine edge, which is the edge the plan forbids.
 const FOUNDATION: &[&str] = &[
     "gnoblin-authority",
+    "gnoblin-blur",
     "gnoblin-capture",
     "gnoblin-cli-style",
     "gnoblin-client",
@@ -143,6 +144,7 @@ const CLIENT_SIDE: &[&str] = &[
 /// linking the core.
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
+    "gnoblin-blur",
     "gnoblin-macros",
     "gnoblin-object",
     "gnoblin-bridge-client",
@@ -192,7 +194,7 @@ const CORE_ROOTS: &[&str] = &["gnoblin-compositor", "gnoblin-core-impl", "gnobli
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
 /// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin`, `gnoblin-core`, `gnoblin-macros`,
 /// `gnoblin-object` and `gnoblin-bridge-client` (the plugin API's table served over a socket) of the SDK, the
-/// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
+/// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (whose test-only features export an entry or call a symbol with `unsafe`), the plugin host (whose
 /// `native` module is the one loader and is the only module that opens libraries, and whose `process::inherit` module hands a
 /// program plugin its socket), the developer viewer `gnoblin-devkit` (whose `host`
 /// module adopts winit's `wl_display` with one call), the screen cast's PipeWire producer `gnoblin-pipewire-export` (whose `buffers`
@@ -1105,8 +1107,10 @@ fn keyring_handoff_isolation(package: &Package, dep: &Dep) -> Option<String> {
 
 /// The ABI crates and the macro crate are the leaves of the plugin SDK: a plugin compiles them, so they name no workspace crate
 /// (not even as a build dependency), and nothing of the compositor can reach a plugin through them. The edges among them are the std
-/// and services ABIs', which build on the core ABI's handles, strings, error codes and declaration macros.
+/// and services ABIs', which build on the core ABI's handles, strings, error codes and declaration macros. `gnoblin-blur`
+/// compiles the SDK's blur program for the renderers, and reads nothing of the SDK, so it is a leaf too.
 const ABI_LEAVES: &[&str] = &[
+    "gnoblin-blur",
     "gnoblin-core-abi",
     "gnoblin-std-abi",
     "gnoblin-services-abi",

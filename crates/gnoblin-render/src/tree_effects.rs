@@ -449,7 +449,7 @@ mod tests {
         let own = refused(program_entry(&[("fn draw() {}", "pass:0", "", 1)], 0.0));
         assert!(own.contains("pass 0 reads pass 0"), "{own}");
         let scale = refused(program_entry(&[("fn draw() {}", "backdrop", "", 3)], 0.0));
-        assert!(scale.contains("1, 2, 4 or 8"), "{scale}");
+        assert!(scale.contains("1, 2, 4, 8, 16 or 32"), "{scale}");
         let input = refused(program_entry(&[("fn draw() {}", "screen", "", 1)], 0.0));
         assert!(input.contains("pass 0 reads `screen`"), "{input}");
         let unnamed = refused(program_entry(&[("fn draw() { second(uv); }", "backdrop", "", 1)], 0.0));

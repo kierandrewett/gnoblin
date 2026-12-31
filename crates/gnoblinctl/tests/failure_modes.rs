@@ -241,6 +241,10 @@ fn two_windows() -> (Graph, ObjectId, ObjectId) {
     session.insert("x11_display".to_owned(), Value::Text(String::new()));
     session.insert("x11_pending".to_owned(), Value::Bool(false));
     session.insert("keyring_enabled".to_owned(), Value::Bool(true));
+    session.insert("window_count".to_owned(), Value::Uint(0));
+    session.insert("client_count".to_owned(), Value::Uint(0));
+    session.insert("layer_surface_count".to_owned(), Value::Uint(0));
+    session.insert("popup_count".to_owned(), Value::Uint(0));
     graph
         .create(TypeKey::gnoblin("session"), session)
         .expect("session is in the schema");
@@ -301,6 +305,16 @@ fn one_output() -> (Graph, ObjectId) {
         "frame_interval_max_ms",
         "frame_missed_total",
         "frame_presented_total",
+        "gpu_memory_target_bytes",
+        "gpu_memory_scratch_bytes",
+        "gpu_memory_staging_bytes",
+        "gpu_memory_views_bytes",
+        "gpu_memory_capture_bytes",
+        "gpu_memory_bytes",
+        "gpu_memory_clients_bytes",
+        "gpu_memory_budget_bytes",
+        "gpu_memory_refused_total",
+        "gpu_memory_evicted_total",
     ] {
         output.insert(figure.to_owned(), Value::Double(0.0));
     }

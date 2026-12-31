@@ -108,21 +108,25 @@ pub unsafe fn free_closure_user(user: *mut c_void) {
 }
 
 thread_local! {
-    /// What the last answer lent: the value, kept alive with its arena until the next answer replaces it.
-    static LENT: RefCell<Option<(Val, Arena)>> = const { RefCell::new(None) };
+    /// What the last answer lent: the value, kept alive with its arena until the next answer replaces it. A raw pointer, so the slot
+    /// has nothing to drop: a thread-local that needs dropping registers a destructor with the loader, and glibc then keeps the
+    /// plugin's library mapped for as long as the thread runs. The last answer is freed by the next one, or with the process.
+    static LENT: Cell<*mut (Val, Arena)> = const { Cell::new(core::ptr::null_mut()) };
 }
 
 /// Lends `value` to the caller through `out`, valid until the next time this thread lends one: the rule of every answer of the
 /// protocol. The previous answer's memory is freed now.
 pub fn lend(value: Val, out: &mut GnoblinValue) {
-    // The answer this one replaces is dropped after the slot is free again: dropping it may run a plugin's `drop_user`.
-    let previous = LENT.with(|slot| slot.borrow_mut().replace((value, Arena::new())));
-    LENT.with(|slot| {
-        if let Some((value, arena)) = slot.borrow().as_ref() {
-            *out = to_raw(value, arena);
-        }
-    });
-    drop(previous);
+    let lent = Box::into_raw(Box::new((value, Arena::new())));
+    // SAFETY: `lent` was just made and is freed only by the next `lend` on this thread, after `out` stops being valid.
+    let (value, arena) = unsafe { &*lent };
+    *out = to_raw(value, arena);
+    // The answer this one replaces is dropped after the slot holds the new one: dropping it may run a plugin's `drop_user`.
+    let previous = LENT.replace(lent);
+    if !previous.is_null() {
+        // SAFETY: `previous` came from `Box::into_raw` above and is no longer reachable from the slot, so this is its one free.
+        drop(unsafe { Box::from_raw(previous) });
+    }
 }
 
 /// The raw form of `value`, pointing into `value` and `arena`: keep both alive for as long as the raw value is read.

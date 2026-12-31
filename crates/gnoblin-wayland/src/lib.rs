@@ -256,6 +256,7 @@ mod request_drag;
 mod request_guard;
 mod request_tap;
 mod screen_switches;
+mod seat_figures;
 mod seat_grab;
 mod seat_inject;
 mod seat_observe;
@@ -274,6 +275,7 @@ mod touchpad;
 mod tree_frame;
 mod view_capture;
 mod wake;
+mod window_rates;
 mod window_request;
 mod x11_root;
 mod xwayland;
@@ -303,8 +305,8 @@ pub use modal::{Modal, ModalEvent};
 pub use observation::lock_state_name;
 /// LedgerSnapshot types a reader observes, and the observer trait it implements.
 pub use observation::{
-    LockObservation, MenuAnchor, MenuRequest, MenuSource, ObservedLayer, ObservedOutput, ObservedWindow,
-    ObservedWorkspace, Observer, SessionSnapshot,
+    LockObservation, MenuAnchor, MenuRequest, MenuSource, ObservedCounts, ObservedLayer, ObservedOutput, ObservedSeat,
+    ObservedWindow, ObservedWorkspace, Observer, PointerOwner, PointerSurface, SessionSnapshot,
 };
 pub use observation::{PresentAnswer, WindowChange, WindowChangeRefusal, WindowVisual, WindowVisualRefusal};
 /// Output control: the trait a backend implements and the no-op default.

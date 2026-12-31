@@ -39,6 +39,8 @@ gnoblin-log = { path = "../gnoblin-log" }
 gnoblin-render-frame = { path = "../gnoblin-render-frame", features = ["test-support"] }
 # The software renderer whose readbacks the parity tests compare with.
 gnoblin-render-software = { path = "../gnoblin-render-software" }
+# The blur program the budget tests draw.
+gnoblin-blur.workspace = true
 
 [features]
 # `Gles::pretend_reset`, which makes a context answer as one a GPU reset lost: what a backend's device-loss test needs,

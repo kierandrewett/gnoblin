@@ -88,6 +88,9 @@ impl State {
         }
         if let Some(owner) = self.tree_owner_of(surface) {
             self.surface_trees.dirty.insert(owner);
+            if let TreeOwner::Window(window) = owner {
+                self.note_commit(window);
+            }
         }
     }
 
