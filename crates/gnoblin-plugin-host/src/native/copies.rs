@@ -219,6 +219,8 @@ fn bases() -> Vec<PathBuf> {
 fn memory_backed(dir: &Path) -> io::Result<bool> {
     const TMPFS_MAGIC: i64 = 0x0102_1994;
     const RAMFS_MAGIC: i64 = 0x8584_58f6;
+    // `f_type` is an `i64` on x86-64 and another width elsewhere.
+    #[allow(clippy::useless_conversion)]
     let kind = i64::try_from(rustix::fs::statfs(dir)?.f_type).unwrap_or(0);
     Ok(kind == TMPFS_MAGIC || kind == RAMFS_MAGIC)
 }
