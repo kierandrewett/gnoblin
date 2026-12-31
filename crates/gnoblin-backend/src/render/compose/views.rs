@@ -1174,7 +1174,12 @@ impl Composer {
     /// it. `depth` bounds how many Views a ray may pass through, so a ring of Views that show each other ends.
     pub(super) fn landing(&self, node: NodeId, local: PointF, depth: u8) -> Landing {
         if let Some(window) = self.window_of(node) {
-            return Landing::Window(window, local);
+            // A window that presents shows its picture stretched to the node: the point is where that picture shows it.
+            let (across, down) = self
+                .windows
+                .get(&window)
+                .map_or((1.0, 1.0), |entry| self.presented_scale(entry));
+            return Landing::Window(window, PointF::new(local.x / across, local.y / down));
         }
         let Some(source) = self.forwarded_source(node) else {
             return Landing::Node(node, local);

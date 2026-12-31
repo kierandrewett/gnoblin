@@ -15,7 +15,8 @@
 //! }
 //! ```
 //!
-//! With reduced motion the cube settles at once. A face shows each window's whole frame: the titlebar, the rounded corners,
+//! A new drag during the settle takes the cube where it is drawn and turns it from there. With reduced motion the cube settles at
+//! once. A face shows each window's whole frame: the titlebar, the rounded corners,
 //! the shadow and the border, as the output draws them (the view covers the window's `extent` and is `transparent`).
 //!
 //! To learn from: a perspective space made from a `camera` node, `buffer` nodes of one colour, `view` nodes that draw other
@@ -28,6 +29,7 @@ mod settings;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gnoblin::config::Block;
 use gnoblin::input::{DragPhase, PointerDrag};
@@ -36,7 +38,7 @@ use gnoblin::stdlib::{ShowOptions, Workspace, Workspaces};
 use gnoblin::tree::{Node, NodeId, Pixels, Timing, Value as NodeValue, Window};
 use gnoblin::{Gnoblin, Host, LogLevel};
 
-use geometry::Cube;
+use geometry::{Cube, Settle};
 use settings::Settings;
 
 /// The chord that turns the cube.
@@ -73,6 +75,12 @@ struct Spin {
     revealed: Vec<(Window, usize)>,
     /// Whether the button was let go and the cube is settling.
     settling: bool,
+    /// The turn in degrees the drag turns from: nought for a new cube, the turn drawn when a drag grabbed a settling one.
+    base: f64,
+    /// The settle that plays, and when it started.
+    settle: Option<(Settle, Instant)>,
+    /// Counts the settles and grabs, so the end of a settle a grab has cancelled finds it is not its turn to finish.
+    epoch: u32,
 }
 
 #[derive(Default)]
@@ -118,7 +126,16 @@ fn configure(g: &Gnoblin, shared: &Shared, block: &Block) {
 fn follow(host: &Host, g: &Gnoblin, shared: &Shared, drag: &PointerDrag) -> gnoblin::Result<()> {
     match drag.phase {
         DragPhase::Start => {
-            if shared.borrow().spin.is_some() {
+            if let Some(spin) = shared.borrow_mut().spin.as_mut() {
+                // A drag that starts while the cube settles takes it where it is drawn: the turn and the distance the
+                // settle has reached, and the end of the settle no longer finishes it.
+                if let Some((settle, started)) = spin.settle.take().filter(|_| spin.settling) {
+                    let (turn, back) = settle.at(started.elapsed().as_secs_f64());
+                    spin.settling = false;
+                    spin.base = turn;
+                    spin.epoch = spin.epoch.wrapping_add(1);
+                    place(spin, turn, back, None)?;
+                }
                 return Ok(());
             }
             let settings = shared.borrow().settings;
@@ -132,30 +149,45 @@ fn follow(host: &Host, g: &Gnoblin, shared: &Shared, drag: &PointerDrag) -> gnob
             let state = shared.borrow();
             if let Some(spin) = state.spin.as_ref().filter(|spin| !spin.settling) {
                 let back = state.settings.depth * spin.cube.width;
-                place(spin, spin.cube.turn_for(drag.dx), back, None)?;
+                place(spin, spin.base + spin.cube.turn_for(drag.dx), back, None)?;
             }
         }
         DragPhase::End => {
-            let (duration, target) = {
+            let (duration, target, epoch) = {
                 let mut state = shared.borrow_mut();
                 let duration = if reduced_motion(host) {
                     0.0
                 } else {
                     state.settings.duration
                 };
+                let depth = state.settings.depth;
                 let Some(spin) = state.spin.as_mut().filter(|spin| !spin.settling) else {
                     return Ok(());
                 };
                 spin.settling = true;
-                let (faces, turn) = spin.cube.snap(spin.cube.turn_for(drag.dx));
+                let held = spin.base + spin.cube.turn_for(drag.dx);
+                let (faces, turn) = spin.cube.snap(held);
                 if duration > 0.0 {
                     place(spin, turn, 0.0, Some(duration / 1000.0))?;
+                    spin.settle = Some((
+                        Settle {
+                            from_turn: held,
+                            to_turn: turn,
+                            from_back: depth * spin.cube.width,
+                            seconds: duration / 1000.0,
+                        },
+                        Instant::now(),
+                    ));
                 }
-                (duration, spin.cube.before(spin.from, faces))
+                (duration, spin.cube.before(spin.from, faces), spin.epoch)
             };
             if duration > 0.0 {
                 let settled = Rc::clone(shared);
-                host.after(duration.ceil() as u32, move |host| finish(host, &settled, Some(target)))?;
+                host.after(duration.ceil() as u32, move |host| {
+                    if settled.borrow().spin.as_ref().is_some_and(|spin| spin.epoch == epoch) {
+                        finish(host, &settled, Some(target));
+                    }
+                })?;
             } else {
                 finish(host, shared, Some(target));
             }
@@ -219,6 +251,9 @@ fn build(host: &Host, g: &Gnoblin, settings: Settings, x: f64, y: f64) -> gnobli
         cameras: Vec::new(),
         revealed: Vec::new(),
         settling: false,
+        base: 0.0,
+        settle: None,
+        epoch: 0,
     };
     if let Err(error) = furnish(host, g, &mut spin, settings, width, height) {
         hide(&spin, None);

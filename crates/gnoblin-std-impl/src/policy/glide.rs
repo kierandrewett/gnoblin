@@ -2,19 +2,22 @@
 //! work area, and one that unmaximises shrinks back to the rectangle it floated at, over `window_state.maximise_duration` on the curve
 //! of `window_state.maximise_easing` ([`DEFAULT_MS`] on [`Curve::EaseOutCubic`] when a plugin says nothing).
 //!
-//! What moves is the window's rectangle: the library writes it once a frame ([`FRAME_MS`]) as a resize drag does, so the client is
-//! configured with each size and draws it when it can (a terminal in whole cells), and a frame a plugin draws round the window
-//! follows its node. The `maximised` flag changes when the motion starts, so the client and every plugin know at once where the
-//! window is going. The last write is the target exactly.
+//! What moves is the window's presented rectangle, which the compositor draws from its own clock: the library writes the target
+//! rectangle once, as a timed write of `x`, `y`, `width` and `height` along the curve, and the compositor draws the window's picture
+//! stretched from the rectangle it shows now to the target on every frame ([`crate::nodes::write_rect_timed`]). The client is asked
+//! for the final size at once and draws it when it can, so the motion plays on the curve however slowly the client redraws, and a
+//! frame a plugin draws round the window follows the presented rectangle. The `maximised` flag changes when the motion starts, so the
+//! client and every plugin know at once where the window is going.
 //!
-//! A turn while a motion plays reverses it from where it is: the motion is a progress from 0 (floating) to 1 (maximised), and the
-//! new leg starts at the progress reached and takes the share of the duration left to cover, so a window that had grown a quarter
-//! of the way shrinks back in a quarter of the time. While it grows, the maximised end follows the work area, so a bar that comes
-//! or goes meanwhile moves where it lands.
+//! A turn while a motion plays reverses it from the rectangle shown: the compositor starts the new timed write from the drawn
+//! rectangle, and the motion is a progress from 0 (floating) to 1 (maximised), kept here only to say how much of the duration the new
+//! leg takes: a window that had grown a quarter of the way shrinks back in a quarter of the time. While it grows, the maximised end
+//! follows the work area, so a bar that comes or goes meanwhile moves where it lands.
 //!
-//! The motion is the library's, shared by the plugins of a session: a window one plugin maximised (a titlebar's button) is
-//! turned back by another (a key), and the runtime that started the last leg writes the steps. Under reduced motion, with the
-//! setting off, and for the ways out that follow the pointer (the move binding, a titlebar drag), the rectangle lands at once.
+//! The motion is the library's, shared by the plugins of a session: a window one plugin maximised (a titlebar's button) is turned
+//! back by another (a key). Under reduced motion no motion plays: the rectangle lands at once, and the compositor shows it in the first
+//! frame, the client's picture stretched to it until the client draws that size ([`land_presented`]). With the setting off, and for the
+//! ways out that follow the pointer (the move binding, a titlebar drag), the rectangle lands at once as a plain write.
 
 use std::rc::Rc;
 
@@ -34,8 +37,9 @@ pub(crate) const DEFAULT_MS: f64 = 250.0;
 /// value outside it, whoever writes it.
 pub(crate) const DURATION_RANGE_MS: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
 
-/// The least time between two steps, in milliseconds: one frame at 60 Hz, the rate of a resize drag.
-pub(super) const FRAME_MS: f64 = 16.0;
+/// How many steps of time the curve of a timed write is sampled in: 64 steps, 65 samples with the start. The compositor draws a straight
+/// line between two samples, so the steepest start (ease-out-expo) is within a pixel of the curve on a screen-wide move.
+pub(crate) const SAMPLES: usize = 64;
 
 /// How the progress of a motion follows time: `window_state.maximise_easing`. Each maps time from 0 to 1 onto progress from 0 to 1
 /// and is exact at both ends.
@@ -85,6 +89,13 @@ impl Curve {
             Curve::EaseOutExpo => 1.0 - 2f64.powf(-10.0 * t),
         }
     }
+
+    /// The curve as the samples a timed write carries: progress from 0 to 1 at [`SAMPLES`] evenly spaced steps of time, exact at both ends.
+    pub(crate) fn samples(self) -> Vec<f64> {
+        (0..=SAMPLES)
+            .map(|step| self.ease(step as f64 / SAMPLES as f64))
+            .collect()
+    }
 }
 
 /// One leg of the motion: the progress from `from` to `to` over `ms`, from `started`, on the core's clock, along `curve`.
@@ -131,11 +142,10 @@ pub(crate) struct Glide {
     floating: Rect,
     /// The rectangle maximised: progress 1.
     maximised: Rect,
+    /// Where the presented rectangle is, which the compositor plays: this is the same curve on the core's clock.
     leg: Leg,
-    /// The runtime that writes the steps (`Rc::as_ptr` of it).
+    /// The runtime that follows the motion (`Rc::as_ptr` of it).
     owner: usize,
-    /// When the last step was written.
-    stepped: f64,
 }
 
 impl Glide {
@@ -204,29 +214,27 @@ pub(super) fn take(rt: &Runtime, client: u64) -> Option<Rect> {
     Some(glide.target())
 }
 
-/// Starts or turns round the motion of `client` from `floating` to `maximised` (`maximise` true) or back. False, with any motion of
-/// the window ended where it is, when the rectangle lands at once instead: the setting is off or motion is reduced. The caller then
+/// Starts or turns round the motion of `client` from `floating` to `maximised` (`maximise` true) or back. Under reduced motion no
+/// motion plays: any motion of the window ends, the rectangle is written to land at once ([`land_presented`]) and the answer is true.
+/// False, with any motion of the window ended where it is, when the setting is off: the rectangle lands at once instead and the caller
 /// writes the target itself.
 pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rect, maximised: Rect) -> bool {
     let settings = super::wm_settings(rt.ctx);
-    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
-    if !settings.maximise_motion || full_ms <= 0.0 {
+    if !settings.maximise_motion {
         put(rt, client, None);
         return false;
+    }
+    let full_ms = crate::animation::engine::motion(&rt.g, settings.maximise_ms);
+    if full_ms <= 0.0 {
+        put(rt, client, None);
+        land_presented(&rt.g, client, if maximise { &maximised } else { &floating });
+        return true;
     }
     let now = rt.core_now();
     let to = if maximise { 1.0 } else { 0.0 };
     let leg = match glide_of(rt, client) {
-        // The turn starts from the step last written, which is the size the client was last asked for: from where the leg
-        // has come since, a maximise that turns an unmaximise round would first ask for a size below the last one.
-        Some(playing) => {
-            let at = if playing.stepped.is_finite() {
-                playing.stepped
-            } else {
-                now
-            };
-            playing.leg.toward(to, at, now, full_ms)
-        }
+        // The turn starts from the rectangle shown, which the compositor draws from its own clock on the same curve.
+        Some(playing) => playing.leg.toward(to, now, now, full_ms),
         None => Leg {
             from: 1.0 - to,
             to,
@@ -235,16 +243,20 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
             curve: settings.maximise_easing,
         },
     };
-    put(
-        rt,
+    let glide = Glide {
+        floating,
+        maximised,
+        leg,
+        owner: token(rt),
+    };
+    put(rt, client, Some(glide));
+    // The target is written once: the compositor plays it from the rectangle drawn now.
+    nodes::write_rect_timed(
+        &rt.g,
         client,
-        Some(Glide {
-            floating,
-            maximised,
-            leg,
-            owner: token(rt),
-            stepped: f64::NEG_INFINITY,
-        }),
+        &whole_pixels(&glide.target()),
+        leg.ms,
+        &leg.curve.samples(),
     );
     let mut playing = rt.policy.borrow_mut();
     if !playing.glides.contains(&client) {
@@ -255,11 +267,39 @@ pub(super) fn begin(rt: &Rc<Runtime>, client: u64, maximise: bool, floating: Rec
     true
 }
 
-/// Ends the motion of `client` where it is, if one plays: what writes the rectangle next (a drag) takes it from there.
+/// Ends the motion of `client` where it is shown, if one plays: what writes the rectangle next (a drag) takes it from there. The
+/// rectangle shown is written plainly, which ends the compositor's motion and has the client draw that size.
 pub(crate) fn stop(rt: &Runtime, client: u64) {
-    if glide_of(rt, client).is_some() {
+    if let Some(glide) = glide_of(rt, client) {
         put(rt, client, None);
+        nodes::write_rect_all(&rt.g, client, &glide.at(glide.leg.progress(rt.core_now())));
     }
+}
+
+/// Moves `client` to `rect` over the motion of `window_state.maximise_motion` when it is on and motion is not reduced. Under reduced
+/// motion the window lands on `rect` at once ([`land_presented`]); with the setting off the library writes `rect` plainly. A snap to a
+/// zone of the work area, and back out of it, moves this way. The compositor plays the move from the rectangle drawn now.
+pub(crate) fn move_to(g: &gnoblin_core::host::Host, settings: &super::WmSettings, client: u64, rect: &Rect) {
+    if !settings.maximise_motion {
+        nodes::write_rect(g, client, rect);
+        return;
+    }
+    let ms = crate::animation::engine::motion(g, settings.maximise_ms);
+    if ms > 0.0 {
+        nodes::write_rect_timed(g, client, &whole_pixels(rect), ms, &settings.maximise_easing.samples());
+    } else {
+        land_presented(g, client, rect);
+    }
+}
+
+/// The length of the write of a rectangle that lands at once, in milliseconds: the shortest a timed write can be.
+const LANDING_MS: f64 = 1.0;
+
+/// Writes `rect` as the shortest timed write, for the window to land on it with no motion: the compositor lands a timed write at once
+/// under reduced motion, and shows the rectangle in the first frame, the picture its client drew stretched to it until the client
+/// draws that size. A plain write would leave the old picture at the new corner until then.
+fn land_presented(g: &gnoblin_core::host::Host, client: u64, rect: &Rect) {
+    nodes::write_rect_timed(g, client, &whole_pixels(rect), LANDING_MS, &Curve::Linear.samples());
 }
 
 /// Ends the motion of `client` at its target at once, if one plays.
@@ -280,7 +320,8 @@ fn maximised_now(rt: &Runtime, client: u64) -> Option<Rect> {
     .flatten()
 }
 
-/// Writes one step of each motion this runtime plays, at most once a frame, and the target exactly at a leg's end.
+/// Follows each motion this runtime plays: a leg that has run its time is over (the compositor lands the target exactly), and a
+/// maximise follows the work area when it changes while the window grows.
 pub(crate) fn turn(rt: &Rc<Runtime>) {
     let clients = rt.policy.borrow().glides.clone();
     if clients.is_empty() {
@@ -308,18 +349,18 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
             put(rt, client, None);
             continue;
         }
-        if maximising && let Some(area) = maximised_now(rt, client) {
-            glide.maximised = area;
-        }
         if glide.leg.over(now) {
-            // Every side of the target, whatever the tree holds now: a step still on its way must not be the last word.
             put(rt, client, None);
-            nodes::write_rect_all(&rt.g, client, &glide.target());
             continue;
         }
-        if now - glide.stepped >= FRAME_MS {
-            glide.stepped = now;
-            nodes::write_rect(&rt.g, client, &glide.at(glide.leg.progress(now)));
+        if maximising
+            && let Some(area) = maximised_now(rt, client)
+            && area != glide.maximised
+        {
+            // A bar came or went: the rectangle drawn now goes on to the new work area over the time that is left.
+            glide.maximised = area;
+            let left = (glide.leg.ms - (now - glide.leg.started)).max(1.0);
+            nodes::write_rect_timed(&rt.g, client, &whole_pixels(&area), left, &glide.leg.curve.samples());
         }
         put(rt, client, Some(glide));
         kept.push(client);
@@ -365,7 +406,6 @@ mod tests {
             maximised: Rect::new(0.0, 30.0, 1024.0, 682.0),
             leg,
             owner: 0,
-            stepped: 0.0,
         }
     }
 

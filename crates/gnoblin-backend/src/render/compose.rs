@@ -170,6 +170,7 @@ mod screen_switches;
 pub use screen_frames::{FrameReport, FrameSummary};
 
 mod linger;
+mod present;
 pub use linger::MAX_LINGER_MS;
 
 mod held_edges;
@@ -619,6 +620,11 @@ struct WindowNode {
     placing: Option<placement::Placing>,
     /// The far edges a resize from the near side holds while the plugin names it in `resize_edges` ([`held_edges`]).
     held: held_edges::HeldEdges,
+    /// Whether the window is presented: a timed write of the plugin moves its size, so its node's rectangle is the one it
+    /// shows and the client's picture is drawn stretched to it, until the client has drawn the size ([`present`]).
+    presenting: bool,
+    /// The picture the window showed before a client committed a new size while it was presented, fading out over the new one.
+    dissolve: Option<present::Dissolve>,
 }
 
 impl WindowNode {
@@ -645,6 +651,8 @@ impl WindowNode {
         self.published_blur_region = Vec::new();
         self.published_size_hints = Vec::new();
         self.published_committed = Vec::new();
+        self.presenting = false;
+        self.dissolve = None;
     }
 }
 
@@ -1521,6 +1529,8 @@ impl Composer {
                 snapshot_key: None,
                 placing: None,
                 held: held_edges::HeldEdges::default(),
+                presenting: false,
+                dissolve: None,
             },
         );
         self.order.push(window);
@@ -1568,12 +1578,22 @@ impl Composer {
         let (Some(node), Some(content)) = (entry.node, entry.content) else {
             return;
         };
-        let frame = Rect::from_size(Self::frame_size(entry, content));
+        let scale = self
+            .windows
+            .get(&window)
+            .map_or((1.0, 1.0), |entry| self.presented_scale(entry));
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let frame = match (scale, self.scene.bounds(node)) {
+            ((1.0, 1.0), _) | (_, None) => Rect::from_size(Self::frame_size(entry, content)),
+            (_, Some(bounds)) => Rect::from_size(bounds.size()),
+        };
         let (x, y) = entry.surface_offset;
-        let draw = Self::own_placement(entry).map(|(local, _)| local);
+        let draw = Self::own_placement(entry).map(|(local, _)| present::stretched(local, scale));
         let hit = entry
             .hit_extent
-            .map(|extent| extent.translate(-x, -y))
+            .map(|extent| present::stretched(extent.translate(-x, -y), scale))
             .map_or(placed, |extent| {
                 Some(placed.map_or(extent, |placed| extent.union(placed)))
             })
@@ -1641,13 +1661,24 @@ impl Composer {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
-        let values = [
+        let presenting = entry.presenting;
+        let mut values = [
             f64::from(entry.geometry.x),
             f64::from(entry.geometry.y),
             f64::from(size.width),
             f64::from(size.height),
         ];
         let mut published = entry.published_geometry.unwrap_or([f64::NAN; 4]);
+        if presenting {
+            // The tree keeps the size the plugin wrote while the window presents; the size the client drew is its `committed_size`.
+            for index in [2, 3] {
+                if published[index].is_nan() {
+                    published[index] = values[index];
+                } else {
+                    values[index] = published[index];
+                }
+            }
+        }
         if holds {
             published[0] = f64::NAN;
             published[1] = f64::NAN;
@@ -2006,9 +2037,7 @@ impl Composer {
     /// the window has no node.
     #[must_use]
     pub fn window_node_size(&self, window: WindowId) -> Option<(u32, u32)> {
-        let node = self.windows.get(&window)?.node?;
-        let bounds = self.scene.bounds(node)?;
-        Some((bounds.width, bounds.height))
+        self.target_node_size(window)
     }
 
     /// The size the client of `window` is asked to draw: the size the plugin last wrote on its node, or the size the client
@@ -2290,6 +2319,12 @@ impl Composer {
         if entry.surface_offset == offset && entry.geometry_size == size {
             return;
         }
+        if let Some(size) = size {
+            self.keep_for_dissolve(window, size);
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
         entry.surface_offset = offset;
         entry.geometry_size = size;
         self.sync(window, false);
@@ -2299,12 +2334,20 @@ impl Composer {
     /// node takes the client's window geometry again, whatever size the plugin wrote, and publishes it. Until then a size the plugin
     /// wrote stands over a commit that leaves the geometry as it was, so the client's lag behind a configure does not undo it.
     pub fn follow_client_size(&mut self, window: WindowId) {
-        let Some(entry) = self.windows.get_mut(&window) else {
+        let Some(entry) = self.windows.get(&window) else {
             return;
         };
         let (Some(node), Some(content)) = (entry.node, entry.content) else {
             return;
         };
+        // A timed write of the size still plays: the window shows its presented rectangle until it ends.
+        if self.size_track_running(node) {
+            return;
+        }
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let presented = std::mem::take(&mut entry.presenting);
         let size = Self::frame_size(entry, content);
         // What the tree holds, which a plugin's write changes without the composer publishing it.
         let held = |key: &str| match self.scene.value(node, key) {
@@ -2315,6 +2358,9 @@ impl Composer {
             && held(member::node::WIDTH) == Some(f64::from(size.width))
             && held(member::node::HEIGHT) == Some(f64::from(size.height))
         {
+            if presented {
+                self.apply_extents(window);
+            }
             return;
         }
         let Some(entry) = self.windows.get_mut(&window) else {
@@ -3217,7 +3263,9 @@ impl Composer {
             return;
         };
         let settled = entry.content == Some(content) && entry.visible && entry.closing.is_none();
+        let new_frame = Self::frame_size(entry, content);
         let Some(node) = entry.node.filter(|_| settled) else {
+            self.keep_for_dissolve(window, new_frame);
             self.set_window_content(window, Some(content));
             self.set_window_pixels(window, Some(source), Some(damage));
             return;
@@ -4315,13 +4363,18 @@ impl Composer {
                 // the tree's view of it stay the same. The size is the window geometry the client set, so a plugin's
                 // write of it survives a commit that leaves the geometry as it was.
                 let resized = self.windows.get(&window).and_then(|entry| entry.applied_size) != Some(size);
-                if resized {
+                // A window that presents keeps its presented rectangle: its node is where the plugin's timed write has it.
+                let presenting = self.windows.get(&window).is_some_and(|entry| entry.presenting);
+                if resized && !presenting {
                     if self.scene.bounds(node) != Some(bounds) {
                         let _ = self.scene.set_bounds(node, bounds);
                     }
                     if let Some(entry) = self.windows.get_mut(&window) {
                         entry.applied_size = Some(size);
                     }
+                }
+                if presenting {
+                    self.settle_presentation(window);
                 }
                 if force && let Some(current) = self.scene.transform(node).copied() {
                     let _ = self.scene.set_transform(node, current);
@@ -4456,12 +4509,34 @@ impl Composer {
                 .then(|| self.window_shape(node, output))
                 .flatten()
                 .map(|shape| shape.rect);
+            let scale = self.presented_scale(entry);
+            let fade = self.dissolve_progress(entry);
+            // A picture the window showed before its client committed a new size stays under the new one while that fades in.
+            if fade < 1.0
+                && let Some((held_source, held_content, held_local, held_key)) = self.dissolve_drawn(entry, node)
+            {
+                let held = Drawn {
+                    source: held_source,
+                    content: held_content,
+                    local: Some(held_local),
+                    opacity: transform.opacity,
+                    corner_radius: radius,
+                    silhouette,
+                    effects: Effects::new(),
+                    key: Some(held_key),
+                };
+                self.push_surface(paint, node, held, frame, spatial);
+            }
             let drawn = Drawn {
                 source,
                 content,
-                local: Some(Rect::new(-x, -y, content.size.width, content.size.height)),
+                // The picture is stretched to the node's rectangle while the window presents.
+                local: Some(present::stretched(
+                    Rect::new(-x, -y, content.size.width, content.size.height),
+                    scale,
+                )),
                 // The window's placed pose, mid-tween, not its target.
-                opacity: transform.opacity,
+                opacity: transform.opacity * fade,
                 corner_radius: radius,
                 silhouette,
                 effects,
@@ -4773,6 +4848,10 @@ mod window_node_tests;
 #[cfg(test)]
 #[path = "window_picture_tests.rs"]
 mod window_picture_tests;
+
+#[cfg(test)]
+#[path = "present_tests.rs"]
+mod present_tests;
 
 #[cfg(all(test, feature = "gles"))]
 #[path = "view_gpu_tests.rs"]

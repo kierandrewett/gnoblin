@@ -55,8 +55,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 .into_iter()
                 .rev()
                 .find(|window| window.is_minimised().unwrap_or(false));
-            if let Some(window) = minimised {
-                window.set_minimised(false)?;
+            if let Some(window) = minimised
+                && let Some(client) = g.clients()?.get_by_id(&window.id().0.to_string())?
+            {
+                // std plays the restore motion; a plain write of `minimised` shows the window at once.
+                WindowState::get(&g.objects()?.std()?)?.unminimise(&client)?;
                 window.focus()?;
             }
             Ok(true)
@@ -86,6 +89,15 @@ fn configure(g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
         state.set_maximise_duration(settings::Settings::default().maximize_duration)?;
     }
     state.set_maximise_easing(settings.maximize_easing)?;
+    // The minimise and restore motion follows the maximise motion unless the block gives it a duration or a curve of its own.
+    let minimise_ms = settings.minimize_duration.unwrap_or(settings.maximize_duration);
+    if let Err(refused) = state.set_minimise_duration(minimise_ms) {
+        if let Ok(Some(node)) = block.get("minimize-duration") {
+            g.report_config(&node.problem(format!("`minimize-duration` is refused: {refused}")));
+        }
+        state.set_minimise_duration(settings::Settings::default().maximize_duration)?;
+    }
+    state.set_minimise_easing(settings.minimize_easing.unwrap_or(settings.maximize_easing))?;
     state.set_titlebar_double_click(settings.double_click)?;
     state.set_titlebar_middle_click(settings.middle_click)?;
     state.set_titlebar_right_click(settings.right_click)?;

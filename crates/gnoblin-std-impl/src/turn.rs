@@ -713,13 +713,17 @@ impl State {
                 placement.map_or([0.0; 3], |placement| placement.rotation),
                 [0.0; 3],
             );
-            nodes::write_triple(
-                &g,
-                *client,
-                "scale",
-                placement.map_or([1.0; 3], |placement| placement.scale),
-                [1.0; 3],
-            );
+            // A window that minimises or is restored owns its scale until the motion ends: a plain write of it here would end the
+            // compositor's motion of it, and the window would show at its own size for the rest of the time.
+            if !self.rec.get(client).is_some_and(|rec| rec.tuck.is_some()) {
+                nodes::write_triple(
+                    &g,
+                    *client,
+                    "scale",
+                    placement.map_or([1.0; 3], |placement| placement.scale),
+                    [1.0; 3],
+                );
+            }
         }
     }
 
@@ -766,11 +770,13 @@ impl State {
             let travel = slide.direction * area.width;
             let mut moves = Vec::new();
             for client in self.workspace_clients(slide.to) {
-                let rest = self
-                    .slide_rest
-                    .remove(&client)
-                    .unwrap_or_else(|| nodes::number(&self.g, client, "x"));
-                nodes::write_num(&self.g, client, "x", rest + travel * (1.0 - slide.progress));
+                // A window that was still leaving is on screen part of the way: it turns round from where it is drawn, with no
+                // jump to the far side. Any other starts a screen's width away, or where the swipe left it.
+                let leaving = self.slide_rest.remove(&client);
+                let rest = leaving.unwrap_or_else(|| nodes::number(&self.g, client, "x"));
+                if leaving.is_none() || slide.progress > 0.0 {
+                    nodes::write_num(&self.g, client, "x", rest + travel * (1.0 - slide.progress));
+                }
                 moves.push((client, rest));
             }
             let mut resting = Vec::new();

@@ -3330,12 +3330,6 @@ impl State {
         self.record_compositor_changes();
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
-        // The size the plugin wrote is what the client is asked for next, whatever older size it draws meanwhile.
-        for node in self.tree.take_window_sizes() {
-            if let Some(window) = self.composer.window_of_node(node) {
-                self.composer.set_window_asked_size(window);
-            }
-        }
         // A resize the plugin runs from a toplevel's left or top side, which it names in `resize_edges`, holds the right or
         // bottom edge where its latest write of the rectangle puts it (`Composer::hold_resize_edges`). An X11 window is left
         // out: the X server places it, from the geometry it is told.
@@ -3359,6 +3353,13 @@ impl State {
         // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
         self.composer.apply_plugin_motion(motion);
+        // The client next draws the size the plugin wrote, whatever older size it draws meanwhile. For a timed write that is the
+        // size the write ends at, which the motion has not reached.
+        for node in self.tree.take_window_sizes() {
+            if let Some(window) = self.composer.window_of_node(node) {
+                self.composer.set_window_asked_size(window);
+            }
+        }
         // What those writes ended (a track a plain write took, a write that landed at once) rides the next batch.
         for end in self.composer.take_plugin_track_ends() {
             self.tree.track_ended(end);

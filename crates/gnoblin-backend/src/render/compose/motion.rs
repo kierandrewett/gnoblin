@@ -62,12 +62,19 @@ impl Composer {
         self.motion
             .advance_capping_new(&mut self.scene, elapsed_ms, first_step_ms);
         self.reap_motion_ends();
+        self.step_presentations();
         self.expire_lingering();
     }
 
     /// Forgets the tracks the player ended, finishing a closing window's fade and noting the end of each plugin write.
     pub(super) fn reap_motion_ends(&mut self) {
+        let mut sized: Vec<WindowId> = Vec::new();
         for end in self.motion.take_ended() {
+            if end.property.is_size()
+                && let Some(window) = self.window_of(end.node)
+            {
+                sized.push(window);
+            }
             let owner = self
                 .tracks
                 .iter()
@@ -86,6 +93,10 @@ impl Composer {
                 self.finish_fade(window, on_end);
             }
         }
+        // A window whose size track ended presents on only while its client has not drawn the size.
+        for window in sized {
+            self.settle_presentation(window);
+        }
     }
 
     /// Applies what the plugin's writes to animated properties and to `tween` nodes asked of the tracks, in the
@@ -102,6 +113,9 @@ impl Composer {
                 Motion::Settle { node, key } => {
                     for property in animated_properties(&key) {
                         self.end_plugin_track(node, *property);
+                        if property.is_size() {
+                            self.end_presenting(node);
+                        }
                     }
                 }
                 Motion::Play(animation) => self.play_plugin_animation(&animation),
@@ -122,7 +136,7 @@ impl Composer {
     /// ([`Composer::advance_motion_from_turn`]), so the loop keeps turning while this is `true`.
     #[must_use]
     pub fn motion_active(&self) -> bool {
-        self.motion.active() > 0
+        self.motion.active() > 0 || self.dissolving()
     }
 
     /// Ends the track the plugin's timed `set` started on `node`'s `property`, leaving the value where it is.
@@ -134,6 +148,8 @@ impl Composer {
 
     /// Plays one timed `set`, or lands its target at once when it cannot be played (reduced motion, a duration
     /// that rounds to nothing, a key the scene cannot tween). Either way the write ends once, and the plugin is told.
+    /// A window whose size lands at once presents the rectangle it landed on ([`present`](super::present)): its first frame
+    /// shows its client's picture stretched to that rectangle, not the old picture at the new corner, until the client draws it.
     pub(super) fn play_plugin_animation(&mut self, animation: &Animation) {
         let properties = animated_properties(&animation.key);
         for property in properties {
@@ -151,6 +167,12 @@ impl Composer {
                 code = code.as_str(),
                 "an animated set could not land: the node keeps its value"
             );
+        }
+        if landed.is_ok() && properties.iter().any(|property| property.is_size()) {
+            self.begin_presenting(animation.node);
+            if let Some(window) = self.window_of(animation.node) {
+                self.settle_presentation(window);
+            }
         }
         self.plugin_ends.push(PluginTrackEnd {
             node: animation.node,
@@ -219,6 +241,9 @@ impl Composer {
         let _ = self
             .scene
             .set_value(animation.node, &animation.key, animation.value.clone());
+        if properties.iter().any(|property| property.is_size()) {
+            self.begin_presenting(animation.node);
+        }
         let play = self.next_play;
         self.next_play = self.next_play.saturating_add(1);
         let group = animation.group.filter(|group| self.scene.contains(*group));

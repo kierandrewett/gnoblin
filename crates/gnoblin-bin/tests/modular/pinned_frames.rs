@@ -145,8 +145,8 @@ fn wait_maximised(session: &mut Gnoblin, app: &str) -> (f64, f64, f64, f64) {
 }
 
 /// Maps the test window, focuses it with a click, copies every frame while a key maximises it, and returns the frames and the
-/// rectangle the window ends on. The motion lands on the area under a bar of `bar_height`: a machine so busy that the compositor
-/// does not run for the length of the motion holds the window short of it for a while, and the window is waited for there.
+/// rectangle the window ends on. The tree holds the area under a bar of `bar_height` from the key press: the compositor draws the
+/// window's presented rectangle through the sizes in between, and a bar pinned to the window is placed from that rectangle.
 fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64) -> (Vec<Seen>, (f64, f64, f64, f64)) {
     let _cells = CellClient::map(&session.wayland(), "pinned", CELL, (420, 260), 0xff00_0000 | GREEN);
     let window = placed(session, "pinned");
@@ -162,23 +162,24 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64
         content: shot.columns_of(&[GREEN]),
     });
     keys.super_plus(KEY_UP);
-    let mut end = wait_maximised(session, "pinned");
+    let end = wait_maximised(session, "pinned");
     let area = (0.0, bar_height, f64::from(SCREEN.0), f64::from(SCREEN.1) - bar_height);
-    if end != area {
-        let held_short = Instant::now();
-        session.wait_for(
-            &format!("the maximised window reaches {area:?} from {end:?}"),
-            |session| rect_of(session, "pinned") == Some(area),
-        );
-        eprintln!(
-            "the window held at {end:?} reached the area {} ms later",
-            held_short.elapsed().as_millis()
-        );
-        end = area;
-    }
-    // A last copy or two of the settled window.
-    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(end, area, "the tree holds the area the window was maximised to");
+    // Frames of the settled window: a slow runner copies few, and may not have drawn the motion when the tree has settled.
+    std::thread::sleep(Duration::from_millis(1500));
     (recorder.finish(), end)
+}
+
+/// Whether a bar spanning `bar` covers the columns of `content` in a frame. A frame at a size the window rests at (`exact`) shows the
+/// two ends the same. While the compositor draws the window stretched between two sizes, a column at either edge of its picture is
+/// blended with what is behind it, so the colour the test looks for starts and ends a column in; the bar, a solid fill, covers whole
+/// pixels and so is not narrower than the window, and may be a pixel wider on each side.
+fn covers(bar: (i32, i32), content: (i32, i32), exact: bool) -> bool {
+    if exact {
+        bar == content
+    } else {
+        bar.0 <= content.0 && content.0 <= bar.0 + 1 && bar.1 - 1 <= content.1 && content.1 <= bar.1
+    }
 }
 
 /// Asserts that the bar covers the columns the content covers in every frame that shows both, and that the window did grow.
@@ -201,10 +202,15 @@ fn assert_bar_follows_content(frames: &[Seen], what: &str) {
     widths.sort_unstable();
     widths.dedup();
     assert!(widths.len() >= 2, "{what}: the window never changed width: {widths:?}");
+    // The window rests at the narrowest width seen and ends on the screen's: every other width is a frame of the motion.
+    let rests = |width: i32| width == widths[0] || i32::try_from(SCREEN.0).is_ok_and(|end| width == end);
     let off: Vec<(usize, &Seen)> = frames
         .iter()
         .enumerate()
-        .filter(|(_, seen)| matches!((seen.bar, seen.content), (Some(bar), Some(content)) if bar != content))
+        .filter(|(_, seen)| {
+            matches!((seen.bar, seen.content),
+                (Some(bar), Some(content)) if !covers(bar, content, rests(content.1 - content.0)))
+        })
         .collect();
     assert!(
         off.is_empty(),
