@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use gnoblin_client::wire::PluginRow;
 use gnoblin_devkit::chords::{self, Shortcut};
-use gnoblin_devkit::link::{DevkitLink, DevkitOutput, screenshot_path};
+use gnoblin_devkit::link::{DevkitLink, DevkitOutput, SessionFigures, screenshot_path};
 use gnoblin_devkit::status::{SessionStatus, StatusWatch};
 
 /// The longest one wait lasts when nothing is due: the thread sleeps until the session sends something or the window
@@ -89,6 +89,9 @@ pub enum Update {
     Message(String),
     /// The session's configuration and plugins changed, as the stats overlay shows them.
     Status(SessionStatus),
+    /// What the session says of the focused window, its counts, the plugin thread and the seat changed, as the stats
+    /// overlay shows them.
+    Figures(Box<SessionFigures>),
     /// The connection to the session broke. The thread waits for another session ([`SessionWorker::attach`]).
     Ended(String),
 }
@@ -158,6 +161,7 @@ impl SessionWorker {
                     next_plugin_poll: Instant::now(),
                     status: StatusWatch::default(),
                     status_shown: false,
+                    figures: None,
                 };
                 state.run(&received, &changes, &waits_on);
             })?;
@@ -226,6 +230,8 @@ struct SessionThread {
     /// The stats overlay's reads of the session, while it is shown ([`SessionThread::status_shown`]).
     status: StatusWatch,
     status_shown: bool,
+    /// The figures last sent, so a change is sent once; `None` for none yet.
+    figures: Option<SessionFigures>,
 }
 
 /// Why the thread stopped serving its session.
@@ -270,6 +276,7 @@ impl SessionThread {
         self.outputs.clear();
         self.plugin_watch = None;
         self.status = StatusWatch::default();
+        self.figures = None;
     }
 
     /// Serves the session until the window is gone, asks to let go, or the session ends.
@@ -306,6 +313,7 @@ impl SessionThread {
                     return Served::Detached(None);
                 }
             }
+            self.watch_figures();
             let now = Instant::now();
             let plugins_due = self.plugin_watch.map(|_| self.next_plugin_poll);
             let status_due = self.status_shown.then(|| self.status.due().unwrap_or(now));
@@ -395,7 +403,10 @@ impl SessionThread {
             }
             SessionCommand::WatchStatus(shown) => {
                 self.status_shown = shown;
-                if !shown {
+                if shown {
+                    // Shown again: the figures are sent once more, whatever they were when it was hidden.
+                    self.figures = None;
+                } else {
                     self.status.pause();
                 }
             }
@@ -451,6 +462,19 @@ impl SessionThread {
         }
         if let Some(status) = self.status.poll(&mut self.link, Instant::now()) {
             self.send(Update::Status(status));
+        }
+    }
+
+    /// Sends the figures the stats overlay shows when they changed since the last send, while it is shown. The session
+    /// publishes them as it changes, which wakes this thread, so the overlay follows them without a poll.
+    fn watch_figures(&mut self) {
+        if !self.status_shown {
+            return;
+        }
+        let figures = self.link.figures();
+        if self.figures.as_ref() != Some(&figures) {
+            self.figures = Some(figures.clone());
+            self.send(Update::Figures(Box::new(figures)));
         }
     }
 
