@@ -62,9 +62,15 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, Presented> for A
 /// Everything one presentation feedback was told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
-    /// `presented`: the time in nanoseconds on the compositor's monotonic clock, the output's refresh counter, and the
-    /// flags (`vsync` 1, `hw_clock` 2, `hw_completion` 4, `zero_copy` 8).
-    Presented { nanos: u128, sequence: u64, flags: u32 },
+    /// `presented`: the time in nanoseconds on the compositor's monotonic clock, the refresh period it states in
+    /// nanoseconds (zero: none), the output's refresh counter, and the flags (`vsync` 1, `hw_clock` 2, `hw_completion`
+    /// 4, `zero_copy` 8).
+    Presented {
+        nanos: u128,
+        refresh_ns: u32,
+        sequence: u64,
+        flags: u32,
+    },
     /// `discarded`: the frame was never shown.
     Discarded,
 }
@@ -86,13 +92,14 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> for Ap
                 tv_sec_hi,
                 tv_sec_lo,
                 tv_nsec,
+                refresh,
                 seq_hi,
                 seq_lo,
                 flags,
-                ..
             } => {
                 let seconds = (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo);
                 Told::Presented {
+                    refresh_ns: refresh,
                     nanos: u128::from(seconds) * 1_000_000_000 + u128::from(tv_nsec),
                     sequence: (u64::from(seq_hi) << 32) | u64::from(seq_lo),
                     flags: match flags {

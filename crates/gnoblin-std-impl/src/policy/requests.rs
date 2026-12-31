@@ -36,6 +36,7 @@ use gnoblin_std_abi::{STD_SIDE_BOTTOM, STD_SIDE_LEFT, STD_SIDE_RIGHT, STD_SIDE_T
 use super::drags::work_area;
 use super::glide;
 use super::stack::{self, alive, rect_in, rect_val};
+use super::tuck;
 use crate::bindings::steps::{DragRule, GripChoice, Sides};
 use crate::bindings::{DragCtx, DragHandler, RuleDrag};
 use crate::builtin::Pt;
@@ -594,12 +595,15 @@ fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
 }
 
 /// Hides the window and hands the keyboard on: the topmost sibling still showing, or nobody. A window that did not hold the keyboard leaves
-/// it where it is. Refused (false) when it is minimised already.
+/// it where it is. Refused (false) when it is minimised already, or on its way to being. With `window_state.maximise_motion` on the window
+/// shrinks toward its target first (`tuck.rs`) and is minimised when it gets there; a restore that plays turns round.
 pub(crate) fn minimise(rt: &Rc<Runtime>, client: u64) -> bool {
-    if nodes::flag(&rt.g, client, "minimised") {
+    if nodes::flag(&rt.g, client, "minimised") || tuck::minimising(rt, client) {
         return false;
     }
-    nodes::write_flag(&rt.g, client, "minimised", true);
+    if !tuck::minimise(rt, client) {
+        nodes::write_flag(&rt.g, client, "minimised", true);
+    }
     if stack::focused(rt) == Some(client) {
         let next = stack::siblings(rt, client)
             .into_iter()
@@ -610,12 +614,16 @@ pub(crate) fn minimise(rt: &Rc<Runtime>, client: u64) -> bool {
     true
 }
 
-/// Shows the window again. The keyboard goes to it only when nothing holds it. Refused (false) when it is not minimised.
+/// Shows the window again. The keyboard goes to it only when nothing holds it. Refused (false) when it is not minimised, and not on its
+/// way to being. With the motion on the window grows from its target (`tuck.rs`); a minimise that plays turns round.
 fn unminimise(rt: &Rc<Runtime>, client: u64) -> bool {
-    if !nodes::flag(&rt.g, client, "minimised") {
+    if tuck::minimising(rt, client) {
+        tuck::restore(rt, client);
+    } else if !nodes::flag(&rt.g, client, "minimised") {
         return false;
+    } else if !tuck::restore(rt, client) {
+        nodes::write_flag(&rt.g, client, "minimised", false);
     }
-    nodes::write_flag(&rt.g, client, "minimised", false);
     if stack::focused(rt).is_none() {
         stack::focus(rt, Some(client));
     }
@@ -627,7 +635,7 @@ fn present(rt: &Rc<Runtime>, client: u64) -> bool {
     if !stack::on_active_workspace(rt, client) {
         return false;
     }
-    if nodes::flag(&rt.g, client, "minimised") {
+    if nodes::flag(&rt.g, client, "minimised") || tuck::minimising(rt, client) {
         unminimise(rt, client);
     }
     stack::focus(rt, Some(client));

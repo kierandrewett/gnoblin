@@ -121,9 +121,14 @@ layer-rules {
 | `namespace-regex` | A regular expression                     | The namespace contains a match                  |
 | `layer`           | `background`, `bottom`, `top`, `overlay` | The surface asked for that layer                |
 
-The layers, from the bottom up: `background` is under the windows, `bottom` just above the background, `top` above the
-windows, and `overlay` above everything, full-screen windows included. An app's own documentation names the namespace
-it uses, such as `waybar` for waybar.
+The layers, from the bottom up:
+
+- `background` is under the windows, and `bottom` is just above the background.
+- `top` is above the windows. A fullscreen window covers it on its output, so a bar or a dock does not show over a video or
+  a game. It is back when the window leaves fullscreen or another window of that output has the keyboard.
+- `overlay` is above everything, fullscreen windows included.
+
+An app's own documentation names the namespace it uses, such as `waybar` for waybar.
 
 What a rule gives a surface while it matches:
 

@@ -397,13 +397,16 @@ pub fn render(
                 state.note_capture_damage(output, damage.as_slice());
                 // A client that asked for presentation feedback is answered once the frame
                 // is on the screen: now, with a reading of the clock, on a backend whose frame
-                // is shown when it is drawn; at the page flip, with the kernel's time, on one
-                // that reports presentation (a frame it only kept waiting is not queued yet).
+                // is shown when it is drawn; when the backend reports it shown, with the time it
+                // names, on one that reports presentation (a frame it only kept waiting is not
+                // queued yet, and has no draw time to wait with).
                 if !backend.reports_presentation() {
                     state.present_frame(output);
                     state.frame_shown(output, true, None);
                 } else if matches!(drawn, Ok(Present::Rendered)) {
-                    state.queue_presentation(output);
+                    state.queue_presentation(output, backend.presentation_depth());
+                } else {
+                    state.frame_not_queued(output);
                 }
             }
         }
@@ -451,6 +454,9 @@ pub fn render(
     // The power a plugin switched in this turn's transactions (`screen.powered`) reaches the backend now: a still session
     // may have no next turn to carry it.
     state.apply_output_controls(&mut crate::output_control::BackendControl(&mut *backend));
+    // What the frame changed in the tree after its drain (a pinned node's place, from the size a commit gave its window) is
+    // published now: left for the next drain it would wait for whatever turns the loop next, a second on a still session.
+    state.publish_tree_changes();
     state.end_frame();
     // A shader pass the watchdog switched off this turn comes back on a clock; the loop is woken for that time and no other.
     state.arm_shader_wake();

@@ -588,19 +588,22 @@ type = "bool"
 since = "0.2.0"
 default = true
 
-# Whether `maximise` and `unmaximise` play a short motion: the window's rectangle grows from where it is to the work area, or shrinks back
-# to the rectangle it floated at, over `maximise_duration` along `maximise_easing`, written once a frame so the client draws each size. A
-# maximise or unmaximise while one plays turns it round from where it is. It lands at once under reduced motion, and when the move binding
-# or a titlebar drag takes a maximised window away. A plugin sets it (the bundled `window-state` plugin, from its block of `config.kdl`);
-# one value for the session.
+# Whether `maximise`, `unmaximise`, `minimise` and `unminimise` play a short motion. A maximise grows the window's rectangle from where
+# it is to the work area, and an unmaximise shrinks it back to the rectangle it floated at, over `maximise_duration` along
+# `maximise_easing`, written once a frame so the client draws each size. A minimise shrinks the window's picture toward the rectangle a
+# plugin published as the window's `minimise_target` (the bottom centre of its output when none did) and fades it, and a restore grows it
+# from there, over the same time along the same curve, with the window's rectangle and its client left alone; the window is minimised
+# when the motion ends. A request while a motion plays turns it round from where it is. It lands at once under reduced motion, and when
+# the move binding or a titlebar drag takes a maximised window away. A plugin sets it (the bundled `window-state` plugin, from its block
+# of `config.kdl`); one value for the session.
 [[object.property]]
 name = "maximise_motion"
 type = "bool"
 since = "0.2.0"
 default = false
 
-# How long the whole maximise or unmaximise motion takes, in milliseconds. A motion turned round part of the way takes the share of it
-# that is left to cover. Under reduced motion there is none. A value outside the range is refused. One value for the session.
+# How long the whole maximise, unmaximise, minimise or restore motion takes, in milliseconds. A motion turned round part of the way takes
+# the share of it that is left to cover. Under reduced motion there is none. A value outside the range is refused. One value for the session.
 [[object.property]]
 name = "maximise_duration"
 type = "double"
@@ -609,7 +612,7 @@ default = 250.0
 range = [1, 10000]
 unit = "ms"
 
-# The curve the maximise or unmaximise motion follows: how its progress goes with time. One value for the session.
+# The curve the maximise, unmaximise, minimise and restore motion follows: how its progress goes with time. One value for the session.
 [[object.property]]
 name = "maximise_easing"
 type = "enum:motion_easing"

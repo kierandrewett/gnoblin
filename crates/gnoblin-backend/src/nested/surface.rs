@@ -97,10 +97,12 @@ use wayland_client::protocol::wl_buffer;
 use wayland_client::protocol::{wl_output, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1};
+use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 
 use super::NestedError;
-use super::handler::{Handler, OutputKey, SlotKey};
+use super::feedback::{Flights, PRESENTATION_DEPTH};
+use super::handler::{FeedbackKey, Handler, OutputKey, SlotKey};
 use super::host_dmabuf::HostDmabuf;
 use super::present_dmabuf::{DmabufPresenter, GpuSlots, presentable};
 use crate::Present;
@@ -512,6 +514,21 @@ pub struct NestedTarget {
     gpu: GpuPath,
     /// Whether the renderer's device was lost, and when it is rebuilt.
     pub(crate) recovery: Recovery,
+    /// The frames presented with feedback that the host is not told of yet.
+    flights: Flights,
+}
+
+impl NestedTarget {
+    /// The parent answered the frame `serial`: shown at `answer`, or discarded.
+    pub(crate) fn feedback_answered(&mut self, serial: u64, answer: Option<crate::Presentation>) {
+        self.flights.answer(serial, answer);
+    }
+
+    /// The oldest frame the parent has answered and the host is not told of yet: its presentation, or [`None`] inside
+    /// for a frame the parent discarded. [`None`] when the oldest frame is still waiting for its answer.
+    pub(crate) fn next_presentation(&mut self) -> Option<Option<crate::Presentation>> {
+        self.flights.take_ready()
+    }
 }
 
 /// A shared handle on what allocates the buffers frames are presented in, so every output of a session uses one device.
@@ -625,6 +642,7 @@ impl NestedTarget {
             unpresented: false,
             presents: 0,
             recovery: Recovery::default(),
+            flights: Flights::default(),
             format,
             buffer_scale: plan
                 .buffer_scale
@@ -1214,6 +1232,15 @@ impl Target for NestedTarget {
     }
 
     fn present(&mut self, damage: &[Rect]) -> Present {
+        self.present_frame(damage, None)
+    }
+}
+
+impl NestedTarget {
+    /// Presents the frame the host drew like [`Target::present`], and asks the parent for the presentation feedback of
+    /// the commit through `feedback` when there is one: the host described the frame and queued its clients' requests,
+    /// and the parent's answer is what it is told when the frame was shown ([`NestedTarget::next_presentation`]).
+    pub(crate) fn present_frame(&mut self, damage: &[Rect], feedback: Option<&WpPresentation>) -> Present {
         let bounds = Rect::new(0, 0, self.size().width, self.size().height);
         // Damage accumulates until a frame actually reaches the parent: a frame that is
         // skipped would otherwise leave the parent showing what it replaced.
@@ -1270,6 +1297,18 @@ impl Target for NestedTarget {
         // does not lose the event, because the object stays registered until the parent
         // answers it.
         let _callback = self.surface.frame(&self.qh, OutputKey(self.index));
+        // The parent's feedback for this frame, when the host queued one: the host is told when the parent shows it.
+        if let Some(presentation) = feedback {
+            let serial = self.flights.begin(PRESENTATION_DEPTH);
+            let _feedback = presentation.feedback(
+                &self.surface,
+                &self.qh,
+                FeedbackKey {
+                    index: self.index,
+                    serial,
+                },
+            );
+        }
         self.surface.commit();
         self.presented_at = Some(Instant::now());
         self.damage.clear();

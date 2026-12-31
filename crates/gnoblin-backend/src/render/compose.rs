@@ -85,6 +85,11 @@
 //! 13. **The plugin's mirror holds a value the scene does not.** A change is only ever recorded from a value the scene
 //!     took, and a refused write records nothing: `a_refused_tree_write_changes_nothing_and_publishes_nothing`,
 //!     `a_window_state_change_is_in_the_scene_and_in_the_changes`.
+//! 14. **A bar or a dock stays over a fullscreen window.** The `top` layer and the plugin's nodes at the `top` band are the
+//!     panel level. While the topmost window drawn on an output is fullscreen, a frame leaves that level out of the output
+//!     and the pointer does not find it there, whatever drew it (a layer-shell client or a plugin), and it is back once
+//!     the window leaves fullscreen or another window of the output has the keyboard. The `overlay` level is never
+//!     covered: `a_fullscreen_window_covers_the_panel_level_and_not_the_overlay`.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -136,6 +141,8 @@ use canvases::CanvasPicture;
 mod frame_hold;
 use frame_hold::FramePart;
 
+mod pins;
+
 mod content;
 pub use content::BufferDamage;
 use content::ContentTrack;
@@ -153,6 +160,7 @@ pub use surface_plugin::{PickSurface, SurfacePlugin};
 
 mod window_node;
 use window_node::ToplevelNode;
+pub use window_node::WindowPicture;
 
 mod seat_input;
 pub use seat_input::PluginCursor;
@@ -428,9 +436,22 @@ pub enum Stratum {
     LayerPopups,
 }
 
+impl Stratum {
+    /// Whether a fullscreen window covers this part of the stacking on its output: the panel level above the windows, which
+    /// is what a bar or a dock sits at, the surfaces of the `top` layer and the plugin's nodes at the `top` band. The
+    /// `overlay` layer and band stay over it, so a volume display, a notification or a lock screen is still seen, and a
+    /// popup of a window stays over the window ([`Composer::panels_covered`]).
+    #[must_use]
+    pub const fn is_covered_by_fullscreen(self) -> bool {
+        matches!(self, Self::Layer(LayerBand::Top) | Self::Band(Band::Top))
+    }
+}
+
 /// The frame's stacking, bottom first. A window's popups are above every window and the `top` layer, so a menu that hangs
 /// past its window over a bar or a dock is drawn over it and takes the pointer there; the `overlay` layer stays above them.
 /// A layer surface's popups are above everything, so a bar's menu is not hidden by what it opens over.
+/// On an output where a fullscreen window covers the panel level ([`Composer::panels_covered`]), the strata that
+/// [`Stratum::is_covered_by_fullscreen`] names are left out of the frame and are not found by the pointer.
 pub const STACKING: [Stratum; 11] = [
     Stratum::Layer(LayerBand::Background),
     Stratum::Band(Band::Background),
@@ -757,6 +778,8 @@ pub struct Composer {
     /// The Views a consumer reads now (a capture session, a frame or a still waiting): on the CPU path a View drawn at a
     /// scale other than 1 draws the capture's picture, the View at its own size, only for these.
     captured_views: BTreeSet<NodeId>,
+    /// The nodes of the windows a consumer reads now: only these have a picture ([`Composer::set_captured_windows`]).
+    captured_windows: BTreeSet<NodeId>,
     /// The count of View draws, which numbers each [`ViewScene`] so a renderer that holds the texture of a revision
     /// draws nothing for it.
     view_revision: u64,
@@ -777,6 +800,10 @@ pub struct Composer {
     /// [`Composer::begin_frame_reading`], which damages the nodes whose answer changed, and read by every path that
     /// shows or captures a node: the layers a frame marks secure and the redaction of each View's capture.
     secure_scope: BTreeSet<NodeId>,
+    /// The outputs whose panel level a fullscreen window covers ([`Composer::find_panel_cover`]), as the last frame left
+    /// them. [`Composer::begin_frame_reading`] takes it once per frame and damages an output whose answer changed, and the
+    /// frame ([`Composer::compose`]) and the pointer's lookup both read it, so what is drawn is what takes input.
+    panel_cover: BTreeSet<OutputId>,
     /// The effect kinds ([`Pass::name`]) the active renderer draws. A node's effect of any other kind is named in its
     /// `skipped` list. The compositor sets it once from the backend before any frame; until then every kind is
     /// taken as drawn.
@@ -805,6 +832,8 @@ pub struct Composer {
     output_scales: BTreeMap<OutputId, Scale>,
     /// What the frame hooks write for the frame about to be composed: see [`frame_values`].
     frame_values: FrameValues,
+    /// The nodes with a `pin`, which each frame works out from their parent's size: see [`pins`].
+    pinned: BTreeSet<NodeId>,
 }
 
 impl Default for Composer {
@@ -881,6 +910,7 @@ impl Composer {
             views: BTreeMap::new(),
             gpu_views: false,
             captured_views: BTreeSet::new(),
+            captured_windows: BTreeSet::new(),
             view_revision: 0,
             view_clock_ms: 0,
             lingering: BTreeMap::new(),
@@ -888,6 +918,7 @@ impl Composer {
             paced_views: BTreeSet::new(),
             secure_treatment: SecureTreatment::default(),
             secure_scope: BTreeSet::new(),
+            panel_cover: BTreeSet::new(),
             effect_kinds: Pass::NAMES,
             filter_blur: true,
             meshes: true,
@@ -898,6 +929,7 @@ impl Composer {
             frame_parts: BTreeMap::new(),
             output_scales: BTreeMap::new(),
             frame_values: FrameValues::default(),
+            pinned: BTreeSet::new(),
         }
     }
 
@@ -1187,10 +1219,13 @@ impl Composer {
     /// this frame shows the pixels `reader` returns for each window that shows one. The read happens only for a View
     /// that is stale, and a buffer `reader` answers `None` for is masked.
     pub fn begin_frame_reading(&mut self, reader: &mut ReadDmabuf<'_>) {
+        // A node that follows its parent's size is placed for the size the frame shows, before anything of the frame is read.
+        self.resolve_pins();
         let dirty = self.scene.take_dirty();
         self.note_first_draws(&dirty);
         self.publish_extents(&dirty);
         self.take_secure_scope();
+        self.take_panel_cover();
         self.render_canvases();
         self.hold_frame_parts();
         // A change under the lock node dirties the node itself, which is how the lock cover knows to be drawn again.
@@ -1258,6 +1293,92 @@ impl Composer {
             }
         }
         self.secure_scope = scope;
+    }
+
+    /// Finds the outputs a fullscreen window covers the panel level of, and damages an output whose answer changed, so the
+    /// panels come back (or go) in the next frame: the window's own change damages its rectangle, but a change of focus
+    /// changes the answer and damages nothing.
+    fn take_panel_cover(&mut self) {
+        let covered = self.find_panel_cover();
+        let changed: Vec<OutputId> = covered.symmetric_difference(&self.panel_cover).copied().collect();
+        for output in changed {
+            self.scene.damage_output(output);
+        }
+        self.panel_cover = covered;
+    }
+
+    /// The outputs whose panel level a fullscreen window covers: the topmost window drawn on the output is fullscreen, and
+    /// no other window drawn on the output has the keyboard (a window that takes the focus from the fullscreen one brings
+    /// the panels back, so its client can be reached). A window is on the output it overlaps most; one that is hidden,
+    /// minimised or closing is not drawn and decides nothing.
+    fn find_panel_cover(&self) -> BTreeSet<OutputId> {
+        let flag = |node: NodeId, key: &str| matches!(self.scene.value(node, key), Some(TreeValue::Bool(true)));
+        // The topmost window of each output: whether it is fullscreen, and whether it has the keyboard.
+        let mut top: BTreeMap<OutputId, (bool, bool)> = BTreeMap::new();
+        let mut under_focused: BTreeSet<OutputId> = BTreeSet::new();
+        for window in self.paint_order().iter().rev() {
+            let Some(entry) = self.windows.get(window) else {
+                continue;
+            };
+            let Some(node) = entry.node else {
+                continue;
+            };
+            if entry.closing.is_some() || !self.shown_in_tree(node) || flag(node, member::window::MINIMISED) {
+                continue;
+            }
+            let Some(output) = self
+                .scene
+                .absolute_bounds(node)
+                .and_then(|placed| self.output_of(placed))
+            else {
+                continue;
+            };
+            let focused = flag(node, member::window::FOCUSED);
+            match top.get(&output) {
+                Some((_, top_focused)) => {
+                    if focused && !top_focused {
+                        under_focused.insert(output);
+                    }
+                }
+                None => {
+                    top.insert(output, (flag(node, member::window::FULLSCREEN), focused));
+                }
+            }
+        }
+        top.into_iter()
+            .filter(|(output, (fullscreen, _))| *fullscreen && !under_focused.contains(output))
+            .map(|(output, _)| output)
+            .collect()
+    }
+
+    /// The output a rectangle of the global plane is mostly on, or `None` when it is on none.
+    fn output_of(&self, placed: Rect) -> Option<OutputId> {
+        self.scene
+            .outputs()
+            .iter()
+            .filter_map(|(output, rect)| Some((*output, placed.intersection(*rect)?.area())))
+            .max_by_key(|(_, area)| *area)
+            .map(|(output, _)| output)
+    }
+
+    /// Whether a fullscreen window covers the panel level of `output` ([`Stratum::is_covered_by_fullscreen`]): the frame
+    /// leaves those strata out and the pointer does not find them, as of the last frame ([`Composer::begin_frame`]).
+    #[must_use]
+    pub fn panels_covered(&self, output: OutputId) -> bool {
+        self.panel_cover.contains(&output)
+    }
+
+    /// [`Composer::panels_covered`] for the output a point of the global plane is on.
+    #[must_use]
+    pub fn panels_covered_at(&self, point: PointF) -> bool {
+        !self.panel_cover.is_empty()
+            && self.scene.outputs().iter().any(|(output, rect)| {
+                self.panel_cover.contains(output)
+                    && point.x >= f64::from(rect.x)
+                    && point.y >= f64::from(rect.y)
+                    && point.x < f64::from(rect.x) + f64::from(rect.width)
+                    && point.y < f64::from(rect.y) + f64::from(rect.height)
+            })
     }
 
     /// Brings the secure scope up to date, as [`Composer::take_secure_scope`] does, and answers the nodes it newly
@@ -2711,6 +2832,18 @@ impl Composer {
         self.plugin_focus = None;
     }
 
+    /// Whether the plugin holds the main seat's focus on one of its nodes.
+    #[must_use]
+    pub fn plugin_holds_seat_focus(&self) -> bool {
+        self.plugin_focus.is_some()
+    }
+
+    /// Whether the node the plugin held the main seat's focus on no longer exists.
+    #[must_use]
+    pub fn plugin_focus_node_gone(&self) -> bool {
+        self.plugin_focus.is_some_and(|node| self.scene.node(node).is_none())
+    }
+
     /// The plugin's node that holds the main seat's focus and takes input, the target of the keys
     /// the router does not consume. A node that was destroyed or stopped taking input is not one.
     #[must_use]
@@ -3026,6 +3159,8 @@ impl Composer {
             return;
         }
         self.sync(window, true);
+        // The nodes that follow the window's size are placed for the size it shows now, not from the next frame.
+        self.resolve_pins();
     }
 
     /// Stops a window's hide fade because the window is shown again, so its node takes the content
@@ -3610,7 +3745,11 @@ impl Composer {
         // from the top.
         let stack = self.layer_stack();
         let mut drawn = Vec::new();
+        let covered = self.panel_cover.contains(&output);
         for stratum in STACKING {
+            if covered && stratum.is_covered_by_fullscreen() {
+                continue;
+            }
             match stratum {
                 Stratum::Layer(layer) => self.push_layer_surfaces(&stack, layer, rect, frame, &mut spatial),
                 Stratum::Band(band) => self.push_band(band, &bands, rect, frame, &mut spatial),
@@ -4630,6 +4769,10 @@ mod surface_tree_tests;
 #[cfg(test)]
 #[path = "window_node_tests.rs"]
 mod window_node_tests;
+
+#[cfg(test)]
+#[path = "window_picture_tests.rs"]
+mod window_picture_tests;
 
 #[cfg(all(test, feature = "gles"))]
 #[path = "view_gpu_tests.rs"]

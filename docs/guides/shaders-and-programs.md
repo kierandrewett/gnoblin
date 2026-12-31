@@ -81,7 +81,8 @@ The backdrop is what a screen capture shows and nothing more:
 
 ### Limits
 
-The compositor checks every source when you write it, so a bad shader is refused the same way on every renderer.
+The compositor checks every source when you write it, so a bad shader is refused the same way on every renderer. It keeps
+its answer for a source, so writing the same source again, for the next window say, costs no new check.
 
 | Limit                                    | Value                                                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -149,6 +149,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
   flat.
 - The camera's band reaches every node under it, so the card is drawn at `overlay` too. Only a node your plugin made
   takes a band: a write on a window is refused with `not-owner`.
+- A node at the `top` band is covered by a fullscreen window as the `top` layer is, and a node at `overlay` is not.
 - A size with a fraction, or below 0, is refused with `bad-value`.
 - Everything in the space is redrawn when anything in it changes.
 

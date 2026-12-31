@@ -1898,3 +1898,150 @@ fn the_cost_of_one_view_redraw_on_each_path() {
 
 #[path = "view_secure_tests.rs"]
 mod secure;
+
+/// Window 1 (40 by 30, four colours) with a titlebar of its own above it (a plugin's buffer node), a popup that hangs past
+/// its right edge, and its picture read by a capture. Its extent is (0, -10) to (50, 35).
+fn window_with_a_frame_and_a_popup(composer: &mut Composer) {
+    let node = window(composer, Rect::new(0, 0, 40, 30));
+    canvas(composer, 1, node.get(), Rect::new(0, -10, 40, 10), GREEN, BLUE);
+    let size = Size::new(20, 15);
+    let pixels = BLUE.repeat(size.width as usize * size.height as usize);
+    composer.set_window_surfaces(
+        WindowId::new(1),
+        vec![TreeSurface {
+            key: 10,
+            parent: None,
+            role: TreeSurfaceRole::Popup,
+            behind: false,
+            offset: Point::new(30, 20),
+            alpha: 1.0,
+            content: Content {
+                src: RectF::new(0.0, 0.0, f64::from(size.width), f64::from(size.height)),
+                size,
+                transform: Transform::Normal,
+            },
+            source: SurfaceSource::Snapshot(Arc::new(
+                Image::new(size, size.width as usize * 4, pixels).expect("an image of the popup's size"),
+            )),
+            damaged: false,
+            buffer_damage: None,
+        }],
+    );
+    composer.set_captured_windows(&BTreeSet::from([WindowId::new(1)]));
+}
+
+/// The picture the CPU path drew for window 1, the one a capture reads.
+fn window_cpu_picture(composer: &Composer) -> Arc<Image> {
+    let node = composer.window_node(WindowId::new(1)).expect("the window's node");
+    composer
+        .view_pictures()
+        .into_iter()
+        .find_map(|(drawn, picture)| (drawn == node).then_some(picture))
+        .expect("the CPU path drew the window's picture")
+}
+
+/// The scene the GPU path made for window 1's picture.
+fn window_scene(composer: &Composer) -> Arc<ViewScene> {
+    let node = composer.window_node(WindowId::new(1)).expect("the window's node");
+    composer
+        .view_scenes()
+        .into_iter()
+        .find_map(|(drawn, scene)| (drawn == node).then_some(scene))
+        .expect("the GPU path made a scene for the window's picture")
+}
+
+/// A window's picture, which a capture reads, is the window's subtree with its frame and its popup over its extent, and
+/// every GPU renderer draws the same picture as the CPU rig. The picture starts at (0, -10) of the window's plane.
+#[test]
+fn a_window_picture_is_drawn_alike_on_the_cpu_and_on_every_gpu_renderer() {
+    let (cpu, gpu) = both(window_with_a_frame_and_a_popup);
+    let expected = window_cpu_picture(&cpu.0);
+    assert_eq!(
+        expected.size(),
+        Size::new(50, 45),
+        "the extent: the window, the bar and the popup"
+    );
+    assert_eq!(
+        expected.colour_at(40, 35),
+        Some(BLUE),
+        "the popup, past the window's edge"
+    );
+    assert_eq!(
+        expected.colour_at(5, 2),
+        Some(BLUE),
+        "the bar is the plugin's buffer: its accent first"
+    );
+    assert_eq!(expected.colour_at(30, 2), Some(GREEN), "and then its base");
+    assert_eq!(
+        expected.colour_at(45, 15),
+        Some([0, 0, 0, 0]),
+        "nothing of the window is here"
+    );
+    let scene = window_scene(&gpu.0);
+    assert_eq!(
+        scene.pixels(true),
+        expected.size(),
+        "a capture of the scene is the extent's size"
+    );
+    let Some(mut reader) = readers() else {
+        return;
+    };
+    for (driver, picture) in reader.pictures(&scene, true).expect("the GPU renderers draw the scene") {
+        assert_eq!(
+            differing(&expected, &picture),
+            0,
+            "the window's picture on {driver} differs from the CPU rig's"
+        );
+    }
+}
+
+/// The same with the window secure: every node of it is masked in the capture, on every renderer, and what no node covers
+/// stays clear.
+#[test]
+fn a_secure_windows_picture_is_masked_alike_on_the_cpu_and_on_every_gpu_renderer() {
+    let (cpu, gpu) = both(|composer| {
+        window_with_a_frame_and_a_popup(composer);
+        composer.set_window_secure(WindowId::new(1), true);
+    });
+    let expected = window_cpu_picture(&cpu.0);
+    assert_eq!(expected.colour_at(40, 35), Some(GREY), "the popup is masked");
+    assert_eq!(expected.colour_at(5, 2), Some(GREY), "and so is the bar");
+    assert_eq!(
+        expected.colour_at(45, 15),
+        Some([0, 0, 0, 0]),
+        "and what no node covers is clear"
+    );
+    let scene = window_scene(&gpu.0);
+    assert!(
+        scene.has_capture_variant(),
+        "the scene carries a variant for the capture to read"
+    );
+    let Some(mut reader) = readers() else {
+        return;
+    };
+    for (driver, picture) in reader.pictures(&scene, true).expect("the GPU renderers draw the scene") {
+        assert_eq!(
+            differing(&expected, &picture),
+            0,
+            "the secure window's picture on {driver} differs from the CPU rig's"
+        );
+    }
+}
+
+/// A window on an output of scale two is read at the pixels it has there: a capture of its scene is as large as its display
+/// picture, where a View's capture is its own size at scale one.
+#[test]
+fn a_window_scene_is_captured_at_the_scale_of_its_output() {
+    let (_, gpu) = both(|composer| {
+        composer.set_output_scale(OutputId::new(0), Scale::integral(2));
+        window_with_a_frame_and_a_popup(composer);
+    });
+    let scene = window_scene(&gpu.0);
+    assert_eq!(scene.pixels(false), Size::new(100, 90));
+    assert_eq!(
+        scene.pixels(true),
+        Size::new(100, 90),
+        "the capture has the pixels the window has"
+    );
+    assert!(!scene.captured_apart(), "and it is the display's picture");
+}

@@ -181,6 +181,7 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | `Alt+Tab`, `Alt+Shift+Tab`                                      | Switches windows, last used first                                  | `window-switcher`    |
 | `Super`, tapped on its own                                      | Opens and closes the overview                                      | `overview`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused              | `window-state`       |
+| `Super+Shift+E`                                                 | Opens the power menu: lock, log out, suspend, restart, power off   | `power-menu`         |
 | `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window | `window-menu`        |
 | `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys            | `window-menu`        |
 | `Super` and a left drag                                         | Moves the window under the pointer                                 | `pointer-drags`      |

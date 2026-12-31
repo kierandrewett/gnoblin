@@ -28,6 +28,7 @@ mod requests;
 mod slide;
 mod snap;
 mod stack;
+mod tuck;
 
 use std::rc::Rc;
 
@@ -36,6 +37,7 @@ use gnoblin_object::server::Builder;
 use crate::runtime::{Runtime, TreeSignal};
 
 pub(crate) use glide::Glide;
+pub(crate) use tuck::Tuck;
 
 /// What the policy keeps for one generation.
 #[derive(Default)]
@@ -45,6 +47,8 @@ pub(crate) struct PolicyWorld {
     reposition: reposition::KeyMode,
     /// The windows whose maximise or unmaximise motion this runtime writes (`glide.rs`).
     glides: Vec<u64>,
+    /// The windows whose minimise or restore motion this runtime writes (`tuck.rs`).
+    tucks: Vec<u64>,
 }
 
 /// `titlebar_action`'s values, counted from 1 in the catalog's order.
@@ -156,6 +160,50 @@ pub(crate) fn limit_move(
     rect
 }
 
+/// [`limit_move`] for a move of `client` that takes the windows it is attached to along (`attached.rs`): each of them is limited to
+/// where the move would put it, and the move is cut to the shortest of the answers on each axis, so no window of the pair goes where the
+/// limit would not have it. For a window that is attached to nothing it is `limit_move`. Call it outside any borrow of the library's state.
+pub(crate) fn limit_move_attached(
+    ctx: gnoblin_core_abi::GnoblinCtx,
+    client: u64,
+    source: &str,
+    rect: gnoblin_core::host::Rect,
+) -> gnoblin_core::host::Rect {
+    use gnoblin_core::host::Rect;
+    let limited = limit_move(ctx, client, source, rect);
+    let held = crate::object::record::look(ctx, |st| {
+        let attached = st
+            .attachments_of(client)
+            .into_iter()
+            .map(|window| (window, crate::nodes::rect_of(&st.g, window)))
+            .collect::<Vec<_>>();
+        Ok((crate::nodes::rect_of(&st.g, client), attached))
+    });
+    let Ok((at, attached)) = held else {
+        return limited;
+    };
+    // The distance the limit allows a window along one axis: none that turns back, and none that is longer than the move asks.
+    let shorter = |asked: f64, allowed: f64| {
+        if asked * allowed > 0.0 {
+            asked.abs().min(allowed.abs()).copysign(asked)
+        } else {
+            0.0
+        }
+    };
+    let (mut dx, mut dy) = (limited.x - at.x, limited.y - at.y);
+    for (window, own) in attached {
+        let allowed = limit_move(
+            ctx,
+            window,
+            source,
+            Rect::new(own.x + dx, own.y + dy, own.width, own.height),
+        );
+        dx = shorter(dx, allowed.x - own.x);
+        dy = shorter(dy, allowed.y - own.y);
+    }
+    Rect::new(at.x + dx, at.y + dy, limited.width, limited.height)
+}
+
 /// Implements the classes of the policy.
 pub(crate) fn register(builder: &mut Builder) {
     focus::register(builder);
@@ -202,21 +250,23 @@ pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
     reposition::on_key(rt, raw)
 }
 
-/// The runtime's turn: the timers that are due, the drag a request started follows the pointer, a maximise or unmaximise motion takes
-/// its next step, and a mode that ends with its window ends.
+/// The runtime's turn: the timers that are due, the drag a request started follows the pointer, a maximise, unmaximise, minimise or
+/// restore motion takes its next step, and a mode that ends with its window ends.
 pub(crate) fn turn(rt: &Rc<Runtime>) {
     reposition::watch(rt);
     focus::turn(rt);
     requests::turn(rt);
     glide::turn(rt);
+    tuck::turn(rt);
 }
 
-/// The generation ended: the node a keyboard mode holds the keyboard with goes, no window is left resizing, and a maximise or unmaximise
-/// motion it played lands where it was going.
+/// The generation ended: the node a keyboard mode holds the keyboard with goes, no window is left resizing, and a maximise,
+/// unmaximise, minimise or restore motion it played lands where it was going.
 pub(crate) fn end(rt: &Runtime) {
     reposition::end(rt);
     requests::end_generation(rt);
     glide::end(rt);
+    tuck::end(rt);
 }
 
 /// How long until the policy needs a turn, in milliseconds.
@@ -226,7 +276,7 @@ pub(crate) fn wake_in(rt: &Runtime) -> Option<u64> {
 
 /// Whether the runtime has to run every frame for the policy.
 pub(crate) fn polls(rt: &Runtime) -> bool {
-    reposition::polls(rt) || glide::polls(rt)
+    reposition::polls(rt) || glide::polls(rt) || tuck::polls(rt)
 }
 
 /// A window that is kept above now (`client.keep_above`, `keep_above_rule`): it goes on top of the windows of its workspace, under a

@@ -70,7 +70,7 @@ fn skipped_of(ipc: &Path, class: &str, name: &str) -> Vec<String> {
 }
 
 /// Whether the active renderer draws `program` effects: the seat lists the kinds it draws.
-fn draws_programs(ipc: &Path) -> bool {
+pub(super) fn draws_programs(ipc: &Path) -> bool {
     snapshot(ipc).iter().any(|node| {
         node.class == "seat"
             && node
