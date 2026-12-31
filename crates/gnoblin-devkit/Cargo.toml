@@ -97,3 +97,10 @@ all = { level = "deny", priority = -1 }
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# The root manifest's `gate` profile, stated here for the same reason: the release optimisation level without fat LTO and one
+# codegen unit, for checks and preview sessions.
+[profile.gate]
+inherits = "release"
+lto = false
+codegen-units = 16
