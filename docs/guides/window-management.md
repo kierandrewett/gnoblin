@@ -127,26 +127,26 @@ monitor and clear of bars, turn on the [safe-areas](/guides/safe-areas) plugin.
 A maximised window fills the work area: the monitor, less the bars and docks when the [safe-areas](/guides/safe-areas)
 plugin is on. A window whose app asks for it to open maximised opens that way.
 
-| Setting             | Accepted values                                              | Default          |
-| ------------------- | ------------------------------------------------------------ | ---------------- |
-| `maximize-motion`   | `true`, `false`                                              | `false`          |
-| `maximize-duration` | milliseconds, 1 to 10000                                     | `250`            |
-| `maximize-easing`   | `linear`, `ease-out-quad`, `ease-out-cubic`, `ease-out-expo` | `ease-out-cubic` |
+| Setting             | What it sets                               | Accepted values          | Default          |
+| ------------------- | ------------------------------------------ | ------------------------ | ---------------- |
+| `maximize-motion`   | Whether maximise and restore play a motion | `true`, `false`          | `false`          |
+| `maximize-duration` | How long the whole motion takes            | milliseconds, 1 to 10000 | `250`            |
+| `maximize-easing`   | How the motion's progress follows the time | an easing below          | `ease-out-cubic` |
 
-With `maximize-motion true`, a window you maximise grows from where it is until it fills the work area, over
-`maximize-duration`. A window you restore shrinks back to the size and place it had. With `false`, the window jumps to its
-new size.
+A `maximize-duration` outside its range is refused, whoever sets it. In `config.kdl` the key keeps its default, and the
+log names the line.
 
-`maximize-duration` is how long the whole motion takes, and `maximize-easing` is how its progress follows the time. A
-duration outside 1 to 10000 is refused, whoever sets it: in `config.kdl` the key keeps its default and the mistake is
-logged with its line.
+### Motion
+
+With `maximize-motion true`, a window you maximise grows from where it is until it fills the work area. A window you
+restore shrinks back to the size and place it had.
 
 How far along the window is, by easing:
 
+- `linear`: one speed throughout.
 - `ease-out-quad`: 36% of the way after a fifth of the time, 75% after half of it.
 - `ease-out-cubic`: 49% after a fifth, 88% after half.
 - `ease-out-expo`: nearly there after a third of the time.
-- `linear`: one speed throughout.
 
 Whichever the easing:
 
