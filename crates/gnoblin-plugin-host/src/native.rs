@@ -5,7 +5,8 @@
 //! 1. Refuse the load when the retire list is full ([`LoadError::TooManyRetained`]): retired native code is never unmapped,
 //!    so the number kept is bounded, and past the bound the user restarts.
 //! 2. Copy the module to a private path and `dlopen` the copy with `RTLD_NOW | RTLD_LOCAL`, then unlink the copy. The copy is
-//!    on disk, a reflink where the file system has them, and never in a tmpfs (`copies` has the reasons). Opening
+//!    on disk, a reflink where the file system has them, and never in a tmpfs (`copies` has the reasons). A module that this
+//!    process cannot write, and that nothing maps yet, is opened from its own path with no copy. Opening
 //!    the same path twice returns the same handle and shares statics, so a reload must be a different file. A plugin that lists
 //!    `libgnoblin-std.so.1` as `NEEDED` has std opened first, from beside the core ([`crate::std_library`]), because a plugin has
 //!    no run path and the loader's own path may not hold std; a plugin that does not list it never causes std to be opened.
@@ -68,7 +69,8 @@ const UNLOAD_SAFE_SYMBOL: &CStr = c"gnoplugin_unload_safe";
 /// Whether a module is opened from a private copy, or from its own path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Copying {
-    /// The loader's normal mode: a private copy per load, so two generations never share a mapping.
+    /// The loader's normal mode: a private copy per load, so two generations never share a mapping, unless the file cannot
+    /// change under the mapping and nothing maps it yet (`copies`): then the file itself, with no copy.
     Unique,
     /// Open the path itself. Only for a test that shows what happens when a reload does not copy.
     SamePath,
@@ -347,10 +349,10 @@ impl<E: 'static> NativeLoader<E> {
         })
     }
 
-    /// Copies `path` to a fresh private file on disk (see `copies`). `create_new` is `O_CREAT | O_EXCL`, so a planted file or
-    /// symlink is an error.
-    pub(crate) fn unique_copy(&self, path: &Path) -> Result<PathBuf, LoadError> {
-        copies::make(path, self.copy_seq.fetch_add(1, Ordering::Relaxed))
+    /// What a load of `path` opens: the file itself when nothing can change it under the mapping, else a fresh private file on
+    /// disk (see `copies`). The copy is made with `O_CREAT | O_EXCL`, so a planted file or symlink is an error.
+    fn unique_copy(&self, path: &Path) -> Result<copies::Opened, LoadError> {
+        copies::open(path, self.copy_seq.fetch_add(1, Ordering::Relaxed))
     }
 
     /// Loads a native plugin module for `plugin` into a staged generation and runs its `init`.
@@ -377,9 +379,12 @@ impl<E: 'static> NativeLoader<E> {
         if let Some(entry) = self.fake_entry.get() {
             return self.init(plugin, path, 0, entry, 0, reload_count);
         }
-        let target = match copying {
-            Copying::Unique => self.unique_copy(path)?,
-            Copying::SamePath => path.to_owned(),
+        let (target, private) = match copying {
+            Copying::Unique => {
+                let opened = self.unique_copy(path)?;
+                (opened.path, opened.private)
+            }
+            Copying::SamePath => (path.to_owned(), false),
         };
         let mapped_bytes = fs::metadata(&target).map_or(0, |meta| meta.len());
         let c_path = CString::new(target.as_os_str().as_bytes())
@@ -403,7 +408,7 @@ impl<E: 'static> NativeLoader<E> {
             let _ = open_services();
         }
         let opened = open();
-        if copying == Copying::Unique {
+        if private {
             // The mapping keeps the inode alive; the name is no longer needed.
             let _ = fs::remove_file(&target);
         }
