@@ -8,7 +8,9 @@
 use eframe::egui::{self, containers::menu::SubMenu};
 use gnoblin_devkit::layout::{Layout, Panel, Slot};
 
-use crate::style::{self, Mark, Row, colour};
+use crate::app::list_menu;
+use crate::search::List;
+use crate::style::{Mark, Row, colour};
 
 /// The fixed texts of the submenu.
 pub mod label {
@@ -33,50 +35,45 @@ pub fn state(layout: &Layout) -> String {
     format!("{}{}", layout.shown(), label::SHOWN)
 }
 
-/// The submenu's body: a row for each panel, each opening its switch and its slots. Answers what was clicked.
-pub fn stats_menu(ui: &mut egui::Ui, layout: &Layout) -> Option<StatsChange> {
-    let painter = ui.painter().clone();
-    let rows: Vec<Row<'_>> = Panel::ALL
-        .iter()
-        .map(|panel| {
-            Row::new(panel.label())
-                .mark(Mark::Check(layout.is_on(*panel)))
-                .state(layout.slot(*panel).label(), colour::TEXT_BACKDROP)
-                .submenu()
-        })
-        .collect();
-    ui.set_width(style::menu_width(rows.iter().map(|row| row.width(&painter))));
+/// The *Stats* rows: a row for each panel, each opening its switch and its slots. In a search the rows come one after
+/// the other with the rest of the menu's, and a panel's row switches it (its slot is beside it). Answers what was
+/// picked.
+pub fn stats_menu(ui: &mut egui::Ui, list: &mut List, layout: &Layout) -> Option<StatsChange> {
+    list.section(ui, None, label::STATS);
     let mut change = None;
-    for (panel, row) in Panel::ALL.into_iter().zip(rows) {
-        let response = style::row(ui, row);
-        SubMenu::new().show(ui, &response, |ui| {
-            if let Some(asked) = panel_menu(ui, panel, layout) {
-                change = Some(asked);
+    for panel in Panel::ALL {
+        let row = Row::new(panel.label())
+            .mark(Mark::Check(layout.is_on(panel)))
+            .state(layout.slot(panel).label(), colour::TEXT_BACKDROP);
+        if list.is_flat() {
+            if list.row(ui, row).is_some_and(|hit| hit.picked) {
+                change = Some(StatsChange::Show(panel, !layout.is_on(panel)));
             }
-        });
+        } else if let Some(hit) = list.row(ui, row.submenu()) {
+            SubMenu::new().show(ui, &hit.response, |ui| {
+                let (asked, _) = list_menu(ui, &[], |ui, list| panel_menu(ui, list, panel, layout));
+                if let Some(asked) = asked {
+                    change = Some(asked);
+                }
+            });
+        }
     }
     change
 }
 
-/// One panel's menu: *Show*, which flips its switch, then the slots with the panel's marked.
-fn panel_menu(ui: &mut egui::Ui, panel: Panel, layout: &Layout) -> Option<StatsChange> {
-    let painter = ui.painter().clone();
+/// One panel's rows: *Show*, which flips its switch, then the slots with the panel's marked.
+fn panel_menu(ui: &mut egui::Ui, list: &mut List, panel: Panel, layout: &Layout) -> Option<StatsChange> {
     let slot = layout.slot(panel);
-    ui.set_width(style::menu_width(
-        Slot::ALL
-            .iter()
-            .map(|slot| Row::new(slot.label()).mark(Mark::Radio(true)).width(&painter))
-            .chain([Row::new(label::SHOW).mark(Mark::Check(true)).width(&painter)])
-            .chain([style::header_width(&painter, label::SLOT)]),
-    ));
     let mut change = None;
-    if style::row(ui, Row::new(label::SHOW).mark(Mark::Check(layout.is_on(panel)))).clicked() {
+    let show = Row::new(label::SHOW).mark(Mark::Check(layout.is_on(panel)));
+    if list.row(ui, show).is_some_and(|hit| hit.picked) {
         change = Some(StatsChange::Show(panel, !layout.is_on(panel)));
     }
-    style::separator(ui);
-    style::header(ui, label::SLOT);
+    list.rule(ui);
+    list.section(ui, Some(label::SLOT), label::SLOT);
     for choice in Slot::ALL {
-        if style::row(ui, Row::new(choice.label()).mark(Mark::Radio(slot == choice))).clicked() && slot != choice {
+        let row = Row::new(choice.label()).mark(Mark::Radio(slot == choice));
+        if list.row(ui, row).is_some_and(|hit| hit.picked) && slot != choice {
             change = Some(StatsChange::Move(panel, choice));
         }
     }

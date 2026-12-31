@@ -85,6 +85,15 @@ pub const MIN_MENU_WIDTH: f32 = 160.0;
 /// The widest a menu is, in points: a longer label (a plugin's name, a status line) is cut, and whole under the pointer.
 pub const MAX_MENU_WIDTH: f32 = 520.0;
 
+/// The room a menu keeps between its frame and the window's edge, in points.
+pub const WINDOW_EDGE: f32 = 4.0;
+
+/// The narrowest a menu is made to fit a window narrower than [`MIN_MENU_WIDTH`] needs, in points.
+const NARROWEST_MENU: f32 = 96.0;
+
+/// The height of a [`separator`], in points.
+pub const SEPARATOR_HEIGHT: f32 = 9.0;
+
 /// The devkit's style on every theme of `ctx`.
 pub fn apply(ctx: &egui::Context) {
     ctx.all_styles_mut(devkit_style);
@@ -143,6 +152,18 @@ pub fn devkit_style(style: &mut egui::Style) {
     spacing.button_padding = Vec2::new(8.0, 3.0);
     spacing.interact_size.y = ROW_HEIGHT;
     spacing.menu_spacing = 0.0;
+    // A scrolling menu's bar floats over the right end of the rows (the rows keep `TRAIL` empty there): thin, in the
+    // text's colour, faint while nothing moves it, so a menu taller than the window shows that it scrolls.
+    spacing.scroll = egui::style::ScrollStyle {
+        foreground_color: true,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.3,
+        dormant_handle_opacity: 0.3,
+        active_handle_opacity: 0.6,
+        interact_handle_opacity: 0.9,
+        ..egui::style::ScrollStyle::thin()
+    };
     for (text_style, size) in [
         (egui::TextStyle::Body, TEXT_SIZE),
         (egui::TextStyle::Button, TEXT_SIZE),
@@ -243,6 +264,16 @@ pub fn menu_width(widths: impl IntoIterator<Item = f32>) -> f32 {
         .fold(MIN_MENU_WIDTH, f32::max)
         .min(MAX_MENU_WIDTH)
         .ceil()
+}
+
+/// Sets `ui`'s width to [`menu_width`] of `widths`, or less when the window is narrower than that menu: a menu is never
+/// wider than the window it opens in (its frame and a few points at the edges included), and a row that no longer fits
+/// is cut like a long label.
+pub fn set_menu_width(ui: &mut egui::Ui, widths: impl IntoIterator<Item = f32>) {
+    let margin = ui.spacing().menu_margin;
+    let frame = f32::from(margin.left) + f32::from(margin.right) + 2.0;
+    let room = ui.ctx().content_rect().width() - frame - 2.0 * WINDOW_EDGE;
+    ui.set_width(menu_width(widths).min(room.max(NARROWEST_MENU)).floor());
 }
 
 /// The width a section header needs.
@@ -368,7 +399,7 @@ pub fn header(ui: &mut egui::Ui, text: &str) {
 
 /// A 1-point rule across the menu, from border to border, with room above and below.
 pub fn separator(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), SEPARATOR_HEIGHT), Sense::hover());
     let line = edge_to_edge(ui, rect);
     let y = rect.center().y.round() + 0.5;
     ui.painter()
