@@ -3,12 +3,13 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use wayland_client::protocol::wl_callback;
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 
-use super::App;
+use super::{App, Client, Window};
 
 /// How many frame callbacks a client has been answered.
 pub type Answers = Arc<AtomicU32>;
@@ -105,4 +106,45 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> for Ap
         };
         told.lock().expect("the lock is not poisoned").push(heard);
     }
+}
+
+/// The `time` of every frame callback a client was answered, in the compositor's milliseconds: its own stamp, taken when
+/// it answered, so the steps between two are the compositor's pace and not a thread's wake-up.
+pub type Stamps = Arc<Mutex<Vec<u32>>>;
+
+impl Dispatch<wl_callback::WlCallback, Stamps> for App {
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        stamps: &Stamps,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { callback_data } = event {
+            stamps.lock().expect("the lock is not poisoned").push(callback_data);
+        }
+    }
+}
+
+/// Draws as a toolkit does for `span`: a commit that asks for a frame callback, and the next commit when it arrives.
+/// Returns the stamps of the answers, in order.
+pub fn animate(client: &mut Client, window: &Window, span: Duration) -> Vec<u32> {
+    let stamps = Stamps::default();
+    let deadline = Instant::now() + span;
+    while Instant::now() < deadline {
+        let before = stamps.lock().expect("the lock is not poisoned").len();
+        window.surface.frame(&client.qh, Arc::clone(&stamps));
+        client.attach_buffer(&window.surface, 200, 150);
+        client.wait_until("a frame callback", |_| {
+            stamps.lock().expect("the lock is not poisoned").len() > before
+        });
+    }
+    stamps.lock().expect("the lock is not poisoned").clone()
+}
+
+/// The milliseconds between each answer and the one before it.
+#[must_use]
+pub fn steps(stamps: &[u32]) -> Vec<u32> {
+    stamps.windows(2).map(|pair| pair[1].wrapping_sub(pair[0])).collect()
 }
