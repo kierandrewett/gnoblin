@@ -232,6 +232,14 @@ panic = "unwind"
 lto = "fat"
 codegen-units = 1
 
+# Optimised builds for checks, tests and preview sessions (`--profile gate`): the release optimisation level, so timing and frame
+# tests measure the code that ships, without fat LTO and one codegen unit. Those two only shrink the files (see above) and took
+# 15-20% more build time on an idle box. Distribution builds keep `--release`.
+[profile.gate]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 # Versions every member shares, so a bump is one line per dependency instead of
 # one line per crate. Members inherit these with `serde_json.workspace = true`.
 #
