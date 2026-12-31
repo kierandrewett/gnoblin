@@ -96,6 +96,25 @@ refuses a host without one.
 A host that lacks a protocol (fractional scale, pointer lock, window icons, shortcut inhibition) gets less: the session
 still runs and the matching row is what is missing.
 
+## Frame pacing
+
+A client that draws on its frame callbacks animates at the pace the compositor answers them. The host answers a client
+when it describes the frame that shows the client's commit, before the draw, so the client has the whole period to draw
+the next one (`crates/gnoblin-wayland/src/frame.rs`). Which frames the host describes, and so how often a client is
+answered, depends on what clocks the output:
+
+| Output                    | What clocks it                                                                    | A client is answered                                                            |
+| ------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| headless, no viewer       | nothing: `Backend::frame_period` is the period of the mode's refresh              | once per period; the frame itself is drawn when the commit arrives              |
+| headless, a devkit viewer | the viewer: an output has one frame on the link until the viewer answers it shown | once per frame the viewer shows                                                 |
+| nested                    | the host's frame callback: `render` describes nothing while the last frame waits  | once per frame the host shows                                                   |
+| DRM                       | the page flip: no frame is drawn while a flip is in flight                        | when the host describes a frame, which may be before the flip in flight is over |
+
+The DRM row is read from the code and not measured on hardware: `Drm::render` asks the host for a frame on every
+iteration and keeps the description until the flip completes, and the host answers its clients when it describes a
+changed frame. A client that commits during a flip is answered at once, so it may draw more than once a refresh while
+the screen shows the last of its frames.
+
 ## Decisions
 
 - Nested renders offscreen with any renderer and reaches the host through the host's `zwp_linux_dmabuf_v1` when the

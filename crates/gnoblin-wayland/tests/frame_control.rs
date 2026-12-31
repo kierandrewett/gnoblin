@@ -18,7 +18,7 @@ use gnoblin_render::transaction::TreeValue;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::OutputId;
 use gnoblin_wayland::State;
-use gnoblin_wayland_testkit::session::frame::{Answers, Feedback, Presented, Told};
+use gnoblin_wayland_testkit::session::frame::{Answers, Feedback, Presented, Told, animate, steps};
 use session::plugin::Plugin;
 use session::{Client, Session, Window};
 use smithay::reexports::calloop::LoopHandle;
@@ -46,18 +46,6 @@ fn assert_still_unanswered(client: &mut Client, answers: &Answers, expected: u32
         client.roundtrip();
         assert_eq!(answered(answers), expected, "{why}");
     }
-}
-
-/// How many callbacks a client that draws a frame whenever it is answered gets in `span`.
-fn answers_within(client: &mut Client, window: &Window, span: Duration) -> u32 {
-    let answers: Answers = Arc::default();
-    let deadline = Instant::now() + span;
-    while Instant::now() < deadline {
-        let before = answered(&answers);
-        ask_and_draw(client, window, &answers);
-        client.wait_until("a frame callback", |_| answered(&answers) > before);
-    }
-    answered(&answers)
 }
 
 #[test]
@@ -113,17 +101,27 @@ fn a_throttled_window_is_answered_no_faster_than_its_rate() {
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.paced", "Paced");
         let node = plugin.wait_window_node();
-
-        let free = answers_within(&mut client, &window, Duration::from_millis(500));
-        plugin.write(node, &[("frame_policy", text("throttle")), ("frame_rate", TreeValue::Double(50.0))]);
-        let throttled = answers_within(&mut client, &window, Duration::from_secs(1));
-        assert!(
-            (20..=60).contains(&throttled),
-            "50 Hz over a second answers about 50 times, and neither stalls nor runs free: {throttled}"
+        plugin.write(
+            node,
+            &[
+                ("frame_policy", text("throttle")),
+                ("frame_rate", TreeValue::Double(10.0)),
+            ],
         );
+        let throttled = animate(&mut client, &window, Duration::from_secs(2));
+        // The steps are the compositor's own stamps: a busy machine makes a step longer and never shorter than the
+        // interval, so the bounds below do not depend on how fast the test's threads run. A window answered at the
+        // output's refresh instead would show steps of 17 ms.
         assert!(
-            free > throttled,
-            "an unpaced window of the same client is answered far more often, even in half the time: {free} against {throttled}"
+            throttled.len() >= 3,
+            "10 Hz over two seconds does not stall: {} answers",
+            throttled.len()
+        );
+        let throttled_steps = steps(&throttled);
+        let fastest = throttled_steps.iter().min().copied().expect("steps");
+        assert!(
+            fastest >= 100,
+            "10 Hz is one answer in 100 ms at the most: {fastest} ms in {throttled_steps:?}"
         );
     });
 }
