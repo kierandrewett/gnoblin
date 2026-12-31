@@ -242,12 +242,13 @@ fn tree_class_name(class: u32, what: &str) -> Result<&'static str, i32> {
 
 /// `write_create`.
 pub(crate) fn create(ctx: GnoblinCtx, class: u32) -> Result<u64, i32> {
-    let generation = check_ctx(ctx, "write_create", true)?;
+    let owner = check_ctx(ctx, "write_create", true)?;
     let name = tree_class_name(class, "write_create")?;
     session::with(|session| {
         let tree = session.tree()?;
         let node = tree.create(name).map_err(|error| (abi::E_ERR, error.to_string()))?;
-        crate::figures::node_made(node, generation, |other| tree.class_of(other).is_some());
+        crate::figures::node_made(node, owner, |other| tree.class_of(other).is_some());
+        session.note_made(owner, node);
         Ok(node)
     })
     .map_err(|error| fail("write_create", error))
@@ -335,9 +336,10 @@ unsafe fn write_property(
     value: *const GnoblinValue,
     animation: impl FnOnce(&gnoblin_tree_client::session::TreeSession) -> Animation,
 ) -> i32 {
-    if let Err(code) = check_ctx(ctx, what, true) {
-        return code;
-    }
+    let owner = match check_ctx(ctx, what, true) {
+        Ok(owner) => owner,
+        Err(code) => return code,
+    };
     let result = session::with(|session| {
         let tree = session.tree()?;
         let class = class_of(tree, node)?;
@@ -364,6 +366,11 @@ unsafe fn write_property(
             .map_err(|error| (abi::E_NO_SUCH_NODE, error.to_string()))?;
         if def.name == "effects" {
             session.note_effects_write(node);
+        }
+        if catalog::class(class).is_some_and(|class| class.namespace == "tree" && class.name == "seat")
+            && session::CURSOR_VALUES.contains(&def.name)
+        {
+            session.note_cursor_write(owner, node);
         }
         Ok(())
     });

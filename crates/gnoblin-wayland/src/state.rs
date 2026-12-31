@@ -622,9 +622,10 @@ pub struct State {
     pub(crate) idle_tables: ExtIdleNotifyV1Tables,
     /// The presentation feedback bookkeeping.
     pub(crate) presentation_tables: WpPresentationTimeTables,
-    /// The feedback of the frame each output has queued for a page flip, answered when the backend says it was shown
-    /// (`Host::presented`), on a backend that reports presentation.
-    pub(crate) flips_pending: std::collections::HashMap<OutputId, crate::presentation::PendingPresentation>,
+    /// The feedback of the frames each output has queued for a page flip, oldest first, each answered when the backend
+    /// says it was shown (`Host::presented`), on a backend that reports presentation.
+    pub(crate) flips_pending:
+        std::collections::HashMap<OutputId, std::collections::VecDeque<crate::presentation::PendingPresentation>>,
     /// The shortcut inhibitors the compositor granted, so it can revoke them.
     pub(crate) shortcuts_held: Vec<KeyboardShortcutsInhibitor>,
     /// The input method popups, so a renderer can draw one.
@@ -683,6 +684,9 @@ pub struct State {
     /// The window that holds focus: the keyboard's, or, while a layer surface or the lock holds the
     /// keyboard, the one it returns to.
     pub(crate) focus: Option<WindowId>,
+    /// The window that held the keyboard when the plugin took it onto one of its own nodes: where the keyboard goes back to when
+    /// that node is destroyed, as it is when the plugin that made it stops.
+    pub(crate) focus_before_plugin: Option<WindowId>,
     /// The protocol objects of the managed windows, keyed by policy identity.
     pub(crate) windows: BTreeMap<WindowId, WindowEntry>,
     /// The outputs, in connection order.
@@ -752,6 +756,8 @@ pub struct State {
     pub(crate) linger_wake: crate::linger::LingerWake,
     /// The configures of windows held for their placement, sent as one when the hold ends: see [`crate::placement_hold`].
     pub(crate) held_configures: crate::placement_hold::HeldConfigures,
+    /// The sizes of windows that wait for the pictures of their frames: see [`crate::size_hold`].
+    pub(crate) size_holds: crate::size_hold::SizeHolds,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
     pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
@@ -1091,6 +1097,7 @@ impl State {
             window_process_override: None,
             wm,
             focus: None,
+            focus_before_plugin: None,
             windows: BTreeMap::new(),
             outputs: Vec::new(),
             output_policy: crate::output_policy::OutputPolicy::default(),
@@ -1121,6 +1128,7 @@ impl State {
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
             held_configures: crate::placement_hold::HeldConfigures::default(),
+            size_holds: crate::size_hold::SizeHolds::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
             seat_injector: None,
@@ -1732,8 +1740,8 @@ impl State {
             }
             self.output_controls_removed(entry.backend);
             self.forget_capture_frame(entry.backend);
-            // A frame queued for a flip on an output that is gone is never shown.
-            self.answer_presentation(entry.backend, None);
+            // Frames queued for a flip on an output that is gone are never shown.
+            self.discard_presentations(entry.backend);
             self.forget_frame_timing(entry.backend);
             self.forget_renderer(entry.backend);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
@@ -2029,6 +2037,7 @@ impl State {
     fn window_unmapped(&mut self, window: WindowId) {
         // A resize of a window that is gone from the screen is over.
         self.composer.end_resize(window);
+        self.forget_size_holds(window);
         let holds_keyboard = self.keyboard_focus_window() == Some(window);
         if self.composer.window_node(window).is_some() {
             if holds_keyboard {
@@ -2397,6 +2406,15 @@ impl State {
         self.pointer_placed = true;
         let pointer = self.pointer.clone();
         let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(focus, _)| focus);
+        if entering {
+            log::debug!(
+                area = "pointer",
+                x = position.x,
+                y = position.y,
+                surface = ?focus.as_ref().map(|(focus, origin)| (focus, origin.x, origin.y)),
+                "the surface under the pointer changed"
+            );
+        }
         let serial = SERIAL_COUNTER.next_serial();
         self.activation.remember_serial(u32::from(serial));
         pointer.motion(
@@ -3303,6 +3321,13 @@ impl State {
         }
     }
 
+    /// Publishes the compositor's own changes made since the frame's drain (`TreeFrame::publish_compositor`).
+    pub(crate) fn publish_tree_changes(&mut self) {
+        self.record_compositor_changes();
+        let tree = &mut self.tree;
+        self.composer.with_scene(|scene| tree.publish_compositor(scene));
+    }
+
     /// Applies the plugin's queued transactions to the scene, publishes the frame's batch, and sends the replies once the
     /// work they promise is done.
     ///
@@ -3337,6 +3362,9 @@ impl State {
         // The windows the plugin placed in these transactions.
         let placed = self.tree.take_placed();
         self.composer.release_placed(&placed);
+        // The pins the plugin wrote are worked out for the frame that draws these transactions.
+        let pins = self.tree.take_pin_writes();
+        self.composer.note_pin_writes(&pins);
         // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
         self.composer.apply_plugin_motion(motion);
@@ -3525,6 +3553,10 @@ impl State {
             // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
             // before its drain, which would otherwise overwrite the write before anything read it.
             self.follow_plugin_seat_focus();
+            // A size whose pictures this drain brought is sent now, so the frame draws it with them.
+            if self.release_size_holds() {
+                self.flush();
+            }
             // A window whose hold this drain ended is sent the configure it kept, focus included.
             if self.send_held_configures() {
                 self.flush();
@@ -3544,11 +3576,31 @@ impl State {
     /// A seat focus the plugin wrote in a drain moves the keyboard to that window. The compositor's own focus is published
     /// before the frame's drain, so it never reads back as the plugin's.
     fn follow_plugin_seat_focus(&mut self) {
+        // The node that held the seat focus is gone, destroyed by the plugin or with it when the plugin stopped, and the plugin wrote
+        // no focus of its own for it: the keyboard is the window's again, the one that had it before the node took it.
+        if self.composer.plugin_focus_node_gone() && !self.composer.main_seat_focus_written_by_plugin() {
+            self.composer.release_plugin_focus();
+            let back = self.focus_before_plugin.take();
+            if self.lock.state() == LockState::Unlocked {
+                let target = back.and_then(|window| self.surface_of(window));
+                self.focus = back.filter(|_| target.is_some());
+                self.set_keyboard_focus(target);
+            }
+            return;
+        }
         if !self.composer.main_seat_focus_written_by_plugin() {
             return;
         }
         let written = self.composer.main_seat_focus_window();
         if self.lock.state() == LockState::Unlocked {
+            // The window the keyboard leaves for a plugin's node is the one it returns to: the first node of a run of them notes it.
+            if written.is_none() {
+                if !self.composer.plugin_holds_seat_focus() {
+                    self.focus_before_plugin = self.focus;
+                }
+            } else {
+                self.focus_before_plugin = None;
+            }
             self.focus = written;
             // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
             if written.is_none() {
@@ -4311,6 +4363,15 @@ impl State {
     pub(crate) fn plugin_pointer(&mut self, pick: Option<(NodeId, PointF)>) {
         let previous = self.plugin_hover;
         let current = pick.map(|(node, _)| node);
+        if previous != current {
+            log::debug!(
+                area = "pointer",
+                from = ?previous,
+                to = ?current,
+                window = ?current.and_then(|node| self.composer.window_of_node(node)),
+                "the plugin node under the pointer changed"
+            );
+        }
         if let Some(old) = previous.filter(|old| Some(*old) != current) {
             self.tree.input(old, TreeInput::Leave);
         }
@@ -5252,6 +5313,8 @@ impl Host for State {
         self.refresh_plugin_hover();
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
         self.composer.publish_skipped_effects();
+        // A size whose pictures the plugin has painted, or whose wait is over, is sent to its client now.
+        self.release_size_holds();
         // A window whose hold ended is sent the one configure it kept, with everything the plugins wrote for it.
         self.send_held_configures();
         // The configures the tree work queued (a size or a state the plugin wrote) go out now, before the frame is
@@ -5267,13 +5330,15 @@ impl Host for State {
         // The commit wait may have taken a commit of a subsurface or a popup, which reaches the picture only when its
         // window's tree is built again. It is built now, so the frame draws every commit whose frame callback it answers.
         self.flush_surface_trees();
-        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it.
-        let captured = if self.capture_allowed() {
-            self.viewed()
+        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it, and
+        // a window has a picture only while one reads it.
+        let (captured, captured_windows) = if self.capture_allowed() {
+            (self.viewed(), self.viewed_windows())
         } else {
             Default::default()
         };
         self.composer.set_captured_views(captured);
+        self.composer.set_captured_windows(&captured_windows);
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
@@ -5371,8 +5436,10 @@ impl Host for State {
 
     fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
         let shown = presentation.as_ref().map(|presentation| presentation.time);
-        self.answer_presentation(output, presentation);
-        self.frame_shown(output, shown.is_some(), shown);
+        // A report for a frame the host never queued (it described nothing of it) has no draw time to credit.
+        if self.answer_presentation(output, presentation) {
+            self.frame_shown(output, shown.is_some(), shown);
+        }
     }
 
     fn input(&mut self, event: InputEvent) {
@@ -5488,6 +5555,16 @@ impl Host for State {
                     Some(node) => self.grab_local(node).map(|local| (node, local)),
                     None => self.pointer_target(self.pointer_position),
                 };
+                log::debug!(
+                    area = "pointer",
+                    button,
+                    pressed,
+                    held = ?self.plugin_grab,
+                    target = ?target,
+                    window = ?target.and_then(|(node, _)| self.composer.window_of_node(node)),
+                    surface = ?self.pointer_surface(),
+                    "a pointer button and what it picked"
+                );
                 if pressed && held.is_none() {
                     self.layer_press(self.pointer_position);
                     self.plugin_grab = target

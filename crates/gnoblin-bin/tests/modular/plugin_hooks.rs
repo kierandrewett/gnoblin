@@ -177,8 +177,10 @@ fn example_48_serves_its_protocol_to_a_client_and_switching_it_off_ends_its_obje
     let launch = Launch::compositor(&[]).with_plugin(&built.protocol);
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
-    session.wait_log("the plugin serves", |line| {
-        line.contains("protocol: serving example_counter_manager_v1")
+    // The plugin logs that it serves the protocol when its generation starts; the compositor advertises the global on its next
+    // turn and logs that line after it. A client that binds before the advertisement finds no global.
+    session.wait_log("the compositor advertises the global", |line| {
+        line.contains("serves the global example_counter_manager_v1")
     });
 
     let (code, out, err) = counter_client(&session, &["10", "2", "3"]);

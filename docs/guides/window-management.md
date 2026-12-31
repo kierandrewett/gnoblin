@@ -177,6 +177,23 @@ move it:
 _Files opened at 1236 by 690 pixels, more than 80% of the work area. After a maximise and a restore it is 1145 by 639,
 with its top-left corner where it was._
 
+## Minimise and restore
+
+With `maximize-motion true`, a window you minimise shrinks and fades toward a point, and is minimised when it gets there.
+A window you restore grows back from that point. The motion uses the `maximize-duration` and `maximize-easing` settings
+of [Maximise](#maximise).
+
+The point is the window's `minimise_target`, which a plugin writes:
+
+- It is a list of four numbers, `x`, `y`, `width` and `height` in the plane of the output, in pixels. The default is an
+  empty list.
+- A dock sets it to where the window's item is. Any plugin may write it.
+- A list of another length, a number that is not finite, or a width or height that is not above 0 is refused with
+  `bad-value`.
+- A window with an empty target shrinks toward the bottom centre of its output.
+- With `maximize-motion false`, or with `reduced-motion true` in the [appearance](/guides/appearance) block, the window
+  is minimised or restored at once.
+
 ## Move and resize windows
 
 The [bundled plugins](/plugins#bundled-plugins) give every window these controls:
@@ -263,6 +280,18 @@ it, whatever size the app draws.
 - A window that is maximised, fullscreen or tiled is left alone.
 
 [Window menu](/guides/window-menu#move-and-resize) has the details.
+
+### Modal dialogs move with their parent
+
+A dialog that blocks its parent (an app's Properties or Open window, a Wayland `xdg_dialog_v1` modal or an X11 window
+with `_NET_WM_STATE_MODAL`) stays attached to it:
+
+- Moving the dialog moves its parent by the same distance, whether you drag it, drag it with `Super`, or use `Alt+F7`.
+- Moving the parent moves its dialogs.
+- Dropping the dialog at a screen edge does not tile it.
+- A parent that is maximised, fullscreen or tiled holds its dialog where it is: the dialog is not moved.
+
+A dialog that is not modal moves on its own.
 
 ### Minimised windows
 

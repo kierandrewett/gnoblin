@@ -43,7 +43,11 @@ impl Composer {
     /// in the frame of a device loss, takes a strike and is left out of the frames that follow; three strikes refuse it for the session.
     /// The backend calls it after every draw, whether the draw succeeded or not (`Host::drawn`).
     pub fn shader_drawn(&mut self, frame: &mut OutputFrame) {
-        let report = frame.shader_timings().take();
+        let mut report = frame.shader_timings().take();
+        // A filter's blur is drawn with the blur program by the renderer itself: no node carries it, so the watchdog cannot switch
+        // it off, and what it cost is not counted.
+        let carried = frame.shader_keys();
+        report.costs.retain(|cost| carried.contains(&cost.key));
         for (key, reason) in &report.refused {
             if self.shaders.unbuildable.len() >= SHADER_CACHE_ENTRIES * 4 {
                 self.shaders.unbuildable.clear();

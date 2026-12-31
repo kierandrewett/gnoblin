@@ -13,6 +13,7 @@
 //! | A liveness ping of a client with a mapped window, and the mark of a client that did not answer one | half the check-alive timeout after the last ping, and the timeout after the ping that is out |
 //! | A View drawn at most `fps` times a second that changed inside its slot | the end of the slot |
 //! | A window animation (it moves only when the loop turns, and a backend with no display has nothing to turn it) | [`MOTION_TURN`] while one runs |
+//! | A size that waits for the pictures of its window's frame (`size_hold`) | the end of the wait |
 //! | The X server's start (its readiness pipe is watched; its deadline and the delay before a restart are not) | the deadline or the delay |
 //! | The memory and frame figures published on the screen nodes | the end of their period, while they differ from the last ones published |
 //! | The windows' commit rates (`window_rates.rs`) | the end of their period, while any window commits or reads more than 0 |
@@ -83,6 +84,7 @@ impl State {
         }
         // The waits in real time.
         let now = Instant::now();
+        wake = soonest(wake, self.size_holds.wake(now));
         wake = soonest(wake, self.xwayland_wake(now));
         wake = soonest(wake, self.gpu_memory.wake(now));
         wake = soonest(wake, self.frame_stats.wake(now));

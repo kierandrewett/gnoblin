@@ -280,6 +280,7 @@ impl Gles {
             device,
             scratch,
             passes,
+            shaders,
             ..
         } = self;
         device.begin(target)?;
@@ -291,7 +292,7 @@ impl Gles {
             target,
             scratch,
             passes,
-            shaders: None,
+            shaders: Some(shaders),
             timings: None,
             user_bytes: Vec::new(),
             physical: size,
