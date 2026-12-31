@@ -1214,6 +1214,16 @@ impl<S: Host + 'static> Backend<S> for Headless {
             .min()
     }
 
+    fn frame_period(&self, output: OutputId) -> Option<std::time::Duration> {
+        // A viewer on the devkit link clocks the output: it answers each frame it shows.
+        if self.link.as_ref().is_some_and(DevkitLink::is_open) {
+            return None;
+        }
+        let refresh = self.outputs.get(self.index(output)?)?.mode.refresh_mhz;
+        // A mode with no rate has no period.
+        (refresh > 0).then(|| std::time::Duration::from_nanos(1_000_000_000_000 / u64::from(refresh)))
+    }
+
     fn secure_treatment(&self) -> SecureTreatment {
         self.secure_treatment
     }
