@@ -2307,7 +2307,7 @@ dependencies = [
  "gnoblin-proto",
  "gnoblin-schema",
  "gnoblin-types",
- "rustix",
+ "rustix 1.1.6",
  "zbus",
 ]
 
