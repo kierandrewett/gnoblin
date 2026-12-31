@@ -122,15 +122,31 @@ fn current_tid() -> Result<u32, String> {
         .ok_or_else(|| format!("/proc/thread-self points at {}", link.display()))
 }
 
-/// Whether the thread `tid` is gone: its entry in `/proc` is, or it has exited and only waits to be reaped (state `Z` or `X`),
-/// when its memory and its `syscall` file can no longer be read.
+/// Linux's `ESRCH`: what a `/proc/PID/task/TID` file answers for a thread that went away after the file was opened.
+const ESRCH: i32 = 3;
+
+/// Whether the text of `/proc/self/task/TID/stat` says the thread runs no more code of the process: it has exited and waits to
+/// be reaped (state `Z` or `X`), or it is on its way out and has let go of the address space (`vsize` 0).
+fn stat_says_ended(stat: &str) -> bool {
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    // The fields after the command name start with the state (field 3); field 23 is `vsize`.
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    matches!(fields.first(), Some(&("Z" | "X"))) || fields.get(20) == Some(&"0")
+}
+
+/// Whether the thread `tid` is gone: its entry in `/proc` is, or it has exited or let go of its address space on the way out,
+/// when its memory and its `syscall` file can no longer be read (the `syscall` file of such a thread answers `EACCES`: its
+/// owner is root once it has no address space).
 fn ended(tid: u32) -> bool {
     match fs::read_to_string(format!("/proc/self/task/{tid}/stat")) {
-        Ok(stat) => stat
-            .rsplit_once(')')
-            .and_then(|(_, rest)| rest.trim_start().chars().next())
-            .is_some_and(|state| matches!(state, 'Z' | 'X')),
-        Err(_) => !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
+        Ok(stat) => stat_says_ended(&stat),
+        Err(error) => {
+            error.kind() == io::ErrorKind::NotFound
+                || error.raw_os_error() == Some(ESRCH)
+                || !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists()
+        }
     }
 }
 
@@ -150,8 +166,15 @@ fn sleeper(tid: u32) -> Result<Option<Sleeper>, String> {
     }
 }
 
-/// Reads the stack of the parked thread `tid` from its stack pointer to the end of the mapping that holds it, and marks the
-/// spans that a word of it points into. `Ok(false)` when the thread ended meanwhile.
+/// Reads the stack of the parked thread `tid` from its stack pointer up to where the stack ends, and marks the spans that a word
+/// of it points into. `Ok(false)` when the thread ended meanwhile.
+///
+/// The stack ends where the mapping of the stack pointer ends, or earlier, at the first page that cannot be read. A live
+/// thread can read every page from its stack pointer to the top of its stack, so a page that fails lies past the top: a hole
+/// where the stack of a neighbour went away, or the guard region of the stack next to it. Since glibc 2.42 (on a kernel from
+/// 6.13) a guard is `madvise(MADV_GUARD_INSTALL)` on the low pages of the stack's own mapping, not a `PROT_NONE` mapping of its
+/// own. The kernel then merges the stacks of threads started one after another into one line of `/proc/self/maps`, and a read
+/// to the end of that line runs into the guard of the next stack (`EIO`).
 fn scan_stack(
     mem: &File,
     maps: &[(usize, usize)],
@@ -164,15 +187,15 @@ fn scan_stack(
         return Err(format!("the stack pointer {sp:#x} of thread {tid} is in no mapping"));
     };
     let from = sp & !(size_of::<usize>() - 1);
-    if top - from > MAX_STACK {
-        return Err(format!(
-            "the stack of thread {tid} is {} bytes: too big to read",
-            top - from
-        ));
-    }
     let mut at = from;
     let mut buffer = vec![0u8; CHUNK];
     while at < top {
+        // The mapping may hold the stacks of many threads, so its size says nothing about this one: what has been read does.
+        if at - from > MAX_STACK {
+            return Err(format!(
+                "the stack of thread {tid} is more than {MAX_STACK} bytes: too big to read"
+            ));
+        }
         let len = (top - at).min(CHUNK);
         let window = &mut buffer[..len];
         let mut filled = 0;
@@ -185,6 +208,10 @@ fn scan_stack(
                     // The thread may have ended and its stack been unmapped under the read.
                     if ended(tid) {
                         return Ok(false);
+                    }
+                    // The page of the stack pointer is the thread's own: a page after it that fails ends the stack.
+                    if at + filled > from {
+                        break;
                     }
                     return Err(format!(
                         "cannot read the stack of thread {tid} at {:#x}: {error}",
@@ -213,9 +240,6 @@ pub(super) fn who_is_inside(spans: &[(usize, usize)]) -> Result<Vec<Vec<Inside>>
         return Ok(inside);
     }
     let me = current_tid()?;
-    let maps = parse_maps(
-        &fs::read_to_string("/proc/self/maps").map_err(|error| format!("cannot read /proc/self/maps: {error}"))?,
-    );
     let mem = File::open("/proc/self/mem").map_err(|error| format!("cannot open /proc/self/mem: {error}"))?;
     let mut tids: Vec<u32> = fs::read_dir("/proc/self/task")
         .map_err(|error| format!("cannot list /proc/self/task: {error}"))?
@@ -223,6 +247,11 @@ pub(super) fn who_is_inside(spans: &[(usize, usize)]) -> Result<Vec<Vec<Inside>>
         .filter(|tid| *tid != me)
         .collect();
     tids.sort_unstable();
+    // The mappings are read after the threads are listed: a thread of the list has its stack by then, and a thread that starts
+    // after the listing is not looked at, so every stack pointer read below falls in a mapping of this list.
+    let maps = parse_maps(
+        &fs::read_to_string("/proc/self/maps").map_err(|error| format!("cannot read /proc/self/maps: {error}"))?,
+    );
 
     let mut running = Vec::new();
     let look = |tid: u32, inside: &mut Vec<Vec<Inside>>| -> Result<bool, String> {
@@ -275,6 +304,7 @@ pub(super) fn who_is_inside(spans: &[(usize, usize)]) -> Result<Vec<Vec<Inside>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::ffi::{c_int, c_void};
     use std::sync::mpsc;
 
     #[test]
@@ -357,6 +387,57 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_that_has_exited_or_let_go_of_its_address_space_has_ended_and_a_running_one_has_not() {
+        let line = |state: &str, vsize: &str| {
+            format!(
+                "4242 (a name) with ) in it) {state} 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 3 0 99 {vsize} 0 18446744073709551615 0 0 0 0"
+            )
+        };
+        assert!(!stat_says_ended(&line("S", "123456")), "a sleeping thread");
+        assert!(!stat_says_ended(&line("R", "123456")), "a running thread");
+        assert!(stat_says_ended(&line("Z", "123456")), "a thread waiting to be reaped");
+        assert!(stat_says_ended(&line("X", "0")), "a dead thread");
+        assert!(
+            stat_says_ended(&line("R", "0")),
+            "a thread on its way out has let go of its address space, and its `syscall` file answers `EACCES`"
+        );
+        assert!(
+            !stat_says_ended("4242 (short)"),
+            "text with no fields is not a thread that ended"
+        );
+        assert!(
+            !stat_says_ended("no command name"),
+            "text that is not a stat line is not one either"
+        );
+    }
+
+    #[test]
+    fn threads_that_exit_while_they_are_read_are_not_an_error() {
+        // A thread of the process that exits has no address space for a moment before it is reaped: its `syscall` file is
+        // `EACCES` then (not `ENOENT`), and nothing of it can be read.
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let churners: Vec<_> = (0..3)
+            .map(|_| {
+                let stop = std::sync::Arc::clone(&stop);
+                thread::spawn(move || {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        thread::spawn(|| {}).join().expect("a short thread ends");
+                    }
+                })
+            })
+            .collect();
+        let program = this_program();
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < until {
+            who_is_inside(&[program]).expect("a thread that exits meanwhile is not a reason to stop reading");
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        for churner in churners {
+            churner.join().expect("a churning thread ends");
+        }
+    }
+
+    #[test]
     fn a_thread_parked_in_the_library_is_found_inside_it_and_not_inside_another_range_and_not_after_it_ends() {
         let (park, parked) = mpsc::channel::<()>();
         let (told, tid) = mpsc::channel::<u32>();
@@ -401,6 +482,134 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert!(!still, "a thread that ended is not inside anything");
+    }
+
+    #[test]
+    fn threads_whose_stacks_lie_side_by_side_are_all_read() {
+        // The stacks of threads started one after another are one mapping after the other. With the guard of each stack
+        // inside its own mapping (glibc 2.42 on a kernel from 6.13) the kernel merges them, and a read from the stack
+        // pointer to the end of the merged mapping runs into the guard of the next stack.
+        const THREADS: usize = 8;
+        let (told, tids) = mpsc::channel::<u32>();
+        let mut parks = Vec::new();
+        let mut workers = Vec::new();
+        for _ in 0..THREADS {
+            let (park, parked) = mpsc::channel::<()>();
+            let told = told.clone();
+            parks.push(park);
+            workers.push(thread::spawn(move || {
+                told.send(current_tid().expect("own id")).expect("the test listens");
+                let _ = parked.recv();
+            }));
+        }
+        let worker_tids: Vec<u32> = (0..THREADS).map(|_| tids.recv().expect("a worker's id")).collect();
+        let program = this_program();
+
+        let mut parked_inside = 0;
+        for _ in 0..200 {
+            let found = who_is_inside(&[program]).expect("every thread can be read, whatever lies next to its stack");
+            parked_inside = worker_tids
+                .iter()
+                .filter(|tid| {
+                    found[0]
+                        .iter()
+                        .any(|hit| hit.tid == **tid && matches!(hit.how, How::Stack | How::Counter))
+                })
+                .count();
+            if parked_inside == THREADS {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            parked_inside, THREADS,
+            "each parked worker was found inside its program"
+        );
+
+        drop(parks);
+        for worker in workers {
+            worker.join().expect("a worker ends");
+        }
+    }
+
+    unsafe extern "C" {
+        fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
+        fn munmap(addr: *mut c_void, len: usize) -> c_int;
+        fn madvise(addr: *mut c_void, len: usize, advice: c_int) -> c_int;
+        fn sysconf(name: c_int) -> isize;
+    }
+
+    /// Four pages of one mapping, the third made unreadable by `cut`, with a word that points into the first span in the second
+    /// page and a word that points into the second span in the fourth. Returns what a scan from the first page marks, and
+    /// whether a scan from the unreadable page failed. `None` when `cut` cannot make the page unreadable here.
+    fn scan_four_pages(cut: impl FnOnce(*mut c_void, usize) -> bool) -> Option<([bool; 2], bool)> {
+        const PROT_READ_WRITE: c_int = 0x3;
+        const MAP_PRIVATE_ANONYMOUS: c_int = 0x22;
+        const _SC_PAGESIZE: c_int = 30;
+        // SAFETY: `sysconf` reads a constant.
+        let page = usize::try_from(unsafe { sysconf(_SC_PAGESIZE) }).expect("a page size");
+        // SAFETY: an anonymous private mapping at an address the kernel picks; the test owns all of it.
+        let base = unsafe {
+            mmap(
+                core::ptr::null_mut(),
+                4 * page,
+                PROT_READ_WRITE,
+                MAP_PRIVATE_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(base as usize, usize::MAX, "the test maps four pages");
+        let base = base as usize;
+        for (at, word) in [(base + page + 64, 0x1800usize), (base + 3 * page + 64, 0x8800)] {
+            // SAFETY: inside the mapping above, which is readable and writable, at an aligned address.
+            unsafe { (at as *mut usize).write(word) };
+        }
+        let outcome = cut((base + 2 * page) as *mut c_void, page).then(|| {
+            let spans = [(0x1000, 0x2000), (0x8000, 0x9000)];
+            let mem = File::open("/proc/self/mem").expect("own memory");
+            let me = current_tid().expect("own id");
+            let maps = [(base, base + 4 * page)];
+            let mut found = [false; 2];
+            assert_eq!(scan_stack(&mem, &maps, me, base + 16, &spans, &mut found), Ok(true));
+            let from_the_cut = scan_stack(&mem, &maps, me, base + 2 * page + 16, &spans, &mut [false; 2]);
+            (found, from_the_cut.is_err())
+        });
+        // SAFETY: the mapping above; the page that `cut` removed gives an error, which is ignored.
+        unsafe { munmap(base as *mut c_void, 4 * page) };
+        outcome
+    }
+
+    #[test]
+    fn a_stack_is_read_up_to_the_first_page_that_is_gone_and_not_beyond_it() {
+        // A neighbour's stack that was unmapped leaves a hole in the mapping that `/proc/self/maps` still shows whole.
+        let (found, failed) = scan_four_pages(|at, len| {
+            // SAFETY: a page of the test's own mapping that nothing reads afterwards but the scan under test.
+            unsafe { munmap(at, len) == 0 }
+        })
+        .expect("a page can be unmapped");
+        assert_eq!(found, [true, false], "the word above the hole is not read");
+        assert!(
+            failed,
+            "a stack pointer in an unreadable page is an error: nothing is known of the thread"
+        );
+    }
+
+    #[test]
+    fn a_stack_is_read_up_to_a_guard_region_and_not_beyond_it() {
+        const MADV_GUARD_INSTALL: c_int = 102;
+        // The guard of glibc 2.42: a marker in the page tables inside one mapping. A kernel before 6.13 refuses it.
+        let Some((found, failed)) = scan_four_pages(|at, len| {
+            // SAFETY: a page of the test's own mapping that nothing reads afterwards but the scan under test.
+            unsafe { madvise(at, len, MADV_GUARD_INSTALL) == 0 }
+        }) else {
+            return;
+        };
+        assert_eq!(found, [true, false], "the word above the guard is not read");
+        assert!(
+            failed,
+            "a stack pointer in a guard region is an error: nothing is known of the thread"
+        );
     }
 
     #[test]
