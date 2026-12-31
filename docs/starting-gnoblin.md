@@ -171,6 +171,17 @@ headless session. The log window says which renderer started and why each one be
 The **Outputs** lines read as `gnoblinctl output list` shows them: see
 [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers).
 
+The picture shows the output's pixels one to one, so the window's size is the output's size in pixels. In the
+**Outputs** menu:
+
+- **Size** sets the output's size in pixels, and the window follows it. Resizing the window does the same, and keeps the
+  scale.
+- **Scale** keeps the size in pixels and changes the scale, so everything in the session draws bigger or smaller in the
+  same window. The output's logical size becomes its size in pixels divided by the
+  scale: at 200 % a 1280x800 output is 640x400 logical pixels, and a panel 32 logical pixels high is 64 pixels high.
+- **Supersample** composes the output at a larger size and scales it down, for a sharper picture at the same size; nothing
+  gets bigger.
+
 The **Input** menu has these items:
 
 - **Grab input** asks the desktop to send its own shortcuts, such as Super and Alt+Tab, to the session while a devkit

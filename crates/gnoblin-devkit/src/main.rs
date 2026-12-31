@@ -6,7 +6,7 @@
 //! ```
 //!
 //! It starts a headless `gnoblin` session of its own ([`gnoblin_devkit::launch`]) and shows each of the session's
-//! outputs in a window of the desktop it runs on: one window per output, the output drawn at its logical size, the
+//! outputs in a window of the desktop it runs on: one window per output, the output drawn at its size in pixels, the
 //! window's pointer and the host keyboard's evdev keys sent to the session, and a menu of session actions in the
 //! window's own title bar. The session is shown over the devkit link ([`gnoblin_devkit::display`]): its headless
 //! backend sends each output's frame, the one a monitor would show (the lock screen while locked), and takes the
