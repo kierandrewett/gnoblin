@@ -88,6 +88,12 @@ runtime directory.
 - If the host is not reachable, the start stops and names the socket.
 - Each window asks the host to draw its frame. Gnoblin draws no frame of its own, so on a host that offers no
   `xdg-decoration` the window has none.
+- The window's output states the refresh rate of the host monitor the window is on, and follows the window to another
+  monitor and the host to another rate.
+- A program in the session that draws on its frame callbacks draws once per host refresh. Its presentation feedback
+  carries the time, sequence and refresh period of the host frame that showed it.
+- A host without `wp_presentation` leaves the feedback at the time the frame was sent.
+- A host that states no rate on its outputs gives the output the rate its feedback states, or 60 Hz.
 
 ### What a session in a window shares
 
@@ -121,6 +127,17 @@ What crosses the clipboard:
 `gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window, with a
 title bar, a menu of session actions and the session's input. It is the way to see Gnoblin draw with OpenGL ES or Vulkan
 in a window.
+
+The session's output states the refresh rate of the monitor the window is on, and a window moved to a monitor with
+another rate changes it. You do not set it. A program that draws on its frame callbacks, such as a GTK or Qt
+application, animates at the rate your monitor shows frames.
+
+- A program's presentation feedback carries the time and refresh period the desktop reported for the frame.
+- The devkit asks the desktop about the first output's window only, so every output states the rate of the monitor
+  that window is on.
+- A desktop with one monitor and no `wp_presentation` gives the output that monitor's rate, and the feedback keeps the
+  time the frame was sent.
+- Any other desktop without `wp_presentation` leaves the output at 60 Hz.
 
 It cannot power off, restart or suspend your machine, as a nested session cannot: its power verbs answer `unavailable`. Start it with:
 
@@ -170,6 +187,17 @@ headless session. The log window says which renderer started and why each one be
 
 The **Outputs** lines read as `gnoblinctl output list` shows them: see
 [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers).
+
+The picture shows the output's pixels one to one, so the window's size is the output's size in pixels. In the
+**Outputs** menu:
+
+- **Size** sets the output's size in pixels, and the window follows it. Resizing the window does the same, and keeps the
+  scale.
+- **Scale** keeps the size in pixels and changes the scale, so everything in the session draws bigger or smaller in the
+  same window. The output's logical size becomes its size in pixels divided by the
+  scale: at 200 % a 1280x800 output is 640x400 logical pixels, and a panel 32 logical pixels high is 64 pixels high.
+- **Supersample** composes the output at a larger size and scales it down, for a sharper picture at the same size; nothing
+  gets bigger.
 
 The **Input** menu has these items:
 

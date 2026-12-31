@@ -34,7 +34,7 @@ pub mod role;
 pub mod setting;
 
 /// The role's D-Bus connections ([`Buses`]), the role itself, and the error it reports when it cannot run.
-pub use role::{Buses, Role, RoleError};
+pub use role::{Buses, Role, RoleError, Stop};
 
 gnoblin_log::logger!(log = "services");
 

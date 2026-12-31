@@ -19,6 +19,9 @@
 //! - **Pacing.** An output has at most one frame on the link: until the devkit answers it shown, [`DevkitLink::awaiting`]
 //!   holds the next one back, and the host keeps the output's damage meanwhile. The session draws at the devkit's rate and
 //!   draws nothing while the devkit shows nothing.
+//!   A devkit that reports when the desktop showed each frame ([`ToSession::Presented`]) has the frames after its first
+//!   such report held for it: up to [`PRESENTATION_DEPTH`] wait, and the host's clients are told what the desktop said.
+//!   A devkit that states its window's monitor refresh ([`ToSession::Refresh`]) has it as the output's refresh rate.
 //! - **Input.** The devkit's keyboard, pointer and touch are devices of the session, announced when the devkit says hello
 //!   and removed when the link ends; their events go to the backend's input queue like any device's.
 //!
@@ -38,12 +41,13 @@
 //!    to a devkit that said it waits on fences, and then with the sync file:
 //!    `tests::a_devkit_that_waits_on_fences_gets_the_sync_file_and_any_other_a_complete_buffer`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use gnoblin_proto::devkit_link::{self, Buffer, Frame, MAX_MESSAGE, ToDevkit, ToSession};
 use gnoblin_types::{DeviceId, OutputId, Point, Rect, Size};
@@ -55,7 +59,7 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use crate::log;
 use crate::nested::{DmabufPresenter, GbmPresenter};
 use crate::render::renderer::AnyRenderer;
-use crate::{DeviceInfo, DeviceKind, InputEvent, Output, TouchPhase};
+use crate::{DeviceInfo, DeviceKind, InputEvent, Output, Presentation, TouchPhase};
 
 /// The devices the devkit's window is to the session. Numbers no headless test announces.
 const KEYBOARD: DeviceId = DeviceId::new(0xdec0_0001);
@@ -64,6 +68,42 @@ const TOUCH: DeviceId = DeviceId::new(0xdec0_0003);
 
 /// The largest keymap read from the devkit: tens of kilobytes is a large layout.
 const MAX_KEYMAP: u64 = 4 * 1024 * 1024;
+
+/// How many frames of one output may wait for the devkit to report them shown ([`crate::Backend::presentation_depth`]):
+/// the devkit uploads a frame and answers it before the host has shown it, so the next frame is already on its way.
+pub const PRESENTATION_DEPTH: usize = 4;
+
+/// What the devkit said of the desktop showing a frame ([`ToSession::Presented`]).
+struct Shown {
+    time_ns: u64,
+    refresh_ns: u32,
+    vsync: bool,
+    hardware: bool,
+}
+
+impl Shown {
+    /// The frame `sequence` as the host's clients are told it was presented: at the time the desktop gave, or at the
+    /// session's own reading now when the desktop gave none.
+    fn presentation(self, sequence: u64) -> Presentation {
+        let stated = self.time_ns != 0;
+        let time = if stated {
+            Duration::from_nanos(self.time_ns)
+        } else {
+            let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+            Duration::new(
+                u64::try_from(now.tv_sec).unwrap_or(0),
+                u32::try_from(now.tv_nsec).unwrap_or(0),
+            )
+        };
+        Presentation {
+            time,
+            sequence,
+            hardware_clock: stated && self.hardware,
+            refresh: (self.refresh_ns > 0).then(|| Duration::from_nanos(u64::from(self.refresh_ns))),
+            vsync: self.vsync,
+        }
+    }
+}
 
 /// What one output has on the link.
 #[derive(Default)]
@@ -76,6 +116,8 @@ struct LinkOutput {
     gpu: Option<Dmabuf>,
     /// The output's memory file and its length.
     memory: Option<(std::fs::File, u64)>,
+    /// The frames sent and not yet reported shown, oldest first, when the devkit reports presentation.
+    in_flight: VecDeque<u64>,
 }
 
 /// The session's end of the devkit link.
@@ -87,6 +129,12 @@ pub struct DevkitLink {
     formats: Option<Vec<Format>>,
     /// Whether the devkit said it waits on a GPU frame's fence before reading the buffer.
     waits_on_fence: bool,
+    /// Whether the devkit has reported a frame's presentation, so the frames sent from then on are reported to the host.
+    reports_presentation: bool,
+    /// Refresh rates the devkit stated and the backend has not applied yet.
+    refreshes: Vec<(String, u32)>,
+    /// Frames reported shown or dropped that the host has not been told of yet.
+    presented: Vec<(OutputId, Option<Presentation>)>,
     outputs: HashMap<OutputId, LinkOutput>,
     presenter: Box<dyn DmabufPresenter>,
     sequence: u64,
@@ -119,6 +167,9 @@ impl DevkitLink {
             readable: Arc::new(AtomicBool::new(true)),
             formats: None,
             waits_on_fence: false,
+            reports_presentation: false,
+            refreshes: Vec::new(),
+            presented: Vec::new(),
             outputs: HashMap::new(),
             presenter: Box::new(GbmPresenter::default()),
             sequence: 0,
@@ -198,12 +249,58 @@ impl DevkitLink {
         }
     }
 
+    /// Whether the devkit reports when it showed frames ([`ToSession::Presented`]): it has said so for one, and the
+    /// frames sent since are reported to the host ([`DevkitLink::take_presented`]).
+    #[must_use]
+    pub fn reports_presentation(&self) -> bool {
+        !self.ended && self.reports_presentation
+    }
+
+    /// The refresh rate the devkit said its window's monitor has since the last call, by output connector name and in
+    /// millihertz (zero: it does not know).
+    pub fn take_refreshes(&mut self) -> Vec<(String, u32)> {
+        std::mem::take(&mut self.refreshes)
+    }
+
+    /// What became of the frames sent with presentation reporting since the last call, in the order each output's frames
+    /// were sent: when the devkit showed it, or [`None`] for a frame it will not show.
+    pub fn take_presented(&mut self) -> Vec<(OutputId, Option<Presentation>)> {
+        std::mem::take(&mut self.presented)
+    }
+
+    /// Every frame still in flight will not be shown.
+    fn drop_flights(&mut self) {
+        for (id, link) in &mut self.outputs {
+            for _ in link.in_flight.drain(..) {
+                self.presented.push((*id, None));
+            }
+        }
+    }
+
+    /// The devkit showed frame `sequence` of output `id`. A frame sent before it is one the devkit will not report.
+    fn shown_at(&mut self, id: OutputId, sequence: u64, shown: Shown) {
+        self.reports_presentation = true;
+        let Some(link) = self.outputs.get_mut(&id) else {
+            return;
+        };
+        while link.in_flight.front().is_some_and(|waiting| *waiting < sequence) {
+            link.in_flight.pop_front();
+            self.presented.push((id, None));
+        }
+        if link.in_flight.front() == Some(&sequence) {
+            link.in_flight.pop_front();
+            self.presented.push((id, Some(shown.presentation(sequence))));
+        }
+    }
+
     /// The link ended: every output is released and the devkit's devices are removed.
     fn end(&mut self, push: &mut impl FnMut(InputEvent)) {
         if self.ended {
             return;
         }
         self.ended = true;
+        // A frame the devkit never showed will not be: the host tells its clients so.
+        self.drop_flights();
         self.outputs.clear();
         log::info!(
             area = "devkit",
@@ -342,6 +439,28 @@ impl DevkitLink {
                     });
                 }
             }
+            ToSession::Refresh { connector, refresh_mhz } => self.refreshes.push((connector, refresh_mhz)),
+            ToSession::Presented {
+                connector,
+                sequence,
+                time_ns,
+                refresh_ns,
+                vsync,
+                hardware,
+            } => {
+                if let Some(id) = output(&connector) {
+                    self.shown_at(
+                        id,
+                        sequence,
+                        Shown {
+                            time_ns,
+                            refresh_ns,
+                            vsync,
+                            hardware,
+                        },
+                    );
+                }
+            }
         }
     }
 
@@ -352,6 +471,7 @@ impl DevkitLink {
             return false;
         }
         let formats = self.formats.clone();
+        let reports = self.reports_presentation;
         self.sequence = self.sequence.wrapping_add(1);
         let sequence = self.sequence;
         let link = self.outputs.entry(output.id).or_default();
@@ -406,12 +526,20 @@ impl DevkitLink {
         match sent {
             Some(Ok(())) => {
                 link.awaiting = Some(sequence);
+                if reports {
+                    // The host forgets the oldest frame it waits on when it queues one beyond this depth.
+                    while link.in_flight.len() >= PRESENTATION_DEPTH {
+                        link.in_flight.pop_front();
+                    }
+                    link.in_flight.push_back(sequence);
+                }
                 true
             }
             Some(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => false,
             Some(Err(error)) => {
                 log::warn!(area = "devkit", %error, "the devkit link failed");
                 self.ended = true;
+                self.drop_flights();
                 self.outputs.clear();
                 false
             }
@@ -838,5 +966,161 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// Sends the output's next frame, which the devkit answers shown, and returns its sequence.
+    fn frame_shown(link: &mut DevkitLink, devkit: &Devkit, outputs: &[Output], renderer: &mut AnyRenderer) -> u64 {
+        assert!(link.present(&outputs[0], renderer, SIZE, &[]), "the frame goes");
+        let sequence = devkit.frames().last().expect("the frame on the link").sequence;
+        devkit.send(ToSession::Shown {
+            connector: outputs[0].connector.clone(),
+            sequence,
+        });
+        pump(link, outputs);
+        sequence
+    }
+
+    fn presented(sequence: u64, time_ns: u64) -> ToSession {
+        ToSession::Presented {
+            connector: "HEADLESS-1".to_owned(),
+            sequence,
+            time_ns,
+            refresh_ns: 6_944_444,
+            vsync: true,
+            hardware: true,
+        }
+    }
+
+    fn hello(link: &mut DevkitLink, devkit: &Devkit, outputs: &[Output]) {
+        devkit.send(ToSession::Hello {
+            formats: Vec::new(),
+            waits_on_fence: false,
+        });
+        pump(link, outputs);
+    }
+
+    #[test]
+    fn a_frame_is_reported_with_the_time_and_refresh_the_devkit_gives() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        hello(&mut link, &devkit, &outputs);
+        let mut renderer = renderer();
+        assert!(
+            !link.reports_presentation(),
+            "a devkit that has said nothing of presentation reports none"
+        );
+
+        // The devkit's first report says it reports; a frame sent before it is not one the host waits on.
+        let first = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        devkit.send(presented(first, 1_000_000_000));
+        pump(&mut link, &outputs);
+        assert!(link.reports_presentation());
+        assert!(
+            link.take_presented().is_empty(),
+            "the first frame was stamped when it was sent"
+        );
+
+        let second = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        assert!(
+            link.take_presented().is_empty(),
+            "a frame waits for the devkit's report"
+        );
+        devkit.send(presented(second, 5_000_000_000));
+        pump(&mut link, &outputs);
+        assert_eq!(
+            link.take_presented(),
+            vec![(
+                OutputId::new(1),
+                Some(Presentation {
+                    time: Duration::from_secs(5),
+                    sequence: second,
+                    hardware_clock: true,
+                    refresh: Some(Duration::from_nanos(6_944_444)),
+                    vsync: true,
+                })
+            )],
+            "the time, the refresh period and the flags the desktop gave"
+        );
+    }
+
+    #[test]
+    fn a_report_with_no_time_is_read_on_the_sessions_own_clock() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        hello(&mut link, &devkit, &outputs);
+        let mut renderer = renderer();
+        let first = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        devkit.send(presented(first, 0));
+        pump(&mut link, &outputs);
+        let second = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        let before = Shown {
+            time_ns: 0,
+            refresh_ns: 0,
+            vsync: false,
+            hardware: false,
+        }
+        .presentation(0)
+        .time;
+        devkit.send(presented(second, 0));
+        pump(&mut link, &outputs);
+        let reported = link.take_presented();
+        let [(_, Some(shown))] = reported.as_slice() else {
+            panic!("one frame, shown: {reported:?}");
+        };
+        assert!(shown.time >= before, "a reading taken after the frame was sent");
+        assert!(
+            !shown.hardware_clock,
+            "a reading of the session's clock is not the display's"
+        );
+    }
+
+    #[test]
+    fn a_frame_the_devkit_skips_is_reported_as_not_shown() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        hello(&mut link, &devkit, &outputs);
+        let mut renderer = renderer();
+        let first = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        devkit.send(presented(first, 1_000_000_000));
+        pump(&mut link, &outputs);
+        let second = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        let third = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        // The devkit's paint showed the third frame and never the second.
+        devkit.send(presented(third, 7_000_000_000));
+        pump(&mut link, &outputs);
+        let reported = link.take_presented();
+        assert_eq!(reported.len(), 2, "{reported:?}");
+        assert_eq!(reported[0], (OutputId::new(1), None), "frame {second} was never shown");
+        assert!(matches!(reported[1], (_, Some(shown)) if shown.sequence == third));
+    }
+
+    #[test]
+    fn the_end_of_the_link_drops_the_frames_still_waiting_to_be_reported() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        hello(&mut link, &devkit, &outputs);
+        let mut renderer = renderer();
+        let first = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        devkit.send(presented(first, 1_000_000_000));
+        pump(&mut link, &outputs);
+        let _second = frame_shown(&mut link, &devkit, &outputs, &mut renderer);
+        drop(devkit);
+        pump(&mut link, &outputs);
+        assert_eq!(link.take_presented(), vec![(OutputId::new(1), None)]);
+        assert!(!link.reports_presentation(), "an ended link reports nothing");
+    }
+
+    #[test]
+    fn the_refresh_the_devkit_states_is_kept_for_the_backend() {
+        let (mut link, devkit) = linked();
+        let outputs = [output(1, "HEADLESS-1")];
+        hello(&mut link, &devkit, &outputs);
+        devkit.send(ToSession::Refresh {
+            connector: "HEADLESS-1".to_owned(),
+            refresh_mhz: 143_981,
+        });
+        pump(&mut link, &outputs);
+        assert_eq!(link.take_refreshes(), vec![("HEADLESS-1".to_owned(), 143_981)]);
+        assert!(link.take_refreshes().is_empty(), "each statement is taken once");
     }
 }

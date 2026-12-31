@@ -260,6 +260,59 @@ fn the_link_shows_each_outputs_frame_and_sends_the_next_once_the_window_showed_i
     }
 }
 
+/// The refresh rate an output's mode names, in hertz.
+fn rate_of(output: &gnoblin_devkit::link::DevkitOutput) -> Option<f64> {
+    output.mode.split_once('@')?.1.trim().parse().ok()
+}
+
+#[test]
+fn the_refresh_the_window_states_is_the_outputs_and_a_resize_keeps_it() {
+    let mut fixture = Fixture::start();
+    let (display, first) = display_of(&mut fixture);
+    let connector = first.connector.clone();
+    assert_eq!(
+        rate_of(&first).map(f64::round),
+        Some(60.0),
+        "a session starts at 60 Hz: {first:?}"
+    );
+    // The session says hello when it takes the link, and a window that is on a 144 Hz monitor says so.
+    let deadline = Instant::now() + PATIENCE;
+    while !display.is_ready() {
+        assert!(
+            Instant::now() < deadline,
+            "the compositor never took the link\n{}",
+            fixture.log()
+        );
+        std::thread::sleep(POLL);
+    }
+    display.refresh(&connector, 144_000);
+    let fast = fixture
+        .link
+        .wait_for("the output at 144 Hz", PATIENCE, |link| {
+            link.outputs().into_iter().find(|output| {
+                output.connector == connector && rate_of(output).is_some_and(|rate| (rate - 144.0).abs() < 0.01)
+            })
+        })
+        .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+    // A resize drives the output at the size asked for and the rate it has, not at 60 Hz again.
+    fixture
+        .link
+        .resize_output(fast.object, 640, 480, 100)
+        .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+    let resized = fixture
+        .link
+        .wait_for("the output resized", PATIENCE, |link| {
+            link.outputs()
+                .into_iter()
+                .find(|output| output.connector == connector && output.pixels() == Some((640, 480)))
+        })
+        .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+    assert!(
+        rate_of(&resized).is_some_and(|rate| (rate - 144.0).abs() < 0.01),
+        "the resize kept the refresh rate: {resized:?}"
+    );
+}
+
 #[test]
 fn a_click_sent_over_the_devkit_link_reaches_a_client() {
     let mut fixture = Fixture::start();
