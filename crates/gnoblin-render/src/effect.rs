@@ -303,9 +303,9 @@ pub const MAX_PROGRAMS: usize = 1;
 /// The largest `pad` a program declares, in logical pixels: how far around the node its passes read.
 pub const MAX_PROGRAM_PAD: f32 = 2048.0;
 
-/// The divisors of full resolution a program pass's target may be drawn at: 1 is full resolution, 2 half, 4 a quarter and 8 an
-/// eighth.
-pub const PROGRAM_DOWNSCALES: [u32; 4] = [1, 2, 4, 8];
+/// The divisors of full resolution a program pass's target may be drawn at: 1 is full resolution, 2 half, 4 a quarter, and so on
+/// down to 32, a thirty-second.
+pub const PROGRAM_DOWNSCALES: [u32; 6] = [1, 2, 4, 8, 16, 32];
 
 /// What a program pass reads with `first(uv)` or `second(uv)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -532,7 +532,7 @@ impl Program {
             }
             if !PROGRAM_DOWNSCALES.contains(&pass.downscale) {
                 return Err(EffectError::BadProgram(format!(
-                    "pass {index} is drawn at 1/{}; a pass's downscale is 1, 2, 4 or 8",
+                    "pass {index} is drawn at 1/{}; a pass's downscale is 1, 2, 4, 8, 16 or 32",
                     pass.downscale
                 )));
             }

@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-blur"
+description = "The blur program every blur in Gnoblin draws: the passes, their WGSL and their numbers. A twin of `gnoblin::blur` for the renderers and the tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The file is the `gnoblin` crate's (`crates/gnoblin/src/blur.rs`), which a plugin compiles, so it keeps its licence.
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+# Never published: a plugin compiles the same file as part of `gnoblin`.
+publish.workspace = true
+
+[lib]
+# The examples in the shared file are `gnoblin`'s doctests.
+doctest = false
+
+[lints]
+workspace = true

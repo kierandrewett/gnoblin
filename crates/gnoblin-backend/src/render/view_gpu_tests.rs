@@ -307,6 +307,27 @@ fn a_nodes_opacity_blends_the_same_way() {
     });
 }
 
+/// A `filter` blur on a node of the source is drawn by the GPU renderers' View path as the CPU rig draws it: the
+/// blur must not be dropped there. The radius is wide enough for the program to reduce the picture, so the reduce and
+/// the spline are compared too.
+#[test]
+fn a_filter_blur_in_a_view_blurs_the_same_way() {
+    assert_parity("filter blur", 0.02, |composer| {
+        view_of_source(composer, FLAT);
+        canvas(composer, 1, 101, Rect::new(10, 10, 40, 30), RED, BLUE);
+        composer.with_scene(|scene| {
+            let mut effects = gnoblin_render::Effects::new();
+            effects
+                .push(gnoblin_render::Pass::Filter(gnoblin_render::FilterParams {
+                    blur: 12.0,
+                    ..gnoblin_render::FilterParams::IDENTITY
+                }))
+                .expect("a filter pass");
+            scene.set_effects(NodeId::new(1), effects).expect("the filter blur");
+        });
+    });
+}
+
 #[test]
 fn a_clipping_ancestor_keeps_its_children_to_its_rectangle() {
     assert_parity("clip", 0.0, |composer| {

@@ -1043,6 +1043,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-blur"
+version = "0.2.0-alpha.0"
+
+[[package]]
 name = "gnoblin-bridge-client"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1298,6 +1302,7 @@ dependencies = [
 name = "gnoblin-core"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-blur",
  "gnoblin-bridge-client",
  "gnoblin-core-abi",
  "gnoblin-object",
@@ -1870,6 +1875,7 @@ name = "gnoblin-plugin-blur"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+ "gnoblin-blur",
  "gnoblin-kdl",
  "gnoblin-render",
  "gnoblin-render-frame",
@@ -2232,6 +2238,7 @@ dependencies = [
 name = "gnoblin-render-frame"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-blur",
  "gnoblin-render",
  "gnoblin-types",
  "naga",
@@ -2246,6 +2253,7 @@ name = "gnoblin-render-gles"
 version = "0.2.0-alpha.0"
 dependencies = [
  "glow",
+ "gnoblin-blur",
  "gnoblin-log",
  "gnoblin-render",
  "gnoblin-render-frame",
@@ -2259,6 +2267,7 @@ dependencies = [
 name = "gnoblin-render-software"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-blur",
  "gnoblin-log",
  "gnoblin-render",
  "gnoblin-render-frame",

@@ -31,7 +31,7 @@
 use gnoblin::config::{Block, Key, Node, Problem, Value};
 use gnoblin_window_match::Match;
 
-use crate::program::{DOWNSCALES, MAX_PASSES, MAX_RADIUS, Settings};
+use gnoblin::blur::{DOWNSCALES, MAX_PASSES, MAX_RADIUS, Settings};
 
 /// The keys of the block.
 const KEYS: &[&str] = &[
@@ -457,7 +457,7 @@ mod tests {
             ("config.kdl:10:", "`window` goes in a rule"),
             ("config.kdl:2:", "`radius` takes a number from 0 to 100, not 500"),
             ("config.kdl:3:", "`passes` takes a whole number from 1 to 8, not 0"),
-            ("config.kdl:4:", "`downscale` takes one of 1, 2, 4, 8, not 3"),
+            ("config.kdl:4:", "`downscale` takes one of 1, 2, 4, 8, 16, 32, not 3"),
             ("config.kdl:5:", "`tint` needs `alpha`"),
             (
                 "config.kdl:7:",
