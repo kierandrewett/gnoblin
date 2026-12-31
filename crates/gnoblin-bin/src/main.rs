@@ -316,21 +316,19 @@ fn guardian(config_environment: &gnoblin_config::Environment) -> Result<(), Exit
 /// Runs the services role: the D-Bus agents, until the session ends.
 fn services() -> Result<(), Exit> {
     let linked = gnoblin_compat_host::services::linked_agents_from_environment();
-    match gnoblin_services_role::Role::from_environment().run(never_stopped, linked) {
+    // The guardian stops a role by signalling its process group, so a role does not install a handler: the kernel's default action
+    // ends it, and the connection it held closes with it. Nothing asks this stop, which is why it is only a descriptor to wait on.
+    let stop = gnoblin_services_role::Stop::new().map_err(|error| {
+        log::error!("the services role cannot make its stop descriptor: {error}");
+        Exit(1)
+    })?;
+    match gnoblin_services_role::Role::from_environment().run(&stop, linked) {
         Ok(()) => Ok(()),
         Err(error) => {
             log::error!("{error}");
             Err(Exit(1))
         }
     }
-}
-
-/// The stop condition a role works under when nobody can ask it to stop.
-///
-/// The guardian stops a role by signalling its process group, so a role does not install a
-/// handler: the kernel's default action ends it, and the connection it held closes with it.
-fn never_stopped() -> bool {
-    false
 }
 
 #[cfg(test)]
