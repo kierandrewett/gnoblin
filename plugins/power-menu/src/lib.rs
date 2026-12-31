@@ -1,12 +1,5 @@
-//! Bundled plugin `power-menu`: a menu to log out, lock, suspend, restart or power off, opened by its export.
-//!
-//! ```kdl
-//! shortcuts {
-//!     power binding="Super+Shift+E" call="power-menu::open"
-//! }
-//! ```
-//!
-//! The plugin binds no key: `call "power-menu::open"` from a shortcut, or `gnoblinctl plugin call power-menu::open`, opens the
+//! Bundled plugin `power-menu`: a menu to log out, lock, suspend, restart or power off. Super+Shift+E opens it, and so does
+//! its export, which a shortcut calls (`call "power-menu::open"`) or `gnoblinctl plugin call power-menu::open` does. It opens the
 //! menu on the output with the focused window (else the first), dims that output and takes the keyboard. Up, Down and Tab move
 //! between the rows, Return or a click picks one, and Escape or a click outside the card closes the menu and gives the keyboard
 //! back. Lock acts at once. Every other row asks first ("Power off now?") with Cancel and the action, the keyboard on Cancel, so
@@ -37,6 +30,9 @@ use picture::Painter;
 
 /// The name the menu's export is called by.
 const OPEN_EXPORT: &str = "power-menu::open";
+
+/// The key that opens the menu.
+const OPEN_KEY: &str = "Super+Shift+E";
 
 const WIDTH: f64 = 340.0;
 const PAD: f64 = 14.0;
@@ -110,6 +106,17 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         appearance
             .on_corner_radius_changed(move |g, _| repaint(&shared, g.host()))?
             .keep();
+    }
+    {
+        let shared = Rc::clone(&shared);
+        g.input()?.primary()?.bind_with(
+            OPEN_KEY,
+            Some(move |g: &Gnoblin, _event| {
+                open(&shared, g.host())?;
+                Ok(true)
+            }),
+            None,
+        )?;
     }
     let host = g.host().clone();
     g.host().export(OPEN_EXPORT, move |_args| {
