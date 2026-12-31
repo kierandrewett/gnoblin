@@ -12,7 +12,7 @@ use gnoblin_compositor::inproc_plugin::PluginReports;
 use gnoblin_core_abi::{GnoblinApi, GnoblinCtx};
 pub use gnoblin_plugin_host::generation::{PluginId, PluginRef};
 use gnoblin_plugin_host::native::NativeLoader;
-pub use gnoblin_plugin_host::native::{Copying, LoadError, UnloadRefused};
+pub use gnoblin_plugin_host::native::{Copying, LoadError};
 pub use gnoblin_plugin_host::reload::{
     BuildFailure, BuildStep, Built, ModuleWatch, ReloadController, ReloadError, ReloadFailure, ReloadRecord,
     ReloadStatus, ReloadTrigger, Reloaded,
@@ -169,25 +169,41 @@ pub fn abandon_generation(ctx: GnoblinCtx) -> usize {
     crate::registry::finish_retire(ctx)
 }
 
-/// How many module libraries are kept mapped after retirement, abandonment or a failed load.
+/// How many module libraries are still mapped after retirement, abandonment or a failed load.
 pub fn retired_libraries() -> usize {
     LOADER.retained_libraries()
 }
 
-/// The numbers `gnoblinctl status` shows about retention: the count, the mapped size and the limit.
+/// The numbers `gnoblinctl plugin list` shows about retention: the count, the mapped size, what was unmapped and the limit.
 pub fn retained_stats() -> RetainedStats {
     LOADER.retained_stats()
 }
 
-/// The retention policy in force (default: keep at most 32 libraries, never unload).
+/// The retention policy in force (default: refuse a load while 32 libraries are still mapped).
 pub fn retire_policy() -> RetirePolicy {
     LOADER.retire_list().policy()
 }
 
-/// Replaces the retention policy. A reload is refused once `max_retained` libraries are kept; `allow_unload` lets a
-/// module that proves it is unreachable be unmapped (off by default).
+/// Replaces the retention policy. A load is refused once `max_retained` libraries are still mapped.
 pub fn set_retire_policy(policy: RetirePolicy) {
     LOADER.retire_list().set_policy(policy);
+}
+
+/// Unmaps the retired libraries that nothing can reach (see [`NativeLoader::sweep`]). The plugin host thread calls it when
+/// [`next_library_sweep`] says a library that a thread was inside is due for another look, and a stop, a reload or a load calls
+/// it by itself.
+pub fn sweep_libraries_due() {
+    LOADER.sweep_due();
+}
+
+/// Unmaps what can be unmapped now, whatever the timer says: for a test and the scenario driver.
+pub fn sweep_libraries() {
+    LOADER.sweep();
+}
+
+/// How long until a retired library that a thread was inside is looked at again; `None` when none waits.
+pub fn next_library_sweep() -> Option<std::time::Duration> {
+    LOADER.next_sweep()
 }
 
 /// The function table this core hands to plugins.
