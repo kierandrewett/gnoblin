@@ -303,6 +303,17 @@ impl std::fmt::Debug for Screenshots {
     }
 }
 
+/// The shortest refresh period among `outputs` when no display clocks any of them, and [`None`] when one is clocked or
+/// there is none ([`Backend::frame_period`]).
+fn unclocked_period(backend: &dyn Backend<State>, outputs: &[OutputId]) -> Option<Duration> {
+    let mut shortest: Option<Duration> = None;
+    for output in outputs {
+        let period = backend.frame_period(*output)?;
+        shortest = Some(shortest.map_or(period, |shortest| shortest.min(period)));
+    }
+    shortest
+}
+
 /// Runs one iteration of the frame path.
 ///
 /// Every output is asked for its frame, and only the ones that changed are drawn and
@@ -327,6 +338,9 @@ pub fn render(
         .map(|output| output.id)
         .filter(|output| !state.is_shadow(*output))
         .collect();
+    // What clocks the outputs. A display, a parent compositor or a viewer shows the frames of an output and answers its
+    // clients as they are drawn; an output nothing shows answers them once a refresh (`frame_policy.rs`).
+    state.set_frame_period(unclocked_period(backend, &outputs));
     // A renderer that finished work after its last draw (a shader pipeline built on a worker thread) asks for the output again, and
     // the request is taken before the frame's damage is, so the damage it makes is in this turn's frame and not the next one's.
     for output in &outputs {
@@ -383,13 +397,16 @@ pub fn render(
                 state.note_capture_damage(output, damage.as_slice());
                 // A client that asked for presentation feedback is answered once the frame
                 // is on the screen: now, with a reading of the clock, on a backend whose frame
-                // is shown when it is drawn; at the page flip, with the kernel's time, on one
-                // that reports presentation (a frame it only kept waiting is not queued yet).
+                // is shown when it is drawn; when the backend reports it shown, with the time it
+                // names, on one that reports presentation (a frame it only kept waiting is not
+                // queued yet, and has no draw time to wait with).
                 if !backend.reports_presentation() {
                     state.present_frame(output);
                     state.frame_shown(output, true, None);
                 } else if matches!(drawn, Ok(Present::Rendered)) {
-                    state.queue_presentation(output);
+                    state.queue_presentation(output, backend.presentation_depth());
+                } else {
+                    state.frame_not_queued(output);
                 }
             }
         }
@@ -770,6 +787,31 @@ mod tests {
         assert_eq!(
             recorder.released, 1,
             "and the loop asks the backend to give back the textures it holds for readbacks"
+        );
+    }
+
+    #[test]
+    fn a_period_is_stated_only_when_no_output_has_a_clock() {
+        let (backend, _) = session();
+        let output = Backend::<State>::outputs(&backend)[0].id;
+        assert_eq!(
+            unclocked_period(&backend, &[output]),
+            Some(Duration::from_nanos(16_666_666)),
+            "the headless mode's 60 Hz, with no viewer to clock the output"
+        );
+        assert_eq!(unclocked_period(&backend, &[]), None, "no output, no period");
+        assert_eq!(
+            unclocked_period(&backend, &[output, OutputId::new(4_000)]),
+            None,
+            "an output the backend does not drive has none, so the session is not held"
+        );
+        let clocked = Failing {
+            outputs: Backend::<State>::outputs(&backend).to_vec(),
+        };
+        assert_eq!(
+            unclocked_period(&clocked, &[output]),
+            None,
+            "a backend that keeps the default has a clock of its own"
         );
     }
 

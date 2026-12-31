@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::containers::menu::SubMenu;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::chords::{self, Chord};
-use gnoblin_devkit::display::{DisplayHandle, Pixels};
+use gnoblin_devkit::display::{DisplayHandle, Pixels, Shown};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
@@ -55,6 +55,7 @@ use crate::SessionPlan;
 use crate::egl::Egl;
 use crate::host::{HostFlags, HostInput, HostSeat, STATS_SHORTCUT};
 use crate::panel::{FramePath, HudView, StatsPanel};
+use crate::presentation::HostPresentation;
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::OutputTexture;
 use crate::worker::{SessionCommand, SessionWorker, Update};
@@ -1172,6 +1173,15 @@ struct Devkit {
     status: SessionStatus,
     /// Whether the session thread was last told to read them (it reads them while the overlay is shown).
     status_watched: Option<bool>,
+    /// The desktop's presentation feedback for the root window's paints, when the window is on Wayland.
+    host_presentation: Option<HostPresentation>,
+    /// The frames of the session uploaded since the root window last asked the desktop about a paint, as connector and
+    /// sequence.
+    unpainted: Vec<(String, u64)>,
+    /// The frames each request the desktop has not answered covers, by the request's number.
+    painted: BTreeMap<u64, Vec<(String, u64)>>,
+    /// The refresh rate last told the session for each output, in millihertz.
+    refresh_sent: BTreeMap<String, u32>,
 }
 
 impl Devkit {
@@ -1209,6 +1219,7 @@ impl Devkit {
                 None
             }
         };
+        let host_presentation = host.as_ref().map(HostInput::presentation);
         let display = session.display();
         connect_display(&display, egl.as_ref(), &seat, &ctx);
         let root_title = outputs.first().map(title).unwrap_or_default();
@@ -1248,6 +1259,10 @@ impl Devkit {
             memory,
             status: SessionStatus::default(),
             status_watched: None,
+            host_presentation,
+            unpainted: Vec::new(),
+            painted: BTreeMap::new(),
+            refresh_sent: BTreeMap::new(),
         })
     }
 
@@ -1587,7 +1602,7 @@ impl Devkit {
                 }),
                 MenuAction::Grab(grab) => {
                     self.grab = grab;
-                    self.flags.grab.store(grab, Ordering::Relaxed);
+                    self.flags.set_grab(grab);
                     self.memory.set_grab(grab);
                 }
                 MenuAction::SendKeys(keys) => {
@@ -1663,6 +1678,12 @@ impl Devkit {
                         Err(reason) => {
                             // Nothing can show the frame; the answer keeps the session drawing.
                             display.shown(connector, taken.sequence);
+                            note_frame(
+                                &mut self.unpainted,
+                                self.host_presentation.as_ref(),
+                                connector,
+                                taken.sequence,
+                            );
                             if self.texture_error.as_deref() != Some(reason.as_str()) {
                                 lines.push(format!("{connector} cannot be shown: {reason}"));
                                 self.texture_error = Some(reason);
@@ -1684,6 +1705,12 @@ impl Devkit {
                     }
                     texture.upload(&memory);
                     display.shown(connector, taken.sequence);
+                    note_frame(
+                        &mut self.unpainted,
+                        self.host_presentation.as_ref(),
+                        connector,
+                        taken.sequence,
+                    );
                     view.path = Some(FramePath::Memory);
                     let shape = (memory.width, memory.height);
                     display.recycle(memory.data);
@@ -1698,6 +1725,12 @@ impl Devkit {
                     match copied {
                         Ok(()) => {
                             display.shown(connector, taken.sequence);
+                            note_frame(
+                                &mut self.unpainted,
+                                self.host_presentation.as_ref(),
+                                connector,
+                                taken.sequence,
+                            );
                             view.path = Some(FramePath::Gpu);
                         }
                         Err(reason) => {
@@ -1720,6 +1753,61 @@ impl Devkit {
         }
         for line in lines {
             self.note(line);
+        }
+    }
+
+    /// Asks the desktop for the feedback of the paint the root window is about to make, when it holds frames of the
+    /// session the desktop has not been asked about: the paint shows them, and the session's clients are told when it
+    /// was shown. It runs in [`eframe::App::ui`], before the window commits.
+    fn request_presentation(&mut self, frame: &eframe::Frame) {
+        let Some(host) = &self.host_presentation else {
+            return;
+        };
+        if self.unpainted.is_empty() {
+            return;
+        }
+        let frames = std::mem::take(&mut self.unpainted);
+        if let Some(tag) = host.request(frame) {
+            self.painted.insert(tag, frames);
+        }
+    }
+
+    /// Tells the session what the desktop said: when it showed the frames each answered request covers, and the refresh
+    /// rate of the monitor the window is on, for every output whose rate the session was not told yet. It runs in
+    /// [`eframe::App::logic`], so an answer reaches the session without waiting for a paint.
+    fn follow_presentation(&mut self) {
+        let (Some(host), Some(display)) = (&self.host_presentation, &self.display) else {
+            return;
+        };
+        for (tag, shown) in host.take_done() {
+            let Some(frames) = self.painted.remove(&tag) else {
+                continue;
+            };
+            // A paint that showed several frames of one output showed the newest of them: the desktop's time is its,
+            // and the older ones were shown with no time of their own.
+            let mut newest: BTreeMap<&str, u64> = BTreeMap::new();
+            for (connector, sequence) in &frames {
+                let latest = newest.entry(connector.as_str()).or_insert(*sequence);
+                *latest = (*latest).max(*sequence);
+            }
+            for (connector, sequence) in &frames {
+                let said = if newest.get(connector.as_str()) == Some(sequence) {
+                    shown.unwrap_or_default()
+                } else {
+                    Shown::default()
+                };
+                display.presented(connector, *sequence, said);
+            }
+        }
+        if let Some(refresh) = host.refresh_mhz() {
+            for output in &self.outputs {
+                let sent = self.refresh_sent.get(&output.connector).copied().unwrap_or(0);
+                // One percent is the same rate: a desktop that varies the period a little frame to frame states one.
+                if sent.abs_diff(refresh).saturating_mul(100) > refresh {
+                    display.refresh(&output.connector, refresh);
+                    self.refresh_sent.insert(output.connector.clone(), refresh);
+                }
+            }
         }
     }
 
@@ -2007,10 +2095,12 @@ impl eframe::App for Devkit {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.drain(ctx);
         self.upload_frames(frame);
+        self.follow_presentation();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.request_presentation(frame);
         if self.switches.any_pending() {
             ui.ctx().request_repaint_after(SWITCH_POLL);
         }
@@ -2071,7 +2161,7 @@ impl eframe::App for Devkit {
                 self.log_window(ui)
             });
         }
-        self.flags.forward.store(keyboard, Ordering::Relaxed);
+        self.flags.set_forward(keyboard);
     }
 }
 
@@ -2436,6 +2526,22 @@ const FRAME_REPAINT: Duration = Duration::from_nanos(1);
 /// Repaints the root window, which takes the frames the link has, once.
 fn repaint_for_frame(ctx: &egui::Context) {
     ctx.request_repaint_after_for(FRAME_REPAINT, ViewportId::ROOT);
+}
+
+/// The most frames kept for a paint that has not come: a window the desktop holds back keeps uploading frames and
+/// asks for no feedback, and the oldest are forgotten.
+const MAX_UNPAINTED: usize = 64;
+
+/// Notes that frame `sequence` of `connector` was uploaded, for the next paint's presentation feedback. It notes
+/// nothing without the desktop's presentation.
+fn note_frame(unpainted: &mut Vec<(String, u64)>, host: Option<&HostPresentation>, connector: &str, sequence: u64) {
+    if host.is_none() {
+        return;
+    }
+    if unpainted.len() >= MAX_UNPAINTED {
+        unpainted.remove(0);
+    }
+    unpainted.push((connector.to_owned(), sequence));
 }
 
 /// A logical side, in points, as whole logical pixels no smaller than [`MIN_LOGICAL`].

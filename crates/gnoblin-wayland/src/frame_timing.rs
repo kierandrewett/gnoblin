@@ -57,9 +57,10 @@ pub struct FrameTiming {
 /// What the compositor keeps of one output's frame timing.
 #[derive(Debug, Default)]
 pub(crate) struct FrameTimingState {
-    /// The draw time of the frame of this output that waits for its presentation, and when its draw began, in
-    /// nanoseconds of `CLOCK_MONOTONIC`.
-    pending: Option<(Duration, u64)>,
+    /// The draw time of each frame of this output that waits for its presentation, oldest first, and when its draw
+    /// began, in nanoseconds of `CLOCK_MONOTONIC`. A backend that shows a frame when it is drawn has at most one, and
+    /// one that reports presentation has as many as it has frames in flight.
+    pending: std::collections::VecDeque<(Duration, u64)>,
     /// The last presented frame.
     last: Option<FrameTiming>,
     /// What the output's frames add up to, for the screen node (`frame_stats.rs`).
@@ -72,7 +73,26 @@ impl State {
     pub(crate) fn frame_drawn(&mut self, output: OutputId, draw: Duration) {
         let ended = monotonic_ns(Clock::<Monotonic>::new().now().into());
         let started = ended.saturating_sub(u64::try_from(draw.as_nanos()).unwrap_or(u64::MAX));
-        self.frame_timing.entry(output).or_default().pending = Some((draw, started));
+        self.frame_timing
+            .entry(output)
+            .or_default()
+            .pending
+            .push_back((draw, started));
+    }
+
+    /// The frame `output` just drew is not queued for a presentation (the backend kept it waiting), so its draw time has
+    /// nothing to wait for.
+    pub(crate) fn frame_not_queued(&mut self, output: OutputId) {
+        if let Some(entry) = self.frame_timing.get_mut(&output) {
+            entry.pending.pop_back();
+        }
+    }
+
+    /// The oldest frame `output` has waiting for its presentation will not be shown: its draw time is dropped.
+    pub(crate) fn frame_dropped(&mut self, output: OutputId) {
+        if let Some(entry) = self.frame_timing.get_mut(&output) {
+            entry.pending.pop_front();
+        }
     }
 
     /// Records that the frame `output` drew reached the screen at `time` (`CLOCK_MONOTONIC`), or now when the backend
@@ -88,7 +108,7 @@ impl State {
         let Some(entry) = self.frame_timing.get_mut(&output) else {
             return;
         };
-        let Some((draw, started)) = entry.pending.take() else {
+        let Some((draw, started)) = entry.pending.pop_front() else {
             return;
         };
         if !shown {

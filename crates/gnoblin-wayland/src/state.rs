@@ -366,6 +366,9 @@ pub struct State {
     /// Whether a backend will draw this turn's frame if it changes: set by the frame path before the frame begins, so
     /// the frame waits for the plugin's answer to a drag only when that answer can reach the screen in this frame.
     pub(crate) frame_due: bool,
+    /// How often the outputs' clients may be answered, when no display clocks the outputs: the period of their refresh.
+    /// [`None`] when a display or a parent compositor does ([`gnoblin_backend::Backend::frame_period`]).
+    frame_period: Option<std::time::Duration>,
     /// How the plugin has answered the drag in progress, which decides whether a frame waits for its answer.
     drag_answer: DragAnswer,
     /// The windows sent a configure since the last drawn frame, the newest per window: that frame waits for them to
@@ -619,9 +622,10 @@ pub struct State {
     pub(crate) idle_tables: ExtIdleNotifyV1Tables,
     /// The presentation feedback bookkeeping.
     pub(crate) presentation_tables: WpPresentationTimeTables,
-    /// The feedback of the frame each output has queued for a page flip, answered when the backend says it was shown
-    /// (`Host::presented`), on a backend that reports presentation.
-    pub(crate) flips_pending: std::collections::HashMap<OutputId, crate::presentation::PendingPresentation>,
+    /// The feedback of the frames each output has queued for a page flip, oldest first, each answered when the backend
+    /// says it was shown (`Host::presented`), on a backend that reports presentation.
+    pub(crate) flips_pending:
+        std::collections::HashMap<OutputId, std::collections::VecDeque<crate::presentation::PendingPresentation>>,
     /// The shortcut inhibitors the compositor granted, so it can revoke them.
     pub(crate) shortcuts_held: Vec<KeyboardShortcutsInhibitor>,
     /// The input method popups, so a renderer can draw one.
@@ -977,6 +981,7 @@ impl State {
             callbacks_due: false,
             frame_answered: false,
             frame_due: true,
+            frame_period: None,
             drag_answer: DragAnswer::Prompt,
             configured: Vec::new(),
             commit_misses: HashMap::new(),
@@ -1721,8 +1726,8 @@ impl State {
             }
             self.output_controls_removed(entry.backend);
             self.forget_capture_frame(entry.backend);
-            // A frame queued for a flip on an output that is gone is never shown.
-            self.answer_presentation(entry.backend, None);
+            // Frames queued for a flip on an output that is gone are never shown.
+            self.discard_presentations(entry.backend);
             self.forget_frame_timing(entry.backend);
             self.forget_renderer(entry.backend);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
@@ -3444,7 +3449,7 @@ impl State {
             // once per wait.
             if !answered {
                 answered = true;
-                self.send_frame_callbacks(crate::frame::frame_time());
+                self.send_frame_callbacks_now(crate::frame::frame_time());
                 self.flush();
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -3644,8 +3649,31 @@ impl State {
     /// A window the plugin paces ([`crate::frame_policy`]) is answered as its `frame_policy` says: a `hold` window is
     /// not, and a `throttle` window is answered once its interval has passed. A throttled window that is waiting
     /// arms a timer for the time it has left, because a frame is drawn only when something changed.
+    ///
+    /// An output that no display clocks (headless with no viewer) has its refresh for a clock: a pass that comes less than
+    /// one period after the one that last answered waits for the rest of the period, and the whole pass, every window
+    /// and layer surface in it, is answered then. The frame itself was drawn when it changed.
     pub(crate) fn send_frame_callbacks(&mut self, time: u32) {
         self.frame_pacer.begin_pass(|window| self.windows.contains_key(&window));
+        // An output no display clocks answers once per refresh: a pass inside the period waits out what is left of it,
+        // and the timer wakes the loop to run it again, since a still screen draws no frame to run it.
+        if let Some(left) = self.frame_pacer.tick(self.frame_period, Instant::now()) {
+            self.wait_for_frame_interval(left);
+            return;
+        }
+        self.answer_frame_callbacks(time);
+    }
+
+    /// [`State::send_frame_callbacks`] off the output's clock, for the commit wait: the client it waits for draws on its
+    /// callback and cannot commit without one. The answer starts the period the next pass waits out.
+    pub(crate) fn send_frame_callbacks_now(&mut self, time: u32) {
+        self.frame_pacer.begin_pass(|window| self.windows.contains_key(&window));
+        self.frame_pacer.tick_forced(Instant::now());
+        self.answer_frame_callbacks(time);
+    }
+
+    /// What the clocks of a pass allow: answers each window as its `frame_policy` says.
+    fn answer_frame_callbacks(&mut self, time: u32) {
         let mut soonest: Option<u32> = None;
         // A covered session shows no window, so no window gets a callback: a client that
         // cannot see its frame must not render one. The owner's lock surfaces are the
@@ -3695,15 +3723,15 @@ impl State {
             Self::done_frame_callbacks(&surface, time);
         }
         if let Some(ms) = soonest {
-            self.wait_for_frame_interval(ms);
+            self.wait_for_frame_interval(std::time::Duration::from_millis(u64::from(ms.max(1))));
         }
     }
 
-    /// Notes that a throttled window has callbacks waiting for `ms` more milliseconds, and arms a one-shot timer to
-    /// wake the loop then, unless one is armed already. Without the wake a window on a still screen would wait for
-    /// the loop's idle timeout, or for ever when the loop has none.
-    fn wait_for_frame_interval(&mut self, ms: u32) {
-        if !self.frame_pacer.wait_for() {
+    /// Notes that callbacks wait `remaining` longer (a throttled window's interval, or the rest of an output's period),
+    /// and arms a one-shot timer to wake the loop then, unless one is armed for that time or sooner. Without the wake
+    /// a window on a still screen would wait for the loop's idle timeout, or for ever when the loop has none.
+    fn wait_for_frame_interval(&mut self, remaining: std::time::Duration) {
+        if !self.frame_pacer.wait_for(remaining, Instant::now()) {
             return;
         }
         let Some(handle) = self.loop_handle.clone() else {
@@ -3711,13 +3739,13 @@ impl State {
             self.frame_pacer.timer_fired();
             return;
         };
-        let timer = Timer::from_duration(std::time::Duration::from_millis(u64::from(ms.max(1))));
+        let timer = Timer::from_duration(remaining);
         let inserted = handle.insert_source(timer, |_, (), state: &mut State| {
             state.frame_pacer.timer_fired();
             TimeoutAction::Drop
         });
         if let Err(error) = inserted {
-            log::warn!(area = "frame", ?error, "the throttle timer could not be armed");
+            log::warn!(area = "frame", ?error, "the frame callback timer could not be armed");
             self.frame_pacer.timer_fired();
         }
     }
@@ -3748,6 +3776,13 @@ impl State {
     /// frame hook runs the pass again even when nothing was drawn.
     pub(crate) fn frame_callbacks_waiting(&self) -> bool {
         self.frame_pacer.waiting()
+    }
+
+    /// Sets what clocks the session's outputs: the period of the refresh of an output no display clocks, the shortest of
+    /// them when there are several, or [`None`] when a display clocks any output ([`gnoblin_backend::Backend::frame_period`]). The frame
+    /// path sets it before each iteration.
+    pub(crate) fn set_frame_period(&mut self, period: Option<std::time::Duration>) {
+        self.frame_period = period;
     }
 
     /// Follows the plugin's `frame_policy` of each window: a change asks for a frame-callback pass at the end of this
@@ -5313,8 +5348,10 @@ impl Host for State {
 
     fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
         let shown = presentation.as_ref().map(|presentation| presentation.time);
-        self.answer_presentation(output, presentation);
-        self.frame_shown(output, shown.is_some(), shown);
+        // A report for a frame the host never queued (it described nothing of it) has no draw time to credit.
+        if self.answer_presentation(output, presentation) {
+            self.frame_shown(output, shown.is_some(), shown);
+        }
     }
 
     fn input(&mut self, event: InputEvent) {

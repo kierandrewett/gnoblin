@@ -49,6 +49,7 @@ mod app;
 mod egl;
 mod host;
 mod panel;
+mod presentation;
 mod style;
 mod texture;
 mod worker;
