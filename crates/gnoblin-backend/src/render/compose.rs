@@ -695,6 +695,32 @@ pub struct SessionMemory {
     pub evicted: u64,
 }
 
+/// What one output's screen node says about GPU memory: the bytes its renderer holds by kind, the bytes capture keeps, and
+/// the session-wide figures that every output's node carries alike. All are 0 before the figures are first published.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutputMemory {
+    /// The render target's bytes.
+    pub target: u64,
+    /// The scratch pictures' bytes.
+    pub scratch: u64,
+    /// The staging buffers' bytes.
+    pub staging: u64,
+    /// The View pictures' bytes.
+    pub views: u64,
+    /// The bytes capture keeps of the output's last frame.
+    pub capture: u64,
+    /// Everything the output holds.
+    pub total: u64,
+    /// The bytes of every client's live buffers.
+    pub clients: u64,
+    /// The session's memory budget, 0 when it is off.
+    pub budget: u64,
+    /// The requests refused since the session began.
+    pub refused: u64,
+    /// The bytes evicted from caches since the session began.
+    pub evicted: u64,
+}
+
 /// The session's scene and the windows it draws.
 #[derive(Debug)]
 pub struct Composer {
@@ -1114,6 +1140,27 @@ impl Composer {
         for (key, bytes) in values {
             // Bytes are published as doubles like every other number on the tree; a count below 2^53 is exact.
             self.write(node, key, TreeValue::Double(bytes as f64));
+        }
+    }
+
+    /// What the screen node of `output` last published about GPU memory (`set_output_memory`); all zero when it has none.
+    #[must_use]
+    pub fn output_memory(&self, output: OutputId) -> OutputMemory {
+        let Some(node) = self.screens.get(&output).copied() else {
+            return OutputMemory::default();
+        };
+        let bytes = |key: &str| self.scene.number(node, key).map_or(0, |value| value as u64);
+        OutputMemory {
+            target: bytes(member::screen::GPU_MEMORY_TARGET_BYTES),
+            scratch: bytes(member::screen::GPU_MEMORY_SCRATCH_BYTES),
+            staging: bytes(member::screen::GPU_MEMORY_STAGING_BYTES),
+            views: bytes(member::screen::GPU_MEMORY_VIEWS_BYTES),
+            capture: bytes(member::screen::GPU_MEMORY_CAPTURE_BYTES),
+            total: bytes(member::screen::GPU_MEMORY_BYTES),
+            clients: bytes(member::screen::GPU_MEMORY_CLIENTS_BYTES),
+            budget: bytes(member::screen::GPU_MEMORY_BUDGET_BYTES),
+            refused: bytes(member::screen::GPU_MEMORY_REFUSED_TOTAL),
+            evicted: bytes(member::screen::GPU_MEMORY_EVICTED_TOTAL),
         }
     }
 

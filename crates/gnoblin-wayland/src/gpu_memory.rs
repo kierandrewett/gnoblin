@@ -171,6 +171,8 @@ impl State {
         for (output, footprint, capture) in figures {
             self.composer.set_output_memory(output, &footprint, capture, &session);
         }
+        // The session snapshot the IPC's `output` objects are made from carries the figures too.
+        self.publish();
     }
 
     /// Reads what the renderers and capture hold and how much of it may be given back, for the admissions that follow.

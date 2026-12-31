@@ -46,6 +46,12 @@ pub struct ObservedWindow {
     pub unresponsive: bool,
     /// The window this one is a transient of, set by `xdg-foreign` or the client's parent.
     pub transient_for: Option<WindowId>,
+    /// The buffer scale the client committed its surface with; 1 for an X11 window.
+    pub buffer_scale: f64,
+    /// Whether the window is an X11 window.
+    pub xwayland: bool,
+    /// How many times a second the client committed in the last second (`window_rates.rs`); 0 when it committed nothing.
+    pub commit_rate: f64,
 }
 
 /// One layer surface, as the server last saw it.
@@ -166,6 +172,79 @@ pub struct ObservedOutput {
     pub frames: Option<gnoblin_backend::render::compose::FrameSummary>,
     /// What draws the output, as the driver reports it; the default (all empty) before its renderer is made.
     pub renderer: gnoblin_render_frame::identity::RendererIdentity,
+    /// What its renderer and capture hold in GPU memory, as the screen node last published it (`gpu_memory.rs`).
+    pub memory: gnoblin_backend::render::compose::OutputMemory,
+}
+
+/// How many of the things a session counts there are now: the figures `session` publishes besides what the snapshot's lists
+/// give (its windows and layer surfaces).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ObservedCounts {
+    /// The connections to the Wayland socket.
+    pub clients: usize,
+    /// The popups open, of windows and of layer surfaces.
+    pub popups: usize,
+}
+
+/// What the pointer is over, as the `seat` object's `pointer_surface` names it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointerSurface {
+    /// The bare background, or no output.
+    #[default]
+    None,
+    /// A window's surface.
+    Window,
+    /// A menu or tooltip of a window or of a layer surface.
+    Popup,
+    /// A layer surface, such as a bar or a launcher.
+    Layer,
+    /// A node a plugin drew.
+    Plugin,
+}
+
+impl PointerSurface {
+    /// The name the `seat` object publishes.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Window => "window",
+            Self::Popup => "popup",
+            Self::Layer => "layer",
+            Self::Plugin => "plugin",
+        }
+    }
+}
+
+/// Who owns the surface the pointer is over.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PointerOwner {
+    /// Nothing is under the pointer.
+    #[default]
+    None,
+    /// An application: the window's application id, its process name, or a layer surface's namespace; empty when none is known.
+    Client(String),
+    /// A plugin drew it: the node it drew. The plugin's name is the plugin host's to say, which the session reads from it.
+    Plugin(u64),
+}
+
+/// The main seat at one instant: its pointer, what is under it, and its keyboard. The `seat` object publishes it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ObservedSeat {
+    /// The connector name of the output the pointer is on, empty while it is over none.
+    pub pointer_output: String,
+    /// The pointer's position from that output's top-left corner, in logical pixels.
+    pub pointer_x: f64,
+    /// See [`ObservedSeat::pointer_x`].
+    pub pointer_y: f64,
+    /// What the pointer is over.
+    pub surface: PointerSurface,
+    /// Whose it is.
+    pub owner: PointerOwner,
+    /// The XKB layout in use, empty while the configuration names none.
+    pub layout: String,
+    /// The modifiers in effect, by the names the `seat` object publishes, in its order.
+    pub modifiers: Vec<&'static str>,
 }
 
 /// Where a window menu should appear, in output logical coordinates.
@@ -430,9 +509,39 @@ pub struct SessionSnapshot {
     /// count. A request is an event, so a reader publishes each one once by its sequence
     /// number rather than diffing this list against its last snapshot.
     pub(crate) menu_requests: Vec<MenuRequest>,
+    /// The main seat's pointer and keyboard, as of the last time they were published (`seat_figures.rs`).
+    pub(crate) seat: ObservedSeat,
+    /// How many clients are connected and popups open, as of the last time they were counted (`seat_figures.rs`).
+    pub(crate) counts: ObservedCounts,
 }
 
 impl SessionSnapshot {
+    /// How many clients are connected and popups open.
+    #[must_use]
+    pub fn counts(&self) -> ObservedCounts {
+        self.counts
+    }
+
+    /// The main seat's pointer and keyboard. It is read at most four times a second, so it may be a moment behind the rest.
+    #[must_use]
+    pub fn seat(&self) -> &ObservedSeat {
+        &self.seat
+    }
+
+    /// The same snapshot with counts, for a reader that replays events.
+    #[must_use]
+    pub fn with_counts(mut self, counts: ObservedCounts) -> Self {
+        self.counts = counts;
+        self
+    }
+
+    /// The same snapshot with a seat, for a reader that replays events.
+    #[must_use]
+    pub fn with_seat(mut self, seat: ObservedSeat) -> Self {
+        self.seat = seat;
+        self
+    }
+
     /// How many times a client rang the bell since the session started.
     #[must_use]
     pub fn bells(&self) -> u64 {
@@ -679,6 +788,8 @@ impl SessionSnapshot {
             capture_sessions: 0,
             idle_ms: 0,
             inhibitors: 0,
+            seat: ObservedSeat::default(),
+            counts: ObservedCounts::default(),
         }
     }
 }
