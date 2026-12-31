@@ -3,11 +3,11 @@
 //! `wp_presentation` itself is `gnoblin-wayland-wp-presentation-time`. What belongs here is the part
 //! that reads the compositor: the windows a frame covers and the `presented` stamp the plugin asks for.
 //!
-//! A backend whose frame is on the screen when `render` returns (headless, nested) is answered at once
-//! ([`State::present_frame`]). A backend that flips on the display's vblank (DRM) reports when each frame it
-//! rendered was shown (`Backend::reports_presentation`): the frame's requests are taken when it is queued
-//! ([`State::queue_presentation`]) and answered with the kernel's time and sequence when the flip completes
-//! ([`State::answer_presentation`]).
+//! A backend whose frame is on the screen when `render` returns (headless) is answered at once
+//! ([`State::present_frame`]). A backend that shows frames later (DRM on the display's vblank, a nested session on its
+//! host's) reports when each frame it rendered was shown (`Backend::reports_presentation`): the frame's requests are
+//! taken when it is queued ([`State::queue_presentation`]) and answered with the time and sequence the backend reports
+//! ([`State::answer_presentation`]). DRM has one frame in flight and a nested session several.
 //!
 //! # Failure modes
 //!
@@ -16,8 +16,11 @@
 //!    `a_flipping_backend_answers_feedback_with_the_flips_time_and_sequence` (`tests/frame_control.rs`).
 //! 2. **A request is answered about a frame it was not in.** The requests are taken off the surfaces when the frame is
 //!    queued, so one made after that waits for the next frame.
-//! 3. **A request is never answered.** A frame that will not be shown (the output went away, or a later frame was
-//!    queued before its flip was reported) tells its requests `discarded`.
+//! 3. **A request is left unanswered:** a frame that will not be shown (the output went away, or the backend is
+//!    waiting for more frames than it said it would, `Backend::presentation_depth`) tells its requests `discarded`.
+//! 4. **Two frames are in flight and the reports disagree about which is which:** a backend that reports presentation
+//!    reports each frame it rendered, in order; the host keeps its queued frames in that order and answers the oldest
+//!    first, and the draw time each waits with goes with it.
 
 use std::time::Duration;
 
@@ -63,10 +66,18 @@ impl State {
     }
 
     /// Takes the feedback requests of the surfaces the frame just queued on `output` puts on the screen, to be
-    /// answered when the backend reports the flip ([`State::answer_presentation`]). A frame still waiting for its
-    /// flip on the same output will not be reported any more and is discarded.
-    pub(crate) fn queue_presentation(&mut self, output: OutputId) {
-        self.answer_presentation(output, None);
+    /// answered when the backend reports the frame shown ([`State::answer_presentation`]), oldest frame first.
+    ///
+    /// `depth` is how many frames the backend may have unreported ([`gnoblin_backend::Backend::presentation_depth`]):
+    /// a frame still waiting when that many newer ones are queued will not be reported any more and is discarded.
+    pub(crate) fn queue_presentation(&mut self, output: OutputId, depth: usize) {
+        while self
+            .flips_pending
+            .get(&output)
+            .is_some_and(|queue| queue.len() >= depth.max(1))
+        {
+            self.discard_oldest_flip(output);
+        }
         let Some((smithay_output, rect)) = self.frame_target(output) else {
             return;
         };
@@ -78,30 +89,62 @@ impl State {
             callbacks: take_feedback(&surfaces),
             windows: drawn.into_iter().map(|(window, _)| window).collect(),
         };
-        self.flips_pending.insert(output, pending);
+        self.flips_pending.entry(output).or_default().push_back(pending);
     }
 
-    /// Answers the frame `output` queued for a flip: shown at `presentation`, or never (`None`), which tells every
-    /// request it took `discarded`. Nothing happens when no frame is waiting on `output`.
-    pub(crate) fn answer_presentation(&mut self, output: OutputId, presentation: Option<Presentation>) {
-        let Some(pending) = self.flips_pending.remove(&output) else {
+    /// Tells the requests of the oldest frame `output` has queued `discarded`, and drops the draw time it waited with.
+    fn discard_oldest_flip(&mut self, output: OutputId) {
+        let Some(pending) = self
+            .flips_pending
+            .get_mut(&output)
+            .and_then(std::collections::VecDeque::pop_front)
+        else {
             return;
+        };
+        for callback in pending.callbacks {
+            callback.discarded();
+        }
+        self.frame_dropped(output);
+    }
+
+    /// Answers the oldest frame `output` queued for a flip: shown at `presentation`, or not at all (`None`), which tells
+    /// every request it took `discarded`. Whether a frame was waiting on `output` is the answer; nothing else happens
+    /// when none was.
+    pub(crate) fn answer_presentation(&mut self, output: OutputId, presentation: Option<Presentation>) -> bool {
+        let Some(pending) = self
+            .flips_pending
+            .get_mut(&output)
+            .and_then(std::collections::VecDeque::pop_front)
+        else {
+            return false;
         };
         let Some(shown) = presentation else {
             for callback in pending.callbacks {
                 callback.discarded();
             }
-            return;
+            return true;
         };
+        // The refresh of the frame the backend saw shown, when it states one, is the one the feedback carries.
+        let refresh = shown.refresh.map_or(pending.refresh, Refresh::Fixed);
         answer_feedback(
             pending.callbacks,
             &pending.output,
             shown.time,
-            pending.refresh,
+            refresh,
             shown.sequence,
             shown.hardware_clock,
+            shown.vsync,
         );
         self.stamp_presented(&pending.windows, shown.time);
+        true
+    }
+
+    /// Tells every request of every frame `output` has queued `discarded`: the output went away.
+    pub(crate) fn discard_presentations(&mut self, output: OutputId) {
+        while self.flips_pending.get(&output).is_some_and(|queue| !queue.is_empty()) {
+            self.answer_presentation(output, None);
+        }
+        self.flips_pending.remove(&output);
     }
 
     /// Tells the plugin of each of `windows` that asked (`report_presented`) the instant its frame was shown.
