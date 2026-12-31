@@ -921,6 +921,54 @@ fn an_unmapped_window_that_shows_a_dmabuf_fades_and_stays_known() {
     assert!(!composer.is_fading(window));
 }
 
+// A window the plugin keeps after its client closed it draws the GPU buffer itself, not a copy, whether the client
+// destroyed it, unmapped it or unmapped it and then destroyed it. The handle owns the plane descriptors, so the picture
+// stays when the client and its `wl_buffer` are gone, with nothing read back.
+#[test]
+fn a_window_that_shows_a_dmabuf_lingers_drawing_the_dmabuf_itself_however_its_client_closes_it() {
+    for (unmaps, destroys) in [(false, true), (true, false), (true, true)] {
+        let (mut composer, output, window) = drawing();
+        composer.set_window_source(window, Some(dmabuf_source(Size::new(100, 100))));
+        let node = node_of(&composer, window);
+        composer.with_scene(|scene| {
+            scene.set_holder_attached(true);
+            scene
+                .set_value(node, member::window::LINGER_MS, TreeValue::Int(5_000))
+                .expect("the node takes linger_ms");
+        });
+        if unmaps {
+            composer.unmap_window(window);
+        }
+        if destroys {
+            composer.close_window(window);
+        }
+        let what = format!("unmapped {unmaps}, destroyed {destroys}");
+        assert!(composer.is_lingering(window), "{what}: the window lingers");
+        assert_eq!(
+            composer.scene.value(node, member::window::CLOSED),
+            Some(&TreeValue::Bool(true)),
+            "{what}: the plugin is told"
+        );
+        composer.advance_motion(MOTION_MS * 5);
+        let frame = frame_of(&mut composer, output);
+        let layers = surface_layers(&frame);
+        assert_eq!(layers.len(), 1, "{what}: one layer for the window");
+        assert!(
+            matches!(layers[0].source, SurfaceSource::Dmabuf(_)),
+            "{what}: the layer is the GPU buffer itself"
+        );
+        assert_eq!(layers[0].dst, WINDOW, "{what}: where the plugin left the node");
+
+        composer.release_lingering(window);
+        assert_eq!(
+            composer.windows.contains_key(&window),
+            !destroys,
+            "{what}: a destroyed window goes with its node, an unmapped one stays known"
+        );
+        assert!(!composer.scene.contains(node), "{what}: the node goes at the release");
+    }
+}
+
 #[test]
 fn a_window_that_shows_a_dmabuf_leaves_at_once_when_motion_is_reduced() {
     let (mut composer, _output, window) = drawing();

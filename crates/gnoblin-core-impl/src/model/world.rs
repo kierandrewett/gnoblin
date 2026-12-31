@@ -163,7 +163,7 @@ pub(super) struct ClientSeen {
     pub(super) width: f64,
     pub(super) height: f64,
     pub(super) parent: u64,
-    /// Whether the client destroyed the window while its node lingers: `closed` was told then.
+    /// Whether the client closed the window while its node lingers: `closed` was told then.
     pub(super) closed: bool,
 }
 
@@ -664,7 +664,7 @@ impl World {
         super::properties::dispose_of(cx, obj);
         super::input::client_gone(cx, obj);
         let all: Vec<Obj> = held.into_iter().chain(roots).collect();
-        // A window that lingered was told `closed` as its client destroyed it.
+        // A window that lingered was told `closed` as its client closed it.
         if !told_closed {
             emit_member(cx, obj, &all, "closed", vec![cx.object_value(obj)]);
         }
