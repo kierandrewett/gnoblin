@@ -381,8 +381,7 @@ impl Desk {
     }
 
     /// Minimises the window with its titlebar's button and brings it back with Super+Shift+H. With `instant` each lands in the next
-    /// frame. Without it the minimise draws frames between; the restore is not asserted (it lands where it lands, and the test only
-    /// waits for it).
+    /// frame. Without it the minimise and the restore draw frames between.
     fn minimise_and_back(&mut self, instant: bool, what: &str) {
         let rest = self.rect().map(columns);
         let frames = self.record(
@@ -416,9 +415,11 @@ impl Desk {
             },
         );
         eprintln!("{what}, restore: {frames:?}");
+        let back = Leg { from: None, to: rest };
         if instant {
-            let back = Leg { from: None, to: rest };
             assert_lands_at_once(&frames, back, &format!("{what}: Super+Shift+H"));
+        } else {
+            assert_plays(&frames, back, &format!("{what}: Super+Shift+H"));
         }
     }
 }
