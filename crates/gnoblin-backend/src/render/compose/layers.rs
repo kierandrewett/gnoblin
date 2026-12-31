@@ -380,6 +380,7 @@ impl Composer {
             node,
             tree: &layer.tree,
             tint: transform.tint,
+            scale: (1.0, 1.0),
         })
     }
 }

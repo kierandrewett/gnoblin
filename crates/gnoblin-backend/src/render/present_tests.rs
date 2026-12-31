@@ -737,3 +737,75 @@ fn every_renderer_draws_a_restore_from_a_minimise_along_the_curve() {
         println!("FRAMES {name} restore: {}", sampled.join(" "));
     }
 }
+
+/// A client that draws its page in a subsurface and keeps its toplevel surface for what lies round the page (a browser) has the
+/// page stretched with the window, as the toplevel surface is: the page fills the same share of the rectangle in every frame.
+#[test]
+fn a_subsurface_of_a_presenting_window_is_stretched_with_the_window() {
+    let (mut composer, node) = composer();
+    let page = Size::new(60, 40);
+    let at = (10, 8);
+    composer.set_window_surfaces(
+        WINDOW,
+        vec![TreeSurface {
+            key: 10,
+            parent: None,
+            role: TreeSurfaceRole::Subsurface,
+            behind: false,
+            offset: Point::new(at.0, at.1),
+            alpha: 1.0,
+            content: content_of(page),
+            source: flat(page),
+            damaged: true,
+            buffer_damage: None,
+        }],
+    );
+    play(&mut composer, node, END, 250);
+    let mut frames = 0;
+    for _ in 0..20 {
+        let layers = drawn(&mut composer, FRAME_MS);
+        assert_eq!(
+            layers.len(),
+            2,
+            "the toplevel surface and its page are drawn: {layers:?}"
+        );
+        let (window, shown) = (layers[0], layers[1]);
+        let (across, down) = (
+            f64::from(window.width) / f64::from(START.width),
+            f64::from(window.height) / f64::from(START.height),
+        );
+        let near = |got: u32, want: f64| (f64::from(got) - want).abs() <= 1.5;
+        assert!(
+            near(shown.width, f64::from(page.width) * across) && near(shown.height, f64::from(page.height) * down),
+            "the page is {}x{} where the window is {}x{}: it keeps its size and does not follow the window",
+            shown.width,
+            shown.height,
+            window.width,
+            window.height
+        );
+        assert!(
+            (f64::from(shown.x - window.x) - f64::from(at.0) * across).abs() <= 1.5
+                && (f64::from(shown.y - window.y) - f64::from(at.1) * down).abs() <= 1.5,
+            "the page starts at {:?} of a window at {:?}",
+            (shown.x, shown.y),
+            (window.x, window.y)
+        );
+        frames += 1;
+    }
+    assert_eq!(frames, 20);
+    // Where the motion ends the page is as large as the window's growth makes it.
+    let layers = drawn(&mut composer, FRAME_MS);
+    assert_eq!(layers[0], END);
+    let across = f64::from(END.width) / f64::from(START.width);
+    let down = f64::from(END.height) / f64::from(START.height);
+    assert_eq!(
+        layers[1],
+        Rect::new(
+            END.x + (f64::from(at.0) * across).round() as i32,
+            END.y + (f64::from(at.1) * down).round() as i32,
+            (f64::from(page.width) * across).round() as u32,
+            (f64::from(page.height) * down).round() as u32,
+        ),
+        "the page lands where the window's growth puts it"
+    );
+}
