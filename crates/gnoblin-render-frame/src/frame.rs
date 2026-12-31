@@ -63,9 +63,16 @@ use super::shader::ShaderTimings;
 use super::view_scene::{SharedScene, ViewTexture};
 use super::yuv::YuvEncoding;
 
-/// How far past a program's `pad`, in logical pixels, a change still reaches its glass: an eighth-size pass reads a block
-/// of eight pixels as one.
-const PROGRAM_BLOCK_MARGIN: i32 = 8;
+/// How far past a program's `pad`, in logical pixels, a change still reaches its glass: a pass drawn at `1 / n` of full
+/// resolution reads a block of `n` pixels as one, so the program's coarsest pass sets the margin.
+fn program_block_margin(program: &gnoblin_render::Program) -> i32 {
+    program
+        .passes()
+        .iter()
+        .map(|pass| i32::try_from(pass.downscale()).unwrap_or(i32::MAX))
+        .max()
+        .unwrap_or(1)
+}
 
 /// One thing a frame paints.
 #[derive(Clone, Debug)]
@@ -788,8 +795,8 @@ impl OutputFrame {
     /// reaches the layer or the margin it reads around it, and since that can bring another such layer into reach, it repeats
     /// until none is left. The damage may be larger than what changed and never smaller.
     ///
-    /// A program reads as far as its `pad` says, and an eighth-size pass a block of eight pixels more: everything its glass
-    /// shows depends on that margin, so a change there redraws the layer.
+    /// A program reads as far as its `pad` says, and a pass drawn at `1 / n` of full resolution a block of `n` pixels more:
+    /// everything its glass shows depends on that margin, so a change there redraws the layer.
     pub fn expand_damage_for_blur(&mut self) {
         let blurred: Vec<(Rect, i32)> = self
             .layers
@@ -804,7 +811,7 @@ impl OutputFrame {
                     .passes()
                     .iter()
                     .filter_map(|pass| match pass {
-                        Pass::Program(program) => Some(program.pad().ceil() as i32 + PROGRAM_BLOCK_MARGIN),
+                        Pass::Program(program) => Some(program.pad().ceil() as i32 + program_block_margin(program)),
                         _ => None,
                     })
                     .max()?;
@@ -1562,13 +1569,13 @@ mod backdrop_tests {
         let layer = Rect::new(100, 100, 50, 50);
         let mut near = OutputFrame::new();
         near.push_layer(program_layer(layer, 20.0, PassInput::Backdrop));
-        // 20 of pad and 8 of block margin: 27 pixels from the layer's edge is within reach.
-        near.push_damage(Rect::new(150 + 27, 120, 4, 4));
+        // 20 of pad and 2 of block margin (the pass is drawn at a half): 21 pixels from the layer's edge is within reach.
+        near.push_damage(Rect::new(150 + 21, 120, 4, 4));
         near.expand_damage_for_blur();
         assert!(near.damage().contains(&layer), "{:?}", near.damage());
         let mut far = OutputFrame::new();
         far.push_layer(program_layer(layer, 20.0, PassInput::Backdrop));
-        far.push_damage(Rect::new(150 + 29, 120, 4, 4));
+        far.push_damage(Rect::new(150 + 23, 120, 4, 4));
         far.expand_damage_for_blur();
         assert!(!far.damage().contains(&layer), "{:?}", far.damage());
     }

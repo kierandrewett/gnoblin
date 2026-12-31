@@ -23,6 +23,7 @@ members = [
     "crates/gnoblin-authority",
     "crates/gnoblin-backend",
     "crates/gnoblin-backend-drm",
+    "crates/gnoblin-blur",
     "crates/gnoblin-bin",
     "crates/gnoblin-bridge-client",
     "crates/gnoblin-capture",
@@ -47,6 +48,7 @@ members = [
     "crates/gnoblin-std-impl/fixtures/plugin-glass",
     "crates/gnoblin-std-impl/fixtures/plugin-layouts",
     "crates/gnoblin-std-impl/fixtures/plugin-objects",
+    "crates/gnoblin-std-impl/fixtures/plugin-pinned",
     "crates/gnoblin-std-impl/fixtures/plugin-policy",
     "crates/gnoblin-std-impl/fixtures/plugin-reserve",
     "crates/gnoblin-plugin-host",
@@ -382,6 +384,7 @@ gnoblin = { path = "crates/gnoblin", version = "=0.2.0-alpha.0" }
 # too, so a library never depends on `gnoblin` and the stubs its build script links; see `gnoblin-core`.
 gnoblin-core-abi = { path = "crates/gnoblin-core-abi" }
 gnoblin-std-abi = { path = "crates/gnoblin-std-abi" }
+gnoblin-blur = { path = "crates/gnoblin-blur" }
 gnoblin-services-abi = { path = "crates/gnoblin-services-abi" }
 gnoblin-object = { path = "crates/gnoblin-object" }
 gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client" }

@@ -461,6 +461,25 @@ the new build does not bind reaches the focused app again.
 `g.kept_state(key)` gives the bytes and the version, or `None` when nothing is kept. When the new code finds a version it
 does not understand, it starts from nothing. The store is empty after Gnoblin restarts.
 
+## What stopping a plugin removes
+
+A plugin stops when `config.kdl` switches it off or removes its block, when it asks to exit, and when it is degraded or
+fails. Nothing takes over from it, so Gnoblin takes back everything it held. A plugin does not undo any of this in a
+shutdown hook, and a shell that hosts plugins keeps no second teardown of its own:
+
+- Every node it made goes, with the nodes beneath it: from `adopt_node`, `adopt_ephemeral_node` or `create_node`. A window,
+  or a node of another plugin, that sits inside one of its nodes is put under the root first, so it stays.
+- The keyboard: when the seat's focus was on one of its nodes, the keyboard goes back to the window that had it before the
+  node took it.
+- Every claim: chords, gestures, regions, devices, and the input grab on its node, so clients and other bindings hear the
+  keys and the pointer again.
+- The cursor it chose on the seat (`cursor_shape`, `cursor_image`, its hotspot and `cursor_hidden`), unless another plugin chose
+  one after it. The cursor of the client under the pointer shows again.
+- The room its bars reserved along the edges of the outputs (`desks.reserve`), and the room its frames took round windows.
+
+Start the plugin again and it makes and claims what it needs again. A reload is not a stop: the nodes, the cursor and the
+claims of the old generation stay for the new one to adopt.
+
 ## Run code in the compositor's path
 
 Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,
@@ -556,6 +575,28 @@ waiting for 30 seconds, Gnoblin lets go of them all:
 - A callback that never returns leaves the session without plugins, and a locked session cannot be unlocked.
 
 Keep callbacks short, and move long work to a thread of your own.
+
+## What keeps a retired library mapped
+
+Each generation runs from a copy of your library. When a generation stops or a reload replaces it, Gnoblin unmaps that copy
+once nothing can reach it, so switching a plugin off and on again does not grow the session. A copy goes when:
+
+- The generation holds nothing. Its listeners, keys, timers, hooks and posted calls are removed when it retires.
+- No thread is inside the library. Each thread you started has ended or is parked outside your code.
+
+Gnoblin looks again at a copy that cannot go yet, after waits that double from 0.1 s to 12.8 s, and whenever any plugin
+stops, reloads or loads. The log says which thread is inside it. These keep a copy until the session ends:
+
+- A thread you started that never ends. End it in a shutdown hook (`g.on_shutdown`), or when `Poster::post` fails, which it
+  does once the generation retires.
+- A thread started with `std::thread::spawn` on the plugin thread. Rust's standard library leaves a thread-local destructor on
+  the thread that spawns, so the copy stays mapped even after the new thread has ended.
+- A `thread_local!` of a type with a destructor (`RefCell<Vec<_>>`, `Rc<_>`) that the plugin thread used. Keep the value in
+  a `Cell` that holds a leaked `&'static` reference, so the slot has nothing to drop.
+
+`gnoblinctl plugin list` shows `N of LIMIT retired plugin libraries retained`, with the size they hold and how many stay for
+the reason above. At the limit, a plugin that loads again is refused with that reason, and the running generation keeps
+serving. Log out and back in to unmap them.
 
 ## When a call fails
 

@@ -374,6 +374,8 @@ pub struct StdPlugins {
     pub reserve: PathBuf,
     /// The fixture that makes nodes asking for the blur behind them by tag.
     pub glass: PathBuf,
+    /// The fixture that draws a bar over every window, pinned to the window's width and painted for it.
+    pub pinned: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -426,6 +428,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-fixture-plugin-reserve",
             "-p",
             "gnoblin-fixture-plugin-glass",
+            "-p",
+            "gnoblin-fixture-plugin-pinned",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -454,6 +458,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         options: debug.join("libnative_options.so"),
         reserve: debug.join("libplugin_reserve.so"),
         glass: debug.join("libplugin_glass.so"),
+        pinned: debug.join("libplugin_pinned.so"),
     })
 }
 
@@ -580,6 +585,11 @@ pub struct Hot {
     pub bad: PathBuf,
     /// A replacement whose `init` panics.
     pub panics: PathBuf,
+    /// A replacement whose `init` touches a thread-local that needs `Drop` on the plugin thread: glibc keeps its library mapped
+    /// after `dlclose` for as long as that thread runs.
+    pub pinned: PathBuf,
+    /// A replacement whose `init` starts a thread that never ends.
+    pub lingering: PathBuf,
 }
 
 /// Builds example 10 four times from its one source. Built once per test binary.
@@ -659,7 +669,29 @@ fn build_hot() -> Result<Hot, String> {
         &format!("{entry}    panic!(\"simulated panic in init (example 18)\");\n"),
     );
     let panics = build("panics", &panic_source)?;
-    Ok(Hot { v1, v2, bad, panics })
+    let pinned_source = v2_source.replace(
+        entry,
+        &format!(
+            "{entry}    thread_local! {{ static PIN: std::cell::RefCell<Vec<u8>> = const {{ std::cell::RefCell::new(Vec::new()) }}; }}\n    \
+             PIN.with(|pin| pin.borrow_mut().push(1));\n"
+        ),
+    );
+    let pinned = build("pinned", &pinned_source)?;
+    let lingering_source = v2_source.replace(
+        entry,
+        &format!(
+            "{entry}    std::thread::spawn(|| loop {{ std::thread::sleep(std::time::Duration::from_secs(1)); }});\n"
+        ),
+    );
+    let lingering = build("lingering", &lingering_source)?;
+    Ok(Hot {
+        v1,
+        v2,
+        bad,
+        panics,
+        pinned,
+        lingering,
+    })
 }
 
 pub fn repo_root() -> PathBuf {

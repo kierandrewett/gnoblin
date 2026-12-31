@@ -263,6 +263,8 @@ impl Backend<State> for Flipping {
                     time: FLIP_EPOCH + Duration::from_millis(16 * self.flips),
                     sequence: FLIP_SEQUENCE + self.flips,
                     hardware_clock: true,
+                    refresh: None,
+                    vsync: true,
                 }),
             );
         }
@@ -299,7 +301,12 @@ fn a_flipping_backend_answers_feedback_with_the_flips_time_and_sequence() {
             !told.lock().expect("the lock is not poisoned").is_empty()
         });
         let heard = told.lock().expect("the lock is not poisoned").clone();
-        let [Told::Presented { nanos, sequence, flags }] = heard[..] else {
+        let [
+            Told::Presented {
+                nanos, sequence, flags, ..
+            },
+        ] = heard[..]
+        else {
             panic!("one feedback, told presented once: {heard:?}");
         };
         let epoch = FLIP_EPOCH.as_nanos();

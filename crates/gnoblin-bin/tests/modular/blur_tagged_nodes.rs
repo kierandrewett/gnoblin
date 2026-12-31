@@ -13,11 +13,8 @@ use gnoblin_proto::tree::snapshot_node::Properties;
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Prefix, save_over, std_plugins};
 use crate::support::snapshot;
 
+use super::blur_plugin::{DEFAULT_PAD, SMALL_PAD};
 use super::desktop_windows::NO_PINGS;
-
-/// The `pad` of the blur the default block builds, and of a block with `radius 6` (see `blur_plugin`).
-const DEFAULT_PAD: f64 = 51.0;
-const SMALL_PAD: f64 = 27.0;
 
 /// The `config.kdl` of a session on `renderer` whose `blur` block holds `blur` and whose fixture plugin, at `plugin`, holds `glass`.
 fn config(renderer: &str, blur: &str, plugin: &Path, glass: &str) -> String {
@@ -73,7 +70,7 @@ fn skipped_of(ipc: &Path, class: &str, name: &str) -> Vec<String> {
 }
 
 /// Whether the active renderer draws `program` effects: the seat lists the kinds it draws.
-fn draws_programs(ipc: &Path) -> bool {
+pub(super) fn draws_programs(ipc: &Path) -> bool {
     snapshot(ipc).iter().any(|node| {
         node.class == "seat"
             && node

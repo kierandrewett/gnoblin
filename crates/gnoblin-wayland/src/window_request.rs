@@ -313,6 +313,12 @@ impl State {
 
     /// Brings one window's pending configure in line with its node.
     fn configure_from_node(&mut self, window: WindowId) {
+        self.configure_from_node_sized(window, None);
+    }
+
+    /// [`Self::configure_from_node`], telling the client `told` as its size when there is one: a size the plugin wrote that waited
+    /// for the pictures of the window's frame (`size_hold`) goes out as it was written, not as the node has it by now.
+    pub(crate) fn configure_from_node_sized(&mut self, window: WindowId, told: Option<(u32, u32)>) {
         let Some(managed) = self.wm.window(window) else {
             return;
         };
@@ -322,7 +328,7 @@ impl State {
             .window_node_size(window)
             .filter(|&(width, height)| width > 0 && height > 0);
         let Some(toplevel) = self.toplevel_of(window) else {
-            self.configure_x11_from_node(window, state, size);
+            self.configure_x11_from_node(window, state, told.or(size), told.is_none());
             return;
         };
         // The node is the size the client drew; a client behind the plugin's writes drew a size the plugin has passed. It is
@@ -332,6 +338,7 @@ impl State {
             .window_asked_size(window)
             .filter(|&(width, height)| width > 0 && height > 0)
             .or(size);
+        let size = told.or(size);
         // A minimised window is hidden: its client is told it is suspended and leaves the outputs, as a window on
         // another workspace does.
         let suspended = toplevel.with_pending_state(|pending| pending.states.contains(xdg_toplevel::State::Suspended));
@@ -363,6 +370,14 @@ impl State {
                 || toplevel.with_pending_state(|pending| pending.size.is_some())
                 || client_size(toplevel.wl_surface()) != Some(size)
         });
+        // A size that the pictures of the window's frame are not painted for waits for them; the state that goes with it waits too. The
+        // size the toplevel was last told, or else the size its client has drawn, is no new size.
+        if told.is_none() {
+            let known = crate::size_hold::pending_size(&toplevel).or_else(|| client_size(toplevel.wl_surface()));
+            if self.hold_size_for_pictures(window, size, known) {
+                return;
+            }
+        }
         if write_pending(&toplevel, state, size, edges, bounds)
             && toplevel.is_initial_configure_sent()
             && let Some(serial) = self.send_toplevel_configure(window, &toplevel, Resend::IfChanged)
@@ -385,11 +400,36 @@ impl State {
         );
     }
 
+    /// The size an X11 window was last told, or has: what its last configure named while Xwayland has not drawn it, else its
+    /// geometry.
+    fn x11_told_size(&self, window: WindowId) -> Option<(u32, u32)> {
+        if let Some((_, PendingConfigure::X11(_, sent))) = self.configured.iter().find(|(held, _)| *held == window) {
+            return Some((sent.width, sent.height));
+        }
+        let Some(Managed::X11(surface)) = self.windows.get(&window).map(|entry| &entry.surface) else {
+            return None;
+        };
+        let size = surface.geometry().size;
+        Some((u32::try_from(size.w).ok()?, u32::try_from(size.h).ok()?))
+    }
+
     /// Brings an X11 window in line with its node: the three flags become its `_NET_WM_STATE`, and the frame
     /// the plugin placed it in becomes its configure, so the client hears where it is and how big. A new size is
     /// waited for as a toplevel's configure is: the frame that sent it draws the client's commit of it, and the frame
-    /// parts the plugin lays out for it, rather than the content of the new size under a titlebar of the old one.
-    fn configure_x11_from_node(&mut self, window: WindowId, state: WindowState, size: Option<(u32, u32)>) {
+    /// parts the plugin lays out for it, rather than the content of the new size under a titlebar of the old one. A size is also
+    /// held for the pictures of the window's frame, as a toplevel's is (`size_hold`); `holdable` is false for the configure that
+    /// ends a hold, which goes out as it is. A move that comes while a size waits goes out with it.
+    fn configure_x11_from_node(
+        &mut self,
+        window: WindowId,
+        state: WindowState,
+        size: Option<(u32, u32)>,
+        holdable: bool,
+    ) {
+        // A new size waits for the pictures of the window's frame, and the flags and the move wait with it, as a toplevel's state does.
+        if holdable && !state.minimised && self.hold_size_for_pictures(window, size, self.x11_told_size(window)) {
+            return;
+        }
         let answer = x11_answer(state, self.composer.window_frame(window), size);
         // `_NET_WM_STATE_HIDDEN` follows the window's visibility, which `set_visible` owns below.
         self.sync_x11_flags(window, |flags| X11Flags {

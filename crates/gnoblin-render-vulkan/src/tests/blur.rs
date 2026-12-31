@@ -12,8 +12,7 @@ use super::*;
 /// Draws `frame` on a fresh renderer and reads it back. `None` where this machine has no Vulkan.
 fn drawn(frame: &OutputFrame, size: Size) -> Option<Image> {
     let mut vulkan = renderer(size)?;
-    vulkan.draw(frame, Scale::IDENTITY).expect("the frame");
-    let image = vulkan.screenshot().expect("a readback");
+    let image = drawn_when_built(&mut vulkan, frame, Scale::IDENTITY);
     clean(&vulkan);
     Some(image)
 }

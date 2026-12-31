@@ -11,8 +11,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use gnoblin_proto::tree::snapshot_node::Properties;
 
-use crate::support::native_plugin::{Gnoblin, Home, KEY_ENTER, KEY_ESC, KEY_SPACE, Launch, Prefix, Typist};
-use crate::support::snapshot;
+use crate::support::native_plugin::{Gnoblin, Home, KEY_ENTER, KEY_ESC, KEY_SPACE, Launch, Prefix, Typist, save_over};
+use crate::support::{Mapper, snapshot};
 
 use super::desktop_windows::label_prop;
 
@@ -191,4 +191,52 @@ fn the_launcher_lists_installed_applications_and_starts_one_or_runs_what_matches
         "{}",
         session.log_text()
     );
+}
+
+#[test]
+fn switching_the_launcher_off_while_it_is_open_takes_its_entry_and_gives_the_keyboard_back_to_the_window() {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let config = home.write("config/gnoblin/config.kdl", "");
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    let mut client = Mapper::connect(&session.wayland());
+    let keys = client.keyboard();
+    client.map_window("held", "held");
+    session.wait_for("the new window has the keyboard", |_| {
+        client.roundtrip();
+        keys.holding()
+    });
+
+    // The launcher's entry takes the keyboard from the window: a key typed now is the entry's text, and the window never gets it.
+    let mut typist = Typist::connect(&session.wayland());
+    open(&mut session, &mut typist);
+    type_and_wait(&mut session, &mut typist, "a", ENTRY);
+    client.roundtrip();
+    assert!(
+        !keys.pressed().contains(&code_of('a')),
+        "the entry has the keyboard, so the window heard no key: {:?}",
+        keys.pressed()
+    );
+
+    // `enabled false` stops the plugin: the entry it made with `create_node` goes, and the keyboard is the window's again.
+    save_over(&config, "launcher {\n    enabled false\n}\n");
+    session.wait_log("the plugin is switched off", |line| {
+        line.contains("the plugin launcher is disabled")
+    });
+    session.wait_for("the entry is gone", |session| entry(session).is_none());
+    session.wait_for("the window has the keyboard again", |_| {
+        client.roundtrip();
+        keys.holding()
+    });
+    typist.tap(code_of('b'));
+    session.wait_for("a key reaches the window, not the stopped plugin", |_| {
+        client.roundtrip();
+        keys.pressed().contains(&code_of('b'))
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }
