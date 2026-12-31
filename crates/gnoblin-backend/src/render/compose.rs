@@ -160,6 +160,7 @@ pub use surface_plugin::{PickSurface, SurfacePlugin};
 
 mod window_node;
 use window_node::ToplevelNode;
+pub use window_node::WindowPicture;
 
 mod seat_input;
 pub use seat_input::PluginCursor;
@@ -777,6 +778,8 @@ pub struct Composer {
     /// The Views a consumer reads now (a capture session, a frame or a still waiting): on the CPU path a View drawn at a
     /// scale other than 1 draws the capture's picture, the View at its own size, only for these.
     captured_views: BTreeSet<NodeId>,
+    /// The nodes of the windows a consumer reads now: only these have a picture ([`Composer::set_captured_windows`]).
+    captured_windows: BTreeSet<NodeId>,
     /// The count of View draws, which numbers each [`ViewScene`] so a renderer that holds the texture of a revision
     /// draws nothing for it.
     view_revision: u64,
@@ -907,6 +910,7 @@ impl Composer {
             views: BTreeMap::new(),
             gpu_views: false,
             captured_views: BTreeSet::new(),
+            captured_windows: BTreeSet::new(),
             view_revision: 0,
             view_clock_ms: 0,
             lingering: BTreeMap::new(),
@@ -4765,6 +4769,10 @@ mod surface_tree_tests;
 #[cfg(test)]
 #[path = "window_node_tests.rs"]
 mod window_node_tests;
+
+#[cfg(test)]
+#[path = "window_picture_tests.rs"]
+mod window_picture_tests;
 
 #[cfg(all(test, feature = "gles"))]
 #[path = "view_gpu_tests.rs"]

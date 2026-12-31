@@ -53,6 +53,12 @@ impl State {
             return None;
         }
         let target = self.capture.target_of(source)?;
+        self.buffer_constraints(target)
+    }
+
+    /// The constraints a session of `target` has now: its size, the shared-memory formats and, for a target the backend can
+    /// write into a client's GPU buffer, the `dma_buf` ones. `None` for a target that is not there.
+    fn buffer_constraints(&self, target: Target) -> Option<BufferConstraints> {
         let bounds = self.capture_bounds(target)?;
         Some(BufferConstraints {
             size: bounds.size(),
@@ -60,6 +66,48 @@ impl State {
             // Offered only for a target the backend can write into a client's GPU buffer.
             dma: self.dmabuf_constraints_for(target),
         })
+    }
+
+    /// Announces the new size of a window to the sessions that capture it. A window's picture is its extent, and the
+    /// extent changes with what the window draws: a popup opens, a frame is laid out, the client draws a shadow. A session
+    /// keeps the size it was told, so one that was not told again would read the part of the picture that fits it, and a
+    /// frame a client had asked for at the old size fails with `buffer_constraints`, as the protocol has it. Called once
+    /// per turn, before the turn's frames are answered.
+    pub(crate) fn follow_window_sizes(&mut self) {
+        let targets = self.capture_targets();
+        let resized: Vec<(SessionId, Target, Format, gnoblin_types::Size)> = self
+            .capture
+            .sessions
+            .iter()
+            .filter_map(|held| {
+                let id = key_of(held.user_data())?;
+                let session = self.capture.table.get(id)?;
+                let target = session.target();
+                if !matches!(target, Target::Window(_)) {
+                    return None;
+                }
+                let size = targets.bounds(target)?.size();
+                let format = session.format();
+                (size != format.size()).then_some((id, target, format, size))
+            })
+            .collect();
+        for (id, target, format, size) in resized {
+            let Some(new) = Format::new(size, size.width.saturating_mul(4), format.pixel()) else {
+                continue;
+            };
+            self.capture.table.reformat(id, new);
+            let Some(constraints) = self.buffer_constraints(target) else {
+                continue;
+            };
+            if let Some(held) = self
+                .capture
+                .sessions
+                .iter()
+                .find(|held| key_of(held.user_data()) == Some(id))
+            {
+                held.update_constraints(constraints);
+            }
+        }
     }
 
     /// Opens the capture session a client made.
@@ -119,11 +167,9 @@ impl State {
             self.queue_image_copy(id, claim, frame, dmabuf);
             return;
         }
-        if let Target::View(view) = target
-            && self.view_awaits_readback(view)
-        {
-            // A View drawn on the GPU has no picture on the CPU yet: the loop reads it back at the end of this turn
-            // and answers the frame then.
+        if self.picture_awaits_readback(target) {
+            // A View drawn on the GPU has no picture on the CPU yet, and a window that was just asked for has none at
+            // all: the loop draws or reads it at the end of this turn and answers the frame then.
             self.queue_view_copy(id, claim, frame);
             return;
         }
@@ -193,6 +239,8 @@ impl State {
 fn failure_reason(refusal: Refusal) -> FailureReason {
     match refusal {
         Refusal::Locked | Refusal::Stopped(_) | Refusal::Closed | Refusal::TargetGone => FailureReason::Stopped,
-        Refusal::Source | Refusal::Paced | Refusal::Busy | Refusal::Stale => FailureReason::Unknown,
+        // A claim is stale when the shape the session negotiated was replaced after the frame asked for it.
+        Refusal::Stale => FailureReason::BufferConstraints,
+        Refusal::Source | Refusal::Paced | Refusal::Busy => FailureReason::Unknown,
     }
 }

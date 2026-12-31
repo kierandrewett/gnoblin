@@ -118,11 +118,14 @@ A window share has rules of its own:
   quoted text, both as the window reports them. Another window can pick any title, so read the app id. An earlier yes is
   never reused. The compositor refuses the share (`no-consent`) unless it saw you allow that very window, and refuses the
   question (`no-window`) for a window it does not show.
-- The stream is the window's rectangle of the screen at its size, so it follows the window and another window on top of it
-  shows in the overlap. A secure window shows the secure treatment and never its pixels. The stream ends when the window
-  closes or the session locks.
+- The stream is the window as it is, drawn over its `extent`: the window's own surface, the frame a plugin put under the
+  window node, the window's popups and subsurfaces, and nothing that lies outside the extent. Another window on top of it
+  does not show, and a node of a plugin that is not under the window node is not in it. Where nothing of the window draws,
+  the picture is clear. The stream follows the window, and its size follows the extent: it changes when a popup opens.
+  A secure node in it shows the secure treatment and never its pixels. The stream ends when the window closes or the
+  session locks.
 - The `Start` reply carries `source_type` (`u`), and `position` and `size` (`(ii)`, layout pixels). `position` is where the
-  window was when the stream started and does not follow a later move.
+  extent was when the stream started and does not follow a later move.
 - Only a caller the frontend says is not sandboxed may share a window.
 
 ### Route an interface to another backend
