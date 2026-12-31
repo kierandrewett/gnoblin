@@ -26,6 +26,8 @@ gnoblin-polkit-auth = { path = "../gnoblin-polkit-auth" }
 # A served object is only answered once zbus's dispatcher listens (`bus::dispatching`): a Ping to
 # the connection's own name, the timer that sends another, and the connection's type.
 zbus.workspace = true
+# The pump's wait: `poll` on the connection's socket and an eventfd, so an idle role sleeps in the kernel.
+rustix = { workspace = true, features = ["event"] }
 futures-lite.workspace = true
 async-io.workspace = true
 

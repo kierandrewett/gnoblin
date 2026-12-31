@@ -28,6 +28,19 @@ use std::thread::JoinHandle;
 
 use gnoblin_proto::devkit_link::{self, Buffer, MAX_MESSAGE, ToDevkit, ToSession, TouchPhase};
 
+/// What the desktop said of showing one frame: the session tells its clients this in their presentation feedback.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// When, in nanoseconds on `CLOCK_MONOTONIC`; zero when the desktop gave no time.
+    pub time_ns: u64,
+    /// The refresh period of the monitor that showed it, in nanoseconds; zero when the desktop states none.
+    pub refresh_ns: u32,
+    /// Whether it was shown at a vertical blank.
+    pub vsync: bool,
+    /// Whether `time_ns` is the display's own clock.
+    pub hardware: bool,
+}
+
 /// A frame in a GPU buffer the session drew into: its dmabuf and how its one plane is laid out.
 #[derive(Debug)]
 pub struct GpuFrame {
@@ -239,6 +252,33 @@ impl DisplayHandle {
             &ToSession::Refused {
                 connector: connector.to_owned(),
                 sequence,
+            },
+            None,
+        );
+    }
+
+    /// The window of output `connector` is on a monitor that refreshes at `refresh_mhz` millihertz: the session states it
+    /// on the output.
+    pub fn refresh(&self, connector: &str, refresh_mhz: u32) {
+        self.send(
+            &ToSession::Refresh {
+                connector: connector.to_owned(),
+                refresh_mhz,
+            },
+            None,
+        );
+    }
+
+    /// The desktop showed frame `sequence` of output `connector`, as `shown` says.
+    pub fn presented(&self, connector: &str, sequence: u64, shown: Shown) {
+        self.send(
+            &ToSession::Presented {
+                connector: connector.to_owned(),
+                sequence,
+                time_ns: shown.time_ns,
+                refresh_ns: shown.refresh_ns,
+                vsync: shown.vsync,
+                hardware: shown.hardware,
             },
             None,
         );

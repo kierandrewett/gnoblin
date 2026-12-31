@@ -21,6 +21,11 @@
 //! keys as evdev codes read against the keymap it sends ([`ToSession::Keymap`], a memory file), the pointer in an output's
 //! logical coordinates, buttons, scroll in 120ths of a wheel step, and touch.
 //!
+//! The devkit also says what the desktop it runs on does with the picture: [`ToSession::Refresh`], the refresh rate of
+//! the monitor an output's window is on, which the session states on the output (a client that paces by the output's
+//! refresh then paces by the screen it is shown on), and [`ToSession::Presented`], when the desktop showed a frame, which
+//! the session's clients are told in their presentation feedback in place of the time the frame was sent.
+//!
 //! Every message is one datagram: a kind byte, then its fields little-endian, a text as a 16-bit length and its bytes.
 //! A message of a kind this build does not know is skipped by the reader, so either side may add one.
 
@@ -207,6 +212,33 @@ pub enum ToSession {
         /// Down.
         y: f64,
     },
+    /// The refresh rate of the host monitor the window of output `connector` is on, in millihertz (zero: the devkit does
+    /// not know). Sent when the window is first shown and again when the rate or the monitor changes: the session
+    /// states this rate on the output, so clients pace against the screen the picture is shown on.
+    Refresh {
+        /// The output.
+        connector: String,
+        /// The rate.
+        refresh_mhz: u32,
+    },
+    /// The host showed frame `sequence` of output `connector`: when, and on what refresh, as the host's own presentation
+    /// feedback says. Sent after [`ToSession::Shown`], once the host has shown the picture the frame was uploaded to.
+    /// A devkit that sends it for one frame sends it for every frame after, in order.
+    Presented {
+        /// The output.
+        connector: String,
+        /// The frame.
+        sequence: u64,
+        /// When the host showed it, in nanoseconds on `CLOCK_MONOTONIC`; zero when the host gave no time (the frame was
+        /// shown, and the session reads its own clock).
+        time_ns: u64,
+        /// The refresh period of the host monitor that showed it, in nanoseconds; zero when the host states none.
+        refresh_ns: u32,
+        /// Whether the host showed it at a vertical blank.
+        vsync: bool,
+        /// Whether `time_ns` is the display's own clock.
+        hardware: bool,
+    },
 }
 
 /// A message that could not be read.
@@ -244,6 +276,8 @@ mod kind {
     pub const BUTTON: u8 = 9;
     pub const AXIS: u8 = 10;
     pub const TOUCH: u8 = 11;
+    pub const REFRESH: u8 = 12;
+    pub const PRESENTED: u8 = 13;
 }
 
 /// The buffer kinds of a frame.
@@ -494,6 +528,27 @@ impl ToSession {
                 out.f64(*x);
                 out.f64(*y);
             }
+            Self::Refresh { connector, refresh_mhz } => {
+                out.u8(kind::REFRESH);
+                out.text(connector);
+                out.u32(*refresh_mhz);
+            }
+            Self::Presented {
+                connector,
+                sequence,
+                time_ns,
+                refresh_ns,
+                vsync,
+                hardware,
+            } => {
+                out.u8(kind::PRESENTED);
+                out.text(connector);
+                out.u64(*sequence);
+                out.u64(*time_ns);
+                out.u32(*refresh_ns);
+                out.bool(*vsync);
+                out.bool(*hardware);
+            }
         }
         out.0
     }
@@ -565,6 +620,18 @@ impl ToSession {
                 },
                 x: input.f64()?,
                 y: input.f64()?,
+            },
+            kind::REFRESH => Self::Refresh {
+                connector: input.text()?,
+                refresh_mhz: input.u32()?,
+            },
+            kind::PRESENTED => Self::Presented {
+                connector: input.text()?,
+                sequence: input.u64()?,
+                time_ns: input.u64()?,
+                refresh_ns: input.u32()?,
+                vsync: input.bool()?,
+                hardware: input.bool()?,
             },
             other => return Err(DecodeError::Unknown(other)),
         })
@@ -743,6 +810,18 @@ mod tests {
                 phase: TouchPhase::Up,
                 x: 1.0,
                 y: 2.0,
+            },
+            ToSession::Refresh {
+                connector: "HEADLESS-1".to_owned(),
+                refresh_mhz: 143_981,
+            },
+            ToSession::Presented {
+                connector: "HEADLESS-1".to_owned(),
+                sequence: 12,
+                time_ns: 1_234_567_890_123,
+                refresh_ns: 6_944_444,
+                vsync: true,
+                hardware: false,
             },
         ];
         for message in inputs {

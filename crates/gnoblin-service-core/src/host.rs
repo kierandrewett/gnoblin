@@ -5,8 +5,13 @@
 //! connection. [`Host`] is that connection behind a lock, and [`LinkedAgent`] is what the
 //! role asks of an agent it starts.
 
+use std::io;
+use std::ops::{Deref, DerefMut};
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+
+use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 
 use gnoblin_client::unix::UnixTransport;
 use gnoblin_client::{Client, ClientError};
@@ -31,21 +36,137 @@ pub struct Host {
     deadline: Duration,
     /// The compositor's `session` object, once [`Host::session_object`] found it.
     session: Arc<OnceLock<ObjectId>>,
+    /// What [`Host::wait_input`] sleeps on besides the socket.
+    waking: Arc<Waking>,
+}
+
+/// What lets the pump sleep without a clock: a second handle on the connection's socket, which it can wait on without the
+/// lock, and a descriptor that a call made by another thread signals when it left events in the connection's queue. Such a
+/// call reads the socket for its own reply and queues the events that arrive on the way, so the socket says nothing about
+/// them any more.
+#[derive(Debug)]
+struct Waking {
+    socket: Option<OwnedFd>,
+    queued: Option<OwnedFd>,
+}
+
+impl Waking {
+    fn of(client: &Client<UnixTransport>) -> Waking {
+        Waking {
+            socket: client.wait_fd().and_then(|fd| fd.try_clone_to_owned().ok()),
+            queued: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).ok(),
+        }
+    }
+
+    fn signal(&self) {
+        if let Some(queued) = &self.queued {
+            let _ = rustix::io::write(queued, &1_u64.to_ne_bytes());
+        }
+    }
+
+    fn settle(&self) {
+        if let Some(queued) = &self.queued {
+            let mut counter = [0_u8; 8];
+            let _ = rustix::io::read(queued, &mut counter);
+        }
+    }
+}
+
+/// The connection, locked. When it is let go with an event still queued for the pump, the pump is woken.
+struct Connection<'a> {
+    client: MutexGuard<'a, Client<UnixTransport>>,
+    waking: &'a Waking,
+    /// The pump's own lock: it takes the events, so it has no one to wake.
+    pump: bool,
+}
+
+impl Deref for Connection<'_> {
+    type Target = Client<UnixTransport>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.client
+    }
+}
+
+impl DerefMut for Connection<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.client
+    }
+}
+
+impl Drop for Connection<'_> {
+    fn drop(&mut self) {
+        if !self.pump && self.client.has_input() {
+            self.waking.signal();
+        }
+    }
+}
+
+/// How [`Host::wait_input`] ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Waited {
+    /// The connection has something to read, or an event is queued.
+    Input,
+    /// The descriptor the caller gave for stopping became readable.
+    Stop,
 }
 
 impl Host {
     /// A host that offers over `client`.
     pub fn new(client: Client<UnixTransport>, deadline: Duration) -> Host {
+        let waking = Arc::new(Waking::of(&client));
         Host {
             client: Arc::new(Mutex::new(client)),
             deadline,
             session: Arc::new(OnceLock::new()),
+            waking,
         }
     }
 
     /// The connection, with a poisoned lock recovered rather than propagated.
-    fn lock(&self) -> MutexGuard<'_, Client<UnixTransport>> {
-        self.client.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> Connection<'_> {
+        Connection {
+            client: self.client.lock().unwrap_or_else(PoisonError::into_inner),
+            waking: &self.waking,
+            pump: false,
+        }
+    }
+
+    /// Sleeps until [`Host::next_event`] has something to deliver, or `stop` is readable: no timer, no wakeups while the
+    /// compositor says nothing. The wait holds no lock, so the agents' calls go on while it sleeps.
+    ///
+    /// # Errors
+    ///
+    /// The kernel refused the wait.
+    pub fn wait_input(&self, stop: &impl AsFd) -> io::Result<Waited> {
+        let (Some(socket), Some(queued)) = (&self.waking.socket, &self.waking.queued) else {
+            // A transport with no descriptor to wait on: look again after a moment.
+            std::thread::sleep(Duration::from_millis(100));
+            return Ok(Waited::Input);
+        };
+        loop {
+            // Settled before the queue is looked at, so a call that queues an event after the look signals the wait below.
+            self.waking.settle();
+            if self.client.lock().unwrap_or_else(PoisonError::into_inner).has_input() {
+                return Ok(Waited::Input);
+            }
+            let mut fds = [
+                PollFd::new(socket, PollFlags::IN),
+                PollFd::new(queued, PollFlags::IN),
+                PollFd::new(stop, PollFlags::IN),
+            ];
+            match poll(&mut fds, None) {
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+            }
+            if fds[2].revents().intersects(PollFlags::IN | PollFlags::HUP) {
+                return Ok(Waited::Stop);
+            }
+            if !fds[0].revents().is_empty() {
+                return Ok(Waited::Input);
+            }
+        }
     }
 
     /// Give the connection the pump's read deadline, so an idle read is "nothing yet".
@@ -55,7 +176,9 @@ impl Host {
 
     /// The next event the connection delivered.
     pub fn next_event(&self) -> Result<gnoblin_client::Event, ClientError> {
-        self.lock().next_event()
+        let mut pump = self.lock();
+        pump.pump = true;
+        pump.next_event()
     }
 
     /// A snapshot of the compositor's objects, which the screensaver service reads.
