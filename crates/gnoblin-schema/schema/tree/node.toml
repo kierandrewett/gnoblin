@@ -256,6 +256,34 @@ type = "list<double>"
 since = "0.2.0"
 default = []
 
+# The edges of the node that stay a fixed distance from the same edges of its parent, however the parent is resized: any of
+# `left`, `right`, `top` and `bottom`. Any other text is refused `bad-value`. The compositor works the places out in the frame
+# that shows the parent's size, so a node that follows a window is never wider or narrower than the window in a frame, and it
+# draws and hits the result. On an axis with both edges named (`left` and `right`) the node's `x` and `width` are worked out
+# (its left edge is `pin_offset`'s left distance from the parent's, its right edge `pin_offset`'s right distance from the
+# parent's); with one edge named, the node's `x` is worked out and its `width` stays the one written; with none, the node's own
+# `x` and `width` stand. The same holds for `y` and `height` with `top` and `bottom`. The compositor writes what it worked out
+# to `x`, `y`, `width` and `height` as its own values, so a plugin that reads them sees where the node is, and a write of the
+# plugin to what a pin decides is overwritten in the frame that draws it: a pinned edge is not animated. A parent that is a
+# window has the size the window shows: what its client drew, which is the window's `width` and `height` once the client
+# answers a resize, and the size before it until then. Clearing the pins leaves the node where it was worked out last. An
+# empty list (the default) pins nothing.
+[[object.property]]
+name = "pin"
+type = "list<string>"
+since = "0.2.0"
+default = []
+
+# How far each pinned edge (`pin`) lies inside the same edge of the parent, as `[left, top, right, bottom]` in logical
+# pixels: a negative number puts the edge outside the parent (a resize handle that reaches past a window). An empty list
+# (the default) is four zeros. Any other length, or a number that is not finite, is refused `bad-value`. Edges that are not
+# pinned ignore their number.
+[[object.property]]
+name = "pin_offset"
+type = "list<double>"
+since = "0.2.0"
+default = []
+
 # The node is gone: its subtree was destroyed with it. A client drops its view of the
 # object on this signal.
 [[object.signal]]

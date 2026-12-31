@@ -136,6 +136,8 @@ use canvases::CanvasPicture;
 mod frame_hold;
 use frame_hold::FramePart;
 
+mod pins;
+
 mod content;
 pub use content::BufferDamage;
 use content::ContentTrack;
@@ -808,6 +810,8 @@ pub struct Composer {
     output_scales: BTreeMap<OutputId, Scale>,
     /// What the frame hooks write for the frame about to be composed: see [`frame_values`].
     frame_values: FrameValues,
+    /// The nodes with a `pin`, which each frame works out from their parent's size: see [`pins`].
+    pinned: BTreeSet<NodeId>,
 }
 
 impl Default for Composer {
@@ -902,6 +906,7 @@ impl Composer {
             frame_parts: BTreeMap::new(),
             output_scales: BTreeMap::new(),
             frame_values: FrameValues::default(),
+            pinned: BTreeSet::new(),
         }
     }
 
@@ -1191,6 +1196,8 @@ impl Composer {
     /// this frame shows the pixels `reader` returns for each window that shows one. The read happens only for a View
     /// that is stale, and a buffer `reader` answers `None` for is masked.
     pub fn begin_frame_reading(&mut self, reader: &mut ReadDmabuf<'_>) {
+        // A node that follows its parent's size is placed for the size the frame shows, before anything of the frame is read.
+        self.resolve_pins();
         let dirty = self.scene.take_dirty();
         self.note_first_draws(&dirty);
         self.publish_extents(&dirty);
@@ -2715,6 +2722,18 @@ impl Composer {
         self.plugin_focus = None;
     }
 
+    /// Whether the plugin holds the main seat's focus on one of its nodes.
+    #[must_use]
+    pub fn plugin_holds_seat_focus(&self) -> bool {
+        self.plugin_focus.is_some()
+    }
+
+    /// Whether the node the plugin held the main seat's focus on no longer exists.
+    #[must_use]
+    pub fn plugin_focus_node_gone(&self) -> bool {
+        self.plugin_focus.is_some_and(|node| self.scene.node(node).is_none())
+    }
+
     /// The plugin's node that holds the main seat's focus and takes input, the target of the keys
     /// the router does not consume. A node that was destroyed or stopped taking input is not one.
     #[must_use]
@@ -3030,6 +3049,8 @@ impl Composer {
             return;
         }
         self.sync(window, true);
+        // The nodes that follow the window's size are placed for the size it shows now, not from the next frame.
+        self.resolve_pins();
     }
 
     /// Stops a window's hide fade because the window is shown again, so its node takes the content
