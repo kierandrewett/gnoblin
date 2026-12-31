@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-fixture-plugin-pinned"
+description = "Test fixture: a plugin that draws a bar over every window, pinned to the window's width and painted for it, as a frame plugin does, so a session can show that the bar is as wide as its window in every frame and that a window waits, for a short time, for the picture of its new size."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "plugin_pinned"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../../gnoblin" }
+
+[lints]
+workspace = true

@@ -283,17 +283,26 @@ fn drag_right(pointer: &mut Pointer, at: (u32, u32), by: u32) {
 
 #[test]
 fn the_resize_handles_reach_20_pixels_out_and_resize_reach_moves_them_on_a_save() {
+    // The handles keep to the edges the window shows, which are the size its client drew: the client draws each size it is asked
+    // for (`answer_in_cells` with cells of one pixel), as every client does.
     let (_prefix, mut session) = start("// every bundled plugin is on\n");
-    let _window = open(&mut session, "reach", (400, 300));
+    let mut window = open(&mut session, "reach", (400, 300));
     let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // The default reach: 15 pixels out is on the right handle, and a drag from there widens the window.
     let before = rect_of(&session, "reach").expect("the window");
     let at = right_of(&mut session, &mut pointer, "reach", 15.0, "e-resize");
     drag_right(&mut pointer, at, 50);
-    session.wait_for("a drag from 15 pixels out widens the window by 50", |session| {
-        rect_of(session, "reach").is_some_and(|now| now.2 == before.2 + 50.0 && now.0 == before.0)
-    });
+    session.wait_for(
+        "a drag from 15 pixels out widens the window by 50, and the client draws it",
+        |session| {
+            window.answer_in_cells(0, (1, 1));
+            window
+                .configured(0)
+                .is_some_and(|(width, _)| f64::from(width) == before.2 + 50.0)
+                && rect_of(session, "reach").is_some_and(|now| now.2 == before.2 + 50.0 && now.0 == before.0)
+        },
+    );
 
     // Saved at 6: the same press is nobody's handle and resizes nothing.
     configure(
@@ -315,9 +324,16 @@ fn the_resize_handles_reach_20_pixels_out_and_resize_reach_moves_them_on_a_save(
     // Inside the new reach, a press still starts a resize.
     let at = right_of(&mut session, &mut pointer, "reach", 3.0, "e-resize");
     drag_right(&mut pointer, at, 50);
-    session.wait_for("a drag from 3 pixels out widens the window by 50", |session| {
-        rect_of(session, "reach").is_some_and(|now| now.2 == before.2 + 50.0 && now.0 == before.0)
-    });
+    session.wait_for(
+        "a drag from 3 pixels out widens the window by 50, and the client draws it",
+        |session| {
+            window.answer_in_cells(0, (1, 1));
+            window
+                .configured(0)
+                .is_some_and(|(width, _)| f64::from(width) == before.2 + 50.0)
+                && rect_of(session, "reach").is_some_and(|now| now.2 == before.2 + 50.0 && now.0 == before.0)
+        },
+    );
     assert!(
         !session.log_text().contains("resize-reach"),
         "the key is read without a problem: {}",

@@ -92,6 +92,8 @@ pub(crate) struct ClientRec {
     pub(crate) returns_to: Option<(f64, f64)>,
     /// The maximise or unmaximise motion the window plays (`policy/glide.rs`), shared by every plugin's policy.
     pub(crate) glide: Option<crate::policy::Glide>,
+    /// The minimise or restore motion the window plays (`policy/tuck.rs`), shared by every plugin's policy.
+    pub(crate) tuck: Option<crate::policy::Tuck>,
 }
 
 /// How many toplevels [`State::remembered`] keeps a place for. The tree tells an unmap and a close apart in no way (each takes the
