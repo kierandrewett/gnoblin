@@ -25,6 +25,8 @@ program = ["dep:gnoblin-bridge-client"]
 
 [dependencies]
 gnoblin-core-abi.workspace = true
+# `Effect::blur` takes the blur program's plan (`gnoblin::blur`).
+gnoblin-blur.workspace = true
 # The client half of the object protocol, which the typed classes of `gnoblin.model` are written over.
 gnoblin-object.workspace = true
 # The bridge a program plugin reaches the compositor through (feature `program`).

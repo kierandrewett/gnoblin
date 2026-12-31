@@ -24107,7 +24107,7 @@ pub struct ProgramPass {
     pub first: String,
     /// What `second(uv)` reads, as `first`; empty for none. Default: `""`.
     pub second: String,
-    /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8. Default: `1`.
+    /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4, 8, 16 or 32. Default: `1`.
     pub downscale: u64,
     /// The numbers the source reads as `p[0]` to `p[7]`: at most 8, each finite. Default: `[]`.
     pub params: Vec<f64>,

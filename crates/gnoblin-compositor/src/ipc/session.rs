@@ -47,7 +47,10 @@ use std::fmt;
 use gnoblin_model::{Fields, Filter, Graph, ModelError, ObjectId, Observation, Subscription, TypeKey, Value};
 use gnoblin_schema::Catalog;
 use gnoblin_types::{OutputId, Rect, Version, WindowId, WorkspaceId};
-use gnoblin_wayland::{LockState, ObservedOutput, ObservedWindow, ObservedWorkspace, SessionSnapshot, lock_state_name};
+use gnoblin_wayland::{
+    LockState, ObservedOutput, ObservedSeat, ObservedWindow, ObservedWorkspace, PointerOwner, SessionSnapshot,
+    lock_state_name,
+};
 
 use crate::log;
 
@@ -104,6 +107,20 @@ mod member {
     pub const MODAL: &str = "modal";
     /// The `window` object's unresponsive property.
     pub const UNRESPONSIVE: &str = "unresponsive";
+    /// The `window` object's buffer_scale property.
+    pub const BUFFER_SCALE: &str = "buffer_scale";
+    /// The `window` object's xwayland property.
+    pub const XWAYLAND: &str = "xwayland";
+    /// The `window` object's commit_rate property.
+    pub const COMMIT_RATE: &str = "commit_rate";
+    /// The `session` object's window_count property.
+    pub const WINDOW_COUNT: &str = "window_count";
+    /// The `session` object's client_count property.
+    pub const CLIENT_COUNT: &str = "client_count";
+    /// The `session` object's layer_surface_count property.
+    pub const LAYER_SURFACE_COUNT: &str = "layer_surface_count";
+    /// The `session` object's popup_count property.
+    pub const POPUP_COUNT: &str = "popup_count";
     /// The name of an `output` object, as the compositor reports it, and of a `workspace` object, as the desktop shows it.
     pub const NAME: &str = "name";
     /// The `workspace` object's desktop_id property: the id the desktop knows the workspace by.
@@ -118,6 +135,28 @@ mod member {
     pub const INHIBITORS: &str = "inhibitors";
     /// The `input_devices` object's devices property: the device each per-device entry in force names.
     pub const DEVICES: &str = "devices";
+    /// The `plugin_host` object's turn_max_ms property: the longest turn of the plugin thread in the last second.
+    pub const TURN_MAX_MS: &str = "turn_max_ms";
+    /// The `plugin_host` object's turn_max_plugin property: the plugin that took it.
+    pub const TURN_MAX_PLUGIN: &str = "turn_max_plugin";
+    /// The `plugin_host` object's strikes property: one `name:count` item per plugin.
+    pub const STRIKES: &str = "strikes";
+    /// The `seat` object's pointer_output property: the connector of the output the pointer is on.
+    pub const POINTER_OUTPUT: &str = "pointer_output";
+    /// The `seat` object's pointer_x property.
+    pub const POINTER_X: &str = "pointer_x";
+    /// The `seat` object's pointer_y property.
+    pub const POINTER_Y: &str = "pointer_y";
+    /// The `seat` object's pointer_surface property: what the pointer is over.
+    pub const POINTER_SURFACE: &str = "pointer_surface";
+    /// The `seat` object's pointer_owner_kind property: `plugin`, `client` or `none`.
+    pub const POINTER_OWNER_KIND: &str = "pointer_owner_kind";
+    /// The `seat` object's pointer_owner property: the owner's name.
+    pub const POINTER_OWNER: &str = "pointer_owner";
+    /// The `seat` object's keyboard_layout property.
+    pub const KEYBOARD_LAYOUT: &str = "keyboard_layout";
+    /// The `seat` object's modifiers property.
+    pub const MODIFIERS: &str = "modifiers";
     /// The `session` object's lock_state property: the lock's state as a name.
     pub const LOCK_STATE: &str = "lock_state";
     /// The `session` object's lock_available property: whether a lock state has been published.
@@ -191,9 +230,38 @@ struct PublishedOutput {
     fields: Fields,
 }
 
+/// The window figures the compositor measures rather than the window's client tells: its `buffer_scale`, `xwayland` and `commit_rate`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WindowFigures {
+    buffer_scale: f64,
+    xwayland: bool,
+    commit_rate: f64,
+}
+
+impl WindowFigures {
+    fn of(window: &ObservedWindow) -> Self {
+        Self {
+            buffer_scale: window.buffer_scale,
+            xwayland: window.xwayland,
+            commit_rate: window.commit_rate,
+        }
+    }
+
+    /// The properties as the `window` object declares them.
+    fn fields(self) -> [(&'static str, Value); 3] {
+        [
+            (member::BUFFER_SCALE, Value::Double(self.buffer_scale)),
+            (member::XWAYLAND, Value::Bool(self.xwayland)),
+            (member::COMMIT_RATE, Value::Double(self.commit_rate)),
+        ]
+    }
+}
+
 /// What the graph last published for one window.
 #[derive(Clone, Debug, PartialEq)]
 struct PublishedWindow {
+    /// The measured figures last published for this window.
+    figures: WindowFigures,
     /// The `window` object's identity.
     object: ObjectId,
     /// Title last published for this window.
@@ -216,6 +284,39 @@ struct PublishedWindow {
     geometry: Rect,
 }
 
+/// The `seat` object's properties for `seat`. `plugin` names the plugin that owns the node under the pointer when one does.
+fn seat_fields(seat: &ObservedSeat, plugin: String) -> Fields {
+    let (kind, owner) = match &seat.owner {
+        PointerOwner::None => ("none", String::new()),
+        PointerOwner::Client(name) => ("client", name.clone()),
+        PointerOwner::Plugin(_) => ("plugin", plugin),
+    };
+    Fields::from([
+        (
+            member::POINTER_OUTPUT.to_owned(),
+            Value::Text(seat.pointer_output.clone()),
+        ),
+        (member::POINTER_X.to_owned(), Value::Double(seat.pointer_x)),
+        (member::POINTER_Y.to_owned(), Value::Double(seat.pointer_y)),
+        (
+            member::POINTER_SURFACE.to_owned(),
+            Value::Text(seat.surface.name().to_owned()),
+        ),
+        (member::POINTER_OWNER_KIND.to_owned(), Value::Text(kind.to_owned())),
+        (member::POINTER_OWNER.to_owned(), Value::Text(owner)),
+        (member::KEYBOARD_LAYOUT.to_owned(), Value::Text(seat.layout.clone())),
+        (
+            member::MODIFIERS.to_owned(),
+            Value::List(
+                seat.modifiers
+                    .iter()
+                    .map(|name| Value::Text((*name).to_owned()))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 /// The live object graph of one compositor process.
 #[derive(Debug)]
 pub struct SessionSync {
@@ -230,6 +331,10 @@ pub struct SessionSync {
     settings: ObjectId,
     /// The `input_devices` object, whose devices property `publish_device_entries` writes.
     input_devices: ObjectId,
+    /// The `plugin_host` object, which `publish_plugin_host` writes from the plugin thread's figures.
+    plugin_host: ObjectId,
+    /// The `seat` object, which `publish_seat` writes from the snapshot's seat.
+    seat: ObjectId,
     /// How many bells the last snapshot counted, so `apply` raises the signal once per
     /// ring rather than once per snapshot.
     bells: u64,
@@ -281,6 +386,10 @@ impl SessionSync {
             (member::X11_DISPLAY.to_owned(), Value::Text(String::new())),
             (member::X11_PENDING.to_owned(), Value::Bool(false)),
             (member::KEYRING_ENABLED.to_owned(), Value::Bool(true)),
+            (member::WINDOW_COUNT.to_owned(), Value::Uint(0)),
+            (member::CLIENT_COUNT.to_owned(), Value::Uint(0)),
+            (member::LAYER_SURFACE_COUNT.to_owned(), Value::Uint(0)),
+            (member::POPUP_COUNT.to_owned(), Value::Uint(0)),
         ]);
         properties.extend(gnoblin_model::Slots::new().fields());
         let session = graph.create(TypeKey::gnoblin("session"), properties)?;
@@ -294,12 +403,27 @@ impl SessionSync {
             TypeKey::gnoblin("input_devices"),
             Fields::from([(member::DEVICES.to_owned(), Value::List(Vec::new()))]),
         )?;
+        // Nothing has run and nothing is under the pointer until the first figures arrive.
+        let plugin_host = graph.create(
+            TypeKey::gnoblin("plugin_host"),
+            Fields::from([
+                (member::TURN_MAX_MS.to_owned(), Value::Double(0.0)),
+                (member::TURN_MAX_PLUGIN.to_owned(), Value::Text(String::new())),
+                (member::STRIKES.to_owned(), Value::List(Vec::new())),
+            ]),
+        )?;
+        let seat = graph.create(
+            TypeKey::gnoblin("seat"),
+            seat_fields(&ObservedSeat::default(), String::new()),
+        )?;
         Ok(SessionSync {
             graph,
             session,
             idle,
             settings,
             input_devices,
+            plugin_host,
+            seat,
             bells: 0,
             lock_published: None,
             lock_revision: 0,
@@ -486,6 +610,7 @@ impl SessionSync {
         self.apply_workspaces(snapshot, &mut failures);
         self.publish_lock_state(snapshot.lock_state());
         self.publish_idle(snapshot.idle_ms(), snapshot.inhibitors());
+        self.publish_counts(snapshot);
         if failures.is_empty() {
             Ok(())
         } else {
@@ -532,6 +657,48 @@ impl SessionSync {
     pub fn publish_device_entries(&mut self, devices: Vec<String>) {
         let devices = Value::List(devices.into_iter().map(Value::Text).collect());
         self.set_if_changed(self.input_devices, member::DEVICES, devices);
+    }
+
+    /// Writes the `plugin_host` object from what the plugin thread did in the last second.
+    pub fn publish_plugin_host(&mut self, figures: &crate::inproc_plugin::PluginFigures) {
+        let strikes = figures
+            .strikes
+            .iter()
+            .map(|(name, count)| Value::Text(format!("{name}:{count}")))
+            .collect();
+        let fields = Fields::from([
+            (member::TURN_MAX_MS.to_owned(), Value::Double(figures.turn_max_ms)),
+            (
+                member::TURN_MAX_PLUGIN.to_owned(),
+                Value::Text(figures.turn_max_plugin.clone()),
+            ),
+            (member::STRIKES.to_owned(), Value::List(strikes)),
+        ]);
+        for (property, value) in fields {
+            self.set_if_changed(self.plugin_host, &property, value);
+        }
+    }
+
+    /// Writes the `seat` object from the snapshot's seat. `plugin` is the name of the plugin that drew the node under the
+    /// pointer, when a plugin did.
+    pub fn publish_seat(&mut self, seat: &ObservedSeat, plugin: String) {
+        for (property, value) in seat_fields(seat, plugin) {
+            self.set_if_changed(self.seat, &property, value);
+        }
+    }
+
+    /// Writes the `session` object's counts: the windows and layer surfaces the snapshot lists, and the clients and popups it counted.
+    fn publish_counts(&mut self, snapshot: &SessionSnapshot) {
+        let count = |value: usize| Value::Uint(u64::try_from(value).unwrap_or(u64::MAX));
+        let counted = snapshot.counts();
+        for (property, value) in [
+            (member::WINDOW_COUNT, count(snapshot.len())),
+            (member::CLIENT_COUNT, count(counted.clients)),
+            (member::LAYER_SURFACE_COUNT, count(snapshot.layers().len())),
+            (member::POPUP_COUNT, count(counted.popups)),
+        ] {
+            self.set_if_changed(self.session, property, value);
+        }
     }
 
     /// Writes the `idle` object's idle_ms and inhibitors properties from the snapshot.
@@ -588,6 +755,7 @@ impl SessionSync {
             self.windows.insert(
                 window.id,
                 PublishedWindow {
+                    figures: WindowFigures::of(window),
                     object,
                     title: window.title.clone(),
                     app_id: window.app_id.clone(),
@@ -634,9 +802,16 @@ impl SessionSync {
         if previous.geometry != window.geometry {
             self.set_geometry(object, window.geometry)?;
         }
+        let figures = WindowFigures::of(window);
+        if previous.figures != figures {
+            for (name, value) in figures.fields() {
+                self.set_if_changed(object, name, value);
+            }
+        }
         self.windows.insert(
             window.id,
             PublishedWindow {
+                figures,
                 object,
                 title: window.title.clone(),
                 app_id: window.app_id.clone(),
@@ -714,7 +889,10 @@ impl SessionSync {
         // An output that has presented no frames yet publishes zeros, the schema's default.
         let frames = output.frames.unwrap_or_default();
         let renderer = &output.renderer;
-        Fields::from([
+        let memory = output.memory;
+        // Bytes and counts are doubles like the screen node's; one below 2^53 is exact.
+        let bytes = |name: &str, value: u64| (name.to_owned(), Value::Double(value as f64));
+        let mut fields = Fields::from([
             (member::NAME.to_owned(), Value::Text(output.name.clone())),
             ("make".to_owned(), Value::Text(output.make.clone())),
             ("model".to_owned(), Value::Text(output.model.clone())),
@@ -764,7 +942,20 @@ impl SessionSync {
                 "renderer_driver_info".to_owned(),
                 Value::Text(renderer.driver_info.clone()),
             ),
-        ])
+        ]);
+        fields.extend([
+            bytes("gpu_memory_target_bytes", memory.target),
+            bytes("gpu_memory_scratch_bytes", memory.scratch),
+            bytes("gpu_memory_staging_bytes", memory.staging),
+            bytes("gpu_memory_views_bytes", memory.views),
+            bytes("gpu_memory_capture_bytes", memory.capture),
+            bytes("gpu_memory_bytes", memory.total),
+            bytes("gpu_memory_clients_bytes", memory.clients),
+            bytes("gpu_memory_budget_bytes", memory.budget),
+            bytes("gpu_memory_refused_total", memory.refused),
+            bytes("gpu_memory_evicted_total", memory.evicted),
+        ]);
+        fields
     }
 
     /// Creates, changes and closes `workspace` objects to match the snapshot.
@@ -948,6 +1139,13 @@ fn window_properties(window: WindowId, observed: &gnoblin_wayland::ObservedWindo
         (member::MODAL.to_owned(), Value::Bool(observed.modal)),
         (member::UNRESPONSIVE.to_owned(), Value::Bool(observed.unresponsive)),
     ])
+    .into_iter()
+    .chain(
+        WindowFigures::of(observed)
+            .fields()
+            .map(|(name, value)| (name.to_owned(), value)),
+    )
+    .collect()
 }
 
 #[cfg(test)]
@@ -982,6 +1180,9 @@ mod tests {
             modal: false,
             unresponsive: false,
             transient_for: None,
+            buffer_scale: 1.0,
+            xwayland: false,
+            commit_rate: 0.0,
         }
     }
 
@@ -1026,6 +1227,7 @@ mod tests {
             hdr_refused: None,
             frames: None,
             renderer: Default::default(),
+            memory: Default::default(),
         }
     }
 
@@ -1126,6 +1328,198 @@ mod tests {
             })
             .collect();
         assert_eq!(changed, ["frame_presented_total"], "only the figure that moved is told");
+    }
+
+    /// What the graph holds for `property` of `object`.
+    fn held(store: &SessionSync, object: gnoblin_model::ObjectId, property: &str) -> Value {
+        store
+            .graph
+            .object(object)
+            .and_then(|live| live.property(property).cloned())
+            .unwrap_or_else(|| panic!("no `{property}` on the object"))
+    }
+
+    fn changed_properties(observations: &[Observation]) -> Vec<&str> {
+        let mut changed: Vec<&str> = observations
+            .iter()
+            .filter_map(|observation| match observation {
+                Observation::Changed { property, .. } => Some(property.as_str()),
+                _ => None,
+            })
+            .collect();
+        changed.sort_unstable();
+        changed
+    }
+
+    /// The plugin thread's figures are published as the `plugin_host` object, and a figure that did not move is not told again.
+    #[test]
+    fn the_plugin_thread_figures_are_published_and_only_a_change_is_told() {
+        let mut store = store();
+        let subscription = store.subscribe(Filter::All);
+        drained(&mut store, &subscription);
+        let figures = crate::inproc_plugin::PluginFigures {
+            turn_max_ms: 120.5,
+            turn_max_plugin: "dock".to_owned(),
+            strikes: vec![("dock".to_owned(), 1), ("bar".to_owned(), 0)],
+            read_again: None,
+        };
+        store.publish_plugin_host(&figures);
+        let observations = drained(&mut store, &subscription);
+        assert_eq!(
+            changed_properties(&observations),
+            ["strikes", "turn_max_ms", "turn_max_plugin"]
+        );
+        let host = store.plugin_host;
+        assert_eq!(held(&store, host, "turn_max_ms"), Value::Double(120.5));
+        assert_eq!(held(&store, host, "turn_max_plugin"), Value::Text("dock".to_owned()));
+        assert_eq!(
+            held(&store, host, "strikes"),
+            Value::List(vec![Value::Text("dock:1".to_owned()), Value::Text("bar:0".to_owned())])
+        );
+
+        store.publish_plugin_host(&figures);
+        assert!(
+            drained(&mut store, &subscription).is_empty(),
+            "the same figures tell nothing"
+        );
+        store.publish_plugin_host(&crate::inproc_plugin::PluginFigures {
+            turn_max_ms: 0.0,
+            turn_max_plugin: String::new(),
+            ..figures
+        });
+        assert_eq!(
+            changed_properties(&drained(&mut store, &subscription)),
+            ["turn_max_ms", "turn_max_plugin"],
+            "an idle thread reads 0 and nobody, and its strikes stay what they were"
+        );
+    }
+
+    /// The seat's pointer, what is under it, its owner and the keyboard are published as the `seat` object.
+    #[test]
+    fn the_seat_figures_are_published_with_the_plugin_that_owns_the_node_under_the_pointer() {
+        use gnoblin_wayland::{ObservedSeat, PointerOwner, PointerSurface};
+
+        let mut store = store();
+        let subscription = store.subscribe(Filter::All);
+        drained(&mut store, &subscription);
+        let seat = ObservedSeat {
+            pointer_output: "DP-1".to_owned(),
+            pointer_x: 100.5,
+            pointer_y: 0.0,
+            surface: PointerSurface::Plugin,
+            owner: PointerOwner::Plugin(77),
+            layout: "gb+dvorak".to_owned(),
+            modifiers: vec!["shift", "caps-lock"],
+        };
+        store.publish_seat(&seat, "dock".to_owned());
+        let observations = drained(&mut store, &subscription);
+        assert_eq!(
+            changed_properties(&observations),
+            [
+                "keyboard_layout",
+                "modifiers",
+                "pointer_output",
+                "pointer_owner",
+                "pointer_owner_kind",
+                "pointer_surface",
+                "pointer_x",
+            ],
+            "the pointer's y was already 0 and the rest moved"
+        );
+        let object = store.seat;
+        assert_eq!(
+            held(&store, object, "pointer_surface"),
+            Value::Text("plugin".to_owned())
+        );
+        assert_eq!(
+            held(&store, object, "pointer_owner_kind"),
+            Value::Text("plugin".to_owned())
+        );
+        assert_eq!(held(&store, object, "pointer_owner"), Value::Text("dock".to_owned()));
+        assert_eq!(
+            held(&store, object, "modifiers"),
+            Value::List(vec![
+                Value::Text("shift".to_owned()),
+                Value::Text("caps-lock".to_owned())
+            ])
+        );
+
+        let over_a_client = ObservedSeat {
+            surface: PointerSurface::Window,
+            owner: PointerOwner::Client("org.gnoblin.Test".to_owned()),
+            ..seat
+        };
+        store.publish_seat(&over_a_client, String::new());
+        assert_eq!(
+            held(&store, object, "pointer_owner_kind"),
+            Value::Text("client".to_owned())
+        );
+        assert_eq!(
+            held(&store, object, "pointer_owner"),
+            Value::Text("org.gnoblin.Test".to_owned())
+        );
+    }
+
+    /// The counts, and the figures a window carries beside what its client tells, are published from the snapshot.
+    #[test]
+    fn the_session_counts_and_a_windows_measured_figures_are_published() {
+        use gnoblin_wayland::ObservedCounts;
+
+        let mut store = store();
+        let mut measured = window(1, "One", true, Rect::new(0, 0, 100, 100));
+        measured.buffer_scale = 2.0;
+        measured.xwayland = true;
+        measured.commit_rate = 58.0;
+        let snapshot = snapshot(vec![measured.clone()], None).with_counts(ObservedCounts { clients: 3, popups: 2 });
+        store.apply(&snapshot).expect("applied");
+        let session = store.session;
+        assert_eq!(held(&store, session, "window_count"), Value::Uint(1));
+        assert_eq!(held(&store, session, "client_count"), Value::Uint(3));
+        assert_eq!(held(&store, session, "layer_surface_count"), Value::Uint(0));
+        assert_eq!(held(&store, session, "popup_count"), Value::Uint(2));
+        let object = store.windows.values().next().expect("the window").object;
+        assert_eq!(held(&store, object, "buffer_scale"), Value::Double(2.0));
+        assert_eq!(held(&store, object, "xwayland"), Value::Bool(true));
+        assert_eq!(held(&store, object, "commit_rate"), Value::Double(58.0));
+
+        measured.commit_rate = 0.0;
+        store
+            .apply(&SessionSnapshot::from_parts(Vec::new(), None, vec![measured]))
+            .expect("applied");
+        assert_eq!(
+            held(&store, object, "commit_rate"),
+            Value::Double(0.0),
+            "a window that stopped committing reads 0"
+        );
+        assert_eq!(held(&store, session, "client_count"), Value::Uint(0));
+    }
+
+    /// An output's GPU memory is published beside its frame timing.
+    #[test]
+    fn an_output_publishes_what_it_holds_in_gpu_memory() {
+        let mut store = store();
+        let subscription = store.subscribe(Filter::All);
+        let mut drawn = output(1, "DP-1", Rect::new(0, 0, 1920, 1080));
+        drawn.memory.target = 8_294_400;
+        drawn.memory.views = 1_000_000;
+        drawn.memory.total = 9_294_400;
+        drawn.memory.budget = 536_870_912;
+        drawn.memory.refused = 2;
+        store
+            .apply(&snapshot(Vec::new(), None).with_output_details(vec![drawn]))
+            .expect("the graph accepts the output");
+        let observations = drained(&mut store, &subscription);
+        let view = opened(&observations, "gnoblin.output");
+        for (name, value) in [
+            ("gpu_memory_target_bytes", 8_294_400.0),
+            ("gpu_memory_views_bytes", 1_000_000.0),
+            ("gpu_memory_bytes", 9_294_400.0),
+            ("gpu_memory_budget_bytes", 536_870_912.0),
+            ("gpu_memory_refused_total", 2.0),
+            ("gpu_memory_scratch_bytes", 0.0),
+        ] {
+            assert_eq!(view.property(name), Some(&Value::Double(value)), "{name}");
+        }
     }
 
     /// An output's signal and the reason its section's ask was refused are published, and change as other properties do.

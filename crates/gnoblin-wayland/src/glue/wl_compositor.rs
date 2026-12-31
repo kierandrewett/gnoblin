@@ -42,6 +42,8 @@ impl CompositorHandler for State {
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        // A client that goes takes its surfaces, popups and windows with it: the session's counts move.
+        self.seat_figures.mark_stale();
         // A touch point on a surface cannot outlive it, whether it was a toplevel or a subsurface.
         self.end_touches_on(surface);
         // A subsurface or a popup that goes leaves its window's tree without a commit to say so.

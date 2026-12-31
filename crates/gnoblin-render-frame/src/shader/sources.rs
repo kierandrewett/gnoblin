@@ -41,13 +41,6 @@ pub const BORDER: &str = concat!(
     include_str!("wgsl/effect.wgsl"),
 );
 
-/// One axis of the Gaussian blur of the backdrop behind a layer.
-pub const BLUR: &str = concat!(
-    include_str!("wgsl/preamble.wgsl"),
-    include_str!("wgsl/blur.wgsl"),
-    include_str!("wgsl/effect.wgsl"),
-);
-
 /// The whole-output view pass: the magnifier and the colour matrix, applied to a copy of the
 /// finished output. It has its own uniform block.
 pub const VIEW: &str = include_str!("wgsl/view.wgsl");
@@ -176,7 +169,7 @@ mod tests {
                 "the conversion passes enter through the shared entry point"
             );
         }
-        for pass in [SOLID, SURFACE, SHADOW, INSET_SHADOW, BORDER, BLUR] {
+        for pass in [SOLID, SURFACE, SHADOW, INSET_SHADOW, BORDER] {
             assert!(pass.contains("fn shade("), "a pass defines its body");
             assert!(pass.contains("fn gnoblin_entry("), "and the shared entry point");
         }
