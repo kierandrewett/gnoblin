@@ -606,3 +606,134 @@ fn every_renderer_turns_a_motion_round_at_a_third_half_and_two_thirds_without_a_
         }
     }
 }
+
+// ---- a restore from a minimise ----------------------------------------------------------------------------------------------
+
+/// The plugin writes `key` of the node at once, as an untimed `set` does.
+fn plain(composer: &mut Composer, node: NodeId, key: &str, value: TreeValue) {
+    let animation = Animation {
+        node,
+        key: key.to_owned(),
+        value,
+        seconds: 1.0,
+        delay: 0.0,
+        group: None,
+        samples: curve(),
+    };
+    composer
+        .with_scene(|scene| gnoblin_render::transaction::land_at_once(scene, &animation))
+        .unwrap_or_else(|code| panic!("a plain write of {key} is refused: {}", code.as_str()));
+    composer.apply_plugin_motion(vec![Motion::Settle {
+        node,
+        key: key.to_owned(),
+    }]);
+}
+
+/// The plugin's timed write of `key` to `value` over `ms` milliseconds along [`curve`].
+fn timed(node: NodeId, key: &str, value: TreeValue, ms: u32) -> Motion {
+    Motion::Play(Animation {
+        node,
+        key: key.to_owned(),
+        value,
+        seconds: f64::from(ms) / 1000.0,
+        delay: 0.0,
+        group: None,
+        samples: curve(),
+    })
+}
+
+/// The scale the window is tucked at: a quarter of its size, about a pivot at its bottom right.
+const TUCKED: f64 = 0.25;
+const PIVOT: f64 = 0.9;
+
+/// The window is minimised as the library ends a minimise: its look at rest again, and the node hidden.
+fn minimised(composer: &mut Composer, node: NodeId) {
+    for (key, value) in [
+        ("scale", TreeValue::ListDouble(vec![1.0, 1.0, 1.0])),
+        ("pivot_x", TreeValue::Double(0.5)),
+        ("pivot_y", TreeValue::Double(0.5)),
+        ("opacity", TreeValue::Double(1.0)),
+        ("visible", TreeValue::Bool(false)),
+        ("minimised", TreeValue::Bool(true)),
+    ] {
+        plain(composer, node, key, value);
+    }
+}
+
+/// The restore, in the order the library writes it (`policy/tuck.rs`): the tucked look, `minimised` false and the node shown in
+/// plain writes, then the timed writes that play it back to the look at rest, applied as one transaction's motion.
+fn restore(composer: &mut Composer, node: NodeId) {
+    for (key, value) in [
+        ("scale", TreeValue::ListDouble(vec![TUCKED, TUCKED, 1.0])),
+        ("pivot_x", TreeValue::Double(PIVOT)),
+        ("pivot_y", TreeValue::Double(PIVOT)),
+        ("opacity", TreeValue::Double(0.0)),
+        ("minimised", TreeValue::Bool(false)),
+        ("visible", TreeValue::Bool(true)),
+    ] {
+        plain(composer, node, key, value);
+    }
+    composer.apply_plugin_motion(vec![
+        timed(node, "scale", TreeValue::ListDouble(vec![1.0, 1.0, 1.0]), MOTION_MS),
+        timed(node, "opacity", TreeValue::Double(1.0), MOTION_MS),
+        timed(node, "pivot_x", TreeValue::Double(PIVOT), 60),
+        timed(node, "pivot_y", TreeValue::Double(PIVOT), 60),
+    ]);
+}
+
+#[test]
+fn every_renderer_draws_a_restore_from_a_minimise_along_the_curve() {
+    let (from, to) = (
+        Leg::Look {
+            scale: TUCKED,
+            opacity: 0.0,
+        },
+        AT_REST,
+    );
+    for (name, mut renderer) in OutputRenderer::all(OUTPUT) {
+        let (mut composer, node) = composer_for(&mut renderer);
+        minimised(&mut composer, node);
+        let hidden = recorded(&mut composer, &mut renderer, 3 * FRAME_MS);
+        assert_eq!(hidden, None, "{name}: the minimised window is not drawn");
+        restore(&mut composer, node);
+        let mut widths = Vec::new();
+        let mut at = 0_i64;
+        while at < i64::from(MOTION_MS) + 3 * i64::from(FRAME_MS) {
+            at += i64::from(FRAME_MS);
+            let width = recorded(&mut composer, &mut renderer, FRAME_MS);
+            // A track that starts takes its first step as at most one frame: the clock may trail one frame. The first frame is the
+            // curve at nothing, and a picture at no opacity is not seen.
+            let (now, before) = (
+                curve_width(from, to, at),
+                curve_width(from, to, at - i64::from(FRAME_MS)),
+            );
+            let (low, high) = (now.min(before) - 3.0, now.max(before) + 3.0);
+            if let Some(width) = width {
+                assert!(
+                    width >= low && width <= high,
+                    "{name} restore: at {at} ms the picture is {width} px wide; the curve says {now:.1}"
+                );
+            } else {
+                assert!(at <= i64::from(FRAME_MS), "{name} restore: nothing is drawn at {at} ms");
+            }
+            widths.push((at, width));
+        }
+        let last = widths.last().and_then(|(_, width)| *width);
+        assert!(
+            last.is_some_and(|last| (last - to.width()).abs() <= 2.0),
+            "{name} restore: it ends at {last:?} px, not {}",
+            to.width()
+        );
+        let sampled: Vec<String> = widths
+            .iter()
+            .filter(|(at, _)| at % 48 == 0)
+            .map(|(at, width)| {
+                format!(
+                    "{at}ms:{}",
+                    width.map_or("none".to_owned(), |width| format!("{width:.0}px"))
+                )
+            })
+            .collect();
+        println!("FRAMES {name} restore: {}", sampled.join(" "));
+    }
+}
