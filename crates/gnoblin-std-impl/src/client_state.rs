@@ -16,7 +16,7 @@ use gnoblin_std_abi::{
 
 use crate::error::Fail;
 use crate::floating::Inset;
-use crate::plugin_state::{ClientProps, check_finite};
+use crate::plugin_state::{ClientProps, Tiling, check_finite};
 use crate::table::{call, fill_out, mutate, read, read_ext};
 
 fn rect_out(rect: &Rect) -> GnoblinStdRect {
@@ -173,7 +173,8 @@ pub(crate) unsafe extern "C" fn client_snap(
             None => return Err(Fail::err("client_snap: a null area")),
         };
         mutate(ctx, |st| {
-            st.snap_known(client, zone, &area, edge_tiling != 0).map(i32::from)
+            st.snap_known(client, Tiling::Zone(zone), &area, edge_tiling != 0)
+                .map(i32::from)
         })
     })
 }

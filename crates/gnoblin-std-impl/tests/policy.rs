@@ -1521,6 +1521,175 @@ fn a_pointer_near_an_edge_names_the_zone_and_a_zone_names_a_rectangle() {
     veq!(tile(2, rect(0.0, 0.0, 101.0, 50.0)), "50,0,51,50");
 }
 
+/// What a signal tells, as it arrives: each telling is its fields.
+fn hear(rig: &Rig, object: &W, signal: &str) -> Rc<RefCell<Vec<Vec<Val>>>> {
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let kept = Rc::clone(&heard);
+    let member = rig
+        .api
+        .member(object.class, abi::MEMBER_SIGNAL, signal)
+        .expect("a signal");
+    rig.api
+        .listen(object.obj, member, move |_, args| {
+            kept.borrow_mut().push(args.to_vec());
+            Ok(Val::None)
+        })
+        .expect("a listener");
+    heard
+}
+
+/// The pointer's place and the flag a `move_*` signal told: its fields after the window.
+fn told(heard: &Rc<RefCell<Vec<Vec<Val>>>>) -> Vec<String> {
+    heard
+        .borrow()
+        .iter()
+        .map(|args| {
+            args[1..]
+                .iter()
+                .map(|value| match value {
+                    Val::Double(number) => format!("{number:?}"),
+                    Val::Bool(flag) => flag.to_string(),
+                    other => format!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn a_move_tells_every_plugin_that_holds_window_state_where_the_pointer_is_until_it_is_dropped() {
+    let mut rig = Rig::scratch_policy(1);
+    // The state is made but never started: the signals are told whether or not a plugin answers the requests.
+    let state = rig.make("window_state", &[]);
+    let started = hear(&rig, &state, "move_started");
+    let updated = hear(&rig, &state, "move_updated");
+    let ended = hear(&rig, &state, "move_ended");
+    let mover = started_state(&rig);
+    set(&mut rig, 3, "x", MirrorValue::Double(100.0));
+    set(&mut rig, 3, "y", MirrorValue::Double(100.0));
+    rig.comp.set_pointer(SEAT, 150.0, 150.0);
+    rig.settle();
+    veq!(mover.call("begin_move", &[rig.client(3)]), b(true));
+    rig.settle();
+    rig.comp.set_pointer(SEAT, 250.0, 200.0);
+    rig.advance(20);
+    rig.comp.set_pointer(SEAT, 260.0, 230.0);
+    rig.advance(20);
+    assert!(ended.borrow().is_empty(), "the drag still runs");
+    edge(&mut rig, 3, "release");
+    veq!(told(&started), ["150.0 150.0"]);
+    assert!(
+        told(&updated).contains(&"260.0 230.0".to_owned()),
+        "the last place of the pointer is told: {:?}",
+        told(&updated)
+    );
+    veq!(told(&ended), ["260.0 230.0 true"]);
+}
+
+/// The `snap_region` of the right half of a 1000 by 800 area, drawn in by 8 pixels on every side.
+fn right_half() -> Val {
+    record(vec![d(0.5), d(0.0), d(0.5), d(1.0), d(8.0), d(8.0), d(8.0), d(8.0)])
+}
+
+#[test]
+fn a_snap_to_a_region_tiles_to_its_share_less_its_room_and_remembers_the_region() {
+    let mut rig = Rig::scratch_policy(1);
+    rig.make("window_state", &[]).set("edge_tiling", b(true));
+    let state = client_state(&rig, 3);
+    let before = rect_of(&rig, 3);
+    veq!(
+        state.call(
+            "snap_to_region",
+            &[right_half(), rect(0.0, 0.0, 1000.0, 800.0), b(true)]
+        ),
+        b(true)
+    );
+    rig.settle();
+    veq!(rect_of(&rig, 3), (508.0, 8.0, 484.0, 784.0));
+    match state.get("snap") {
+        Val::Record { fields, .. } => {
+            veq!(fields[0], en(10));
+            assert!(
+                matches!(fields[2], Val::Record { .. }),
+                "the snap holds its region: {:?}",
+                fields[2]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    veq!(state.call("unsnap", &[]), b(true));
+    rig.settle();
+    veq!(rect_of(&rig, 3), before, "unsnapping gives the floating rectangle back");
+}
+
+#[test]
+fn a_region_that_leaves_its_area_is_refused() {
+    let rig = Rig::scratch_policy(1);
+    let state = client_state(&rig, 3);
+    let wide = record(vec![d(0.5), d(0.0), d(0.75), d(1.0), d(0.0), d(0.0), d(0.0), d(0.0)]);
+    assert!(
+        state
+            .try_call("snap_to_region", &[wide, rect(0.0, 0.0, 1000.0, 800.0), b(true)])
+            .is_err()
+    );
+    let empty = record(vec![d(0.0), d(0.0), d(0.0), d(1.0), d(0.0), d(0.0), d(0.0), d(0.0)]);
+    assert!(
+        state
+            .try_call("snap_to_region", &[empty, rect(0.0, 0.0, 1000.0, 800.0), b(true)])
+            .is_err()
+    );
+}
+
+#[test]
+fn a_snap_is_a_timed_write_of_its_tile_when_the_motion_is_on_and_a_plain_one_when_it_is_off() {
+    // The compositor draws a motion from the rectangle it shows to the one it is written, so the tree holds the tile at once and a
+    // snap is told apart by what was sent: a timed write of the four sides, or a plain one.
+    let mut rig = Rig::scratch_policy(1);
+    let window = rig.make("window_state", &[]);
+    window.set("edge_tiling", b(true));
+    window.set("maximise_motion", b(true));
+    window.set("maximise_duration", d(1000.0));
+    let state = client_state(&rig, 3);
+    let area = || rect(0.0, 0.0, 1000.0, 800.0);
+    let timed = |rig: &Rig| rig.comp.timed_sets();
+
+    let before = timed(&rig);
+    veq!(state.call("snap_to_region", &[right_half(), area(), b(true)]), b(true));
+    rig.settle();
+    veq!(
+        rect_of(&rig, 3),
+        (508.0, 8.0, 484.0, 784.0),
+        "the tree holds the tile at once"
+    );
+    assert!(timed(&rig) > before, "a snap to a region is written over the motion");
+    assert_ne!(
+        format!("{:?}", state.get("snap")),
+        format!("{:?}", Val::None),
+        "the snap is recorded when the motion starts"
+    );
+
+    // A snap to a zone and the way back out of the snap play the same motion.
+    let before = timed(&rig);
+    veq!(state.call("unsnap", &[]), b(true));
+    rig.settle();
+    assert!(timed(&rig) > before, "unsnapping is written over the motion");
+    let before = timed(&rig);
+    veq!(state.call("snap_to", &[en(1), area(), b(true)]), b(true));
+    rig.settle();
+    veq!(rect_of(&rig, 3), (0.0, 0.0, 500.0, 800.0));
+    assert!(timed(&rig) > before, "a snap to a zone is written over the motion");
+
+    // With the motion off the same snaps are plain writes.
+    window.set("maximise_motion", b(false));
+    let before = timed(&rig);
+    veq!(state.call("unsnap", &[]), b(true));
+    veq!(state.call("snap_to_region", &[right_half(), area(), b(true)]), b(true));
+    rig.settle();
+    veq!(rect_of(&rig, 3), (508.0, 8.0, 484.0, 784.0));
+    assert_eq!(timed(&rig), before, "with the motion off a snap is not timed");
+}
+
 // ---- gestures -------------------------------------------------------------------------------------------------------------------------------
 
 #[test]

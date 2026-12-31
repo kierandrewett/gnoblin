@@ -163,8 +163,8 @@ Whichever the easing:
   jump. The same holds for a drag that starts in the middle of the motion.
 - A maximised window that you drag away by its titlebar, or with `Super`, gets its size back at once, under the
   pointer.
-- Snapping a window to a zone of the work area, and taking it out of the zone, play the same motion. Fullscreen does
-  not.
+- Snapping plays it too: a window you drop on an edge, snap with a key, or that a plugin snaps to a zone or a region grows
+  or shrinks from where it is to its tile, and takes the same motion back out of it. Fullscreen does not play it.
 - With `reduced-motion true` in the [appearance](/guides/appearance) block, the window jumps. The first frame after the
   change shows the new rectangle: until the application draws the new size, the compositor stretches its last picture to
   fit. This holds for a maximise, a restore and a snap.
@@ -335,6 +335,19 @@ A snapped window:
 - is told that its edges on the work area are tiled, so a terminal fills the zone instead of leaving a gap
 - keeps its resize handles
 - gets its size back when you drag it away
+- grows or shrinks to its tile over the motion of a [maximise](#maximise) when `maximize-motion` is `true`
+
+### Snap from a plugin
+
+A plugin that shows where a drop will tile, or tiles to a part of the work area of its own, uses two things:
+
+- `window_state.move_started`, `move_updated` and `move_ended` tell every plugin that holds the service of each move of a
+  window, whatever started it. Each carries the window and the pointer. `move_ended` says whether the window was dropped
+  or the drag was cancelled.
+- `client_state.snap_to_region` tiles a window to a share of the work area, drawn in by a room on each side. The window
+  tiles to the same share when the work area changes.
+
+With `edge-tiling false` a drop tiles nothing by itself, so only the plugin tiles.
 
 ## Window keys
 

@@ -50,6 +50,7 @@ members = [
     "crates/gnoblin-std-impl/fixtures/plugin-pinned",
     "crates/gnoblin-std-impl/fixtures/plugin-policy",
     "crates/gnoblin-std-impl/fixtures/plugin-reserve",
+    "crates/gnoblin-std-impl/fixtures/plugin-snapper",
     "crates/gnoblin-plugin-host",
     "crates/gnoblin-macros",
     "crates/gnoblin-cursor",

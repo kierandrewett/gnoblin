@@ -217,6 +217,8 @@ abi_consts! {
     pub const STD_SNAP_BOTTOM_LEFT: u32 = 8;
     /// A snap zone: the bottom-right quarter of the work area.
     pub const STD_SNAP_BOTTOM_RIGHT: u32 = 9;
+    /// A snap zone: a share of the work area that a plugin named (`snap_region`).
+    pub const STD_SNAP_REGION: u32 = 10;
     /// `GnoblinStdEvent.kind`: a transition ended. `member` is the transition, `flag` is 1 when it did not reach its target. The
     /// listener hears it once.
     pub const STD_EVENT_TRANSITION_FINISHED: u32 = 11;
