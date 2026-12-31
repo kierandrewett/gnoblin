@@ -335,6 +335,7 @@ pub(super) fn register(builder: &mut Builder) {
     for (name, key) in [
         ("scale", "output_scale"),
         ("supersample", "supersample"),
+        ("effective_scale", "effective_scale"),
         ("x", "x"),
         ("y", "y"),
         ("width", "width"),
@@ -343,11 +344,6 @@ pub(super) fn register(builder: &mut Builder) {
         class = number(class, name, key);
     }
     let _ = class
-        .get("effective_scale", |state, _| {
-            Ok(Val::Double(
-                state.read("output_scale").number() * state.read("supersample").number(),
-            ))
-        })
         .get("virtual_size", |state, cx| {
             let (width, height) = mode_size(&state.read("mode").string());
             let factor = state.read("supersample").number();

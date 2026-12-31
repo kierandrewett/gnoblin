@@ -53,8 +53,10 @@ type = "double"
 since = "0.2.0"
 readonly = true
 
-# The factor the output composes at: 2 is a HiDPI panel. The compositor publishes it with the mode. It is not `scale`,
-# which the `node` base already holds as the three-axis scale of the node's own picture.
+# The scale the user set for the output: 2 is a HiDPI panel. The compositor publishes it with the mode. It is the number
+# a setting shows and `apply` takes, and it is not what clients or pictures are drawn at: that is `effective_scale`, which
+# is this times `supersample`. It is not `scale`, which the `node` base already holds as the three-axis scale of the
+# node's own picture.
 [[object.property]]
 name = "output_scale"
 type = "double"
@@ -435,6 +437,21 @@ name = "colour_matrix"
 type = "list<double>"
 since = "0.2.0"
 default = []
+
+# The scale to draw pictures at on this output: `output_scale * supersample`, the scale every Wayland client is told. The
+# compositor composes the output at it, so a picture of `ceil(width * effective_scale)` by `ceil(height * effective_scale)`
+# pixels for a node of `width` by `height` logical pixels lands on the composed frame one pixel to one pixel, and is exactly
+# as sharp once the frame is averaged down to the mode as it is on an output with no supersampling. A picture drawn at
+# `output_scale` is stretched by `supersample` and shows soft. A `buffer` node's `buffer_scale` is the largest
+# `effective_scale` of the outputs the node is on, so a plugin that draws a node's picture reads that, and reads this to
+# size a picture before the node has a place. Published with the mode and again whenever the scale or `supersample`
+# changes; a plugin watches it and draws again.
+[[object.property]]
+name = "effective_scale"
+type = "double"
+since = "0.2.0"
+default = 1.0
+readonly = true
 
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a

@@ -2883,6 +2883,7 @@ fn an_output_publishes_its_identity_mode_scale_and_primary_flag_only_when_they_c
         mode: "800x600@60".to_owned(),
         scale: 1.0,
         supersample: 1.0,
+        effective_scale: 1.0,
         transform: gnoblin_types::Orientation::Normal,
         primary: true,
         connector: "HEADLESS-1".to_owned(),
@@ -2904,6 +2905,7 @@ fn an_output_publishes_its_identity_mode_scale_and_primary_flag_only_when_they_c
     assert_eq!(composer.scene.text(node, "mode"), Some("800x600@60"));
     assert_eq!(composer.scene.number(node, "output_scale"), Some(1.0));
     assert_eq!(composer.scene.number(node, "supersample"), Some(1.0));
+    assert_eq!(composer.scene.number(node, "effective_scale"), Some(1.0));
     assert_eq!(composer.scene.value(node, "primary"), Some(&TreeValue::Bool(true)));
     assert_eq!(composer.scene.text(node, "transform"), Some("normal"));
     composer.take_tree_changes();
@@ -2920,20 +2922,36 @@ fn an_output_publishes_its_identity_mode_scale_and_primary_flag_only_when_they_c
         }]
     );
 
+    // A user scale of 1.5 under a factor of two: the picture scale is the product, and the user's scale stays.
     let supersampled = ScreenInfo {
+        scale: 1.5,
         supersample: 2.0,
+        effective_scale: 3.0,
         ..demoted
     };
     composer.set_output_info(output, &supersampled);
     assert_eq!(
         composer.take_tree_changes(),
-        vec![TreeChange::Set {
-            node,
-            key: "supersample".to_owned(),
-            value: TreeValue::Double(2.0),
-        }],
-        "the factor is published on the screen node when it changes"
+        vec![
+            TreeChange::Set {
+                node,
+                key: "output_scale".to_owned(),
+                value: TreeValue::Double(1.5),
+            },
+            TreeChange::Set {
+                node,
+                key: "supersample".to_owned(),
+                value: TreeValue::Double(2.0),
+            },
+            TreeChange::Set {
+                node,
+                key: "effective_scale".to_owned(),
+                value: TreeValue::Double(3.0),
+            },
+        ],
+        "the scale, the factor and the scale pictures are drawn at are published when they change"
     );
+    assert_eq!(composer.scene.number(node, "output_scale"), Some(1.5));
 
     let turned = ScreenInfo {
         transform: gnoblin_types::Orientation::Rotate90,

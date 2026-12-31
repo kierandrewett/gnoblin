@@ -1228,8 +1228,9 @@ fn a_gpu_screencopy_respects_the_cursor_flag_and_an_image_copy_frame_carries_non
     });
 }
 
-/// A supersampled output is composed at `mode * s` and a capture is of that frame, so both capture protocols offer
-/// a GPU buffer of that size and a buffer of the mode's size is too small.
+/// A supersampled output is composed at `mode * s`. `ext-image-copy-capture` negotiates its buffer size and copies that
+/// frame, so it offers a GPU buffer of that size and a buffer of the mode's size is too small. `zwlr_screencopy` clients
+/// size their buffers from the mode, so it offers shared memory alone (see `supersample_capture.rs`).
 #[test]
 fn a_supersampled_output_is_captured_into_a_gpu_buffer_at_its_composed_size() {
     let factor = 2;
@@ -1299,14 +1300,18 @@ fn a_supersampled_output_is_captured_into_a_gpu_buffer_at_its_composed_size() {
         );
         assert_eq!((last.buffer.width, last.buffer.height), composed);
 
-        // `zwlr_screencopy` announces the same size.
+        // `zwlr_screencopy` copies the frame the display shows and offers no GPU buffer for it.
         let output: wl_output::WlOutput = capture.globals.bind(&capture.qh, 1..=4, ()).expect("wl_output");
         let manager: zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1 = capture.bind(3);
-        let (_plane, announced, high) = screencopy_gpu(&mut capture, &manager, &output, 0);
-        assert_eq!(
-            (announced, high),
-            composed,
-            "screencopy's linux_dmabuf is the composed size too"
+        capture.state.sc_done = false;
+        capture.state.sc_buffer = false;
+        capture.state.sc_dmabuf.clear();
+        let _frame = manager.capture_output(0, &output, &capture.qh, ());
+        capture.wait_until("buffer_done", |state| state.sc_done);
+        assert!(capture.state.sc_buffer, "shared memory is announced");
+        assert!(
+            capture.state.sc_dmabuf.is_empty(),
+            "a supersampled output offers screencopy no GPU buffer"
         );
     });
 }
