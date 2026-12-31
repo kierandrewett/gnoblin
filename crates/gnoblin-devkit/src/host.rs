@@ -15,6 +15,9 @@
 //!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
 //!   reports whether it granted that in [`HostFlags::grab_active`].
 //!
+//! The reader sleeps until the desktop sends it something or the window changes a flag ([`HostFlags::set_forward`]), so an
+//! idle desktop costs it no wakeups.
+//!
 //! The reader also keeps the desktop's `wp_presentation` ([`crate::presentation`]), which tells the window how fast the
 //! monitor it is on refreshes and when each of its paints was shown. It binds no `wl_output` here: see that module.
 //!
@@ -22,6 +25,7 @@
 //! [`crate::presentation`], which makes a proxy of the window's `wl_surface`.
 
 use std::collections::BTreeSet;
+use std::os::fd::OwnedFd;
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -46,12 +50,9 @@ use crate::presentation::{Binding, HostPresentation, lone_output_refresh};
 /// The `wl_seat` version bound: 5 has every keyboard event the devkit reads.
 const SEAT_VERSION: u32 = 5;
 
-/// How long the reader waits for the desktop before it looks at the flags again, in nanoseconds.
+/// How long the reader waits for the desktop when it has no descriptor to be woken by, in nanoseconds: only when the kernel
+/// refused the eventfd, which leaves it looking at the flags this often.
 const TURN_NANOS: i64 = 50_000_000;
-
-/// How long the reader waits while the desktop owes the window a presentation feedback, in nanoseconds: the answer
-/// reaches the session within a few milliseconds of the desktop sending it.
-const FEEDBACK_TURN_NANOS: i64 = 2_000_000;
 
 /// The evdev codes of the Ctrl, Shift and F12 keys.
 const KEY_LEFTCTRL: u32 = 29;
@@ -76,7 +77,10 @@ fn devkit_shortcut(code: u32, down: &BTreeSet<u32>) -> bool {
 }
 
 /// What the window and the key reader share.
-#[derive(Debug, Default)]
+///
+/// The reader sleeps until the desktop sends it something. The window changes [`HostFlags::forward`] and
+/// [`HostFlags::grab`] through [`HostFlags::set_forward`] and [`HostFlags::set_grab`], which wake it to follow them.
+#[derive(Debug)]
 pub struct HostFlags {
     /// Keys go to the session: the focused window's stream has the focus.
     pub forward: AtomicBool,
@@ -86,6 +90,55 @@ pub struct HostFlags {
     pub grab_active: AtomicBool,
     /// The desktop offers the shortcut inhibitor.
     pub can_grab: AtomicBool,
+    /// Readable when a flag changed or the reader is to end; `None` when the kernel refused the descriptor.
+    wake: Option<OwnedFd>,
+}
+
+impl Default for HostFlags {
+    fn default() -> Self {
+        Self {
+            forward: AtomicBool::new(false),
+            grab: AtomicBool::new(false),
+            grab_active: AtomicBool::new(false),
+            can_grab: AtomicBool::new(false),
+            wake: rustix::event::eventfd(
+                0,
+                rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
+            )
+            .ok(),
+        }
+    }
+}
+
+impl HostFlags {
+    /// Sets [`HostFlags::forward`] and wakes the reader to release the keys it holds when it turned off.
+    pub fn set_forward(&self, on: bool) {
+        if self.forward.swap(on, Ordering::Relaxed) != on {
+            self.wake();
+        }
+    }
+
+    /// Sets [`HostFlags::grab`] and wakes the reader to ask the desktop for the shortcuts, or to give them back.
+    pub fn set_grab(&self, on: bool) {
+        if self.grab.swap(on, Ordering::Relaxed) != on {
+            self.wake();
+        }
+    }
+
+    /// Ends the reader's sleep.
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            let _ = rustix::io::write(wake, &1_u64.to_ne_bytes());
+        }
+    }
+
+    /// Takes the signal, so the next sleep lasts until a new one.
+    fn settle(&self) {
+        if let Some(wake) = &self.wake {
+            let mut counter = [0_u8; 8];
+            let _ = rustix::io::read(wake, &mut counter);
+        }
+    }
 }
 
 /// Where the host keyboard's keys go: the session the window shows, and what a session the devkit starts later is told
@@ -140,6 +193,8 @@ impl HostSeat {
 /// The running key reader; dropping it stops its thread.
 pub struct HostInput {
     quit: Arc<AtomicBool>,
+    /// What the reader is woken through when it is to end.
+    flags: Arc<HostFlags>,
     thread: Option<JoinHandle<()>>,
     presentation: HostPresentation,
 }
@@ -176,7 +231,7 @@ impl HostInput {
         let handle = queue.handle();
         connection.display().get_registry(&handle, ());
         let mut state = HostState {
-            flags,
+            flags: Arc::clone(&flags),
             keys: {
                 let sink = Arc::clone(&sink);
                 Box::new(move |code, pressed| sink.key(code, pressed))
@@ -214,6 +269,7 @@ impl HostInput {
             .map_err(|error| format!("the key reader could not start: {error}"))?;
         Ok(Self {
             quit,
+            flags,
             thread: Some(thread),
             presentation,
         })
@@ -223,6 +279,7 @@ impl HostInput {
 impl Drop for HostInput {
     fn drop(&mut self) {
         self.quit.store(true, Ordering::Relaxed);
+        self.flags.wake();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -240,7 +297,41 @@ fn adopt(display: NonNull<std::ffi::c_void>) -> Connection {
     Connection::from_backend(backend)
 }
 
-/// The reader's loop: dispatch what arrived, wait for the desktop up to [`TURN_NANOS`], read, and follow the flags.
+/// What ended the reader's sleep.
+#[derive(Debug, Eq, PartialEq)]
+enum Woken {
+    /// The desktop sent something (or hung up).
+    Desktop,
+    /// The window changed a flag, or the reader is to end.
+    Flags,
+    /// Nothing: only when the kernel refused the flags' descriptor, which leaves the sleep [`TURN_NANOS`] long.
+    Neither,
+}
+
+/// Sleeps until `desktop` is readable or `flags` are signalled, with no deadline unless the flags have no descriptor.
+fn sleep_until_woken(desktop: std::os::fd::BorrowedFd<'_>, flags: &HostFlags) -> Woken {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = vec![PollFd::new(&desktop, PollFlags::IN)];
+    if let Some(wake) = &flags.wake {
+        fds.push(PollFd::new(wake, PollFlags::IN));
+    }
+    let deadline = flags.wake.is_none().then_some(Timespec {
+        tv_sec: 0,
+        tv_nsec: TURN_NANOS,
+    });
+    let _ = poll(&mut fds, deadline.as_ref());
+    if !fds[0].revents().is_empty() {
+        return Woken::Desktop;
+    }
+    if fds.get(1).is_some_and(|wake| !wake.revents().is_empty()) {
+        flags.settle();
+        return Woken::Flags;
+    }
+    Woken::Neither
+}
+
+/// The reader's loop: dispatch what arrived, sleep until the desktop sends something or a flag changes, read, and follow the
+/// flags. The wait is a `poll` with no deadline: an idle desktop wakes it only when it has something to say.
 fn read_keys(connection: &Connection, queue: &mut EventQueue<HostState>, state: &mut HostState, quit: &AtomicBool) {
     while !quit.load(Ordering::Relaxed) {
         if queue.dispatch_pending(state).is_err() {
@@ -253,19 +344,7 @@ fn read_keys(connection: &Connection, queue: &mut EventQueue<HostState>, state: 
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
-        let readable = {
-            let fd = guard.connection_fd();
-            let mut fds = [rustix::event::PollFd::new(&fd, rustix::event::PollFlags::IN)];
-            let timeout = rustix::event::Timespec {
-                tv_sec: 0,
-                tv_nsec: if state.presentation.waiting() {
-                    FEEDBACK_TURN_NANOS
-                } else {
-                    TURN_NANOS
-                },
-            };
-            matches!(rustix::event::poll(&mut fds, Some(&timeout)), Ok(count) if count > 0)
-        };
+        let readable = sleep_until_woken(guard.connection_fd(), &state.flags) == Woken::Desktop;
         if readable {
             // A read another reader (winit) already did answers nothing new; the events for this queue are queued.
             let _ = guard.read();
@@ -614,5 +693,102 @@ mod tests {
             "Ctrl+Shift+R (R is 19) is the session's: a browser's hard reload"
         );
         assert!(!devkit_shortcut(30, &both), "Ctrl+Shift+A is the session's");
+    }
+
+    /// The key reader used to look at the desktop and the flags every 50 ms, twenty wakes a second whether or not a key was
+    /// pressed. It sleeps until the desktop sends something or the window changes a flag.
+    #[test]
+    fn the_reader_sleeps_until_the_desktop_speaks_or_a_flag_changes() {
+        use std::os::fd::AsFd as _;
+        use std::os::unix::net::UnixStream;
+
+        let (desktop, far) = UnixStream::pair().expect("a socket pair");
+        let flags = Arc::new(HostFlags::default());
+        let (done, finished) = std::sync::mpsc::channel();
+        let sleeper = {
+            let flags = Arc::clone(&flags);
+            std::thread::spawn(move || {
+                for _ in 0..3 {
+                    let woken = sleep_until_woken(desktop.as_fd(), &flags);
+                    if woken == Woken::Desktop {
+                        // The reader reads what the desktop sent, which is what quiets the descriptor.
+                        let mut byte = [0_u8; 1];
+                        std::io::Read::read_exact(&mut &desktop, &mut byte).expect("the byte");
+                    }
+                    done.send(woken).expect("the test listens");
+                }
+            })
+        };
+        let waited = std::time::Duration::from_millis(400);
+        assert!(
+            finished.recv_timeout(waited).is_err(),
+            "the reader woke by itself within {waited:?}: it polls"
+        );
+        flags.set_grab(true);
+        assert_eq!(
+            finished.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(Woken::Flags)
+        );
+        // A flag that did not change is no news.
+        flags.set_grab(true);
+        assert!(finished.recv_timeout(std::time::Duration::from_millis(200)).is_err());
+        std::io::Write::write_all(&mut &far, b"k").expect("the desktop speaks");
+        assert_eq!(
+            finished.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(Woken::Desktop)
+        );
+        // The reader took the signal of the first change, so the next flag change is a new one.
+        flags.set_forward(true);
+        assert_eq!(
+            finished.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(Woken::Flags)
+        );
+        sleeper.join().expect("the sleeper ends");
+    }
+
+    /// The context switches of thread `tid` of this process so far.
+    fn switches(tid: &str) -> u64 {
+        std::fs::read_to_string(format!("/proc/self/task/{tid}/status"))
+            .expect("the thread's status")
+            .lines()
+            .filter(|line| line.contains("ctxt_switches:"))
+            .filter_map(|line| line.split_whitespace().last()?.parse::<u64>().ok())
+            .sum()
+    }
+
+    /// With the desktop silent the reader does not wake: not to look at the flags, and not while the window waits for a
+    /// presentation feedback the desktop holds back (a window it covers or does not show). It used to
+    /// wake every two milliseconds then, five hundred times a second, with no frame to answer. It ends when told to.
+    #[test]
+    fn the_reader_stays_asleep_while_the_desktop_says_nothing() {
+        let (mut state, _keys, flags) = state();
+        let (ours, _theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let connection = Connection::from_socket(ours).expect("a connection");
+        let mut queue: EventQueue<HostState> = connection.new_event_queue();
+        state.handle = queue.handle();
+        let quit = Arc::new(AtomicBool::new(false));
+        let (named, thread_id) = std::sync::mpsc::channel();
+        let reader = {
+            let quit = Arc::clone(&quit);
+            std::thread::spawn(move || {
+                let id = std::fs::read_link("/proc/thread-self").expect("the thread's own entry");
+                let id = id.file_name().expect("a thread id").to_string_lossy().into_owned();
+                named.send(id).expect("the test listens");
+                read_keys(&connection, &mut queue, &mut state, &quit);
+            })
+        };
+        let tid = thread_id.recv().expect("the reader's thread id");
+        // Let it reach its sleep, then count its wakes over a second.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let before = switches(&tid);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let woke = switches(&tid) - before;
+        assert!(
+            woke <= 3,
+            "the reader woke {woke} times in a second with nothing to read"
+        );
+        quit.store(true, Ordering::Relaxed);
+        flags.wake();
+        reader.join().expect("the reader ends");
     }
 }

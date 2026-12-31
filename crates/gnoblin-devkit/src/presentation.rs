@@ -37,9 +37,13 @@
 //! 2. **A desktop that discards the feedback:** the frame was not shown, and the session is told the frame was shown
 //!    with no time, which it stamps with its own clock.
 //! 3. **A clock the devkit cannot read:** only `CLOCK_MONOTONIC` is converted; a time on another clock is no time.
+//! 4. **A desktop that holds feedback back:** a desktop may keep a request unanswered for as long as it does not show the
+//!    window (one it covers or does not show) or has nothing new to show. The reader waits for the desktop's next
+//!    message with no deadline whether or not a request is open, so such a desktop costs no wakeups: the reader used to
+//!    wake every two milliseconds while one request waited, five hundred times a second with nothing to answer
+//!    (`host::tests::the_reader_stays_asleep_while_the_desktop_says_nothing`).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -68,8 +72,6 @@ type Done = Vec<(u64, Option<Shown>)>;
 #[derive(Default)]
 struct Shared {
     inner: Mutex<Inner>,
-    /// Feedback requests the desktop has not answered, so the reader polls the desktop at a short turn while one waits.
-    outstanding: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -108,7 +110,6 @@ impl Binding {
                     fallback_mhz: lone_output_mhz,
                     ..Inner::default()
                 }),
-                outstanding: AtomicUsize::new(0),
             }),
         }
     }
@@ -135,11 +136,6 @@ impl Binding {
             presentation: self.presentation.clone(),
             shared: Arc::clone(&self.shared),
         }
-    }
-
-    /// Whether a feedback request waits for the desktop.
-    pub(crate) fn waiting(&self) -> bool {
-        self.shared.outstanding.load(Ordering::Relaxed) > 0
     }
 }
 
@@ -174,7 +170,6 @@ impl HostPresentation {
             inner.next += 1;
             inner.next
         };
-        self.shared.outstanding.fetch_add(1, Ordering::Relaxed);
         presentation.feedback(&surface, &self.queue, tag);
         // The reader flushes on its turn; the paint's commit follows on the same connection, so the request is sent with
         // it at the latest.
@@ -386,8 +381,6 @@ fn answer(shared: &Shared, tag: u64, shown: Option<Shown>, refresh_mhz: u32) {
     if refresh_mhz > 0 {
         inner.refresh_mhz = refresh_mhz;
     }
-    drop(inner);
-    shared.outstanding.fetch_sub(1, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -405,7 +398,6 @@ mod tests {
     #[test]
     fn an_answer_is_kept_for_the_window_and_its_rate_is_the_latest_stated() {
         let shared = Shared::default();
-        shared.outstanding.store(2, Ordering::Relaxed);
         answer(&shared, 1, Some(Shown::default()), 144_000);
         answer(&shared, 2, None, 0);
         let inner = lock(&shared);
@@ -414,6 +406,5 @@ mod tests {
             inner.refresh_mhz, 144_000,
             "a discarded frame states no rate and keeps the last"
         );
-        assert_eq!(shared.outstanding.load(Ordering::Relaxed), 0);
     }
 }

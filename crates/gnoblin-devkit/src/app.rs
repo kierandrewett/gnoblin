@@ -1593,7 +1593,7 @@ impl Devkit {
                 }),
                 MenuAction::Grab(grab) => {
                     self.grab = grab;
-                    self.flags.grab.store(grab, Ordering::Relaxed);
+                    self.flags.set_grab(grab);
                     self.memory.set_grab(grab);
                 }
                 MenuAction::SendKeys(keys) => {
@@ -2150,7 +2150,7 @@ impl eframe::App for Devkit {
                 self.log_window(ui)
             });
         }
-        self.flags.forward.store(keyboard, Ordering::Relaxed);
+        self.flags.set_forward(keyboard);
     }
 }
 
