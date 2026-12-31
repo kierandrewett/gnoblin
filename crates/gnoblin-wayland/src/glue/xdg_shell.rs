@@ -98,6 +98,7 @@ impl XdgShellHandler for State {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.seat_figures.mark_stale();
         self.unconstrain_popup(&surface);
         if let Err(error) = self.popups.track_popup(PopupKind::Xdg(surface)) {
             log::warn!(area = "xdg", ?error, "a popup could not be tracked");
