@@ -8,6 +8,7 @@ name: wlcs conformance
 
 on:
   push:
+    branches: [main]
     paths:
       - "crates/gnoblin-wayland/**"
       - "crates/gnoblin-wlcs/**"
