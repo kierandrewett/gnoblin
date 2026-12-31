@@ -1442,6 +1442,8 @@ fn flip_presentation(
             time,
             sequence: u64::from(sequence),
             hardware_clock: true,
+            refresh: None,
+            vsync: true,
         },
         Some(DrmEventMetadata {
             time: DrmEventTime::Realtime(at),
@@ -1450,11 +1452,15 @@ fn flip_presentation(
             time: monotonic_now.saturating_sub(realtime_now.duration_since(at).unwrap_or_default()),
             sequence: u64::from(sequence),
             hardware_clock: true,
+            refresh: None,
+            vsync: true,
         },
         None => Presentation {
             time: monotonic_now,
             sequence: 0,
             hardware_clock: false,
+            refresh: None,
+            vsync: true,
         },
     }
 }
@@ -1483,6 +1489,8 @@ mod tests {
                 time: Duration::from_millis(499_990),
                 sequence: 4242,
                 hardware_clock: true,
+                refresh: None,
+                vsync: true,
             },
             "the kernel's stamp, not the time the compositor heard of the flip"
         );

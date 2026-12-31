@@ -23,12 +23,11 @@
 use std::io::{BufReader, Write as _};
 use std::os::fd::IntoRawFd as _;
 use std::os::unix::net::UnixStream;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use gnoblin_client::wire;
 use gnoblin_model::{Fields, ObjectId, ObjectView, Observation, RequestId, Revision, Snapshot, Tick, TypeKey, Value};
 use gnoblin_proto::{Envelope, Handshake, HandshakeKind, read_frame, write_frame};
+use gnoblin_services_role::Stop;
 use gnoblin_services_role::link::{Host, LinkedAgent, RequestOutcome};
 use gnoblin_services_role::{Buses, Role};
 
@@ -95,7 +94,7 @@ impl Peer {
 
 /// One running role, its stop flag and the thread it owns.
 struct Running {
-    stop: Arc<AtomicBool>,
+    stop: Stop,
     thread: Option<std::thread::JoinHandle<Result<(), gnoblin_services_role::RoleError>>>,
 }
 
@@ -116,8 +115,8 @@ impl Running {
 
     /// A running role that links in the agents `agents` makes on the role's own thread.
     fn start_with(number: i32, agents: impl FnOnce() -> Vec<Box<dyn LinkedAgent>> + Send + 'static) -> Running {
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&stop);
+        let stop = Stop::new().expect("a stop descriptor");
+        let flag = stop.clone();
         let role = Role {
             env: Box::new(move |name| (name == "GNOBLIN_IPC_FD").then(|| number.to_string())),
             deadline: std::time::Duration::from_secs(30),
@@ -127,7 +126,7 @@ impl Running {
             .name("services-role".to_owned())
             .spawn(move || {
                 let linked = agents();
-                role.run(move || flag.load(Ordering::SeqCst), linked)
+                role.run(&flag, linked)
             })
             .expect("the role thread");
         Running {
@@ -138,7 +137,7 @@ impl Running {
 
     /// Ask the role to stop and report how it ended.
     fn finish(mut self) -> Result<(), gnoblin_services_role::RoleError> {
-        self.stop.store(true, Ordering::SeqCst);
+        self.stop.request();
         self.thread
             .take()
             .expect("the role thread")
@@ -178,7 +177,9 @@ fn the_role_refuses_without_a_privileged_connection() {
         deadline: std::time::Duration::from_secs(1),
         buses: Buses::None,
     };
-    let error = role.run(|| true, Vec::new()).expect_err("no connection");
+    let stop = Stop::new().expect("a stop descriptor");
+    stop.request();
+    let error = role.run(&stop, Vec::new()).expect_err("no connection");
     let message = error.to_string();
     assert!(message.contains("GNOBLIN_IPC_FD"), "{message}");
 }
@@ -199,6 +200,46 @@ fn the_role_claims_the_slots_the_plan_gives_it() {
         ],
         "the three slots whose default provider the plan gives this role"
     );
+    running.finish().expect("the role ends cleanly");
+}
+
+/// How many times the thread `tid` of this process blocked and was woken, from the kernel's own count. Load does not move the
+/// voluntary count of a thread that sleeps in `poll`: only a wake does.
+fn voluntary_switches(tid: &str) -> u64 {
+    let status = std::fs::read_to_string(format!("/proc/self/task/{tid}/status")).expect("the thread's status");
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"))
+        .and_then(|count| count.trim().parse().ok())
+        .expect("a voluntary switch count")
+}
+
+#[test]
+fn an_idle_role_sleeps_until_the_compositor_or_a_stop_wakes_it() {
+    // The failure this prevents: the pump read with a 100 ms deadline to look at its stop flag, so a role with nothing to do
+    // woke ten times a second for as long as the session ran. It now sleeps in `poll` on the connection, the queue signal and
+    // the stop descriptor.
+    let (role_end, peer_end) = UnixStream::pair().expect("a socket pair");
+    let (tid_sender, tid_receiver) = std::sync::mpsc::channel();
+    let running = Running::start_with(role_end.into_raw_fd(), move || {
+        let thread = std::fs::read_link("/proc/thread-self").expect("the thread's own entry");
+        let tid = thread.file_name().expect("a thread id").to_string_lossy().into_owned();
+        tid_sender.send(tid).expect("the test listens");
+        Vec::new()
+    });
+    let mut peer = Peer::accept(peer_end);
+    claims(&mut peer);
+    let tid = tid_receiver.recv().expect("the role thread's id");
+    // Let the start finish: the role reports ready and goes to sleep.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let before = voluntary_switches(&tid);
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let woken = voluntary_switches(&tid) - before;
+    assert!(
+        woken <= 1,
+        "an idle role woke {woken} times in 1.5 s; the old 100 ms read woke it about 15"
+    );
+    // The stop wakes it, and the role ends cleanly.
     running.finish().expect("the role ends cleanly");
 }
 

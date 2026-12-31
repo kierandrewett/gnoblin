@@ -234,6 +234,11 @@ A plugin reloads when:
 
 The other plugins are not touched.
 
+A native library you cannot write (a package's file, or one in a read-only folder) runs from its own file. A library you
+can write runs from a copy in `$XDG_CACHE_HOME/gnoblin/modules`, so a build that overwrites the file in place leaves
+a running plugin alone. To make a prefix that you unpack yourself run from its own files, install them without write
+permission.
+
 A program's reload starts the new program beside the running one. The new one takes over when it says it is ready, and
 the old one is stopped. A new program that fails, or is not ready within 5 seconds, leaves the old one serving.
 

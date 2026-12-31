@@ -41,7 +41,7 @@ gnoblin-service-notifications = { path = "../gnoblin-service-notifications" }
 # The hand-off socket the Secret Service listens on sits under the runtime directory the role finds.
 gnoblin-keyring-handoff = { path = "../gnoblin-keyring-handoff" }
 # The uid the runtime directory falls back to when `XDG_RUNTIME_DIR` is unset.
-rustix.workspace = true
+rustix = { workspace = true, features = ["event"] }
 # The D-Bus agents are objects on the system bus, served through zbus.
 zbus.workspace = true
 # One blocking wait per bus registration: the role has no async runtime of its own, and

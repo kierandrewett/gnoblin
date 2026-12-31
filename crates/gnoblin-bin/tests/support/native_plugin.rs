@@ -374,6 +374,8 @@ pub struct StdPlugins {
     pub reserve: PathBuf,
     /// The fixture that makes nodes asking for the blur behind them by tag.
     pub glass: PathBuf,
+    /// The fixture that draws a bar over every window, pinned to the window's width and painted for it.
+    pub pinned: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -426,6 +428,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-fixture-plugin-reserve",
             "-p",
             "gnoblin-fixture-plugin-glass",
+            "-p",
+            "gnoblin-fixture-plugin-pinned",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -454,6 +458,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         options: debug.join("libnative_options.so"),
         reserve: debug.join("libplugin_reserve.so"),
         glass: debug.join("libplugin_glass.so"),
+        pinned: debug.join("libplugin_pinned.so"),
     })
 }
 

@@ -160,6 +160,88 @@ fn the_real_host_paces_frames_and_shows_ours() {
 
 #[test]
 #[ignore = "needs a real host: scripts/real-host-conformance.sh"]
+fn sway_states_its_refresh_and_reports_the_frames_it_shows_at_that_rate() {
+    if !is_sway() {
+        println!("skipped: the host is not Sway");
+        return;
+    }
+    let Some((mut nested, mut probe)) = connect() else {
+        return;
+    };
+    draw_rendered(&mut nested, &mut probe);
+    assert!(
+        <Nested as Backend<Probe>>::reports_presentation(&nested),
+        "Sway offers wp_presentation, so the session reports its frames' presentation"
+    );
+    let output = <Nested as Backend<Probe>>::outputs(&nested)[0].id;
+    for rate in [144_u32, 50] {
+        swaymsg(&["output", "*", "mode", &format!("640x480@{rate}Hz")]);
+        let wanted = i64::from(rate) * 1000;
+        pump(&mut nested, &mut probe, |events, _| {
+            events.iter().any(|event| {
+                matches!(event, BackendEvent::OutputResized { mode, .. }
+                    if (i64::from(mode.refresh_mhz) - wanted).abs() < 500)
+            })
+        });
+        // Let the frames drawn at the old rate be reported, then measure the ones drawn at this one.
+        let settled = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < settled {
+            nested.roundtrip().expect("the host answers a round trip");
+            let _ = nested.dispatch(&mut probe);
+            thread::sleep(Duration::from_millis(5));
+        }
+        probe.presentations.clear();
+        let frames = 30;
+        for _ in 0..frames {
+            draw_rendered(&mut nested, &mut probe);
+        }
+        pump(&mut nested, &mut probe, |_, probe| probe.presentations.len() >= frames);
+        let shown: Vec<_> = probe
+            .presentations
+            .iter()
+            .map(|(reported, shown)| {
+                assert_eq!(*reported, output);
+                shown.expect("a frame the host showed is not reported as discarded")
+            })
+            .collect();
+        let period = Duration::from_nanos(1_000_000_000_000 / (u64::from(rate) * 1000));
+        let mut steps: Vec<Duration> = shown.windows(2).map(|pair| pair[1].time - pair[0].time).collect();
+        steps.sort_unstable();
+        println!(
+            "sway at {rate} Hz: refresh stated {:?} ns, flags vsync {} hw {}; step between presented frames: min {:?}, median {:?}, max {:?} (period {period:?})",
+            shown[0].refresh,
+            shown[0].vsync,
+            shown[0].hardware_clock,
+            steps[0],
+            steps[steps.len() / 2],
+            steps[steps.len() - 1],
+        );
+        for presentation in &shown {
+            if let Some(stated) = presentation.refresh {
+                let apart = stated.abs_diff(period);
+                assert!(
+                    apart < period / 50,
+                    "the host's refresh period is {period:?}, it said {stated:?}"
+                );
+            }
+        }
+        for pair in shown.windows(2) {
+            assert!(
+                pair[1].time > pair[0].time,
+                "the host's frames are shown in order: {pair:?}"
+            );
+        }
+        let mean =
+            (shown[shown.len() - 1].time - shown[0].time) / u32::try_from(shown.len() - 1).expect("a few frames");
+        assert!(
+            mean >= period.mul_f64(0.9),
+            "the host shows frames a refresh ({period:?}) apart or more on average: {mean:?} in {steps:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a real host: scripts/real-host-conformance.sh"]
 fn sway_shows_the_window_with_its_title_and_app_id() {
     if !is_sway() {
         println!("skipped: the host is not Sway");
