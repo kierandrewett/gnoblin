@@ -1845,6 +1845,104 @@ fn a_plugin_node_at_overlay_covers_every_layer_surface_but_the_popup_of_one() {
     assert_eq!(probe(&image, 40, 40), BLUE, "the menu is over every band");
 }
 
+/// A window of `rect` drawn flat white, as a video that fills the output is.
+fn map_covering(composer: &mut Composer, window: WindowId, rect: Rect) {
+    let size = Size::new(rect.width, rect.height);
+    composer.insert_window(window, rect);
+    composer.set_window_content(window, Some(content_of(size)));
+    composer.set_window_source(window, Some(flat(WHITE, size)));
+}
+
+/// A fullscreen window covers the panel level of its output: a bar of the `top` layer and a node of the plugin's at the `top`
+/// band, which are both over the windows, are not drawn over it, and the `overlay` level still is. The panels are back when
+/// the window leaves fullscreen, and when another window of the output takes the keyboard.
+#[test]
+fn a_fullscreen_window_covers_the_panel_level_and_not_the_overlay() {
+    let (mut composer, output, window) = drawing();
+    let _bar = layer_surface(&mut composer, LayerBand::Top, Rect::new(0, 0, 800, 30), GREEN);
+    let _dock = plugin_buffer(&mut composer, 1, None, Rect::new(0, 570, 800, 30), BLUE, Band::Top);
+    let _osd = layer_surface(&mut composer, LayerBand::Overlay, Rect::new(360, 280, 80, 40), YELLOW);
+    let image = shown(&mut composer, output);
+    assert_eq!(
+        probe(&image, 400, 10),
+        GREEN,
+        "the control: the bar is over the windows"
+    );
+    assert_eq!(probe(&image, 400, 585), BLUE, "and so is the plugin's panel");
+    assert_eq!(probe(&image, 400, 300), YELLOW, "and the overlay");
+    assert!(!composer.panels_covered(output), "no window is fullscreen");
+
+    let video = WindowId::new(2);
+    map_covering(&mut composer, video, Rect::new(0, 0, 800, 600));
+    composer.set_window_state(video, [false, true, false, false]);
+    let image = shown(&mut composer, output);
+    assert_eq!(probe(&image, 400, 10), WHITE, "the fullscreen window covers the bar");
+    assert_eq!(probe(&image, 400, 585), WHITE, "and the plugin's panel");
+    assert_eq!(probe(&image, 150, 150), WHITE, "and the window under it");
+    assert_eq!(probe(&image, 400, 300), YELLOW, "the overlay stays over it");
+    assert!(composer.panels_covered(output));
+    assert!(
+        composer.panels_covered_at(PointF::new(400.0, 10.0)),
+        "the pointer does not find the covered bar either"
+    );
+
+    composer.set_window_state(video, [false, false, false, false]);
+    let image = shown(&mut composer, output);
+    assert_eq!(
+        probe(&image, 400, 10),
+        GREEN,
+        "the bar is back once the window leaves fullscreen"
+    );
+    assert_eq!(probe(&image, 400, 585), BLUE, "and the plugin's panel");
+    assert!(!composer.panels_covered_at(PointF::new(400.0, 10.0)));
+
+    composer.set_window_state(video, [false, true, false, false]);
+    assert_eq!(probe(&shown(&mut composer, output), 400, 10), WHITE, "covered again");
+    // Another window of the output takes the keyboard: a change of focus alone damages no pixel, and the panels come back.
+    composer.set_window_state(window, [true, false, false, false]);
+    let damaged = damage(&mut composer, output).expect("a change of the covered panels makes a frame");
+    assert!(
+        damaged
+            .iter()
+            .any(|rect| rect.intersection(Rect::new(0, 0, 800, 30)).is_some()),
+        "the bar's strip is damaged: {damaged:?}"
+    );
+    let image = shown(&mut composer, output);
+    assert_eq!(
+        probe(&image, 400, 10),
+        GREEN,
+        "the bar is back while another window has the keyboard"
+    );
+    assert_eq!(probe(&image, 400, 585), BLUE, "and the plugin's panel");
+
+    composer.set_window_state(window, [false, false, false, false]);
+    assert_eq!(
+        probe(&shown(&mut composer, output), 400, 10),
+        WHITE,
+        "covered again once the fullscreen window is the one that is left"
+    );
+}
+
+/// A fullscreen window covers the panels of the output it is on and no other.
+#[test]
+fn a_fullscreen_window_covers_the_panels_of_its_own_output_only() {
+    let (mut composer, first, _window) = drawing();
+    let second = OutputId::new(1);
+    composer.set_output(second, Rect::new(800, 0, 800, 600));
+    let _bar = layer_surface(&mut composer, LayerBand::Top, Rect::new(800, 0, 800, 30), GREEN);
+    let video = WindowId::new(2);
+    map_covering(&mut composer, video, Rect::new(0, 0, 800, 600));
+    composer.set_window_state(video, [false, true, false, false]);
+
+    let _ = frame_of(&mut composer, first);
+    assert!(composer.panels_covered(first), "the output the window is on");
+    assert!(!composer.panels_covered(second), "not the other one");
+    let image = pixels_of(&frame_of(&mut composer, second), Size::new(800, 600));
+    assert_eq!(probe(&image, 400, 10), GREEN, "the second output keeps its bar");
+    assert!(!composer.panels_covered_at(PointF::new(1200.0, 10.0)));
+    assert!(composer.panels_covered_at(PointF::new(400.0, 10.0)));
+}
+
 /// gnoblin #783: a window's popups are drawn above every window and the `top` layer, so a menu that hangs past its window over a
 /// dock is drawn over the dock, and the `overlay` layer is drawn over them.
 #[test]
