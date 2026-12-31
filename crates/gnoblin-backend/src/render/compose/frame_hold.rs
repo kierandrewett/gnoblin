@@ -104,6 +104,9 @@ impl Composer {
             return;
         }
         for canvas in self.canvas_nodes() {
+            if self.pinned.contains(&canvas) {
+                continue;
+            }
             let noted = (|| {
                 let (window, window_size) = window_above(&self.scene, &windows, canvas)?;
                 let revision = self.scene.content_revision(canvas)?;
@@ -143,6 +146,12 @@ impl Composer {
         self.frame_parts.retain(|canvas, _| canvases.contains_key(canvas));
         let mut damage: Vec<Rect> = Vec::new();
         for (canvas, picture) in canvases {
+            // A node that follows its window's size is placed for the size the window shows (`pins`), so it never trails the
+            // content it is drawn over, and its picture is the one the plugin painted for that size.
+            if self.pinned.contains(canvas) {
+                self.frame_parts.remove(canvas);
+                continue;
+            }
             let part = (|| {
                 let image = picture.image.as_ref()?;
                 let (window, client_size) = window_above(&self.scene, &windows, *canvas)?;

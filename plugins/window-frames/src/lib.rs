@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin::stdlib::prelude::*;
 use gnoblin::stdlib::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
-use gnoblin::tree::{Node, NodeEvent, NodeId, Window};
+use gnoblin::tree::{Node, NodeEvent, NodeId, Value, Window};
 use gnoblin::{Gnoblin, Host, Subscription};
 use iced_core::alignment::{Horizontal, Vertical};
 use iced_core::text::{Shaping, Wrapping};
@@ -45,7 +45,7 @@ use iced_core::{Background, Border, Color, Element, Length, Padding, Theme};
 use iced_renderer::Renderer;
 use iced_widget::{Space, Stack, container, text};
 
-use look::{BAR_HEIGHT, BUTTONS, ButtonLook, FILL_WIDTH, Painted, TITLE_LEFT, TitleLook, button_left, title_width};
+use look::{BAR_HEIGHT, BUTTONS, ButtonLook, FILL_WIDTH, Painted, TITLE_LEFT, TitleLook, title_width};
 use picture::Painter;
 
 /// The title's text size, in logical pixels, and how its glyphs are shaped: the picture and the measure of its width agree.
@@ -184,6 +184,17 @@ enum ResizeHandle {
     BottomRight,
 }
 
+/// What keeps a handle on the window's edges: the compositor works the handle's rectangle out from the window's size
+/// (`pin`, `pin_offset`), in the frame that shows the size.
+struct HandlePins {
+    /// The window's edges the handle keeps to.
+    edges: Vec<&'static str>,
+    /// How far each lies from the window's, `[left, top, right, bottom]`.
+    offset: [f64; 4],
+    /// The handle's place and size along what no edge fixes, `[x, y, width, height]`.
+    own: [f64; 4],
+}
+
 impl ResizeHandle {
     const ALL: [ResizeHandle; 8] = [
         ResizeHandle::Top,
@@ -210,6 +221,51 @@ impl ResizeHandle {
             ResizeHandle::BottomLeft => [-reach, height, reach, reach],
             ResizeHandle::BottomRight => [width, height, reach, reach],
         }
+    }
+
+    /// The edges the handle keeps to, their distances and the handle's own place and size, for a frame that starts `top` above
+    /// the content and a handle that reaches `reach` logical pixels outside the window. It gives [`Self::rect`] at every size of
+    /// the window.
+    fn pins(self, top: f64, reach: f64) -> HandlePins {
+        let (edges, offset, own) = match self {
+            ResizeHandle::Top => (vec!["left", "right"], [0.0; 4], [0.0, top - reach, 0.0, reach]),
+            ResizeHandle::Bottom => (
+                vec!["left", "right", "bottom"],
+                [0.0, 0.0, 0.0, -reach],
+                [0.0, 0.0, 0.0, reach],
+            ),
+            ResizeHandle::Left => (
+                vec!["left", "top", "bottom"],
+                [-reach, top, 0.0, 0.0],
+                [0.0, 0.0, reach, 0.0],
+            ),
+            ResizeHandle::Right => (
+                vec!["right", "top", "bottom"],
+                [0.0, top, -reach, 0.0],
+                [0.0, 0.0, reach, 0.0],
+            ),
+            ResizeHandle::TopLeft => (
+                vec!["left", "top"],
+                [-reach, top - reach, 0.0, 0.0],
+                [0.0, 0.0, reach, reach],
+            ),
+            ResizeHandle::TopRight => (
+                vec!["right", "top"],
+                [0.0, top - reach, -reach, 0.0],
+                [0.0, 0.0, reach, reach],
+            ),
+            ResizeHandle::BottomLeft => (
+                vec!["left", "bottom"],
+                [-reach, 0.0, 0.0, -reach],
+                [0.0, 0.0, reach, reach],
+            ),
+            ResizeHandle::BottomRight => (
+                vec!["right", "bottom"],
+                [0.0, 0.0, -reach, -reach],
+                [0.0, 0.0, reach, reach],
+            ),
+        };
+        HandlePins { edges, offset, own }
     }
 
     /// The cursor-spec name of the resize cursor the pointer shows over the handle.
@@ -469,9 +525,11 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
     let bar = host.create_node("buffer")?;
     bar.set("name", "titlebar")?;
     bar.set("placement", "frame")?;
-    bar.set("x", 0.0)?;
     bar.set("y", -BAR_HEIGHT)?;
     bar.set("height", BAR_HEIGHT)?;
+    // The bar is as wide as the window in every frame that shows the window: the compositor works its width out.
+    bar.set("pin", Value::Texts(vec!["left".to_owned(), "right".to_owned()]))?;
+    bar.set("pin_offset", vec![0.0; 4])?;
     bar.insert_into(window, None)?;
     let mut listening = Vec::new();
     {
@@ -494,13 +552,19 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
     title.set("height", BAR_HEIGHT)?;
     title.insert_into(&bar, None)?;
     let mut buttons = Vec::new();
-    for button in Button::ALL {
+    for (at, button) in Button::ALL.into_iter().enumerate() {
         let node = host.create_node("buffer")?;
         node.set("name", "window-button")?;
         node.set("label", button.icon(window.is_maximised()?))?;
         node.set("y", 0.0)?;
         node.set("width", BAR_HEIGHT)?;
         node.set("height", BAR_HEIGHT)?;
+        // The buttons sit at the bar's right edge, the same distance from it however wide the window is.
+        node.set("pin", Value::Texts(vec!["right".to_owned()]))?;
+        node.set(
+            "pin_offset",
+            vec![0.0, 0.0, (BUTTONS - 1 - at) as f64 * BAR_HEIGHT, 0.0],
+        )?;
         node.insert_into(&bar, None)?;
         let shared = Rc::clone(shared);
         listening.push(host.on_node_event(&node, move |host, event| on_button(&shared, host, id, button, event))?);
@@ -665,25 +729,26 @@ fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
     write_inset(shared, id, if fullscreen { 0.0 } else { BAR_HEIGHT })
 }
 
-/// Writes the places of a frame's nodes that differ between what they were last written for and `now`.
+/// Writes the places of a frame's nodes that differ between what they were last written for and `now`. The bar, the buttons and
+/// the handles keep to the window's edges (`pin`), so the window's size writes none of them.
 fn write_places(frame: &WindowFrame, now: Geometry) -> gnoblin::Result<()> {
     let before = frame.placed;
-    if before.is_none_or(|before| before.width != now.width) {
-        frame.bar.set("width", now.width)?;
-        for (at, (_, node)) in frame.buttons.iter().enumerate() {
-            node.set("x", button_left(now.width, at))?;
-        }
-    }
     if before.is_none_or(|before| before.fullscreen != now.fullscreen) {
         frame.bar.set("visible", !now.fullscreen)?;
     }
     for (handle, node) in &frame.handles {
-        let rect = handle.rect(now.width, now.height, -BAR_HEIGHT, now.reach);
-        let was = before.map(|before| handle.rect(before.width, before.height, -BAR_HEIGHT, before.reach));
-        for (at, property) in ["x", "y", "width", "height"].into_iter().enumerate() {
-            if was.is_none_or(|was| was[at] != rect[at]) {
-                node.set(property, rect[at])?;
-            }
+        if before.is_none_or(|before| before.reach != now.reach) {
+            let pins = handle.pins(-BAR_HEIGHT, now.reach);
+            let [x, y, width, height] = pins.own;
+            node.set("x", x)?;
+            node.set("y", y)?;
+            node.set("width", width)?;
+            node.set("height", height)?;
+            node.set(
+                "pin",
+                Value::Texts(pins.edges.iter().map(|edge| (*edge).to_owned()).collect()),
+            )?;
+            node.set("pin_offset", pins.offset.to_vec())?;
         }
         if before.is_none_or(|before| before.sized != now.sized) {
             node.set("visible", now.sized)?;

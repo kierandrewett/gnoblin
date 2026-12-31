@@ -62,7 +62,7 @@ pub use gnoblin_model::{RequestId, RequestOutcome, Tick};
 /// The identity of an object of the graph, re-exported from `gnoblin-types`.
 pub use gnoblin_types::ObjectId;
 /// The host connection and its failure type, re-exported from [`host`].
-pub use host::{Host, LinkedAgent, OfferFailure};
+pub use host::{Host, LinkedAgent, OfferFailure, Waited};
 /// Slot types, re-exported from [`slot`].
 pub use slot::{CapabilitySlot, ClaimError, Provider, Slots, UnknownSlot};
 

@@ -1665,6 +1665,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-fixture-plugin-pinned"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-fixture-plugin-plus"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2307,6 +2314,7 @@ dependencies = [
  "gnoblin-proto",
  "gnoblin-schema",
  "gnoblin-types",
+ "rustix 1.1.6",
  "zbus",
 ]
 

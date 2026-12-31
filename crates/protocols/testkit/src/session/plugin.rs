@@ -50,8 +50,12 @@ impl ClassInfo for WindowTable {
             ("node" | "window" | "view" | "surface" | "buffer", "x" | "y" | "width" | "height")
             | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,
-            ("surface" | "screen", "reserve") | ("screen", "colour_matrix") => ValueType::ListDouble,
-            ("seat", "desktop_workspaces") | ("window", "resize_edges") => ValueType::ListText,
+            ("surface" | "screen", "reserve")
+            | ("screen", "colour_matrix")
+            | ("node" | "window" | "view" | "surface" | "buffer", "pin_offset") => ValueType::ListDouble,
+            ("seat", "desktop_workspaces")
+            | ("window", "resize_edges")
+            | ("node" | "window" | "view" | "surface" | "buffer", "pin") => ValueType::ListText,
             ("node" | "window" | "view" | "buffer", "input_mode")
             | ("node" | "window" | "view" | "surface" | "buffer", "band")
             | ("window", "frame_policy")

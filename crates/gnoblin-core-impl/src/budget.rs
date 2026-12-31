@@ -255,6 +255,9 @@ pub struct BudgetTracker<C: Clock> {
     init_overran: HashSet<u64>,
     latched: Vec<PluginId>,
     turns: TurnWindow,
+    /// When the watchdog next looks, as it set it before it went to sleep: `None` while it sleeps with no time to wake at. A
+    /// callback that starts before then, and whose limit ends after it, is looked at by that wake and needs none of its own.
+    armed: Option<Duration>,
 }
 
 impl<C: Clock + Clone> BudgetTracker<C> {
@@ -275,6 +278,7 @@ impl<C: Clock + Clone> BudgetTracker<C> {
             init_overran: HashSet::new(),
             latched: Vec::new(),
             turns: TurnWindow::default(),
+            armed: None,
         }
     }
 
@@ -308,6 +312,24 @@ impl<C: Clock + Clone> BudgetTracker<C> {
             struck: false,
         });
         token
+    }
+
+    /// Whether the watchdog must be woken for a callback that starts now under `limit`: when it has no time to wake at, or its wake
+    /// comes after the callback's limit. A run of short callbacks wakes it once, not once each.
+    pub fn needs_wake(&self, init: bool) -> bool {
+        let limit = if init { self.limits.init } else { self.limits.callback };
+        self.armed.is_none_or(|armed| armed > self.clock.now() + limit)
+    }
+
+    /// The watchdog sleeps for at most `wait` (`None`: until woken) and will look when it ends.
+    pub fn arm(&mut self, wait: Option<Duration>) {
+        self.armed = wait.map(|wait| self.clock.now() + wait);
+    }
+
+    /// How long the watchdog stays awake to catch the callbacks that follow one: the shorter limit, which every callback that
+    /// starts meanwhile outlasts.
+    pub fn grace(&self) -> Duration {
+        self.limits.callback.min(self.limits.init)
     }
 
     /// Stops watching. `None` for a token that is not running.
@@ -642,6 +664,8 @@ fn ensure_watchdog() {
 fn watchdog() {
     let shared = shared();
     let mut tracker = shared.tracker.lock().unwrap_or_else(PoisonError::into_inner);
+    // Whether the last sleep ended with nothing to watch: the watchdog then sleeps until a callback wakes it.
+    let mut quiet = false;
     loop {
         let overruns = tracker.sweep();
         if !overruns.is_empty() {
@@ -652,16 +676,29 @@ fn watchdog() {
             tracker = shared.tracker.lock().unwrap_or_else(PoisonError::into_inner);
             continue;
         }
-        tracker = match tracker.next_deadline() {
+        // A callback that starts while the watchdog is awake or asleep with a time set (`BudgetTracker::needs_wake`) wakes it
+        // for nothing. A run of callbacks (a plugin's timers, its signals) therefore costs one wake, and the watchdog stays up
+        // for the shortest limit after the last of them, then sleeps until the next run.
+        let wait = match tracker.next_deadline() {
             // Round up so the sweep after the wait finds the callback past its limit, not a hair short of it.
+            Some(wait) => Some(wait + Duration::from_millis(1)),
+            None if !quiet => Some(tracker.grace()),
+            None => None,
+        };
+        tracker.arm(wait);
+        tracker = match wait {
             Some(wait) => {
-                shared
+                let (tracker, result) = shared
                     .wake
-                    .wait_timeout(tracker, wait + Duration::from_millis(1))
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0
+                    .wait_timeout(tracker, wait)
+                    .unwrap_or_else(PoisonError::into_inner);
+                quiet = result.timed_out() && tracker.next_deadline().is_none();
+                tracker
             }
-            None => shared.wake.wait(tracker).unwrap_or_else(PoisonError::into_inner),
+            None => {
+                quiet = false;
+                shared.wake.wait(tracker).unwrap_or_else(PoisonError::into_inner)
+            }
         };
     }
 }
@@ -735,12 +772,12 @@ fn enter(generation: u64, what: &Arc<str>, init: bool) -> BudgetWatch {
     ensure_watchdog();
     // Read before the tracker's lock: the generation table has a lock of its own.
     let plugin = crate::registry::plugin_of(generation).unwrap_or(0);
-    let (token, first) = {
+    let (token, wake) = {
         let mut tracker = tracker();
-        let first = tracker.next_deadline().is_none();
-        (tracker.enter(plugin, generation, Arc::clone(what), init), first)
+        let wake = tracker.needs_wake(init);
+        (tracker.enter(plugin, generation, Arc::clone(what), init), wake)
     };
-    if first {
+    if wake {
         shared().wake.notify_one();
     }
     crate::figures::turn_changed();
@@ -922,6 +959,29 @@ mod tests {
         assert_eq!((tracker.strikes(1), tracker.strikes(2)), (1, 0));
         clock.advance(secs(31));
         assert_eq!(tracker.strikes(1), 0, "a strike leaves with the 30 s window");
+    }
+
+    /// The watchdog slept through a run of short callbacks, one wake each, which at a plugin's thirty callbacks a second was a
+    /// wake of its own thread seven times a second in an idle session.
+    #[test]
+    fn a_callback_that_starts_before_the_watchdogs_next_look_needs_no_wake_of_its_own() {
+        let (mut tracker, clock) = tracker();
+        // Asleep with no time to wake at: the first callback of a run wakes it.
+        assert!(tracker.needs_wake(false));
+        // Awake for the shortest limit after it: the callbacks that follow are looked at by that wake.
+        tracker.arm(Some(tracker.grace()));
+        clock.advance(Duration::from_millis(500));
+        assert!(
+            !tracker.needs_wake(false),
+            "the look comes before this callback's limit ends"
+        );
+        assert!(!tracker.needs_wake(true), "and before an init's");
+        // The look has passed with nothing to watch, and the watchdog sleeps for good.
+        tracker.arm(None);
+        assert!(tracker.needs_wake(false));
+        // A look set for after the limit of a callback is too late for it.
+        tracker.arm(Some(secs(30)));
+        assert!(tracker.needs_wake(false));
     }
 
     #[test]
