@@ -1604,8 +1604,9 @@ fn gap_between(above: &Measured, below: &Measured) -> f32 {
 
 /// The rectangles of `stack` (the panels of `slot`, in stacking order) in `room`, each panel at its slot's side: a top
 /// slot grows down from the top of `room`, a bottom slot up from its bottom, and a middle slot is centred on its
-/// middle. Not checked against the edges of `room` or against other panels.
-fn stack_rects(slot: Slot, room: Rect, stack: &[&Measured]) -> Vec<(Panel, Rect)> {
+/// middle, though never higher than `floor` (the lowest a middle slot's top may be, below the top slot of its side).
+/// Not checked against the edges of `room` or against other panels.
+fn stack_rects(slot: Slot, room: Rect, floor: Option<f32>, stack: &[&Measured]) -> Vec<(Panel, Rect)> {
     let gaps: Vec<f32> = stack.windows(2).map(|pair| gap_between(pair[0], pair[1])).collect();
     let at = |top: f32, panel: &Measured| {
         let x = if slot.is_right() {
@@ -1622,7 +1623,7 @@ fn stack_rects(slot: Slot, room: Rect, stack: &[&Measured]) -> Vec<(Panel, Rect)
             let mut top = if slot.edge() == Edge::Top {
                 room.min.y
             } else {
-                (room.center().y - total / 2.0).round()
+                (room.center().y - total / 2.0).round().max(floor.unwrap_or(f32::MIN))
             };
             for (index, panel) in stack.iter().enumerate() {
                 rects.push((panel.panel, at(top, panel)));
@@ -1656,7 +1657,9 @@ const PLACING: [Slot; 6] = [
 ];
 
 /// Where each of `measured` goes in `area` under `layout`: a slot stacks its panels as its edge says
-/// ([`stack_rects`]), [`INSET`] in from the picture's edges.
+/// ([`stack_rects`]), [`INSET`] in from the picture's edges. Each side is one column: its middle slot is centred as
+/// far as the top slot above it allows, and starts below that slot's last panel when the top slot reaches past the
+/// centred place.
 ///
 /// Nothing overlaps and nothing leaves the picture, and what does not fit is dropped, never squeezed or cut:
 ///
@@ -1671,18 +1674,31 @@ const PLACING: [Slot; 6] = [
 pub fn arrange(area: Rect, layout: &Layout, measured: &[Measured]) -> Vec<(Panel, Rect)> {
     let room = area.shrink(INSET);
     let mut placed: Vec<(Panel, Rect)> = Vec::new();
+    // For each top slot: the bottom of its last placed panel and that panel, which a middle slot stacks below.
+    let mut top_ends: Vec<(Slot, f32, Measured)> = Vec::new();
     for slot in PLACING {
         let stack: Vec<&Measured> = layout
             .stack(slot)
             .into_iter()
             .filter_map(|panel| measured.iter().find(|candidate| candidate.panel == panel))
             .collect();
+        let above = match slot {
+            Slot::LeftMiddle => Slot::TopLeft,
+            Slot::RightMiddle => Slot::TopRight,
+            _ => slot,
+        };
+        let top_end = top_ends.iter().find(|(top, ..)| *top == above && above != slot);
         for keep in (1..=stack.len()).rev() {
-            let rects = stack_rects(slot, room, &stack[..keep]);
+            let floor = top_end.map(|(_, bottom, last)| bottom + gap_between(last, stack[0]));
+            let rects = stack_rects(slot, room, floor, &stack[..keep]);
             let fits = rects.iter().all(|(_, rect)| {
                 room.expand(0.01).contains_rect(*rect) && placed.iter().all(|(_, other)| !overlap(*rect, *other))
             });
             if fits {
+                if slot.edge() == Edge::Top {
+                    let bottom = rects.iter().map(|(_, rect)| rect.max.y).fold(room.min.y, f32::max);
+                    top_ends.push((slot, bottom, *stack[keep - 1]));
+                }
                 placed.extend(rects);
                 break;
             }
@@ -2687,14 +2703,24 @@ mod tests {
             ],
             "a roomy window has them all"
         );
-        // 250 high: the top left's three panels (184) fit; the chart under them (77) would sit on the plugins, and the
-        // middle panel on the plugins too: the top slots win, the bottom and middle slots give way.
+        // 250 high: the top left's three panels (184) fit; the chart under them (77) would sit on the plugins and goes,
+        // while the middle panel (42) moves down below the plugins and still fits.
         assert_eq!(
             placed_in(600.0, 250.0),
-            [Panel::Session, Panel::Output, Panel::Plugins, Panel::System]
+            [
+                Panel::Session,
+                Panel::Output,
+                Panel::Plugins,
+                Panel::System,
+                Panel::FocusedWindow
+            ]
         );
-        // 150 high: the three (184) do not fit, so the last of the stack, the plugins, is dropped.
-        assert_eq!(placed_in(600.0, 150.0), [Panel::Session, Panel::Output, Panel::System]);
+        // 150 high: the three (184) do not fit, so the last of the stack, the plugins, is dropped; the middle panel
+        // moves down below the output (84) and still fits.
+        assert_eq!(
+            placed_in(600.0, 150.0),
+            [Panel::Session, Panel::Output, Panel::System, Panel::FocusedWindow]
+        );
         // 80 high: the session and the output (84) do not fit either: the output goes too.
         assert_eq!(placed_in(600.0, 80.0), [Panel::Session, Panel::System]);
         // 200 wide: the system's 120 would sit on the session's 100; the chart is 240 wide in a picture of 192.
@@ -2704,6 +2730,118 @@ mod tests {
             "a panel wider than the picture, or on another panel, is dropped"
         );
         assert!(placed_in(40.0, 40.0).is_empty(), "a tiny picture shows nothing");
+    }
+
+    fn side_layout(panels: &[(Panel, Slot)]) -> Layout {
+        let mut layout = Layout::default();
+        for panel in Panel::ALL {
+            layout.set_on(panel, false);
+        }
+        for &(panel, slot) in panels {
+            layout.set_on(panel, true);
+            layout.set_slot(panel, slot);
+        }
+        layout
+    }
+
+    fn assert_clear(area: Rect, placed: &[(Panel, Rect)]) {
+        for (index, (_, rect)) in placed.iter().enumerate() {
+            assert!(area.contains_rect(*rect), "{rect:?} is inside the picture");
+            for (_, other) in &placed[index + 1..] {
+                assert!(!overlap(*rect, *other), "{rect:?} and {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tall_top_slot_pushes_the_middle_slot_below_it() {
+        let layout = side_layout(&[
+            (Panel::Plugins, Slot::TopLeft),
+            (Panel::FocusedWindow, Slot::LeftMiddle),
+            (Panel::FrameChart, Slot::BottomLeft),
+        ]);
+        let sizes = [
+            measured(Panel::Plugins, 90.0, 160.0),
+            measured(Panel::FocusedWindow, 80.0, 28.0),
+            Measured {
+                chart: true,
+                ..measured(Panel::FrameChart, 60.0, 40.0)
+            },
+        ];
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+        let placed = arrange(area, &layout, &sizes);
+        assert_eq!(placed.len(), 3);
+        assert_clear(area, &placed);
+        let top = rect_of(&placed, Panel::Plugins).expect("placed");
+        let middle = rect_of(&placed, Panel::FocusedWindow).expect("placed");
+        assert_eq!(top.max.y, INSET + 160.0);
+        assert_eq!(middle.min.y, top.max.y, "text panels touch");
+        assert!(middle.min.y > 150.0 - 14.0, "moved down from the centre");
+    }
+
+    #[test]
+    fn a_middle_slot_that_no_longer_fits_drops_its_last_panels_not_overlaps() {
+        let layout = side_layout(&[
+            (Panel::Plugins, Slot::TopLeft),
+            (Panel::FocusedWindow, Slot::LeftMiddle),
+            (Panel::SessionCounts, Slot::LeftMiddle),
+            (Panel::FrameChart, Slot::BottomLeft),
+        ]);
+        let sizes = [
+            measured(Panel::Plugins, 90.0, 120.0),
+            measured(Panel::FocusedWindow, 80.0, 28.0),
+            measured(Panel::SessionCounts, 80.0, 28.0),
+            Measured {
+                chart: true,
+                ..measured(Panel::FrameChart, 60.0, 40.0)
+            },
+        ];
+        // The top ends at 128 and the chart starts at 220 - 8 - 40 = 172, so one middle panel (28) fits.
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 220.0));
+        let placed = arrange(area, &layout, &sizes);
+        assert_clear(area, &placed);
+        let kept: Vec<Panel> = placed.iter().map(|(panel, _)| *panel).collect();
+        assert_eq!(
+            kept,
+            [Panel::Plugins, Panel::FrameChart, Panel::FocusedWindow],
+            "the second middle panel went"
+        );
+        assert!(rect_of(&placed, Panel::FocusedWindow).expect("placed").min.y >= INSET + 120.0);
+    }
+
+    #[test]
+    fn the_bottom_slot_never_overlaps_what_is_above_on_any_window_size() {
+        let layout = side_layout(&[
+            (Panel::Plugins, Slot::TopLeft),
+            (Panel::FocusedWindow, Slot::LeftMiddle),
+            (Panel::SessionCounts, Slot::LeftMiddle),
+            (Panel::FrameChart, Slot::BottomLeft),
+            (Panel::DrawChart, Slot::BottomLeft),
+            (Panel::GpuMemory, Slot::RightMiddle),
+            (Panel::System, Slot::TopRight),
+        ]);
+        let sizes = [
+            measured(Panel::Plugins, 90.0, 120.0),
+            measured(Panel::FocusedWindow, 80.0, 28.0),
+            measured(Panel::SessionCounts, 80.0, 28.0),
+            Measured {
+                chart: true,
+                ..measured(Panel::FrameChart, 60.0, 40.0)
+            },
+            Measured {
+                chart: true,
+                ..measured(Panel::DrawChart, 60.0, 30.0)
+            },
+            measured(Panel::GpuMemory, 100.0, 56.0),
+            measured(Panel::System, 90.0, 28.0),
+        ];
+        for height in (20..500).step_by(7) {
+            for width in [60.0, 200.0, 400.0, 800.0] {
+                #[allow(clippy::cast_precision_loss)]
+                let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height as f32));
+                assert_clear(area, &arrange(area, &layout, &sizes));
+            }
+        }
     }
 
     fn row(name: &str, state: &str) -> PluginRow {
