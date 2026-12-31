@@ -8,7 +8,7 @@
 
 use crate::abi;
 
-/// Why a call failed, in the words of the script API. `infra/site/reference-src/error-codes.md` says what each one means.
+/// Why a call failed. [Errors](https://gnoblin.org/reference/errors) says what each code means. [`Fail::code`] reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
     /// An argument is invalid.
@@ -57,7 +57,7 @@ impl ErrorCode {
         ErrorCode::ConfigRejected,
     ];
 
-    /// The snake_case spelling every script sees (`not_found`).
+    /// The snake_case spelling of the code (`not_found`), as the logs and the error reference write it.
     pub const fn as_str(self) -> &'static str {
         match self {
             ErrorCode::InvalidArgument => "invalid_argument",
@@ -76,14 +76,14 @@ impl ErrorCode {
         }
     }
 
-    /// The code that spells `text`, or none for a word the script API does not have.
+    /// The code that spells `text`, or none for a word that is not a code.
     pub fn parse(text: &str) -> Option<ErrorCode> {
         ErrorCode::ALL.into_iter().find(|code| code.as_str() == text)
     }
 
     /// The code an `E_*` integer says by itself: what a library that reports no code of its own means. A bad argument (`E_TYPE`) has none,
-    /// because the script API tells it apart by its class (`TypeError`) and not by a code. `E_REFUSED` is a refusal nothing more is known
-    /// of, which is `denied` (the same reading the script API has always given a word it does not know).
+    /// because it is told apart by its [`FailKind`] and not by a code. `E_REFUSED` is a refusal nothing more is known of, which is
+    /// `denied`.
     pub const fn of_abi(code: i32) -> Option<ErrorCode> {
         match code {
             abi::E_TYPE => None,
@@ -98,15 +98,15 @@ impl ErrorCode {
     }
 }
 
-/// What kind of failure a call had: what decides the error a script runtime raises for it. A bad argument has no [`ErrorCode`]: it is
-/// a type error, or a range error when it is a number outside what the member takes. Every other failure has a code.
+/// What kind of failure a call had. A bad argument has no [`ErrorCode`]: it is of kind [`FailKind::Type`], or [`FailKind::Range`] when it is
+/// a number outside what the member takes. Every other failure has a code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FailKind {
-    /// A value of the wrong kind, or a call the class does not take (`TypeError`).
+    /// A value of the wrong kind, or a call the class does not take.
     Type,
-    /// A number outside the range the member takes (`RangeError`).
+    /// A number outside the range the member takes.
     Range,
-    /// Any other failure, which [`Fail::reason`] gives the code of (`GnoblinError`).
+    /// Any other failure, which [`Fail::reason`] gives the code of.
     State,
 }
 
@@ -137,15 +137,16 @@ impl std::fmt::Display for ErrorCode {
     }
 }
 
-/// A failure of an object-protocol call.
+/// A failure of a call into the object model: why it failed ([`Fail::code`]), where ([`Fail::target`]) and in words ([`Fail::text`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fail {
-    /// The negative `E_*` code the ABI returns for it. [`Fail::code`] is the script API's code for the same failure.
+    /// The negative `E_*` code the ABI returns for it. Read [`Fail::code`] for the reason a plugin acts on: this integer is what the C
+    /// table says, and several different failures share one.
     pub code: i32,
     /// What went wrong, in words, for the last-error text and the plugin's log. The site the failure names, when it names one, is
     /// [`Fail::target`] and not part of the words.
     pub message: String,
-    /// The script API's code. None is a bad argument (`E_TYPE`), which the script API raises as a `TypeError` with no code.
+    /// Why the call failed. None is a bad argument (`E_TYPE`), which has no code.
     reason: Option<ErrorCode>,
     /// A bad argument that is a number out of range ([`FailKind::Range`]).
     range: bool,
@@ -191,13 +192,13 @@ impl Fail {
         Fail::new(abi::E_ERR, message)
     }
 
-    /// A value of the wrong kind, or a call the class does not take: the script's mistake, which carries no code.
+    /// A value of the wrong kind, or a call the class does not take: the caller's mistake, which carries no code.
     pub fn type_error(message: impl Into<String>) -> Fail {
         Fail::new(abi::E_TYPE, message)
     }
 
-    /// A number outside the range the member takes (`must be above 0`): a bad argument like [`Fail::type_error`], which a script runtime
-    /// raises as its range error (`RangeError`). The ABI code is `E_TYPE`, as a plugin built before the kind reads it.
+    /// A number outside the range the member takes (`must be above 0`): a bad argument like [`Fail::type_error`], of kind
+    /// [`FailKind::Range`]. The ABI code is `E_TYPE`, as a plugin built before the kind reads it.
     pub fn range(message: impl Into<String>) -> Fail {
         Fail {
             range: true,
@@ -282,12 +283,12 @@ impl Fail {
         }
     }
 
-    /// The script API's code for this failure. A bad argument has none in the script API (`TypeError`), and is `invalid_argument` here.
+    /// Why this call failed. A bad argument has no code of its own and is `invalid_argument` here.
     pub fn code(&self) -> ErrorCode {
         self.reason.unwrap_or(ErrorCode::InvalidArgument)
     }
 
-    /// The code the library reported for this failure; none for a bad argument, which a script runtime raises as its own `TypeError`.
+    /// The code the library reported for this failure; none for a bad argument.
     pub fn reason(&self) -> Option<ErrorCode> {
         self.reason
     }
@@ -302,8 +303,8 @@ impl Fail {
         }
     }
 
-    /// The words with the site the failure names first (`Camera2D#3.zoom: must be above 0`), without the symbolic ABI code: what a
-    /// script runtime shows for a bad argument, and what [`Display`](std::fmt::Display) shows without that symbol.
+    /// The words with the site the failure names first (`Camera2D#3.zoom: must be above 0`), without the symbolic ABI code:
+    /// what [`Display`](std::fmt::Display) shows without that symbol.
     pub fn full_text(&self) -> String {
         match &self.target {
             Some(target) => format!("{target}: {}", self.text()),

@@ -42,7 +42,8 @@
 //!   listener (`on_*`) returns a [`Listener`] that stops when it is dropped: call [`Listener::keep`] to keep it for the life of the
 //!   plugin.
 //! - [`Result`] and [`Fail`]: what a call returns and how it fails. The failures of the core and of the std library all convert
-//!   into [`Fail`] with `?`; [`Fail::code`] says why and [`Fail::target`] names the call.
+//!   into [`Fail`] with `?`; [`Fail::code`] says why (an [`ErrorCode`], such as `not_found` or `already_exists`) and
+//!   [`Fail::target`] names the call.
 //! - [`main`]: the attribute that marks the entry function. [`export`]: the attribute that makes a function an [`Export`], which
 //!   the plugin registers with [`Gnoblin::export`] and a `call` shortcut in `config.kdl` or `gnoblinctl plugin call` runs by name.
 //! - [`stdlib`] (the default feature `stdlib`): the std library, the desktop above the core: workspaces, layouts, styles, the

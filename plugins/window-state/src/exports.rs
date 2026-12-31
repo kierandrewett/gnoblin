@@ -18,7 +18,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use gnoblin::stdlib::prelude::*;
 use gnoblin::stdlib::{ClientState, LayoutRect, SnapZone, WindowState, Workspace, Workspaces};
-use gnoblin::{Client, Fail, Gnoblin, LogLevel, Result as Res, Val};
+use gnoblin::{Client, Fail, Gnoblin, LogLevel, Val};
 
 /// The answer of an export with no window holding the keyboard.
 const NO_WINDOW: &str = "no window has the keyboard";
@@ -180,7 +180,7 @@ fn output_of(client: &Client) -> gnoblin::Result<Option<String>> {
 }
 
 /// Refuses arguments for an export that takes none.
-fn no_arguments(name: &str, args: &[Val]) -> Res<()> {
+fn no_arguments(name: &str, args: &[Val]) -> gnoblin::Result<()> {
     if args.is_empty() {
         Ok(())
     } else {
@@ -192,7 +192,7 @@ fn no_arguments(name: &str, args: &[Val]) -> Res<()> {
 }
 
 /// Runs `act` on the window that has the keyboard and answers its words, or answers that there is none.
-fn on_focused(g: &Gnoblin, act: impl FnOnce(&Client) -> Res<&'static str>) -> Res<Val> {
+fn on_focused(g: &Gnoblin, act: impl FnOnce(&Client) -> gnoblin::Result<&'static str>) -> gnoblin::Result<Val> {
     let answer = match g.input()?.primary()?.focused_client()? {
         Some(client) => act(&client)?,
         None => NO_WINDOW,
@@ -201,12 +201,12 @@ fn on_focused(g: &Gnoblin, act: impl FnOnce(&Client) -> Res<&'static str>) -> Re
 }
 
 /// std's window state service.
-fn window_state(g: &Gnoblin) -> Res<WindowState> {
+fn window_state(g: &Gnoblin) -> gnoblin::Result<WindowState> {
     WindowState::get(&g.objects()?.std()?)
 }
 
 /// The work area of the output that shows `client`, else the work area of the output under the pointer.
-fn area_of(g: &Gnoblin, client: &Client) -> Res<LayoutRect> {
+fn area_of(g: &Gnoblin, client: &Client) -> gnoblin::Result<LayoutRect> {
     let own = client.output()?.map(|output| output.area()).transpose()?.flatten();
     match own {
         Some(area) => Ok(area),
@@ -218,7 +218,7 @@ fn area_of(g: &Gnoblin, client: &Client) -> Res<LayoutRect> {
 }
 
 #[gnoblin::export("window-state::close")]
-fn close(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn close(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::close", args)?;
     on_focused(g, |client| {
         client.close()?;
@@ -227,7 +227,7 @@ fn close(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::maximise")]
-fn maximise(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn maximise(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::maximise", args)?;
     on_focused(g, |client| {
         let state = window_state(g)?;
@@ -242,7 +242,7 @@ fn maximise(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::fullscreen")]
-fn fullscreen(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn fullscreen(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::fullscreen", args)?;
     on_focused(g, |client| {
         let state = window_state(g)?;
@@ -257,7 +257,7 @@ fn fullscreen(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::minimise")]
-fn minimise(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn minimise(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::minimise", args)?;
     on_focused(g, |client| {
         window_state(g)?.minimise(client)?;
@@ -266,7 +266,7 @@ fn minimise(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::keep-above")]
-fn keep_above(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn keep_above(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::keep-above", args)?;
     on_focused(g, |client| {
         let above = !client.keep_above()?;
@@ -276,7 +276,7 @@ fn keep_above(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::sticky")]
-fn sticky(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn sticky(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::sticky", args)?;
     on_focused(g, |client| {
         // A workspace a plugin added before this one started hearing the list is heard from now.
@@ -297,7 +297,7 @@ fn sticky(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 /// A rule's word that the window with the id in the first argument is sticky (`true`) or not (`false`). It counts while the user made
 /// no choice with `window-state::sticky`.
 #[gnoblin::export("window-state::sticky-rule")]
-fn sticky_rule(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn sticky_rule(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     let (id, word) = match args {
         [Val::Text(id), Val::Bool(word)] => (id.clone(), *word),
         [Val::Int(id), Val::Bool(word)] => (id.to_string(), *word),
@@ -325,7 +325,7 @@ fn sticky_rule(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::snap")]
-fn snap(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn snap(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     let words = || ZONES.map(|(word, _, _)| word).join(", ");
     let word = match args {
         [Val::Text(word)] => word.as_str(),
@@ -351,7 +351,7 @@ fn snap(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::restore")]
-fn restore(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn restore(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::restore", args)?;
     on_focused(g, |client| {
         let state = window_state(g)?;
@@ -371,7 +371,7 @@ fn restore(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::export("window-state::centre")]
-fn centre(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+fn centre(g: &Gnoblin, args: &[Val]) -> gnoblin::Result<Val> {
     no_arguments("window-state::centre", args)?;
     on_focused(g, |client| {
         if client.fullscreen()? || client.maximised()? {

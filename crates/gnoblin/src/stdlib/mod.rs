@@ -28,7 +28,7 @@ pub mod objects;
 mod sys;
 
 pub use crate::object::typed::{Listener, Octets};
-pub use crate::object::{Fail, Timing, Val};
+pub use crate::object::{ErrorCode, Fail, FailKind, Timing, Val};
 pub use error::{Error, ErrorKind, Result};
 pub use objects::*;
 
