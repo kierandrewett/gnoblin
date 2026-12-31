@@ -1047,6 +1047,15 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Makes window number `window` a modal dialog: [`Mapper::dialog`], then `xdg_dialog_v1.set_modal`, committed, as GTK 4 does
+    /// for a window with a parent that blocks it.
+    pub fn modal(&mut self, window: usize) {
+        self.dialog(window);
+        self.dialogs.last().expect("the dialog object").set_modal();
+        self.windows[window].0.commit();
+        self.roundtrip();
+    }
+
     /// Asks for a blur behind the rectangles `rects` (`x`, `y`, `width`, `height` in surface coordinates) of window number
     /// `window` with `ext-background-effect-v1`, and commits its surface; no rectangle unsets the region. The effect object is
     /// made at the first call and kept until the client goes.
