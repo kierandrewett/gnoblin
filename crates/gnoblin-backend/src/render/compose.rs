@@ -4504,6 +4504,7 @@ impl Composer {
             node,
             tree: &entry.tree,
             tint: pose.transform.tint,
+            scale: self.presented_scale(entry),
         })
     }
 
@@ -4655,7 +4656,7 @@ impl Composer {
                 .nodes
                 .get(&surface.key)
                 .map(|tree_node| tree_node.track.key()),
-            local: None,
+            local: self.stretched_local(paint, node, surface),
             opacity: self.opacity_within(paint.node, node),
             corner_radius: 0.0,
             silhouette: None,
@@ -4663,6 +4664,38 @@ impl Composer {
         };
         self.push_surface(paint, node, drawn, frame, spatial);
         self.push_children(paint, node, false, false, frame, spatial);
+    }
+
+    /// Where a surface of a presenting window's tree is drawn in its own plane: its rectangle stretched with the window's, from
+    /// the corner of the window's plane, as the toplevel's picture is. A client that draws its page in a subsurface (a browser)
+    /// shows it grow or shrink with the window, whatever its toplevel surface holds. `None` while the window does not present, and
+    /// for a popup and what hangs from one: a menu keeps its size.
+    fn stretched_local(&self, paint: &Paint, node: NodeId, surface: &TreeSurface) -> Option<Rect> {
+        if paint.scale == (1.0, 1.0) {
+            return None;
+        }
+        let mut up = surface;
+        loop {
+            if up.role != TreeSurfaceRole::Subsurface {
+                return None;
+            }
+            match up.parent {
+                None => break,
+                Some(parent) => up = paint.tree.list.iter().find(|candidate| candidate.key == parent)?,
+            }
+        }
+        // Where the surface starts in the window's plane: the places of the surfaces between it and the window, added.
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut current = node;
+        while current != paint.node {
+            let transform = self.scene.transform(current)?;
+            x += transform.base.offset.x;
+            y += transform.base.offset.y;
+            current = self.scene.parent(current)?;
+        }
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        let size = surface.content.size;
+        Some(present::stretched(Rect::new(x, y, size.width, size.height), paint.scale).translate(-x, -y))
     }
 
     /// The product of the opacities from `node` up to `root` inclusive.
@@ -4812,6 +4845,9 @@ struct Paint<'a> {
     /// The tree's surfaces and the node of each.
     tree: &'a SurfaceTree,
     tint: Color,
+    /// How much the window's rectangle stretches its pictures while it presents ([`Composer::presented_scale`]); one for a
+    /// layer surface and for a window that does not present.
+    scale: (f64, f64),
 }
 
 /// What one surface's layer shows, which differs between the toplevel surface and the rest of the tree.
