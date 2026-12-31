@@ -235,7 +235,8 @@ right edges. The **Stats** submenu lists every panel:
 - Ctrl+Shift+F12 still shows and hides the whole overlay.
 
 - A slot stacks its panels in the order of the panels below. A top slot grows down, a bottom slot grows up, and a middle
-  slot is centred between the top and the bottom of the picture.
+  slot is centred between the top and the bottom of the picture, or starts below the top slot of its side when that
+  slot reaches past the centre.
 - Panels never overlap. When a window is too small, the top slots keep their panels first, then the bottom slots, then
   the middle slots. Within a slot, the panel furthest from the corner is hidden first. A panel that does not fit is
   hidden whole, and shows again when the window grows.
