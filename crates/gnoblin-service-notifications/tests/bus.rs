@@ -2,8 +2,12 @@
 //!
 //! Every test starts its own `dbus-daemon` (`gnoblin-service-testkit`), so none reaches the developer's session. What is asserted is
 //! what a client and a plugin see on the bus: the name, the signals, and the answers.
+//!
+//! Every step that waits on the bus or on the agent has a time limit and names itself when it runs out: a call that gets no reply fails
+//! its test after [`PATIENCE`] and says which call it was, instead of holding the job until CI cancels it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_io::Timer;
@@ -12,23 +16,17 @@ use futures_lite::future::{block_on, or};
 use gnoblin_service_notifications::{
     Entry, FREEDESKTOP_NAME, FREEDESKTOP_PATH, Mode, Notifications, PRIVATE_NAME, PRIVATE_PATH, start_on,
 };
-use gnoblin_service_testkit::Bus;
+use gnoblin_service_testkit::{Bus, within};
 use zbus::connection::Builder;
-use zbus::fdo::{DBusProxy, RequestNameFlags};
+use zbus::fdo::{DBusProxy, RequestNameFlags, RequestNameReply};
+use zbus::proxy::SignalStream;
 use zbus::{Connection, Proxy, Variant};
 
 const PUBLIC: &str = "org.freedesktop.Notifications";
 const PRIVATE: &str = "org.gnoblin.Notifications1";
 
-/// How long a step waits for a signal before the test fails.
+/// How long a step waits before the test fails, naming the step.
 const PATIENCE: Duration = Duration::from_secs(10);
-
-async fn connect(bus: &Bus) -> Connection {
-    Builder::address(bus.address())
-        .build()
-        .await
-        .expect("the private bus is up")
-}
 
 /// Fails the test, naming `what`, when `step` does not finish in time.
 async fn soon<T>(what: &str, step: impl Future<Output = T>) -> T {
@@ -40,33 +38,103 @@ async fn soon<T>(what: &str, step: impl Future<Output = T>) -> T {
     .unwrap_or_else(|| panic!("{what} did not happen within {PATIENCE:?}"))
 }
 
+async fn connect(bus: &Bus) -> Connection {
+    soon("connecting to the private bus", async {
+        Builder::address(bus.address())
+            .build()
+            .await
+            .expect("the private bus is up")
+    })
+    .await
+}
+
 async fn public(connection: &Connection) -> Proxy<'static> {
-    Proxy::new(connection, FREEDESKTOP_NAME, FREEDESKTOP_PATH, PUBLIC)
-        .await
-        .expect("a proxy")
+    soon("making the proxy of the notification name", async {
+        Proxy::new(connection, FREEDESKTOP_NAME, FREEDESKTOP_PATH, PUBLIC)
+            .await
+            .expect("a proxy")
+    })
+    .await
 }
 
 async fn private(connection: &Connection) -> Proxy<'static> {
-    Proxy::new(connection, PRIVATE_NAME, PRIVATE_PATH, PRIVATE)
-        .await
-        .expect("a proxy")
+    soon("making the proxy of the private name", async {
+        Proxy::new(connection, PRIVATE_NAME, PRIVATE_PATH, PRIVATE)
+            .await
+            .expect("a proxy")
+    })
+    .await
+}
+
+/// A stream of the signal `signal` that `proxy`'s name sends.
+async fn subscribe(proxy: &Proxy<'_>, signal: &'static str) -> SignalStream<'static> {
+    soon(&format!("subscribing to {signal}"), async {
+        proxy.receive_signal(signal).await.expect("subscribed")
+    })
+    .await
+}
+
+/// The agent a test started. It stops within [`PATIENCE`] when dropped.
+struct Agent(Option<Arc<Notifications>>);
+
+impl Agent {
+    fn set_mode(&self, mode: Mode) {
+        let agent = self.0.clone().expect("the agent runs");
+        within("applying the mode", PATIENCE, move || agent.set_mode(mode));
+    }
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        let Some(agent) = self.0.take() else { return };
+        let (stopped, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(agent);
+            let _ = stopped.send(());
+        });
+        let done = heard.recv_timeout(PATIENCE).is_ok();
+        assert!(
+            done || std::thread::panicking(),
+            "stopping the agent did not happen within {PATIENCE:?}"
+        );
+    }
+}
+
+/// The agent on `bus`; `None` when it does not start.
+fn start(bus: &Bus, mode: Mode) -> Option<Agent> {
+    let address = bus.address().to_owned();
+    within("starting the agent", PATIENCE, move || {
+        start_on(Builder::address(address.as_str()), mode)
+    })
+    .map(|agent| Agent(Some(Arc::new(agent))))
 }
 
 /// The agent on a bus of its own, and the bus.
-fn agent(mode: Mode) -> (Bus, Notifications) {
-    let bus = Bus::start();
-    let connection = block_on(connect(&bus));
-    let agent = start_on(connection, mode).expect("the agent starts");
+fn agent(mode: Mode) -> (Bus, Agent) {
+    let bus = within("starting the private bus", PATIENCE, Bus::start);
+    let agent = start(&bus, mode).expect("the agent starts");
     (bus, agent)
 }
 
 async fn has_owner(connection: &Connection, name: &str) -> bool {
-    DBusProxy::new(connection)
-        .await
-        .expect("the bus proxy")
-        .name_has_owner(name.try_into().expect("a name"))
-        .await
-        .expect("the bus answers")
+    soon("asking the bus who owns a name", async {
+        DBusProxy::new(connection)
+            .await
+            .expect("the bus proxy")
+            .name_has_owner(name.try_into().expect("a name"))
+            .await
+            .expect("the bus answers")
+    })
+    .await
+}
+
+/// `connection` asks for `name`, without queueing.
+async fn own(connection: &Connection, name: &str) -> zbus::Result<RequestNameReply> {
+    soon(
+        "requesting a name",
+        connection.request_name_with_flags(name, RequestNameFlags::DO_NOT_QUEUE),
+    )
+    .await
 }
 
 async fn notify(client: &Connection, summary: &str, actions: &[&str], expire: i32) -> u32 {
@@ -83,9 +151,10 @@ async fn notify_with(
     hints: HashMap<&str, Variant<'_>>,
     expire: i32,
 ) -> zbus::Result<u32> {
-    public(client)
-        .await
-        .call(
+    let proxy = public(client).await;
+    soon(
+        "the Notify call",
+        proxy.call(
             "Notify",
             &(
                 "test app",
@@ -97,20 +166,24 @@ async fn notify_with(
                 hints,
                 expire,
             ),
-        )
-        .await
+        ),
+    )
+    .await
 }
 
 async fn serve(plugin: &Connection, capabilities: &[&str]) -> zbus::Result<()> {
-    private(plugin).await.call("Serve", &(capabilities.to_vec(),)).await
+    let proxy = private(plugin).await;
+    soon("the Serve call", proxy.call("Serve", &(capabilities.to_vec(),))).await
 }
 
 async fn list(plugin: &Connection) -> Vec<Entry> {
-    private(plugin).await.call("List", &()).await.expect("List")
+    let proxy = private(plugin).await;
+    soon("the List call", proxy.call("List", &())).await.expect("List")
 }
 
 async fn state(plugin: &Connection) -> (bool, String) {
-    private(plugin).await.call("State", &()).await.expect("State")
+    let proxy = private(plugin).await;
+    soon("the State call", proxy.call("State", &())).await.expect("State")
 }
 
 /// The name of the D-Bus error a call failed with.
@@ -140,33 +213,28 @@ fn a_plugin_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
         );
         assert_eq!(state(&plugin).await, (false, String::new()));
 
-        let mut added = private(&plugin)
-            .await
-            .receive_signal("Added")
-            .await
-            .expect("subscribed");
+        let mut added = subscribe(&private(&plugin).await, "Added").await;
         serve(&plugin, &["actions", "body-markup"])
             .await
             .expect("serve claims the name");
         assert!(has_owner(&client, PUBLIC).await);
         assert_eq!(state(&plugin).await, (true, String::new()));
-        let capabilities: Vec<String> = public(&client)
-            .await
-            .call("GetCapabilities", &())
+        let public_proxy = public(&client).await;
+        let capabilities: Vec<String> = soon("the GetCapabilities call", public_proxy.call("GetCapabilities", &()))
             .await
             .expect("GetCapabilities");
         assert_eq!(capabilities, ["body", "actions", "body-markup"]);
-        let information: (String, String, String, String) = public(&client)
-            .await
-            .call("GetServerInformation", &())
-            .await
-            .expect("GetServerInformation");
+        let information: (String, String, String, String) = soon(
+            "the GetServerInformation call",
+            public_proxy.call("GetServerInformation", &()),
+        )
+        .await
+        .expect("GetServerInformation");
         assert_eq!((information.0.as_str(), information.3.as_str()), ("Gnoblin", "1.2"));
 
-        let invoked = public(&client).await;
-        let mut action = invoked.receive_signal("ActionInvoked").await.expect("subscribed");
-        let mut token = invoked.receive_signal("ActivationToken").await.expect("subscribed");
-        let mut closed = invoked.receive_signal("NotificationClosed").await.expect("subscribed");
+        let mut action = subscribe(&public_proxy, "ActionInvoked").await;
+        let mut token = subscribe(&public_proxy, "ActivationToken").await;
+        let mut closed = subscribe(&public_proxy, "NotificationClosed").await;
         let id = notify(&client, "Hello", &["yes", "Yes", "no", "No"], -1).await;
         let told: Entry = soon("Added", added.next())
             .await
@@ -185,11 +253,13 @@ fn a_plugin_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
         );
         assert_eq!(told.expire_ms, -1);
 
-        private(&plugin)
-            .await
-            .call::<_, _, ()>("InvokeAction", &(id, "yes", "token-1"))
-            .await
-            .expect("InvokeAction");
+        let plugin_proxy = private(&plugin).await;
+        soon(
+            "the InvokeAction call",
+            plugin_proxy.call::<_, _, ()>("InvokeAction", &(id, "yes", "token-1")),
+        )
+        .await
+        .expect("InvokeAction");
         let tokened: (u32, String) = soon("ActivationToken", token.next())
             .await
             .expect("a signal")
@@ -240,10 +310,7 @@ fn with_serve_never_called_the_name_stays_free_and_a_client_cannot_notify() {
         );
         // The name is free for the user's own daemon.
         let rival = connect(&bus).await;
-        rival
-            .request_name_with_flags(PUBLIC, RequestNameFlags::DO_NOT_QUEUE)
-            .await
-            .expect("the name is free");
+        own(&rival, PUBLIC).await.expect("the name is free");
     });
 }
 
@@ -253,10 +320,7 @@ fn another_owner_makes_serve_fail_busy_and_names_it() {
         let (bus, _agent) = agent(Mode::Auto);
         let plugin = connect(&bus).await;
         let rival = connect(&bus).await;
-        rival
-            .request_name_with_flags(PUBLIC, RequestNameFlags::DO_NOT_QUEUE)
-            .await
-            .expect("the rival takes the name");
+        own(&rival, PUBLIC).await.expect("the rival takes the name");
         let rival_name = rival.unique_name().expect("a unique name").to_string();
 
         let refused = serve(&plugin, &["actions"]).await.expect_err("the name is taken");
@@ -266,12 +330,15 @@ fn another_owner_makes_serve_fail_busy_and_names_it() {
         assert!(!serving);
         assert!(owner.contains(&rival_name), "{owner}");
         // The rival still holds it: the agent never takes the name.
-        let holder = DBusProxy::new(&plugin)
-            .await
-            .expect("proxy")
-            .get_name_owner(PUBLIC.try_into().expect("name"))
-            .await
-            .expect("owner");
+        let holder = soon("asking the bus who owns the notification name", async {
+            DBusProxy::new(&plugin)
+                .await
+                .expect("proxy")
+                .get_name_owner(PUBLIC.try_into().expect("name"))
+                .await
+                .expect("owner")
+        })
+        .await;
         assert_eq!(holder.to_string(), rival_name);
     });
 }
@@ -282,16 +349,9 @@ fn a_plugin_that_serves_after_the_other_daemon_left_gets_the_name() {
         let (bus, _agent) = agent(Mode::Auto);
         let plugin = connect(&bus).await;
         let rival = connect(&bus).await;
-        rival
-            .request_name_with_flags(PUBLIC, RequestNameFlags::DO_NOT_QUEUE)
-            .await
-            .expect("taken");
+        own(&rival, PUBLIC).await.expect("taken");
         serve(&plugin, &[]).await.expect_err("busy");
-        let mut changes = private(&plugin)
-            .await
-            .receive_signal("StateChanged")
-            .await
-            .expect("subscribed");
+        let mut changes = subscribe(&private(&plugin).await, "StateChanged").await;
         drop(rival);
         let told: (bool, String) = soon("StateChanged", changes.next())
             .await
@@ -337,11 +397,7 @@ fn a_notification_that_expires_with_no_plugin_attached_is_gone_and_the_client_he
         let client = connect(&bus).await;
         let first = connect(&bus).await;
         serve(&first, &[]).await.expect("serve");
-        let mut closed = public(&client)
-            .await
-            .receive_signal("NotificationClosed")
-            .await
-            .expect("subscribed");
+        let mut closed = subscribe(&public(&client).await, "NotificationClosed").await;
         let id = notify(&client, "Short lived", &[], 300).await;
         drop(first);
         let told: (u32, u32) = soon("NotificationClosed", closed.next())
@@ -384,11 +440,7 @@ fn a_replacing_notify_keeps_the_id_and_the_plugin_is_told_replaced() {
         let plugin = connect(&bus).await;
         let client = connect(&bus).await;
         serve(&plugin, &[]).await.expect("serve");
-        let mut replaced = private(&plugin)
-            .await
-            .receive_signal("Replaced")
-            .await
-            .expect("subscribed");
+        let mut replaced = subscribe(&private(&plugin).await, "Replaced").await;
         let id = notify(&client, "first", &[], 0).await;
         let again = notify_with(&client, id, "second", &[], HashMap::new(), 0)
             .await
@@ -412,22 +464,16 @@ fn a_client_closing_its_notification_is_told_with_reason_three_to_both() {
         let plugin = connect(&bus).await;
         let client = connect(&bus).await;
         serve(&plugin, &[]).await.expect("serve");
-        let mut closed = private(&plugin)
-            .await
-            .receive_signal("Closed")
-            .await
-            .expect("subscribed");
-        let mut told = public(&client)
-            .await
-            .receive_signal("NotificationClosed")
-            .await
-            .expect("subscribed");
+        let mut closed = subscribe(&private(&plugin).await, "Closed").await;
+        let public_proxy = public(&client).await;
+        let mut told = subscribe(&public_proxy, "NotificationClosed").await;
         let id = notify(&client, "close me", &[], 0).await;
-        public(&client)
-            .await
-            .call::<_, _, ()>("CloseNotification", &(id,))
-            .await
-            .expect("CloseNotification");
+        soon(
+            "the CloseNotification call",
+            public_proxy.call::<_, _, ()>("CloseNotification", &(id,)),
+        )
+        .await
+        .expect("CloseNotification");
         let to_plugin: (u32, u32) = soon("Closed", closed.next())
             .await
             .expect("a signal")
@@ -451,29 +497,25 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
         let plugin = connect(&bus).await;
         let client = connect(&bus).await;
         serve(&plugin, &["actions", "inline-reply"]).await.expect("serve");
-        let mut replied = public(&client)
-            .await
-            .receive_signal("NotificationReplied")
-            .await
-            .expect("subscribed");
-        let mut closed = public(&client)
-            .await
-            .receive_signal("NotificationClosed")
-            .await
-            .expect("subscribed");
+        let public_proxy = public(&client).await;
+        let mut replied = subscribe(&public_proxy, "NotificationReplied").await;
+        let mut closed = subscribe(&public_proxy, "NotificationClosed").await;
         let id = notify(&client, "ask", &["a", "A"], 0).await;
 
-        let missing = private(&plugin)
-            .await
-            .call::<_, _, ()>("InvokeAction", &(id, "nope", ""))
-            .await
-            .expect_err("no such action");
+        let plugin_proxy = private(&plugin).await;
+        let missing = soon(
+            "the InvokeAction call",
+            plugin_proxy.call::<_, _, ()>("InvokeAction", &(id, "nope", "")),
+        )
+        .await
+        .expect_err("no such action");
         assert_eq!(error_name(&missing), "org.gnoblin.Notifications1.Error.NotFound");
-        private(&plugin)
-            .await
-            .call::<_, _, ()>("Reply", &(id, "my answer"))
-            .await
-            .expect("Reply");
+        soon(
+            "the Reply call",
+            plugin_proxy.call::<_, _, ()>("Reply", &(id, "my answer")),
+        )
+        .await
+        .expect("Reply");
         let said: (u32, String) = soon("NotificationReplied", replied.next())
             .await
             .expect("a signal")
@@ -483,9 +525,7 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
         assert_eq!(said, (id, "my answer".to_owned()));
 
         let second = notify(&client, "dismiss me", &[], 0).await;
-        private(&plugin)
-            .await
-            .call::<_, _, ()>("Dismiss", &(second,))
+        soon("the Dismiss call", plugin_proxy.call::<_, _, ()>("Dismiss", &(second,)))
             .await
             .expect("Dismiss");
         let mut reasons = Vec::new();
@@ -499,9 +539,7 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
             reasons.push(closing);
         }
         assert_eq!(reasons, [(id, 2), (second, 2)]);
-        let gone = private(&plugin)
-            .await
-            .call::<_, _, ()>("Dismiss", &(second,))
+        let gone = soon("the Dismiss call", plugin_proxy.call::<_, _, ()>("Dismiss", &(second,)))
             .await
             .expect_err("already gone");
         assert_eq!(error_name(&gone), "org.gnoblin.Notifications1.Error.NotFound");
@@ -516,9 +554,8 @@ fn a_reply_is_refused_while_inline_reply_is_not_advertised() {
         let client = connect(&bus).await;
         serve(&plugin, &[]).await.expect("serve");
         let id = notify(&client, "ask", &[], 0).await;
-        let refused = private(&plugin)
-            .await
-            .call::<_, _, ()>("Reply", &(id, "hi"))
+        let plugin_proxy = private(&plugin).await;
+        let refused = soon("the Reply call", plugin_proxy.call::<_, _, ()>("Reply", &(id, "hi")))
             .await
             .expect_err("unsupported");
         assert_eq!(error_name(&refused), "org.gnoblin.Notifications1.Error.Unsupported");
@@ -549,12 +586,13 @@ fn an_image_hint_is_listed_and_handed_over_as_a_png() {
         assert_eq!(open[0].urgency, 2);
         assert_eq!(open[0].hints, ["image-data", "urgency", "x-custom"]);
         assert_eq!(open[0].expire_ms, -1);
-        let png: Vec<u8> = private(&plugin).await.call("Image", &(id,)).await.expect("Image");
+        let plugin_proxy = private(&plugin).await;
+        let png: Vec<u8> = soon("the Image call", plugin_proxy.call("Image", &(id,)))
+            .await
+            .expect("Image");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         let plain = notify(&client, "no picture", &[], 0).await;
-        let none = private(&plugin)
-            .await
-            .call::<_, _, Vec<u8>>("Image", &(plain,))
+        let none = soon("the Image call", plugin_proxy.call::<_, _, Vec<u8>>("Image", &(plain,)))
             .await
             .expect_err("no image");
         assert_eq!(error_name(&none), "org.gnoblin.Notifications1.Error.NotFound");
@@ -568,15 +606,10 @@ fn stop_closes_what_is_open_as_undefined_and_frees_the_name() {
         let plugin = connect(&bus).await;
         let client = connect(&bus).await;
         serve(&plugin, &[]).await.expect("serve");
-        let mut closed = public(&client)
-            .await
-            .receive_signal("NotificationClosed")
-            .await
-            .expect("subscribed");
+        let mut closed = subscribe(&public(&client).await, "NotificationClosed").await;
         let id = notify(&client, "going", &[], 0).await;
-        private(&plugin)
-            .await
-            .call::<_, _, ()>("Stop", &())
+        let plugin_proxy = private(&plugin).await;
+        soon("the Stop call", plugin_proxy.call::<_, _, ()>("Stop", &()))
             .await
             .expect("Stop");
         let told: (u32, u32) = soon("NotificationClosed", closed.next())
@@ -619,9 +652,8 @@ fn mode_on_claims_the_name_at_once_and_keeps_what_arrives_for_the_first_plugin()
         serve(&plugin, &["actions", "body-markup"])
             .await
             .expect("a plugin may still say what it can show");
-        let capabilities: Vec<String> = public(&client)
-            .await
-            .call("GetCapabilities", &())
+        let public_proxy = public(&client).await;
+        let capabilities: Vec<String> = soon("the GetCapabilities call", public_proxy.call("GetCapabilities", &()))
             .await
             .expect("GetCapabilities");
         assert_eq!(capabilities, ["body", "actions", "body-markup"]);
@@ -633,10 +665,7 @@ fn mode_on_leaves_a_name_another_program_holds_to_it() {
     block_on(async {
         let (bus, agent) = agent(Mode::Auto);
         let rival = connect(&bus).await;
-        rival
-            .request_name_with_flags(PUBLIC, RequestNameFlags::DO_NOT_QUEUE)
-            .await
-            .expect("taken");
+        own(&rival, PUBLIC).await.expect("taken");
         agent.set_mode(Mode::On);
         let plugin = connect(&bus).await;
         let (serving, owner) = state(&plugin).await;
@@ -666,9 +695,7 @@ fn mode_off_refuses_serve_and_gives_back_a_name_it_held() {
 
 #[test]
 fn a_second_agent_on_the_same_bus_does_not_start() {
-    let bus = Bus::start();
-    let first = block_on(connect(&bus));
-    let _agent = start_on(first, Mode::Auto).expect("the first starts");
-    let second = block_on(connect(&bus));
-    assert!(start_on(second, Mode::Auto).is_none(), "the private name is taken");
+    let bus = within("starting the private bus", PATIENCE, Bus::start);
+    let _first = start(&bus, Mode::Auto).expect("the first starts");
+    assert!(start(&bus, Mode::Auto).is_none(), "the private name is taken");
 }
