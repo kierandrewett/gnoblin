@@ -28,7 +28,7 @@ use std::thread::JoinHandle;
 
 use futures_channel::mpsc::unbounded;
 use futures_lite::future::block_on;
-use zbus::Connection;
+use zbus::connection::Builder;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 
 mod agent;
@@ -69,33 +69,31 @@ impl Notifications {
 /// Starts the agent on the session bus the environment names. `None` when there is no bus or the private name is taken; each is logged.
 #[must_use]
 pub fn start(mode: Mode) -> Option<Notifications> {
-    match block_on(Connection::session()) {
-        Ok(connection) => start_on(connection, mode),
-        Err(error) => {
-            log::info!(area = "services", %error, "no session bus, so no notification agent");
-            None
-        }
-    }
+    start_on(Builder::session(), mode)
 }
 
-/// Starts the agent on `connection`, which a test connects to a bus of its own.
+/// Starts the agent on the bus `builder` connects to, which a test points at a bus of its own.
 #[must_use]
-pub fn start_on(connection: Connection, mode: Mode) -> Option<Notifications> {
+pub fn start_on(builder: Builder<'_>, mode: Mode) -> Option<Notifications> {
     let (commands, receiver) = unbounded();
     let handle = bus::Handle::new(commands);
-    // The objects exist before the private name does, so the first call a plugin makes finds them.
-    let served = block_on(async {
-        let objects = connection.object_server();
-        objects
-            .at(FREEDESKTOP_PATH, bus::Server { handle: handle.clone() })
-            .await?;
-        objects
-            .at(PRIVATE_PATH, bus::Private { handle: handle.clone() })
-            .await?;
-        connection
-            .request_name_with_flags(PRIVATE_NAME, RequestNameFlags::DO_NOT_QUEUE)
-            .await
-    });
+    // The connection serves the interfaces from the first message it reads. The object server of an already built connection starts on
+    // a task of its own and drops the method calls that arrive before that task listens: a plugin's first `Serve`, sent the moment the
+    // private name is owned, then waits for a reply that no code sends.
+    let built = block_on(
+        builder
+            .serve_at(FREEDESKTOP_PATH, bus::Server { handle: handle.clone() })
+            .serve_at(PRIVATE_PATH, bus::Private { handle: handle.clone() })
+            .build(),
+    );
+    let connection = match built {
+        Ok(connection) => connection,
+        Err(error) => {
+            log::info!(area = "services", %error, "no session bus, so no notification agent");
+            return None;
+        }
+    };
+    let served = block_on(connection.request_name_with_flags(PRIVATE_NAME, RequestNameFlags::DO_NOT_QUEUE));
     match served {
         Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {}
         Ok(RequestNameReply::Exists | RequestNameReply::InQueue) | Err(zbus::Error::NameTaken) => {

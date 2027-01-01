@@ -375,10 +375,12 @@ impl Location {
 
     /// Export the agent at [`AGENT_PATH`] and start watching GeoClue on `connection`.
     ///
-    /// Returns once the object is exported; registration and watching run on the
-    /// connection's executor. An absent GeoClue is logged and skipped, not an error.
+    /// Returns once the object is exported and the connection's object server answers calls to it, which is before GeoClue is
+    /// told where the agent is (`connection` is built by the caller, so the interface cannot be served from its builder).
+    /// Registration and watching run on the connection's executor. An absent GeoClue is logged and skipped, not an error.
     pub async fn start(&self, connection: &Connection) -> zbus::Result<()> {
         connection.object_server().at(AGENT_PATH, self.clone()).await?;
+        gnoblin_service_core::dispatching(connection).await?;
         let owner = self.clone();
         let connection_owner = connection.clone();
         let watcher = self.clone();

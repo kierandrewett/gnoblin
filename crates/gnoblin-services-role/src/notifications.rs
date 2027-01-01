@@ -48,9 +48,9 @@ pub fn mode_of(server: NotificationServer) -> Mode {
 /// `org.freedesktop.Notifications` as the configuration and a plugin's `serve` say.
 #[derive(Default)]
 pub struct NotificationsAgent {
-    /// The bus connection to serve on. `None` serves on the session bus the environment names, which is the shipped path; a test
-    /// serves on a private bus it owns.
-    connection: Option<zbus::Connection>,
+    /// The bus to serve on. `None` serves on the session bus the environment names, which is the shipped path; a test serves on a
+    /// private bus it owns.
+    bus: Option<zbus::connection::Builder<'static>>,
     /// Held so the agent runs as long as the role does.
     started: Option<Arc<Notifications>>,
 }
@@ -62,11 +62,11 @@ impl NotificationsAgent {
         NotificationsAgent::default()
     }
 
-    /// Serves on `connection` instead of the session bus the environment names, which a test cannot name without changing the
-    /// developer's own.
+    /// Serves on the bus `bus` connects to instead of the session bus the environment names, which a test cannot name without changing
+    /// the developer's own.
     #[must_use]
-    pub fn on_connection(mut self, connection: zbus::Connection) -> NotificationsAgent {
-        self.connection = Some(connection);
+    pub fn on_bus(mut self, bus: zbus::connection::Builder<'static>) -> NotificationsAgent {
+        self.bus = Some(bus);
         self
     }
 }
@@ -75,8 +75,8 @@ impl LinkedAgent for NotificationsAgent {
     /// Starts the agent and a thread that decides its mode, and returns at once. `false` when the bus is unavailable or the private
     /// name is taken.
     fn start(&mut self, host: &Host, _deadline: Tick) -> bool {
-        let started = match self.connection.clone() {
-            Some(connection) => gnoblin_service_notifications::start_on(connection, Mode::Auto),
+        let started = match self.bus.take() {
+            Some(bus) => gnoblin_service_notifications::start_on(bus, Mode::Auto),
             None => gnoblin_service_notifications::start(Mode::Auto),
         };
         let Some(agent) = started.map(Arc::new) else {
