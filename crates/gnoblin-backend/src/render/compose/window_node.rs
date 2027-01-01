@@ -13,6 +13,7 @@
 //! The window's `extent` is the rectangle the node's subtree draws into ([`gnoblin_render::Scene::subtree_extent`]), written
 //! to the node when it changes, at most once a frame.
 
+use super::views::{VIEW_FAR, VIEW_NEAR, VIEW_ORTHO_DEPTH, ViewFraming};
 use super::*;
 
 /// The `role` the toplevel surface node publishes.
@@ -24,6 +25,13 @@ pub(super) struct ToplevelNode {
     node: NodeId,
     /// The position and size last published to the tree, as `[x, y, width, height]`; NaN before the first.
     published: [f64; 4],
+}
+
+impl ToplevelNode {
+    /// The node.
+    pub(super) const fn node(self) -> NodeId {
+        self.node
+    }
 }
 
 impl Composer {
@@ -145,5 +153,106 @@ impl Composer {
             ];
             self.write(node, member::window::EXTENT, TreeValue::ListDouble(value));
         }
+    }
+}
+
+/// What a capture of a window reads: the window node's subtree drawn over its extent. It is the window as it is, with
+/// the client's surface and what it drew outside the window geometry, the frame and every other node the plugin put
+/// under the window, the client's subsurfaces and its popups, and nothing outside the extent. A transparent picture: what
+/// no node covers is clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowPicture {
+    /// The window's node. It names the picture among the Views' ([`Composer::view_pictures`],
+    /// [`Composer::view_scenes`]).
+    pub node: NodeId,
+    /// The rectangle of the window node's own plane the picture covers: the window's `extent`.
+    pub extent: Rect,
+    /// The scale the picture is drawn at: the largest scale of the outputs the window is on, so that a capture has the
+    /// pixels the window has on screen.
+    pub scale: Scale,
+}
+
+impl WindowPicture {
+    /// The picture's size in pixels.
+    #[must_use]
+    pub fn pixels(&self) -> Size {
+        pixel_size(Size::new(self.extent.width, self.extent.height), self.scale)
+    }
+}
+
+impl Composer {
+    /// What a capture of `window` reads, once the window has a node and its extent is not empty.
+    #[must_use]
+    pub fn window_picture(&self, window: WindowId) -> Option<WindowPicture> {
+        self.window_picture_of(self.windows.get(&window)?.node?)
+    }
+
+    fn window_picture_of(&self, node: NodeId) -> Option<WindowPicture> {
+        let extent = self.scene.subtree_extent(node)?;
+        (extent.width > 0 && extent.height > 0).then(|| WindowPicture {
+            node,
+            extent,
+            scale: self.canvas_scale(node),
+        })
+    }
+
+    /// Tells the composer which windows a consumer reads now (a capture session, a frame or a still waiting). Only these
+    /// have a picture: it is drawn when one starts to be read and given up when none does.
+    pub fn set_captured_windows(&mut self, windows: &BTreeSet<WindowId>) {
+        self.captured_windows = windows
+            .iter()
+            .filter_map(|window| self.windows.get(window)?.node)
+            .collect();
+    }
+
+    /// The nodes of the windows a consumer reads ([`Composer::set_captured_windows`]).
+    pub(super) fn window_picture_nodes(&self) -> BTreeSet<NodeId> {
+        self.captured_windows
+            .iter()
+            .copied()
+            .filter(|node| self.scene.class(*node) == Some(class::WINDOW))
+            .collect()
+    }
+
+    /// The window node whose toplevel surface node is `node`.
+    pub(super) fn toplevel_window_node(&self, node: NodeId) -> Option<NodeId> {
+        self.windows
+            .values()
+            .find(|entry| entry.toplevel.is_some_and(|toplevel| toplevel.node == node))?
+            .node
+    }
+
+    /// The window nodes among `nodes`.
+    pub(super) fn window_nodes_of<'a>(&'a self, nodes: &'a BTreeSet<NodeId>) -> impl Iterator<Item = NodeId> + 'a {
+        nodes
+            .iter()
+            .copied()
+            .filter(|node| self.scene.class(*node) == Some(class::WINDOW))
+    }
+
+    /// How the picture of the window at `node` is drawn: its subtree seen from its root through an orthographic camera
+    /// centred on its extent, one unit to the pixel, so the picture holds exactly the extent. `None` for a window with
+    /// no extent.
+    pub(super) fn window_framing(&self, node: NodeId) -> Option<ViewFraming> {
+        let WindowPicture { extent, scale, .. } = self.window_picture_of(node)?;
+        let camera = ViewCamera {
+            position: Vec3::new(
+                f64::from(extent.x) + f64::from(extent.width) / 2.0,
+                f64::from(extent.y) + f64::from(extent.height) / 2.0,
+                VIEW_ORTHO_DEPTH,
+            ),
+            rotation: Vec3::default(),
+            projection: ViewProjection::Orthographic,
+            near: VIEW_NEAR,
+            far: VIEW_FAR,
+        };
+        Some(ViewFraming {
+            size: Size::new(extent.width, extent.height),
+            scale,
+            source: Some(node),
+            rig: ViewRig::Mono(camera),
+            transparent: true,
+            window: true,
+        })
     }
 }

@@ -1298,6 +1298,25 @@ fn check_write(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
             return Err(Code::BadValue);
         }
     }
+    if let ("pin", TreeValue::ListText(edges)) = (key, value)
+        && edges
+            .iter()
+            .any(|edge| !matches!(edge.as_str(), "left" | "right" | "top" | "bottom"))
+    {
+        return Err(Code::BadValue);
+    }
+    if let ("pin_offset", TreeValue::ListDouble(offsets)) = (key, value)
+        && !(offsets.is_empty() || offsets.len() == 4)
+    {
+        return Err(Code::BadValue);
+    }
+    // A window's minimise target is a rectangle with room in it, or nothing.
+    if let ("minimise_target", TreeValue::ListDouble(rect)) = (key, value)
+        && !(rect.is_empty()
+            || (rect.len() == 4 && rect.iter().all(|number| number.is_finite()) && rect[2] > 0.0 && rect[3] > 0.0))
+    {
+        return Err(Code::BadValue);
+    }
     if let ("frame_rate", TreeValue::Double(rate)) = (key, value)
         && !(*rate > 0.0 && *rate <= MAX_FRAME_RATE)
     {

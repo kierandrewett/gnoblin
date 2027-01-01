@@ -25,8 +25,8 @@ use crate::stats::{CompositorFrames, RendererReport};
 /// How often a wait looks at the graph again.
 const POLL: Duration = Duration::from_millis(10);
 
-/// The refresh rate a resized output is driven at, in hertz.
-const REFRESH: u32 = 60;
+/// The refresh rate a resized output is driven at when its mode states none, in hertz.
+const DEFAULT_REFRESH: u32 = 60;
 
 /// Why a devkit action failed.
 #[derive(Debug)]
@@ -453,8 +453,17 @@ impl DevkitLink {
         height: u32,
         scale_percent: u32,
     ) -> Result<(), DevkitError> {
+        // The output keeps the refresh rate it has: the monitor the window is on states it ([`gnoblin_proto::devkit_link`]),
+        // and a resize that said another one would undo that.
+        let rate = self
+            .outputs()
+            .iter()
+            .find(|known| known.object == output)
+            .and_then(|known| known.mode.split_once('@').map(|(_, rate)| rate.trim().to_owned()))
+            .filter(|rate| !rate.is_empty())
+            .unwrap_or_else(|| DEFAULT_REFRESH.to_string());
         let mut arguments = Fields::new();
-        arguments.insert("mode".to_owned(), Value::Text(format!("{width}x{height}@{REFRESH}")));
+        arguments.insert("mode".to_owned(), Value::Text(format!("{width}x{height}@{rate}")));
         arguments.insert("scale".to_owned(), Value::Double(f64::from(scale_percent) / 100.0));
         let operation = self
             .client

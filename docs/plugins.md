@@ -61,8 +61,8 @@ More about what some of them do:
 - `notification-toasts` serves `org.freedesktop.Notifications`. Another daemon that holds the name first keeps it, and the
   plugin keeps running; see [Notifications](/services/notifications).
 - `media-keys` needs `wpctl` (WirePlumber) and `playerctl` installed.
-- `power-menu` binds no key. Open it with a shortcut such as
-  `power binding="Super+Shift+E" call="power-menu::open"` in your `shortcuts` block.
+- `power-menu` binds `Super+Shift+E`. A shortcut opens it as well:
+  `power binding="Super+Alt+Delete" call="power-menu::open"` in your `shortcuts` block.
     - Up, Down and Tab move between the rows, Return or a click picks one, and Escape or a click outside the menu
       closes it.
     - Lock acts at once. Log out, Suspend, Restart and Power off ask first, with the keyboard on Cancel, so no single
@@ -232,7 +232,8 @@ A plugin reloads when:
 - You change its `path` in `config.kdl`.
 - It was `failed`, `stopped` or `degraded` and you edit its block in `config.kdl`, its own settings included.
 
-The other plugins are not touched.
+The other plugins are not touched. The old generation's library is unmapped once nothing of it runs; see
+[What keeps a retired library mapped](/write-a-plugin#what-keeps-a-retired-library-mapped).
 
 A native library you cannot write (a package's file, or one in a read-only folder) runs from its own file. A library you
 can write runs from a copy in `$XDG_CACHE_HOME/gnoblin/modules`, so a build that overwrites the file in place leaves

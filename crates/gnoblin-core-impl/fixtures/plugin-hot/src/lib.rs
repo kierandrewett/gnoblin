@@ -3,10 +3,16 @@
 //! half-initialised generation is cleaned up and the running one keeps serving; the one labelled `panic` registers first
 //! and then panics in `init`.
 //!
+//! Three labels leave something behind that the loader must see before it unmaps a retired library: `poster` starts a thread
+//! that posts to its generation every 100 ms and ends at the first refusal, `forever` starts a thread that never ends, and
+//! `pinned` touches a thread-local that needs `Drop`, which glibc then holds the library for until the thread ends.
+//!
 //! Two features build the other ways a replacement can be unusable: `wrong-abi` exports an entry descriptor built for another
 //! ABI major, and `newer-symbol` calls a symbol the core does not export, as a plugin built against a newer core would.
 
+use std::cell::RefCell;
 use std::io::Write as _;
+use std::time::Duration;
 
 use gnoblin::Gnoblin;
 
@@ -14,14 +20,6 @@ const LABEL: &str = env!("FIXTURE_LABEL");
 
 fn say(line: &str) {
     let _ = writeln!(std::io::stdout().lock(), "{line}");
-}
-
-/// Whether it is safe to unload this library: the answer the host's opt-in `try_unload` asks for. Only the build labelled
-/// `safe` says yes; every other label answers no, which is how the tests show a module that does not prove itself is kept.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn gnoplugin_unload_safe() -> u32 {
-    u32::from(LABEL == "safe")
 }
 
 #[cfg(feature = "newer-symbol")]
@@ -36,6 +34,33 @@ unsafe extern "C" {
 fn main(root: &Gnoblin) -> Result<(), String> {
     let g = root.host();
     g.log(&format!("plugin-hot {LABEL} init"));
+    match LABEL {
+        "poster" => {
+            let poster = g.poster();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(100));
+                    if poster.post(|_| {}).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        "forever" => {
+            std::thread::spawn(|| {
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            });
+        }
+        "pinned" => {
+            thread_local! {
+                static PIN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+            }
+            PIN.with(|pin| pin.borrow_mut().push(1));
+        }
+        _ => {}
+    }
     g.on_signal_named("lock", "requested", |_, _event| {
         say(&format!("[plugin-hot {LABEL}] lock.requested"))
     })

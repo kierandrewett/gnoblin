@@ -22,7 +22,7 @@
 //! ```
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::Cell;
 
 use crate::abi::{self as abi, GnoblinCtx, GnoblinObjectApi};
 use crate::host::ErrorKind;
@@ -39,8 +39,9 @@ mod generated_api {
 pub use generated_api::*;
 
 thread_local! {
-    /// The handle `Std::objects` made last on this thread, with the generation it is for: a plugin opens the classes once.
-    static OPENED: RefCell<Option<(GnoblinCtx, Objects)>> = const { RefCell::new(None) };
+    /// The handle `Std::objects` made last on this thread, with the generation it is for: a plugin opens the classes once. Leaked,
+    /// like the core's (`objects.rs`), so the slot has nothing to drop and registers no destructor with the loader.
+    static OPENED: Cell<Option<(GnoblinCtx, &'static Objects)>> = const { Cell::new(None) };
 }
 
 impl Std {
@@ -52,14 +53,10 @@ impl Std {
     /// The installed library does not serve the namespace.
     pub fn objects(&self) -> Result<Objects> {
         let ctx = self.ctx();
-        if let Some(objects) = OPENED.with(|opened| {
-            opened
-                .borrow()
-                .as_ref()
-                .filter(|(for_ctx, _)| *for_ctx == ctx)
-                .map(|(_, objects)| objects.clone())
-        }) {
-            return Ok(objects);
+        if let Some((for_ctx, objects)) = OPENED.get()
+            && for_ctx == ctx
+        {
+            return Ok(objects.clone());
         }
         let mut raw: *const GnoblinObjectApi = core::ptr::null();
         // SAFETY: `raw` is a live local the library writes, and the name is borrowed for the call.
@@ -69,7 +66,7 @@ impl Std {
         let raw =
             unsafe { raw.as_ref() }.ok_or_else(|| Error::new(ErrorKind::Abi, "libgnoblin-std gave no object table"))?;
         let objects = Objects::new(Api::new(raw, ctx, last_error_text));
-        OPENED.with(|opened| *opened.borrow_mut() = Some((ctx, objects.clone())));
+        OPENED.set(Some((ctx, Box::leak(Box::new(objects.clone())))));
         Ok(objects)
     }
 }

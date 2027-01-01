@@ -724,7 +724,7 @@ impl State {
     }
 
     /// Records the intended visibility and writes it only when the value changes.
-    fn write_shown(&mut self, client: NodeId, shown: bool) {
+    pub(crate) fn write_shown(&mut self, client: NodeId, shown: bool) {
         if let Some(rec) = self.rec.get_mut(&client) {
             rec.written_visible = Some(shown);
         }

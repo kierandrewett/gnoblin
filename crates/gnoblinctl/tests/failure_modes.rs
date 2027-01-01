@@ -36,7 +36,20 @@ const VERSION: Version = Version::new(0, 2, 0);
 
 /// The verbs written by hand rather than generated from the schema. They are not
 /// object commands, so the drift check must not expect a schema object behind them.
-const HAND_WRITTEN: &[&str] = &["lock", "ping", "status", "version"];
+const HAND_WRITTEN: &[&str] = &[
+    "hibernate",
+    "lock",
+    "logout",
+    "ping",
+    "poweroff",
+    "reboot",
+    "status",
+    "suspend",
+    "version",
+];
+
+/// The verbs that call the session object's method of the same name.
+const SESSION_VERBS: &[&str] = &["logout", "poweroff", "reboot", "suspend", "hibernate"];
 
 /// A unique path under the temporary directory.
 fn scratch(suffix: &str) -> PathBuf {
@@ -228,6 +241,10 @@ fn two_windows() -> (Graph, ObjectId, ObjectId) {
     session.insert("x11_display".to_owned(), Value::Text(String::new()));
     session.insert("x11_pending".to_owned(), Value::Bool(false));
     session.insert("keyring_enabled".to_owned(), Value::Bool(true));
+    session.insert("window_count".to_owned(), Value::Uint(0));
+    session.insert("client_count".to_owned(), Value::Uint(0));
+    session.insert("layer_surface_count".to_owned(), Value::Uint(0));
+    session.insert("popup_count".to_owned(), Value::Uint(0));
     graph
         .create(TypeKey::gnoblin("session"), session)
         .expect("session is in the schema");
@@ -288,6 +305,16 @@ fn one_output() -> (Graph, ObjectId) {
         "frame_interval_max_ms",
         "frame_missed_total",
         "frame_presented_total",
+        "gpu_memory_target_bytes",
+        "gpu_memory_scratch_bytes",
+        "gpu_memory_staging_bytes",
+        "gpu_memory_views_bytes",
+        "gpu_memory_capture_bytes",
+        "gpu_memory_bytes",
+        "gpu_memory_clients_bytes",
+        "gpu_memory_budget_bytes",
+        "gpu_memory_refused_total",
+        "gpu_memory_evicted_total",
     ] {
         output.insert(figure.to_owned(), Value::Double(0.0));
     }
@@ -828,6 +855,67 @@ fn the_wire_version_is_the_schema_version() {
         gnoblin_schema::Version::new(0, 2, 0),
         "the generated tree speaks the schema's version"
     );
+}
+
+#[test]
+fn each_session_verb_calls_the_session_method_of_its_name() {
+    let catalog = catalog();
+    let session = catalog
+        .schemas()
+        .iter()
+        .flat_map(|schema| &schema.objects)
+        .find(|object| object.name == "session")
+        .expect("the session object is in the schema");
+    for verb in SESSION_VERBS {
+        assert!(
+            session.methods.iter().any(|method| method.name == *verb),
+            "the session declares `{verb}`"
+        );
+        let (graph, _, _) = two_windows();
+        let steps = vec![Step::Complete(OperationOutcome::Done)];
+        let (code, out, err) = run(&[verb], ModelConnection::new(graph, steps));
+        assert_eq!(code, 0, "`{verb}` stderr: {err}");
+        assert_eq!(out, "operation 1: done\n", "`{verb}`");
+    }
+}
+
+#[test]
+fn a_session_verb_prints_the_outcome_as_json() {
+    let (graph, _, _) = two_windows();
+    let steps = vec![Step::Complete(OperationOutcome::Done)];
+    let (code, out, err) = run(&["--json", "logout"], ModelConnection::new(graph, steps));
+    assert_eq!(code, 0, "stderr: {err}");
+    let document: serde_json::Value = serde_json::from_str(&out).expect("one JSON document");
+    assert_eq!(document["outcome"], "done");
+}
+
+#[test]
+fn a_refused_session_verb_exits_1_with_the_code() {
+    let (graph, _, _) = two_windows();
+    let steps = vec![Step::Complete(OperationOutcome::Failed(ErrorCode::from_static(
+        "unsupported",
+    )))];
+    let (code, out, err) = run(&["--json", "hibernate"], ModelConnection::new(graph, steps));
+    assert_eq!(code, 1);
+    assert!(out.contains("\"code\":\"unsupported\""), "{out}");
+    assert!(err.is_empty(), "{err}");
+}
+
+#[test]
+fn session_verbs_take_no_arguments() {
+    for verb in SESSION_VERBS {
+        let (code, _, err) = run(&[verb, "extra"], nowhere());
+        assert_eq!(code, 2, "`{verb} extra` is a usage error: {err}");
+    }
+}
+
+#[test]
+fn a_session_verb_needs_a_session_object() {
+    let graph = Graph::new(catalog());
+    let (code, out, err) = run(&["logout"], ModelConnection::new(graph, Vec::new()));
+    assert_eq!(code, 1);
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("no-session"), "{err}");
 }
 
 #[test]

@@ -126,9 +126,9 @@ impl PixelSource for DmabufPixels<'_> {
     }
 
     fn copy(&mut self, target: Target, region: Rect, _format: Format) -> Copied {
-        let (source, from): (DmabufSource<'_>, Point) = if let Target::View(view) = target {
-            // A View is its own picture: no output frame, no origin inside one, no cursor.
-            let Some(picture) = self.targets.view_picture(view) else {
+        let (source, from): (DmabufSource<'_>, Point) = if matches!(target, Target::View(_) | Target::Window(_)) {
+            // A View and a window are their own picture: no output frame, no origin inside one, no cursor.
+            let Some(picture) = self.targets.picture(target) else {
                 return Copied::Nothing;
             };
             (DmabufSource::Picture(picture), Point::new(0, 0))
@@ -140,16 +140,12 @@ impl PixelSource for DmabufPixels<'_> {
             if !self.frames.contains_key(&output) {
                 return Copied::Nothing;
             }
-            let origin = self.targets.origin(target);
             (
                 DmabufSource::Frame {
                     output,
                     with_cursor: self.with_cursor,
                 },
-                Point::new(
-                    origin.x.saturating_add(self.offset.x),
-                    origin.y.saturating_add(self.offset.y),
-                ),
+                self.offset,
             )
         };
         match self
@@ -223,10 +219,8 @@ impl State {
         let targets = self.capture_targets();
         let known = &self.capture.dmabuf;
         let support = match target {
-            Target::View(_) => known.pictures.as_ref(),
-            Target::Output(_) | Target::Window(_) => {
-                targets.output(target).and_then(|output| known.frames.get(&output))
-            }
+            Target::View(_) | Target::Window(_) => known.pictures.as_ref(),
+            Target::Output(_) => targets.output(target).and_then(|output| known.frames.get(&output)),
         };
         let support = support?;
         DmabufConstraints::from_pairs(

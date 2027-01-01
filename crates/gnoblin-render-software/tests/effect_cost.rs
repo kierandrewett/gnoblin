@@ -155,4 +155,19 @@ fn the_cost_of_one_frame_with_a_shadowed_window() {
     measure("window and shadow and border, whole screen", whole, 1.0, effects());
     measure("... with the window at opacity 0.8", whole, 0.8, effects());
     measure("... with a 240x48 damage", small, 1.0, effects());
+    for radius in [12.0, 24.0, 40.0] {
+        let mut blurred = Effects::new();
+        blurred
+            .push(Pass::Filter(gnoblin_render::FilterParams {
+                blur: radius,
+                ..gnoblin_render::FilterParams::default()
+            }))
+            .expect("a filter");
+        measure(
+            &format!("window with a filter blur of radius {radius}, whole screen"),
+            whole,
+            1.0,
+            blurred,
+        );
+    }
 }

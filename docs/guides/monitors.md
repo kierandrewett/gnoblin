@@ -43,6 +43,10 @@ Save the file and the monitor changes at once. Windows, bars and text are drawn 
 - `render 1280x800` is the size Gnoblin draws at: the mode times the supersample.
 - `@1.25` is the scale times the supersample: how many drawn pixels one logical pixel takes.
 
+Screenshot tools size their buffer from the monitor's mode, so `wlr-screencopy` gives them the picture the monitor shows
+(the mode's size) and no GPU buffer, whatever the supersample is. `ext-image-copy-capture` and screen casts name their
+own size and get the drawn frame, `render` pixels across. The IPC's `capture.screen` returns either one.
+
 Positions, window sizes and the [safe-areas](/guides/safe-areas) margin are all in logical pixels.
 
 ## Set up several monitors

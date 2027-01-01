@@ -26,6 +26,10 @@
 //! plugin code (section 5.4) and draws no lock screen of its own, so a locked session whose lock screen hangs stays locked behind its
 //! cover with every input gated, and nothing in the session unlocks it (`native_plugin_failures.rs`).
 //!
+//! The tracker also keeps the plugin thread's longest turn of the last second ([`TurnFigures`]), because it already sees every
+//! callback begin and end: a turn is one callback or `init`, filed when it ends in a quarter-second slot, and one still running
+//! counts for as long as it has run. `crate::figures` turns that into what the IPC's `plugin_host` object publishes.
+//!
 //! The bookkeeping is [`BudgetTracker`] and [`Restarts`], pure over a [`Clock`], so the strike counting and the back-off are tested
 //! with a clock the test moves; the watchdog thread only asks the tracker to sweep.
 
@@ -174,6 +178,72 @@ struct CallAccount<C: Clock> {
     last: Option<String>,
 }
 
+/// The longest turns of the last second, in four slots of a quarter second each: a turn is filed in the slot of the quarter
+/// second it ended in, and the slots a second has passed over are forgotten. It holds no allocation and a turn costs one
+/// comparison.
+#[derive(Debug, Default)]
+struct TurnWindow {
+    slots: [TurnSlot; TURN_SLOTS],
+}
+
+/// The longest turn that ended in one quarter second.
+#[derive(Clone, Copy, Debug, Default)]
+struct TurnSlot {
+    /// The quarter second plus one, so that a slot nothing was filed in (0) is told from the first one.
+    quarter: u64,
+    longest: Duration,
+    plugin: PluginId,
+}
+
+/// How many quarter seconds make the window the figures look back over.
+const TURN_SLOTS: usize = 4;
+
+/// The width of one slot of the window, in milliseconds.
+const TURN_SLOT_MS: u128 = 250;
+
+impl TurnWindow {
+    fn quarter(now: Duration) -> u64 {
+        u64::try_from(now.as_millis() / TURN_SLOT_MS).unwrap_or(u64::MAX - 1) + 1
+    }
+
+    /// Files a turn of `plugin` that took `ran` and ended at `now`.
+    fn record(&mut self, now: Duration, plugin: PluginId, ran: Duration) {
+        let quarter = Self::quarter(now);
+        let slot = &mut self.slots[(quarter % TURN_SLOTS as u64) as usize];
+        if slot.quarter != quarter {
+            *slot = TurnSlot {
+                quarter,
+                longest: ran,
+                plugin,
+            };
+        } else if ran > slot.longest {
+            slot.longest = ran;
+            slot.plugin = plugin;
+        }
+    }
+
+    /// The longest turn that ended in the last four quarter seconds (the last `0.75` to `1` second), and its plugin.
+    fn longest(&self, now: Duration) -> Option<(Duration, PluginId)> {
+        let quarter = Self::quarter(now);
+        self.slots
+            .iter()
+            .filter(|slot| slot.quarter != 0 && slot.quarter + (TURN_SLOTS as u64) > quarter)
+            .max_by_key(|slot| slot.longest)
+            .map(|slot| (slot.longest, slot.plugin))
+    }
+}
+
+/// What the plugin thread did in the last second: its longest turn and whose it was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TurnFigures {
+    /// The longest turn, in time.
+    pub longest: Duration,
+    /// The plugin that took it, `None` when no turn ran.
+    pub plugin: Option<PluginId>,
+    /// Whether any turn ended in the last second or one is running: while it is, the figures change with the clock.
+    pub busy: bool,
+}
+
 /// The bookkeeping: what is running, each plugin's strikes, and the plugins that latched degraded and the host has not taken yet.
 pub struct BudgetTracker<C: Clock> {
     clock: C,
@@ -184,6 +254,7 @@ pub struct BudgetTracker<C: Clock> {
     accounts: HashMap<PluginId, CallAccount<C>>,
     init_overran: HashSet<u64>,
     latched: Vec<PluginId>,
+    turns: TurnWindow,
     /// When the watchdog next looks, as it set it before it went to sleep: `None` while it sleeps with no time to wake at. A
     /// callback that starts before then, and whose limit ends after it, is looked at by that wake and needs none of its own.
     armed: Option<Duration>,
@@ -206,6 +277,7 @@ impl<C: Clock + Clone> BudgetTracker<C> {
             accounts: HashMap::new(),
             init_overran: HashSet::new(),
             latched: Vec::new(),
+            turns: TurnWindow::default(),
             armed: None,
         }
     }
@@ -264,8 +336,11 @@ impl<C: Clock + Clone> BudgetTracker<C> {
     pub fn leave(&mut self, token: u64) -> Option<WatchEnded> {
         let position = self.running.iter().position(|running| running.token == token)?;
         let running = self.running.swap_remove(position);
+        let now = self.clock.now();
+        let ran = now.saturating_sub(running.since);
+        self.turns.record(now, running.plugin, ran);
         Some(WatchEnded {
-            ran: self.clock.now().saturating_sub(running.since),
+            ran,
             plugin: running.plugin,
             generation: running.generation,
             what: running.what,
@@ -369,6 +444,36 @@ impl<C: Clock + Clone> BudgetTracker<C> {
         self.accounts.clear();
         self.init_overran.clear();
         self.latched.clear();
+        self.turns = TurnWindow::default();
+    }
+
+    /// The longest turn of the last second, a turn still running included at the length it has now.
+    pub fn turn_figures(&self) -> TurnFigures {
+        let now = self.clock.now();
+        let mut figures = match self.turns.longest(now) {
+            Some((longest, plugin)) => TurnFigures {
+                longest,
+                plugin: Some(plugin),
+                busy: true,
+            },
+            None => TurnFigures::default(),
+        };
+        for running in &self.running {
+            let ran = now.saturating_sub(running.since);
+            figures.busy = true;
+            if figures.plugin.is_none() || ran > figures.longest {
+                figures.longest = ran;
+                figures.plugin = Some(running.plugin);
+            }
+        }
+        figures
+    }
+
+    /// `plugin`'s strikes inside the window now.
+    pub fn strikes(&self, plugin: PluginId) -> usize {
+        self.accounts
+            .get(&plugin)
+            .map_or(0, |account| account.supervisor.strikes())
     }
 
     /// What `plugin`'s status shows.
@@ -648,6 +753,7 @@ impl Drop for BudgetWatch {
     fn drop(&mut self) {
         let Some(token) = self.0.take() else { return };
         let finished = tracker().leave(token);
+        crate::figures::turn_changed();
         if let Some(finished) = finished.filter(|finished| finished.struck) {
             let name = plugin_name(finished.generation, finished.plugin);
             log::warn!(
@@ -674,6 +780,7 @@ fn enter(generation: u64, what: &Arc<str>, init: bool) -> BudgetWatch {
     if wake {
         shared().wake.notify_one();
     }
+    crate::figures::turn_changed();
     BudgetWatch(Some(token))
 }
 
@@ -704,6 +811,16 @@ pub(crate) fn init_ended(generation: u64) {
 /// The budget status of `plugin`.
 pub fn status(plugin: PluginId) -> BudgetStatus {
     tracker().status(plugin)
+}
+
+/// The plugin thread's longest turn of the last second.
+pub fn turn_figures() -> TurnFigures {
+    tracker().turn_figures()
+}
+
+/// `plugin`'s strikes inside the window now.
+pub fn strikes(plugin: PluginId) -> usize {
+    tracker().strikes(plugin)
 }
 
 /// Whether `plugin` is degraded.
@@ -744,7 +861,7 @@ mod tests {
 
     use gnoblin_plugin_host::supervisor::ManualClock;
 
-    use super::{BudgetLimits, BudgetTracker, RestartVerdict, Restarts};
+    use super::{BudgetLimits, BudgetTracker, RestartVerdict, Restarts, TurnFigures};
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -769,6 +886,79 @@ mod tests {
         clock.advance(ran);
         tracker.sweep();
         tracker.leave(token);
+    }
+
+    fn millis(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn the_longest_turn_of_the_last_second_is_told_with_the_plugin_that_took_it() {
+        let (mut tracker, clock) = tracker();
+        assert_eq!(tracker.turn_figures(), TurnFigures::default(), "nothing ran");
+        let short = tracker.enter(1, 10, "timer_add", false);
+        clock.advance(millis(30));
+        tracker.leave(short);
+        let long = tracker.enter(2, 20, "on_signal window.request", false);
+        clock.advance(millis(120));
+        tracker.leave(long);
+        let figures = tracker.turn_figures();
+        assert_eq!((figures.longest, figures.plugin), (millis(120), Some(2)));
+        assert!(figures.busy);
+
+        // The turns age out together once a second has passed over them.
+        clock.advance(millis(1100));
+        assert_eq!(tracker.turn_figures(), TurnFigures::default());
+    }
+
+    #[test]
+    fn a_turn_that_has_not_returned_counts_for_as_long_as_it_has_run() {
+        let (mut tracker, clock) = tracker();
+        let finished = tracker.enter(1, 10, "timer_add", false);
+        clock.advance(millis(40));
+        tracker.leave(finished);
+        let held = tracker.enter(2, 20, "on_signal", false);
+        clock.advance(millis(500));
+        let figures = tracker.turn_figures();
+        assert_eq!((figures.longest, figures.plugin), (millis(500), Some(2)));
+        clock.advance(secs(3));
+        let figures = tracker.turn_figures();
+        assert_eq!(
+            (figures.longest, figures.plugin),
+            (millis(3500), Some(2)),
+            "still held, still counted"
+        );
+        tracker.leave(held);
+        clock.advance(millis(1100));
+        assert_eq!(
+            tracker.turn_figures(),
+            TurnFigures::default(),
+            "gone once it returned and a second passed"
+        );
+    }
+
+    #[test]
+    fn a_turn_inside_its_slot_keeps_the_longest_of_the_quarter_second() {
+        let (mut tracker, clock) = tracker();
+        for (plugin, ran) in [(1, 10), (2, 80), (3, 20)] {
+            let turn = tracker.enter(plugin, plugin * 10, "timer_add", false);
+            clock.advance(millis(ran));
+            tracker.leave(turn);
+        }
+        let figures = tracker.turn_figures();
+        assert_eq!((figures.longest, figures.plugin), (millis(80), Some(2)));
+    }
+
+    #[test]
+    fn each_plugins_strikes_are_its_own_and_leave_with_the_window() {
+        let (mut tracker, clock) = tracker();
+        let held = tracker.enter(1, 10, "timer_add", false);
+        clock.advance(secs(3));
+        assert_eq!(tracker.sweep().len(), 1);
+        tracker.leave(held);
+        assert_eq!((tracker.strikes(1), tracker.strikes(2)), (1, 0));
+        clock.advance(secs(31));
+        assert_eq!(tracker.strikes(1), 0, "a strike leaves with the 30 s window");
     }
 
     /// The watchdog slept through a run of short callbacks, one wake each, which at a plugin's thirty callbacks a second was a

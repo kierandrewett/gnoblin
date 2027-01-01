@@ -315,6 +315,7 @@ impl State {
     /// the popup is moved on to whatever is under it now, so the client hears `leave` while the surface is still
     /// there to name.
     pub(crate) fn popup_gone(&mut self, popup: &PopupSurface) {
+        self.seat_figures.mark_stale();
         self.popups.cleanup();
         // The popup leaves its window's tree, and the scene damages the pixels it held when the tree is next built.
         self.mark_all_surface_trees_dirty();
