@@ -5501,10 +5501,13 @@ impl Host for State {
                     log::debug!(area = "input", output = ?output, "an absolute point names an output the seat does not have");
                     return;
                 };
-                let position = SmithayPoint::from((
-                    f64::from(position.x + entry.rect.x),
-                    f64::from(position.y + entry.rect.y),
-                ));
+                // A parent that keeps a drag going outside its window states positions off the output (above it, negative). The
+                // pointer stays on the layout, as a relative move does, at its edge: off it the seat reads the pointer at no place,
+                // and a resize that follows the pointer would take the window's edge there.
+                let position = self.within_layout(SmithayPoint::from((
+                    f64::from(position.x) + f64::from(entry.rect.x),
+                    f64::from(position.y) + f64::from(entry.rect.y),
+                )));
                 let delta = position - self.pointer_position;
                 // The first position a device gives the pointer places it, and a pointer that was never anywhere has
                 // travelled from nowhere: reporting the distance from the layout's corner would be a vector nothing

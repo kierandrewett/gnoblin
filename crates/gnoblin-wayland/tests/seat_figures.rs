@@ -67,6 +67,42 @@ fn the_pointer_over_a_client_window_reads_back_as_its_position_its_surface_and_i
     });
 }
 
+/// gnoblin #999: a parent that keeps a drag going outside its window states positions off the output. The pointer stays at the
+/// output's edge on every side, with the other coordinate kept, as a relative move leaves it: read at no place it sat at the
+/// layout's origin, which a resize that follows the pointer took for the pointer's place.
+#[test]
+fn a_pointer_moved_off_the_output_stays_on_its_edge_where_it_left() {
+    let session = Session::start();
+    session.run(|session| {
+        let (width, height) = session.screen();
+        let (x, y) = (width / 2, height / 2);
+        let (last_x, last_y) = (width - 1, height - 1);
+        let cases = [
+            ("above", (x, -50), (x, 0)),
+            ("below", (x, height + 70), (x, last_y)),
+            ("left of", (-30, y), (0, y)),
+            ("right of", (width + 90, y), (last_x, y)),
+            ("above and left of", (-10, -400), (0, 0)),
+            ("far below and right of", (width * 3, height * 3), (last_x, last_y)),
+        ];
+        let at_centre =
+            |seat: &gnoblin_wayland::ObservedSeat| seat.pointer_x == f64::from(x) && seat.pointer_y == f64::from(y);
+        for (what, off, edge) in cases {
+            motion(session, Point { x, y });
+            seat_is(session, at_centre);
+            motion(session, Point { x: off.0, y: off.1 });
+            let snapshot = seat_is(session, |seat| !at_centre(seat));
+            let seat = snapshot.seat();
+            assert_eq!(
+                (seat.pointer_x, seat.pointer_y),
+                (f64::from(edge.0), f64::from(edge.1)),
+                "a pointer moved {what} the output stays on its edge"
+            );
+            assert!(!seat.pointer_output.is_empty(), "and is still on the output ({what})");
+        }
+    });
+}
+
 #[test]
 fn a_held_modifier_reads_back_until_it_is_released() {
     let session = Session::start();
