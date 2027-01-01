@@ -622,6 +622,13 @@ pub async fn export(connection: &Connection, service: &DisplayConfigService) -> 
         .map_err(|error| DisplayError::Bus {
             reason: error.to_string(),
         })?;
+    // The connection was built by the caller, so its object server may not listen yet: a caller that finds the name first would wait for
+    // a reply that no code sends.
+    gnoblin_service_core::dispatching(connection)
+        .await
+        .map_err(|error| DisplayError::Bus {
+            reason: error.to_string(),
+        })?;
     service.attach(connection);
     connection
         .request_name_with_flags(BUS_NAME, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE)
