@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use gnoblin_keyring_store::{CollectionId, ItemId, Keyring, KeyringError};
 use zbus::ObjectServer;
+use zbus::connection::Builder;
 use zbus::object_server::SignalEmitter;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 use zeroize::Zeroizing;
@@ -353,17 +354,17 @@ pub async fn export_tree(server: &ObjectServer, state: &State) -> Result<(), Sec
     Ok(())
 }
 
-/// Register the default collection's object at [`DEFAULT_COLLECTION_PATH`] and at
+/// Register the default collection's object on `builder` at [`DEFAULT_COLLECTION_PATH`] and at
 /// [`DEFAULT_ALIAS_PATH`]. Both are registered once at startup, locked or not, because a client
 /// holds that path across a lock and an unlock.
-pub async fn export_default_collection(server: &ObjectServer, state: &State) -> zbus::Result<()> {
+pub fn serve_default_collection<'a>(builder: Builder<'a>, state: &State) -> Builder<'a> {
     let object = || CollectionObject {
         state: state.clone(),
         target: CollectionTarget::Default,
     };
-    server.at(DEFAULT_COLLECTION_PATH, object()).await?;
-    server.at(DEFAULT_ALIAS_PATH, object()).await?;
-    Ok(())
+    builder
+        .serve_at(DEFAULT_COLLECTION_PATH, object())
+        .serve_at(DEFAULT_ALIAS_PATH, object())
 }
 
 /// The `org.freedesktop.Secret.Service` object at [`SERVICE_PATH`].

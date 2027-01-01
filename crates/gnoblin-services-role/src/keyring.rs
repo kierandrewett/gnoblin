@@ -105,9 +105,9 @@ struct Served {
 pub struct KeyringAgent {
     store: PathBuf,
     socket: PathBuf,
-    /// The bus connection to serve on. `None` serves on the session bus the environment names, which is the
+    /// The bus to serve on. `None` serves on the session bus the environment names, which is the
     /// shipped path; a test serves on a private bus it owns.
-    connection: Option<zbus::Connection>,
+    bus: Option<zbus::connection::Builder<'static>>,
     /// Set by the decision thread once the store serves. Absent while the decision is pending, when
     /// the keyring is off, and when the name is taken or the store cannot be served.
     served: Arc<Mutex<Option<Served>>>,
@@ -120,16 +120,16 @@ impl KeyringAgent {
         KeyringAgent {
             store,
             socket,
-            connection: None,
+            bus: None,
             served: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Serves on `connection` instead of connecting to the session bus the environment names. A test uses it to
+    /// Serves on the bus `bus` connects to instead of the session bus the environment names. A test uses it to
     /// serve on a private bus, which the environment cannot name without changing the developer's own.
     #[must_use]
-    pub fn on_connection(mut self, connection: zbus::Connection) -> KeyringAgent {
-        self.connection = Some(connection);
+    pub fn on_bus(mut self, bus: zbus::connection::Builder<'static>) -> KeyringAgent {
+        self.bus = Some(bus);
         self
     }
 
@@ -184,12 +184,12 @@ fn serve_store(
     host: &Host,
     store: &Path,
     socket: &Path,
-    connection: Option<zbus::Connection>,
+    bus: Option<zbus::connection::Builder<'static>>,
     served: &Mutex<Option<Served>>,
 ) {
     let offers = Box::new(HostOffer { host: host.clone() });
-    let serving = match connection {
-        Some(connection) => futures_lite::future::block_on(serve_on(connection, store, socket, offers)),
+    let serving = match bus {
+        Some(bus) => futures_lite::future::block_on(serve_on(bus, store, socket, offers)),
         None => futures_lite::future::block_on(serve(store, socket, offers)),
     };
     match serving {
@@ -222,7 +222,7 @@ fn decide_and_serve(
     host: &Host,
     store: &Path,
     socket: &Path,
-    connection: Option<zbus::Connection>,
+    bus: Option<zbus::connection::Builder<'static>>,
     served: &Mutex<Option<Served>>,
 ) {
     let decision = decide(
@@ -239,7 +239,7 @@ fn decide_and_serve(
         "keyring.enabled decided"
     );
     if decision.enabled {
-        serve_store(host, store, socket, connection, served);
+        serve_store(host, store, socket, bus, served);
     }
 }
 
@@ -250,11 +250,11 @@ impl LinkedAgent for KeyringAgent {
         let host = host.clone();
         let store = self.store.clone();
         let socket = self.socket.clone();
-        let connection = self.connection.clone();
+        let bus = self.bus.take();
         let served = Arc::clone(&self.served);
         match thread::Builder::new()
             .name("gnoblin-keyring".to_owned())
-            .spawn(move || decide_and_serve(&host, &store, &socket, connection, &served))
+            .spawn(move || decide_and_serve(&host, &store, &socket, bus, &served))
         {
             Ok(_) => true,
             Err(error) => {
