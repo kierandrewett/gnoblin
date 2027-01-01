@@ -27,9 +27,10 @@ tools CI, the conformance checks and the pre-commit hooks call.
 
 ## Measurement
 
-| Script           | What it does                                                                                                | Run by  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- | ------- |
-| `idle-census.py` | Start a headless session and count each thread's wakeups a second, the threads and the memory it holds idle | by hand |
+| Script           | What it does                                                                                                | Run by            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | ----------------- |
+| `frame-cost.py`  | CPU time and damaged pixels per presented frame, per scenario and renderer; compares two runs               | `just frame-cost` |
+| `idle-census.py` | Start a headless session and count each thread's wakeups a second, the threads and the memory it holds idle | by hand           |
 
 ## Quality and issues
 

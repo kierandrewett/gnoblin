@@ -1184,33 +1184,47 @@ impl<S: Host + 'static> Backend<S> for Headless {
             // output's damage until it is asked about it again.
             return Ok(Present::Nothing);
         }
+        let started = Instant::now();
         if !host.frame(output, &mut self.frame) {
             // Nothing changed, so nothing is drawn or presented. This is what makes an
             // idle iteration free.
             return Ok(Present::Nothing);
         }
+        let composed = started.elapsed();
         let Some(target) = self.targets.get_mut(index) else {
             return Err(BackendError::UnknownOutput(output));
         };
         // A GPU renderer composes an HDR10 output in its working space; captures of it are SDR.
         self.frame.set_hdr(self.outputs.get(index).and_then(|known| known.hdr));
         let drawn = target.draw(&self.frame);
+        let painted = started.elapsed();
         // Whatever the draw did, the host reads what the renderer recorded about the frame's shader passes.
         host.drawn(output, &mut self.frame);
         drawn.map_err(BackendError::Render)?;
         let present = target.present(self.frame.damage());
-        match &mut self.link {
+        let result = match &mut self.link {
             // The frame the renderer drew, as a monitor would show it, goes to the devkit.
             Some(link) if link.is_open() => {
                 let shown = &self.outputs[index];
                 if link.present(shown, &mut target.renderer, target.physical, &target.damage) {
-                    Ok(Present::Rendered)
+                    Present::Rendered
                 } else {
-                    Ok(present)
+                    present
                 }
             }
-            _ => Ok(present),
-        }
+            _ => present,
+        };
+        // Where the frame's time went, for whoever measures what a frame costs (`tests/modular/frame_cost.rs`): the host
+        // describing it, the renderer drawing it, and the hand-over to the devkit.
+        log::debug!(
+            area = "render",
+            %output,
+            compose_us = u64::try_from(composed.as_micros()).unwrap_or(u64::MAX),
+            paint_us = u64::try_from((painted - composed).as_micros()).unwrap_or(u64::MAX),
+            hand_over_us = u64::try_from((started.elapsed() - painted).as_micros()).unwrap_or(u64::MAX),
+            "a frame was composed, painted and handed over"
+        );
+        Ok(result)
     }
 
     fn frame_due(&mut self, output: OutputId) -> bool {
