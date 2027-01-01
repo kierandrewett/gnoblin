@@ -59,6 +59,7 @@ use gnoblin_service_core::{Host, LinkedAgent, Provider, Waited};
 use gnoblin_service_polkit::{AGENT_PATH, Polkit};
 use gnoblin_types::Version;
 use zbus::Connection;
+use zbus::connection::Builder;
 
 use gnoblin_service_privacy::Privacy;
 use gnoblin_service_screensaver::ScreenSaver;
@@ -407,19 +408,15 @@ impl PolkitSlot {
 
 /// The polkit agent, when the system bus is reachable and accepts the registration.
 fn start_polkit(host: &Host, deadline: Tick) -> PolkitSlot {
-    let connection = match block_on(Connection::system()) {
+    let polkit = Polkit::new(host.clone(), deadline);
+    // The connection serves the agent from the first message it reads, before polkitd is told where to call it.
+    let connection = match block_on(Builder::system().serve_at(AGENT_PATH, polkit.clone()).build()) {
         Ok(connection) => connection,
         Err(error) => {
             log::info!(%error, "no system bus, so no polkit agent");
             return PolkitSlot::Absent;
         }
     };
-    let polkit = Polkit::new(host.clone(), deadline);
-    let exported = block_on(async { connection.object_server().at(AGENT_PATH, polkit.clone()).await });
-    if let Err(error) = exported {
-        log::warn!(%error, "the polkit agent could not be exported");
-        return PolkitSlot::Failed(error.to_string());
-    }
     if let Err(error) = block_on(polkit.register(&connection)) {
         log::warn!(%error, "polkitd refused the agent");
         return PolkitSlot::Failed(error.to_string());

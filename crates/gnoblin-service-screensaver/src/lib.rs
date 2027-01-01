@@ -115,6 +115,7 @@ use futures_lite::StreamExt;
 use gnoblin_client::SessionLock;
 use gnoblin_model::{Fields, Observation, OperationId, OperationOutcome, TypeKey, Value};
 use gnoblin_service_core::Host;
+use zbus::connection::Builder;
 use zbus::fdo;
 use zbus::message::Header;
 use zbus::names::BusName;
@@ -459,20 +460,39 @@ impl ScreenSaver {
 
     /// Serve the interface on both paths, own the bus name, and release the inhibits of
     /// each sender that leaves the bus. The GNOME name is claimed on a best-effort basis, see
-    /// [`ScreenSaver::register_gnome`].
-    pub fn register(&self, connection: &Connection) -> zbus::Result<()> {
-        for path in PATHS {
-            block_on(connection.object_server().at(path, self.clone()))?;
-        }
+    /// [`ScreenSaver::register_gnome`]. Returns the connection that serves.
+    ///
+    /// Both paths are served by the connection from the first message it reads, and the watch
+    /// of the bus names is subscribed before the name is requested. A client that can call the
+    /// service can therefore neither be dropped before the service listens nor leave before the
+    /// service is told of it.
+    pub fn register(&self, builder: Builder<'_>) -> zbus::Result<Connection> {
+        let connection = block_on(
+            PATHS
+                .into_iter()
+                .fold(builder, |builder, path| builder.serve_at(path, self.clone()))
+                .build(),
+        )?;
+        let watch = block_on(async {
+            let bus = fdo::DBusProxy::new(&connection).await?;
+            let owners = bus.receive_name_owner_changed().await?;
+            Ok::<_, zbus::Error>((bus, owners))
+        });
         block_on(connection.request_name(BUS_NAME))?;
-        self.register_gnome(connection);
-        let watcher = connection.clone();
-        let service = self.clone();
-        std::thread::Builder::new()
-            .name("screensaver-owners".to_owned())
-            .spawn(move || block_on(watch_owners(watcher, service)))
-            .map_err(|error| zbus::Error::InputOutput(Arc::new(error)))?;
-        Ok(())
+        self.register_gnome(&connection);
+        match watch {
+            Ok((bus, owners)) => {
+                let service = self.clone();
+                std::thread::Builder::new()
+                    .name("screensaver-owners".to_owned())
+                    .spawn(move || block_on(watch_owners(bus, owners, service)))
+                    .map_err(|error| zbus::Error::InputOutput(Arc::new(error)))?;
+            }
+            Err(error) => {
+                log::warn!(area = "services", %error, "cannot watch bus names, so inhibits outlive their senders");
+            }
+        }
+        Ok(connection)
     }
 
     /// Serve `org.gnome.ScreenSaver` at [`GNOME_PATH`] when this connection wins the name.
@@ -503,19 +523,9 @@ impl ScreenSaver {
     }
 }
 
-/// Watch `NameOwnerChanged` and release the inhibits of every unique name that leaves.
-async fn watch_owners(connection: Connection, service: ScreenSaver) {
-    let proxy = match fdo::DBusProxy::new(&connection).await {
-        Ok(proxy) => proxy,
-        Err(error) => {
-            log::warn!(area = "services", %error, "cannot watch bus names, so inhibits outlive their senders");
-            return;
-        }
-    };
-    let Ok(mut owners) = proxy.receive_name_owner_changed().await else {
-        log::warn!(area = "services", "cannot subscribe to NameOwnerChanged");
-        return;
-    };
+/// Release the inhibits of every unique name that leaves the bus, as `owners` tells of it. `bus` is held so the subscription lives.
+async fn watch_owners(bus: fdo::DBusProxy<'static>, mut owners: fdo::NameOwnerChangedStream, service: ScreenSaver) {
+    let _bus = bus;
     while let Some(signal) = owners.next().await {
         let Ok(args) = signal.args() else { continue };
         if args.new_owner().is_none() {
@@ -780,20 +790,18 @@ pub fn start(host: &Host) -> (ScreenSaver, Option<Connection>) {
     }
     let service = ScreenSaver::new(Box::new(host.clone()));
     watch_logind(&service);
-    let connection = match block_on(Connection::session()) {
+    let connection = match service.register(Builder::session()) {
         Ok(connection) => connection,
-        Err(error) => {
+        Err(error @ (zbus::Error::Address(_) | zbus::Error::InputOutput(_))) => {
             log::info!(area = "services", %error, "no session bus, so the ScreenSaver names are not served");
             return (service, None);
         }
-    };
-    match service.register(&connection) {
-        Ok(()) => (service, Some(connection)),
         Err(error) => {
             log::warn!(area = "services", %error, "the screensaver service could not be served");
-            (service, None)
+            return (service, None);
         }
-    }
+    };
+    (service, Some(connection))
 }
 
 /// Follow logind on the system bus, so plugins hear what it says and a sleep waits for them. The service serves without it
