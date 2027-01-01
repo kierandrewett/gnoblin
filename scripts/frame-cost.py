@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Measure what drawing frames costs the compositor and the devkit, per scenario and renderer, and compare two runs.
 
-    scripts/frame-cost.py measure [--renderers software gles vulkan] [--scenarios NAME ...] [--seconds 8] [--out FILE]
-    scripts/frame-cost.py devkit  [--renderers software gles vulkan] [--scenarios NAME ...] [--seconds 8] [--out FILE]
+    scripts/frame-cost.py measure [--renderers software gles vulkan] [--scenarios NAME ...] [--seconds 8] [--profile P] [--out FILE]
+    scripts/frame-cost.py devkit  [--renderers software gles vulkan] [--scenarios NAME ...] [--seconds 8] [--profile P] [--out FILE]
     scripts/frame-cost.py compare BEFORE.jsonl AFTER.jsonl
 
 `measure` runs the ignored `frame_cost` test of `crates/gnoblin-bin/tests/modular/frame_cost.rs` once per renderer (its header
@@ -10,7 +10,8 @@ says what each scenario does and how the numbers are read) and prints the result
 for the devkit's path, `crates/gnoblin-devkit/tests/frame_cost.rs`: it starts a headless Sway as the devkit's host, and each
 row holds the devkit's CPU and the session's. `--out` appends one JSON line per scenario and renderer, which `compare` reads:
 it prints the table of a change, CPU milliseconds and damaged pixels per frame before and after. The session needs the staged
-release libraries (`cargo xtask stage --release`); `just frame-cost` does both.
+libraries of the profile under test, `release` unless `--profile` or `GNOBLIN_FRAME_COST_PROFILE` names another
+(`cargo xtask stage --release`); `just frame-cost` does both.
 """
 
 from __future__ import annotations
@@ -64,8 +65,19 @@ def environment(renderer: str, scenarios: list[str], seconds: int) -> dict[str, 
     }
 
 
-def measure(renderers: list[str], scenarios: list[str], seconds: int) -> list[dict]:
-    command = ["cargo", "test", "--release", "--locked", "-p", "gnoblin-bin", "--test", "modular", "frame_cost"]
+def measure(renderers: list[str], scenarios: list[str], seconds: int, profile: str) -> list[dict]:
+    command = [
+        "cargo",
+        "test",
+        "--profile",
+        profile,
+        "--locked",
+        "-p",
+        "gnoblin-bin",
+        "--test",
+        "modular",
+        "frame_cost",
+    ]
     command += ["--", "--ignored", "--nocapture", "--test-threads=1"]
     rows: list[dict] = []
     for renderer in renderers:
@@ -73,7 +85,7 @@ def measure(renderers: list[str], scenarios: list[str], seconds: int) -> list[di
     return rows
 
 
-def devkit(renderers: list[str], scenarios: list[str], seconds: int) -> list[dict]:
+def devkit(renderers: list[str], scenarios: list[str], seconds: int, profile: str) -> list[dict]:
     """Runs the devkit's test against a headless Sway, which this starts the way real-host-conformance.sh does."""
     runtime = tempfile.mkdtemp(prefix="frame-cost-host-")
     os.chmod(runtime, 0o700)
@@ -96,7 +108,15 @@ def devkit(renderers: list[str], scenarios: list[str], seconds: int) -> list[dic
             time.sleep(0.1)
         else:
             sys.exit("frame-cost: sway never made its socket")
-        command = ["cargo", "test", "--release", "--locked", "--manifest-path", "crates/gnoblin-devkit/Cargo.toml"]
+        command = [
+            "cargo",
+            "test",
+            "--profile",
+            profile,
+            "--locked",
+            "--manifest-path",
+            "crates/gnoblin-devkit/Cargo.toml",
+        ]
         command += ["--target-dir", os.environ.get("CARGO_TARGET_DIR", "target"), "--test", "frame_cost"]
         command += ["--", "--ignored", "--nocapture", "--test-threads=1"]
         rows: list[dict] = []
@@ -189,6 +209,11 @@ def main() -> None:
         run.add_argument("--renderers", nargs="+", choices=RENDERERS, default=list(RENDERERS))
         run.add_argument("--scenarios", nargs="*", default=[], help="scenario names; all when none")
         run.add_argument("--seconds", type=int, default=8, help="the length of each measured span")
+        run.add_argument(
+            "--profile",
+            default=os.environ.get("GNOBLIN_FRAME_COST_PROFILE", "release"),
+            help="the cargo profile under test, which must be built and staged (default: release)",
+        )
         run.add_argument("--out", help="a file to append one JSON line per scenario and renderer to")
     diff = commands.add_parser("compare", help="the table of a change")
     diff.add_argument("before")
@@ -199,7 +224,9 @@ def main() -> None:
         return
     if args.out:
         OUT.append(Path(args.out))
-    rows = (measure if args.command == "measure" else devkit)(args.renderers, args.scenarios, args.seconds)
+    rows = (measure if args.command == "measure" else devkit)(
+        args.renderers, args.scenarios, args.seconds, args.profile
+    )
     print(table(rows))
     if FAILED:
         sys.exit(f"frame-cost: no figures for {', '.join(FAILED)}")
