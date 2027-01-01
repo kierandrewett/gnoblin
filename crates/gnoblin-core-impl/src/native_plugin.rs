@@ -46,7 +46,8 @@ use std::time::{Duration, Instant};
 
 use gnoblin_client::wire::PluginRow;
 use gnoblin_compositor::inproc_plugin::{
-    ExportAnswer, InProcContext, InProcPluginSpec, MailboxLimits, PluginControl, PluginError, PluginReports,
+    ExportAnswer, InProcContext, InProcPluginSpec, MailboxLimits, PluginControl, PluginError, PluginFigures,
+    PluginReports,
 };
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_kdl::{PluginEntry, PluginSet};
@@ -153,6 +154,26 @@ impl PluginControl for HostControl {
     fn config_read(&self) {
         self.config_read.store(true, Ordering::Release);
         crate::wake::poke();
+    }
+
+    fn watch_figures(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        crate::figures::watch(wake);
+    }
+
+    fn node_owner(&self, node: u64) -> Option<String> {
+        crate::figures::node_owner(node)
+    }
+
+    fn figures(&self) -> PluginFigures {
+        let names: Vec<(PluginId, String)> = self
+            .rows
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, row)| (*id, row.name.clone()))
+            .collect();
+        crate::figures::read(&names)
     }
 }
 
@@ -853,10 +874,15 @@ impl HostThread {
             .filter_map(|slot| slot.program.as_ref()?.next_deadline())
             .min()
             .map(|at| at.saturating_duration_since(now));
-        [self.restarts.next_due(), crate::bridge::next_deadline(), ready]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.restarts.next_due(),
+            crate::bridge::next_deadline(),
+            ready,
+            host::next_library_sweep(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Hears what each program plugin did since the last turn: a generation that took over, a start or a reload that failed, a
@@ -1253,6 +1279,9 @@ fn turn_until_done(
         }
         changed |= plugins.restart_due();
         changed |= plugins.serve_requests();
+        // A retired plugin's library that a thread was inside is looked at again on its timer; the rest is unmapped at the stop,
+        // the reload and the load itself.
+        host::sweep_libraries_due();
         if config_read.swap(false, Ordering::AcqRel) {
             log::info!("the configuration was read again: applying its plugin set");
             let set = plugins.read_set();

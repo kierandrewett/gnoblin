@@ -797,6 +797,10 @@ pub struct State {
     pub(crate) gpu_memory_digest: u64,
     /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
     pub(crate) frame_stats: crate::gpu_memory::Publisher,
+    /// The main seat's pointer and keyboard and the session's counts, as last read: see [`crate::seat_figures`].
+    pub(crate) seat_figures: crate::seat_figures::SeatFigures,
+    /// How often each window's client commits: see [`crate::window_rates`].
+    pub(crate) commit_rates: crate::window_rates::CommitRates,
 
     /// What each client holds and the bounds on it (`gpu_memory/ledger.rs`). Shared, so the request screen reads it
     /// through `&State` and an embedder reads it from outside the loop.
@@ -1137,6 +1141,8 @@ impl State {
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
             gpu_memory_digest: 0,
             frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
+            seat_figures: crate::seat_figures::SeatFigures::default(),
+            commit_rates: crate::window_rates::CommitRates::default(),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),
             )),
@@ -1327,6 +1333,7 @@ impl State {
             stream,
             Arc::clone(&data) as Arc<dyn smithay::reexports::wayland_server::backend::ClientData>,
         )?;
+        self.seat_figures.track_client(&data);
         // The pid and the process's start time are read now, while the peer still holds
         // the pid. The start time tells the process apart from a later one that reuses
         // the number, so a kill can refuse a process that has changed.
@@ -1700,6 +1707,7 @@ impl State {
             mode: mode_text(shadow.mode),
             scale: shadow.scale.as_f64(),
             supersample: shadow.supersample.as_f64(),
+            effective_scale: shadow.scale.product(shadow.supersample).as_f64(),
             transform: shadow.orientation,
             primary: false,
             connector,
@@ -1870,6 +1878,7 @@ impl State {
             mode: mode_text(entry.mode),
             scale: entry.scale.as_f64(),
             supersample: entry.supersample.as_f64(),
+            effective_scale: entry.scale.product(entry.supersample).as_f64(),
             transform: entry.orientation,
             primary: entry.primary,
             connector: entry.output.name(),
@@ -2347,6 +2356,7 @@ impl State {
         time: InputTime,
     ) {
         self.pointer_position = position;
+        self.seat_figures.mark_stale();
         self.observe_motion(position.x, position.y);
         // A corner or edge a plugin claimed is entered or left wherever the motion goes next.
         self.follow_hot_regions();
@@ -2634,6 +2644,32 @@ impl State {
             .iter()
             .find(|entry| entry.backend == output)
             .map(|entry| entry.output.current_scale().fractional_scale())
+    }
+
+    /// How many pixels of the frame the display shows make one logical pixel of `output`: the user's scale, without the
+    /// supersample factor.
+    pub(crate) fn display_scale(&self, output: OutputId) -> Option<f64> {
+        self.outputs
+            .iter()
+            .find(|entry| entry.backend == output)
+            .map(|entry| entry.scale.as_f64())
+    }
+
+    /// The size of the frame the display shows for `output`: its mode, turned as it is.
+    pub(crate) fn display_extent(&self, output: OutputId) -> Option<gnoblin_types::Size> {
+        self.outputs.iter().find(|entry| entry.backend == output).map(|entry| {
+            entry
+                .mode
+                .logical_size(entry.orientation, gnoblin_types::Scale::IDENTITY)
+        })
+    }
+
+    /// Whether `output` composes more pixels than its mode has.
+    pub(crate) fn output_supersampled(&self, output: OutputId) -> bool {
+        self.outputs
+            .iter()
+            .find(|entry| entry.backend == output)
+            .is_some_and(|entry| !entry.supersample.is_identity())
     }
 
     /// The output whose rectangle contains a global position.
@@ -3061,6 +3097,7 @@ impl State {
                     hdr_refused: entry.hdr_refused.clone(),
                     frames: self.published_frames(entry.backend),
                     renderer: self.renderers.get(&entry.backend).cloned().unwrap_or_default(),
+                    memory: self.composer.output_memory(entry.backend),
                     name,
                 }
             })
@@ -4147,6 +4184,8 @@ impl State {
             menu_requests: self.menu_requests.iter().cloned().collect(),
             selection: self.clipboard_mime_types(),
             primary_selection: self.primary_mime_types(),
+            seat: self.seat_figures.seat().clone(),
+            counts: self.seat_figures.counts(),
             ..SessionSnapshot::default()
         };
         // The X server stacks the X11 windows as the session does, so a click reaches the one drawn on top.
@@ -4177,12 +4216,25 @@ impl State {
                     modal: window.kind == WindowKind::Modal,
                     unresponsive,
                     transient_for: window.transient_for,
+                    buffer_scale: entry.map_or(1.0, crate::window_rates::buffer_scale),
+                    xwayland: entry.is_some_and(|entry| matches!(entry.surface, Managed::X11(_))),
+                    commit_rate: self.commit_rates.rate(window.id),
                 },
             );
         }
         // The plugin reads the same answer on the window's node.
         for (window, unresponsive) in liveness {
             self.composer.set_window_unresponsive(window, unresponsive);
+        }
+        // What is under a still pointer follows the windows, so a change of the stack or of a window is read again. A
+        // publication that only carries the idle count changes neither, and an idle session wakes nothing for it.
+        let unchanged = self
+            .observation
+            .lock()
+            .is_ok_and(|old| old.stack == snapshot.stack && old.windows == snapshot.windows);
+        let moved = !unchanged;
+        if moved {
+            self.seat_figures.mark_stale();
         }
         match self.observation.lock() {
             Ok(mut guard) => {
@@ -4604,7 +4656,7 @@ impl State {
     /// The node the plugin is told the pointer is over while it holds the tree: a node of its own that the ray
     /// picks, otherwise the window under the ray. A window's pointer edges are the plugin's to read (its focus and
     /// raise policy follows them), and still reach the window's client as well.
-    fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
+    pub(crate) fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
@@ -5306,13 +5358,15 @@ impl Host for State {
         // The commit wait may have taken a commit of a subsurface or a popup, which reaches the picture only when its
         // window's tree is built again. It is built now, so the frame draws every commit whose frame callback it answers.
         self.flush_surface_trees();
-        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it.
-        let captured = if self.capture_allowed() {
-            self.viewed()
+        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it, and
+        // a window has a picture only while one reads it.
+        let (captured, captured_windows) = if self.capture_allowed() {
+            (self.viewed(), self.viewed_windows())
         } else {
             Default::default()
         };
         self.composer.set_captured_views(captured);
+        self.composer.set_captured_windows(&captured_windows);
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);

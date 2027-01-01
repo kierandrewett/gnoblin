@@ -29,7 +29,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gnoblin_render::{Border, Effects, Pass, ShaderKey, Shadow};
+use gnoblin_render::{Border, Effects, Pass, Program, ShaderKey, Shadow};
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
 use smithay::utils::{Physical, Rectangle};
 
@@ -62,8 +62,6 @@ pub(super) enum PassKind {
     Border,
     /// A plugin's shader pass, by the key of its source.
     User(ShaderKey),
-    /// One sweep of a blur, and the write that resolves it.
-    Blur,
     /// A pass of a plugin's effect program: the pipeline is the pass's (`pass`), and the draw is timed under the whole
     /// program's key (`program`), which is what the frame-cost watchdog counts.
     Program { pass: ShaderKey, program: ShaderKey },
@@ -161,6 +159,9 @@ pub(super) struct Shaders {
     pub blurs: BTreeMap<usize, BlurState>,
     /// The layers whose program has a pipeline for every pass this frame: only those are drawn with it.
     pub programs: BTreeSet<usize>,
+    /// The program that blurs the picture of each layer whose filter blurs, when it has a pipeline for every pass this frame: only
+    /// those layers' pictures are blurred.
+    pub filters: BTreeMap<usize, Program>,
 }
 
 impl Shaders {
@@ -340,20 +341,6 @@ pub(super) struct QuadDraw {
     pub uniforms: Uniforms,
     /// A program pass's own block.
     pub block: Option<ProgramBlock>,
-}
-
-impl QuadDraw {
-    /// A draw of one of the renderer's own passes: no second input and no block of its own.
-    pub(super) fn plain(kind: PassKind, slot: Option<TextureSlot>, quad: Rect, uniforms: Uniforms) -> Self {
-        Self {
-            kind,
-            slot,
-            second: None,
-            quad,
-            uniforms,
-            block: None,
-        }
-    }
 }
 
 /// The plan of an image whose pixels are all drawn by `quads`, which lie in the image's own pixels: the image is cleared and

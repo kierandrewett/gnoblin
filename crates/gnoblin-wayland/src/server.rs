@@ -858,6 +858,8 @@ impl Server {
                     log::debug!(area = "input", %refusal, backend = backend.name(), "the per-device settings were not applied to the backend's devices");
                 }
                 state.poll_liveness();
+                state.publish_seat_figures();
+                state.publish_commit_rates();
                 state.flush();
                 // A locker that dies sends no request, so the lock is told to look for
                 // a connection that is gone, once per turn.

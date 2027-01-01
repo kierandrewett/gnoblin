@@ -28,9 +28,10 @@ name = "pixels"
 type = "bytes"
 since = "0.2.0"
 
-# The scale to render the picture at: the largest of the scales of the outputs the node is on (1 on none). A picture
-# of `ceil(width * buffer_scale)` by `ceil(height * buffer_scale)` pixels is sharp on each of them. Published by the
-# compositor when it changes; a plugin watches it and renders again.
+# The scale to render the picture at: the largest `effective_scale` (the screen's `output_scale * supersample`, the scale
+# clients are told) of the outputs the node is on, and 1 on none. A picture of `ceil(width * buffer_scale)` by
+# `ceil(height * buffer_scale)` pixels is composed one pixel to one pixel, and so is as sharp on each of them as on an
+# output with no supersampling. Published by the compositor when it changes; a plugin watches it and renders again.
 [[object.property]]
 name = "buffer_scale"
 type = "double"

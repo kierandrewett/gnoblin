@@ -17,6 +17,8 @@
 //! - `workspace`: workspaces and the membership of clients in them, dialogs, the keyboard when a window closes. A workspace keeps its
 //!   fields private: its options are held to one set of rules whichever adapter they came through (`workspace::options`), and what
 //!   the layout pass knows of it, and whether it is due a compute, is its own (`workspace::pass`).
+//! - `attached`: a modal dialog and the window it blocks as one thing to move: the user's move of the dialog takes the window it is
+//!   attached to along.
 //! - `desks`: which output shows which workspace; the output policies (separate, duplicate, extend) and the workspace policy
 //!   (manual, per output); showing a workspace, with a slide.
 //! - `layout` and `floating`: the layout objects (the library's floating layout, and a layout the plugin implements through a C
@@ -44,6 +46,7 @@
 //! `cargo xtask dist-check` exists to catch.
 
 mod animation;
+mod attached;
 mod augment;
 mod bindings;
 mod builtin;

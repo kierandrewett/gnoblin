@@ -552,6 +552,72 @@ timing and mesh writer, and each protocol message. The examples `native-key-rema
 `native-frame-time` and `native-protocol` show one hook each: a key remapper, a hot corner, a frame-time logger and a
 protocol with its client.
 
+## Draw a picture
+
+Gnoblin draws no interface. A plugin that shows something renders it with a UI library and hands the pixels to a
+`buffer` node, which the compositor stretches over the node's rectangle. Draw the picture at the monitor's
+`effective_scale`, so that each pixel of the picture is one pixel the compositor composes.
+
+This plugin shows a checkerboard of squares one logical pixel wide. It stays sharp at any scale, supersampling included,
+and draws again when the monitor's scale changes:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::tree::{Node, Pixels};
+
+// The picture's side, in logical pixels.
+const SIDE: f64 = 32.0;
+
+// Draws the squares at `scale` pixels per logical pixel.
+fn draw(panel: &Node, scale: f64) -> gnoblin::Result<()> {
+    let side = (SIDE * scale).ceil() as u32;
+    let mut rows = Vec::with_capacity(side as usize * side as usize * 4);
+    for y in 0..side {
+        for x in 0..side {
+            // The logical pixel this pixel belongs to.
+            let (column, row) = ((f64::from(x) / scale) as u32, (f64::from(y) / scale) as u32);
+            let shade = if (column + row) % 2 == 0 { 255 } else { 0 };
+            rows.extend_from_slice(&[shade, shade, shade, 255]);
+        }
+    }
+    panel.set_pixels(&Pixels {
+        width: side,
+        height: side,
+        rows: &rows,
+        damage: &[],
+    })?;
+    Ok(())
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let panel = host.create_node("buffer")?;
+    panel.set("x", 40.0)?;
+    panel.set("y", 40.0)?;
+    panel.set("width", SIDE)?;
+    panel.set("height", SIDE)?;
+    panel.insert_into(&host.root()?, None)?;
+    // Draw at the first monitor's scale now...
+    if let Some(screen) = host.outputs()?.first() {
+        draw(&panel, screen.effective_scale()?)?;
+    }
+    // ...and again whenever a monitor's scale or supersample changes.
+    host.on_class_property_changed("screen", "effective_scale", move |_, screen, _| {
+        draw(&panel, screen.get_f64("effective_scale")?)
+    })?;
+    Ok(())
+}
+```
+
+A picture is `ceil(width * scale)` by `ceil(height * scale)` pixels for a node of `width` by `height` logical pixels. A
+node's `buffer_scale` is the same number for a node that is already on a monitor, so a plugin that redraws a shown
+picture can read that instead.
+
+Do not size pixels from `output_scale`. It is the scale the user set, without the supersample factor, so a picture drawn
+at it is stretched by the factor and shows soft. [Monitors in plugins](/guides/monitors-in-plugins#read-a-monitor-s-scales)
+compares the three numbers.
+
 ## Slow callbacks
 
 Every plugin's callbacks run on one thread, so a slow callback delays every plugin. The other plugins wait for it and run
@@ -575,6 +641,28 @@ waiting for 30 seconds, Gnoblin lets go of them all:
 - A callback that never returns leaves the session without plugins, and a locked session cannot be unlocked.
 
 Keep callbacks short, and move long work to a thread of your own.
+
+## What keeps a retired library mapped
+
+Each generation runs from a copy of your library. When a generation stops or a reload replaces it, Gnoblin unmaps that copy
+once nothing can reach it, so switching a plugin off and on again does not grow the session. A copy goes when:
+
+- The generation holds nothing. Its listeners, keys, timers, hooks and posted calls are removed when it retires.
+- No thread is inside the library. Each thread you started has ended or is parked outside your code.
+
+Gnoblin looks again at a copy that cannot go yet, after waits that double from 0.1 s to 12.8 s, and whenever any plugin
+stops, reloads or loads. The log says which thread is inside it. These keep a copy until the session ends:
+
+- A thread you started that never ends. End it in a shutdown hook (`g.on_shutdown`), or when `Poster::post` fails, which it
+  does once the generation retires.
+- A thread started with `std::thread::spawn` on the plugin thread. Rust's standard library leaves a thread-local destructor on
+  the thread that spawns, so the copy stays mapped even after the new thread has ended.
+- A `thread_local!` of a type with a destructor (`RefCell<Vec<_>>`, `Rc<_>`) that the plugin thread used. Keep the value in
+  a `Cell` that holds a leaked `&'static` reference, so the slot has nothing to drop.
+
+`gnoblinctl plugin list` shows `N of LIMIT retired plugin libraries retained`, with the size they hold and how many stay for
+the reason above. At the limit, a plugin that loads again is refused with that reason, and the running generation keeps
+serving. Log out and back in to unmap them.
 
 ## When a call fails
 

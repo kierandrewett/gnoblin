@@ -51,6 +51,38 @@ placement transform are not applied, because a capture is the window as it is, n
 a workspace switch, minimised). `window.toplevel_id` is the `ext-foreign-toplevel-list-v1` identifier, so an
 out-of-process tree reader can pair a node with its foreign-toplevel handle.
 
+## The window picture
+
+A capture of a window (`ext-image-copy-capture`, a screen cast, the portal's window share) reads the window's picture: the
+window node's subtree drawn over `window.extent`. It is not a rectangle cut out of an output's frame, which would show
+whatever lies over the window and miss whatever the window draws outside its rectangle.
+
+- The picture holds the client's surface whole, with the margin it drew outside its window geometry, the client's
+  subsurfaces and popups, and every node a plugin put under the window node, a frame and a titlebar included. It holds
+  nothing outside the extent, and nothing that is not under the window node: another window, or a plugin's node beside
+  the window, is not in it.
+- The picture starts clear. What no node of the window covers keeps alpha 0, so a rounded corner or a shadow shows what a
+  consumer puts behind it, not the desktop.
+- The window node's own `visible`, `opacity` and placement are not applied, as for the extent. A window that is fading, hidden
+  or on another workspace is captured at full strength, as it is.
+- The picture has the pixels the window has on its output: the extent at the largest scale of the outputs the window is on.
+  It is the same picture the display of such a window would show, so a capture and the picture agree at every scale.
+- A node marked secure, and everything below it, is replaced the way an output capture replaces a secure layer; what no
+  node covers stays clear.
+- Only a window that a consumer reads has a picture. It is drawn when a session of the window opens and given up when the
+  last one closes, so a window nobody captures costs nothing.
+
+The picture is drawn by the code that draws a View of the window node: an orthographic camera centred on the extent, one
+unit to the pixel (`Composer::window_framing`), on the CPU rig, or as a `ViewScene` that GLES and Vulkan draw into a
+texture and read back when a consumer needs bytes. The three paths are held to one picture by
+`window_picture_tests.rs` and `view_gpu_tests.rs`. The client's buffer belongs to the toplevel surface node, whose
+rectangle is the whole buffer placed at the negative of the window geometry's origin, so a View needs no crop to the window
+geometry: the camera frames what it shows. The window's corner radius and its effects but its borders are drawn on that
+node, rounded to the window's frame, and the borders are a ring over the window node's children.
+
+A session that captures a window is told the extent's size when it opens and again whenever the extent changes, so a popup
+that opens grows the session's buffers rather than being cut from them.
+
 ## Reload
 
 The window node and the toplevel surface node are compositor-made and survive every reload. A plugin node inside a

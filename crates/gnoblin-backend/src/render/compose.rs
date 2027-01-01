@@ -160,6 +160,7 @@ pub use surface_plugin::{PickSurface, SurfacePlugin};
 
 mod window_node;
 use window_node::ToplevelNode;
+pub use window_node::WindowPicture;
 
 mod seat_input;
 pub use seat_input::PluginCursor;
@@ -654,9 +655,13 @@ pub struct ScreenInfo {
     pub model: String,
     /// The mode being driven, as `WxH@Hz`.
     pub mode: String,
+    /// The scale the user set for the output.
     pub scale: f64,
     /// The supersample factor: the output is composed at this multiple of its mode.
     pub supersample: f64,
+    /// The scale the output is composed at and every client is told: `scale` times `supersample`, taken from the
+    /// exact ratio the backend composes at so it equals the `buffer_scale` of a picture on the output to the last bit.
+    pub effective_scale: f64,
     /// How the output is turned: published as the screen node's `transform`.
     pub transform: Orientation,
     /// Whether the layout's primary logical monitor is on this output.
@@ -679,6 +684,32 @@ pub struct SessionMemory {
     /// The bytes of every client's live buffers.
     pub clients: u64,
     /// The budget, or zero when it is off.
+    pub budget: u64,
+    /// The requests refused since the session began.
+    pub refused: u64,
+    /// The bytes evicted from caches since the session began.
+    pub evicted: u64,
+}
+
+/// What one output's screen node says about GPU memory: the bytes its renderer holds by kind, the bytes capture keeps, and
+/// the session-wide figures that every output's node carries alike. All are 0 before the figures are first published.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutputMemory {
+    /// The render target's bytes.
+    pub target: u64,
+    /// The scratch pictures' bytes.
+    pub scratch: u64,
+    /// The staging buffers' bytes.
+    pub staging: u64,
+    /// The View pictures' bytes.
+    pub views: u64,
+    /// The bytes capture keeps of the output's last frame.
+    pub capture: u64,
+    /// Everything the output holds.
+    pub total: u64,
+    /// The bytes of every client's live buffers.
+    pub clients: u64,
+    /// The session's memory budget, 0 when it is off.
     pub budget: u64,
     /// The requests refused since the session began.
     pub refused: u64,
@@ -777,6 +808,8 @@ pub struct Composer {
     /// The Views a consumer reads now (a capture session, a frame or a still waiting): on the CPU path a View drawn at a
     /// scale other than 1 draws the capture's picture, the View at its own size, only for these.
     captured_views: BTreeSet<NodeId>,
+    /// The nodes of the windows a consumer reads now: only these have a picture ([`Composer::set_captured_windows`]).
+    captured_windows: BTreeSet<NodeId>,
     /// The count of View draws, which numbers each [`ViewScene`] so a renderer that holds the texture of a revision
     /// draws nothing for it.
     view_revision: u64,
@@ -907,6 +940,7 @@ impl Composer {
             views: BTreeMap::new(),
             gpu_views: false,
             captured_views: BTreeSet::new(),
+            captured_windows: BTreeSet::new(),
             view_revision: 0,
             view_clock_ms: 0,
             lingering: BTreeMap::new(),
@@ -1044,6 +1078,7 @@ impl Composer {
             (member::screen::MODE, TreeValue::Text(info.mode.clone())),
             (member::screen::OUTPUT_SCALE, TreeValue::Double(info.scale)),
             (member::screen::SUPERSAMPLE, TreeValue::Double(info.supersample)),
+            (member::screen::EFFECTIVE_SCALE, TreeValue::Double(info.effective_scale)),
             (
                 member::screen::TRANSFORM,
                 TreeValue::Text(info.transform.name().to_owned()),
@@ -1102,6 +1137,27 @@ impl Composer {
         for (key, bytes) in values {
             // Bytes are published as doubles like every other number on the tree; a count below 2^53 is exact.
             self.write(node, key, TreeValue::Double(bytes as f64));
+        }
+    }
+
+    /// What the screen node of `output` last published about GPU memory (`set_output_memory`); all zero when it has none.
+    #[must_use]
+    pub fn output_memory(&self, output: OutputId) -> OutputMemory {
+        let Some(node) = self.screens.get(&output).copied() else {
+            return OutputMemory::default();
+        };
+        let bytes = |key: &str| self.scene.number(node, key).map_or(0, |value| value as u64);
+        OutputMemory {
+            target: bytes(member::screen::GPU_MEMORY_TARGET_BYTES),
+            scratch: bytes(member::screen::GPU_MEMORY_SCRATCH_BYTES),
+            staging: bytes(member::screen::GPU_MEMORY_STAGING_BYTES),
+            views: bytes(member::screen::GPU_MEMORY_VIEWS_BYTES),
+            capture: bytes(member::screen::GPU_MEMORY_CAPTURE_BYTES),
+            total: bytes(member::screen::GPU_MEMORY_BYTES),
+            clients: bytes(member::screen::GPU_MEMORY_CLIENTS_BYTES),
+            budget: bytes(member::screen::GPU_MEMORY_BUDGET_BYTES),
+            refused: bytes(member::screen::GPU_MEMORY_REFUSED_TOTAL),
+            evicted: bytes(member::screen::GPU_MEMORY_EVICTED_TOTAL),
         }
     }
 
@@ -4765,6 +4821,10 @@ mod surface_tree_tests;
 #[cfg(test)]
 #[path = "window_node_tests.rs"]
 mod window_node_tests;
+
+#[cfg(test)]
+#[path = "window_picture_tests.rs"]
+mod window_picture_tests;
 
 #[cfg(all(test, feature = "gles"))]
 #[path = "view_gpu_tests.rs"]

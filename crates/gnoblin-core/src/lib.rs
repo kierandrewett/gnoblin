@@ -12,9 +12,10 @@
 //!
 //! A plugin author never names this crate; the documentation of the API is `gnoblin`'s.
 
+/// What the shared source calls the crates under it.
+use gnoblin_blur as blur;
 #[cfg(feature = "program")]
 use gnoblin_bridge_client as bridge;
-/// What the shared source calls the crates under it.
 use gnoblin_core_abi as abi;
 use gnoblin_object as object;
 

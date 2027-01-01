@@ -671,7 +671,7 @@ abi_structs! {
     pub struct GnoblinEffectPass {
         /// Size of this struct, set by the caller. The struct may grow by appended fields, as `GnoblinEffect` does.
         pub size: u32,
-        /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8; 0 is 1.
+        /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4, 8, 16 or 32; 0 is 1.
         pub downscale: u32,
         /// The WGSL source, at most 16 KiB.
         pub source: GnoblinStr,
