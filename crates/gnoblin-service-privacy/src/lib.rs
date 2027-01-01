@@ -28,10 +28,11 @@
 //!   state drops to unavailable through the same [`Privacy::publish`] path.
 //! - **Repeated identical state** emits nothing, because [`Privacy::publish`] compares with
 //!   the stored value first.
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_lite::future::block_on;
+use zbus::connection::Builder;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
@@ -58,7 +59,8 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 pub const RECONNECT_CEILING: Duration = Duration::from_secs(60);
 
 struct SharedActivity {
-    connection: Connection,
+    /// Set once the connection is built, which is after the interface is registered on its builder.
+    connection: OnceLock<Connection>,
     published: Mutex<Activity>,
 }
 
@@ -84,8 +86,11 @@ impl Privacy {
             }
             *published = activity;
         }
+        let Some(connection) = self.shared.connection.get() else {
+            return;
+        };
         let result = block_on(async {
-            let emitter = SignalEmitter::new(&self.shared.connection, PATH)?;
+            let emitter = SignalEmitter::new(connection, PATH)?;
             Privacy::activity_changed(
                 &emitter,
                 activity.available,
@@ -125,13 +130,22 @@ impl Privacy {
 /// Connect to the session bus, own [`BUS_NAME`], serve [`PATH`] and start the PipeWire
 /// thread. `None` when any of those fails; each failure is logged once.
 pub fn start() -> Option<Privacy> {
-    let connection = match block_on(Connection::session()) {
+    let service = Privacy {
+        shared: Arc::new(SharedActivity {
+            connection: OnceLock::new(),
+            published: Mutex::new(Activity::default()),
+        }),
+    };
+    // The connection serves the interface from the first message it reads, and only then is the name requested: a caller that finds
+    // the name finds an interface that answers.
+    let connection = match block_on(Builder::session().serve_at(PATH, service.clone()).build()) {
         Ok(connection) => connection,
         Err(error) => {
             log::info!(area = "services", %error, "no session bus, so no privacy service");
             return None;
         }
     };
+    let _ = service.shared.connection.set(connection.clone());
     match block_on(connection.request_name_with_flags(BUS_NAME, RequestNameFlags::DO_NOT_QUEUE)) {
         Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {}
         Ok(RequestNameReply::Exists | RequestNameReply::InQueue) | Err(zbus::Error::NameTaken) => {
@@ -143,23 +157,6 @@ pub fn start() -> Option<Privacy> {
         }
         Err(error) => {
             log::warn!(area = "services", %error, "the privacy bus name could not be requested");
-            return None;
-        }
-    }
-    let service = Privacy {
-        shared: Arc::new(SharedActivity {
-            connection,
-            published: Mutex::new(Activity::default()),
-        }),
-    };
-    match block_on(service.shared.connection.object_server().at(PATH, service.clone())) {
-        Ok(None) => {}
-        Ok(Some(_)) => {
-            log::warn!(area = "services", "the privacy path is already served");
-            return None;
-        }
-        Err(error) => {
-            log::warn!(area = "services", %error, "the privacy interface could not be served");
             return None;
         }
     }

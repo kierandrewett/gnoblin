@@ -56,9 +56,13 @@ fn refuses_when_another_program_owns_the_name() {
     let rival = zbus::block_on(rival(bus.address()));
     let rival_name = rival.unique_name().expect("the rival is connected").to_string();
 
-    let gnoblin = zbus::block_on(connect(bus.address()));
     let (store, socket) = unused_paths("foreign");
-    let result = zbus::block_on(serve_on(gnoblin, &store, &socket, Box::new(NoOffer)));
+    let result = zbus::block_on(serve_on(
+        Builder::address(bus.address()),
+        &store,
+        &socket,
+        Box::new(NoOffer),
+    ));
 
     match result {
         Err(ServeError::NameTaken { owner }) => {
@@ -78,18 +82,25 @@ fn refuses_when_another_program_owns_the_name() {
 fn a_second_gnoblin_instance_is_refused_too() {
     let bus = Bus::start();
     let (first_store, first_socket) = unused_paths("first");
-    let first = zbus::block_on(connect(bus.address()));
-    let (connection, _secrets, _answers) =
-        zbus::block_on(serve_on(first, &first_store, &first_socket, Box::new(NoOffer)))
-            .expect("the first instance takes the free name");
+    let (connection, _secrets, _answers) = zbus::block_on(serve_on(
+        Builder::address(bus.address()),
+        &first_store,
+        &first_socket,
+        Box::new(NoOffer),
+    ))
+    .expect("the first instance takes the free name");
     let first_name = connection
         .unique_name()
         .expect("the first instance is connected")
         .to_string();
 
     let (store, socket) = unused_paths("second");
-    let second = zbus::block_on(connect(bus.address()));
-    match zbus::block_on(serve_on(second, &store, &socket, Box::new(NoOffer))) {
+    match zbus::block_on(serve_on(
+        Builder::address(bus.address()),
+        &store,
+        &socket,
+        Box::new(NoOffer),
+    )) {
         Err(ServeError::NameTaken { owner }) => assert_eq!(owner, first_name),
         Err(other) => panic!("expected NameTaken, got {other}"),
         Ok(_) => panic!("two Gnoblin keyrings must not serve the same name"),
