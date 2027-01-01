@@ -460,7 +460,7 @@ pub(crate) fn stats(ctx: GnoblinCtx) -> Result<GnoblinStats, i32> {
 
 /// The name of the plugin of `generation`, as `config.kdl` names it; `None` for a context of the core's own (the std host's, a bare
 /// core's).
-fn plugin_of_generation(generation: u64) -> Option<String> {
+pub(crate) fn plugin_of_generation(generation: u64) -> Option<String> {
     HOST.info(generation)
         .map(|info| info.plugin_name.clone())
         .filter(|name| !name.is_empty())

@@ -86,6 +86,16 @@ object output since 0.2.0 secret false
   property renderer_device type string since 0.2.0 secret false
   property renderer_driver type string since 0.2.0 secret false
   property renderer_driver_info type string since 0.2.0 secret false
+  property gpu_memory_target_bytes type double since 0.2.0 secret false
+  property gpu_memory_scratch_bytes type double since 0.2.0 secret false
+  property gpu_memory_staging_bytes type double since 0.2.0 secret false
+  property gpu_memory_views_bytes type double since 0.2.0 secret false
+  property gpu_memory_capture_bytes type double since 0.2.0 secret false
+  property gpu_memory_bytes type double since 0.2.0 secret false
+  property gpu_memory_clients_bytes type double since 0.2.0 secret false
+  property gpu_memory_budget_bytes type double since 0.2.0 secret false
+  property gpu_memory_refused_total type double since 0.2.0 secret false
+  property gpu_memory_evicted_total type double since 0.2.0 secret false
   method apply since 0.2.0 secret false function false
     param x type int since 0.2.0 secret false optional true
     param y type int since 0.2.0 secret false optional true
@@ -105,6 +115,10 @@ object output since 0.2.0 secret false
   signal removed since 0.2.0 secret false
     field output_id type string since 0.2.0 secret false
     field last type object:output since 0.2.0 secret false
+object plugin_host since 0.2.0 secret false
+  property turn_max_ms type double since 0.2.0 secret false
+  property turn_max_plugin type string since 0.2.0 secret false
+  property strikes type list<string> since 0.2.0 secret false
 object portal_ui since 0.2.0 secret false
   method file_chooser since 0.2.0 secret false function false
     param request_id type uint since 0.2.0 secret false
@@ -236,6 +250,15 @@ object request since 0.2.0 secret false
     field request type uint since 0.2.0 secret false
     field completion type string since 0.2.0 secret false
     field reason type string since 0.2.0 secret false
+object seat since 0.2.0 secret false
+  property pointer_output type string since 0.2.0 secret false
+  property pointer_x type double since 0.2.0 secret false
+  property pointer_y type double since 0.2.0 secret false
+  property pointer_surface type string since 0.2.0 secret false
+  property pointer_owner_kind type string since 0.2.0 secret false
+  property pointer_owner type string since 0.2.0 secret false
+  property keyboard_layout type string since 0.2.0 secret false
+  property modifiers type list<string> since 0.2.0 secret false
 object session since 0.2.0 secret false
   property version type string since 0.2.0 secret false
   property slot_auth_polkit type string since 0.2.0 secret false
@@ -250,6 +273,10 @@ object session since 0.2.0 secret false
   property x11_display type string since 0.2.0 secret false
   property x11_pending type bool since 0.2.0 secret false
   property keyring_enabled type bool since 0.2.0 secret false
+  property window_count type uint since 0.2.0 secret false
+  property client_count type uint since 0.2.0 secret false
+  property layer_surface_count type uint since 0.2.0 secret false
+  property popup_count type uint since 0.2.0 secret false
   method logout since 0.2.0 secret false function true
   method poweroff since 0.2.0 secret false function true
   method reboot since 0.2.0 secret false function true
@@ -306,6 +333,9 @@ object window since 0.2.0 secret false
   property tag type string since 0.2.0 secret false
   property modal type bool since 0.2.0 secret false
   property unresponsive type bool since 0.2.0 secret false
+  property buffer_scale type double since 0.2.0 secret false
+  property xwayland type bool since 0.2.0 secret false
+  property commit_rate type double since 0.2.0 secret false
   property pid type uint since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method present since 0.2.0 secret false function false
@@ -392,9 +422,12 @@ object buffer since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property pixels type bytes since 0.2.0 secret false
   property buffer_scale type double since 0.2.0 secret false
   property placement type string since 0.2.0 secret false
+  property repaint_on_resize type bool since 0.2.0 secret false
   property label type string since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
 object camera since 0.2.0 secret false
@@ -423,6 +456,8 @@ object camera since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property projection type string since 0.2.0 secret false
   property metres type double since 0.2.0 secret false
   property near type double since 0.2.0 secret false
@@ -461,6 +496,8 @@ object controller since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property hand type string since 0.2.0 secret false
   property tracked type bool since 0.2.0 secret false
   property trigger type double since 0.2.0 secret false
@@ -522,6 +559,8 @@ object lock since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property state type string since 0.2.0 secret false
   property engaged type bool since 0.2.0 secret false
   method lock since 0.2.0 secret false function false
@@ -673,6 +712,8 @@ object node since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
 object screen since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
@@ -700,6 +741,8 @@ object screen since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property source type object:node since 0.2.0 secret false
   property fps type uint since 0.2.0 secret false
   property camera type object:node since 0.2.0 secret false
@@ -752,6 +795,7 @@ object screen since 0.2.0 secret false
   property reserve type list<double> since 0.2.0 secret false
   property area type list<double> since 0.2.0 secret false
   property colour_matrix type list<double> since 0.2.0 secret false
+  property effective_scale type double since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -785,6 +829,8 @@ object seat since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property focus type object:node since 0.2.0 secret false
   property screen type object:node since 0.2.0 secret false
   property pointer_x type double since 0.2.0 secret false
@@ -918,6 +964,8 @@ object surface since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property role type string since 0.2.0 secret false
   property mapped type bool since 0.2.0 secret false
   property app_id type string since 0.2.0 secret false
@@ -958,6 +1006,8 @@ object tween since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property progress type double since 0.2.0 secret false
   property paused type bool since 0.2.0 secret false
   property reverse type bool since 0.2.0 secret false
@@ -988,6 +1038,8 @@ object view since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property source type object:node since 0.2.0 secret false
   property fps type uint since 0.2.0 secret false
   property camera type object:node since 0.2.0 secret false
@@ -1020,6 +1072,8 @@ object window since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
   property mesh type list<double> since 0.2.0 secret false
+  property pin type list<string> since 0.2.0 secret false
+  property pin_offset type list<double> since 0.2.0 secret false
   property title type string since 0.2.0 secret false
   property app_id type string since 0.2.0 secret false
   property focused type bool since 0.2.0 secret false
@@ -1051,6 +1105,7 @@ object window since 0.2.0 secret false
   property size_hints type list<double> since 0.2.0 secret false
   property tiled_edges type list<string> since 0.2.0 secret false
   property resize_edges type list<string> since 0.2.0 secret false
+  property minimise_target type list<double> since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -1064,7 +1119,7 @@ object window since 0.2.0 secret false
 //
 // Namespace: gnoblin
 // Version: 0.2.0
-// Schema: crates/gnoblin-schema/schema (config.toml, eis.toml, idle.toml, input_devices.toml, operation.toml, output.toml, portal_ui.toml, request.toml, session.toml, settings.toml, window.toml, workspace.toml)
+// Schema: crates/gnoblin-schema/schema (config.toml, eis.toml, idle.toml, input_devices.toml, operation.toml, output.toml, plugin_host.toml, portal_ui.toml, request.toml, seat.toml, session.toml, settings.toml, window.toml, workspace.toml)
 
 syntax = "proto3";
 
@@ -1255,6 +1310,26 @@ message Output {
     string renderer_driver = 26;
     // since 0.2.0
     string renderer_driver_info = 27;
+    // since 0.2.0
+    double gpu_memory_target_bytes = 28;
+    // since 0.2.0
+    double gpu_memory_scratch_bytes = 29;
+    // since 0.2.0
+    double gpu_memory_staging_bytes = 30;
+    // since 0.2.0
+    double gpu_memory_views_bytes = 31;
+    // since 0.2.0
+    double gpu_memory_capture_bytes = 32;
+    // since 0.2.0
+    double gpu_memory_bytes = 33;
+    // since 0.2.0
+    double gpu_memory_clients_bytes = 34;
+    // since 0.2.0
+    double gpu_memory_budget_bytes = 35;
+    // since 0.2.0
+    double gpu_memory_refused_total = 36;
+    // since 0.2.0
+    double gpu_memory_evicted_total = 37;
   }
 
   // Method `apply`, since 0.2.0.
@@ -1302,6 +1377,19 @@ message Output {
     string output_id = 1;
     // since 0.2.0; object id of `output`
     string last = 2;
+  }
+}
+
+// Object `plugin_host`, since 0.2.0.
+message PluginHost {
+  // Property values, carried by a property diff. Field numbers never change.
+  message Properties {
+    // since 0.2.0
+    double turn_max_ms = 1;
+    // since 0.2.0
+    string turn_max_plugin = 2;
+    // since 0.2.0; list
+    repeated string strikes = 3;
   }
 }
 
@@ -1622,6 +1710,29 @@ message Request {
   }
 }
 
+// Object `seat`, since 0.2.0.
+message Seat {
+  // Property values, carried by a property diff. Field numbers never change.
+  message Properties {
+    // since 0.2.0
+    string pointer_output = 1;
+    // since 0.2.0
+    double pointer_x = 2;
+    // since 0.2.0
+    double pointer_y = 3;
+    // since 0.2.0
+    string pointer_surface = 4;
+    // since 0.2.0
+    string pointer_owner_kind = 5;
+    // since 0.2.0
+    string pointer_owner = 6;
+    // since 0.2.0
+    string keyboard_layout = 7;
+    // since 0.2.0; list
+    repeated string modifiers = 8;
+  }
+}
+
 // Object `session`, since 0.2.0.
 message Session {
   // Property values, carried by a property diff. Field numbers never change.
@@ -1652,6 +1763,14 @@ message Session {
     bool x11_pending = 12;
     // since 0.2.0
     bool keyring_enabled = 13;
+    // since 0.2.0
+    uint64 window_count = 14;
+    // since 0.2.0
+    uint64 client_count = 15;
+    // since 0.2.0
+    uint64 layer_surface_count = 16;
+    // since 0.2.0
+    uint64 popup_count = 17;
   }
 
   // Method `logout`, since 0.2.0.
@@ -1799,7 +1918,13 @@ message Window {
     // since 0.2.0
     bool unresponsive = 12;
     // since 0.2.0
-    uint64 pid = 13;
+    double buffer_scale = 13;
+    // since 0.2.0
+    bool xwayland = 14;
+    // since 0.2.0
+    double commit_rate = 15;
+    // since 0.2.0
+    uint64 pid = 16;
   }
 
   // Method `focus`, since 0.2.0.
@@ -2061,14 +2186,20 @@ message Buffer {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0
-    bytes pixels = 26;
+    bytes pixels = 28;
     // since 0.2.0
-    double buffer_scale = 27;
+    double buffer_scale = 29;
     // since 0.2.0
-    string placement = 28;
+    string placement = 30;
     // since 0.2.0
-    string label = 29;
+    bool repaint_on_resize = 31;
+    // since 0.2.0
+    string label = 32;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2129,28 +2260,32 @@ message Camera {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0
-    string projection = 26;
+    string projection = 28;
     // since 0.2.0
-    double metres = 27;
+    double metres = 29;
     // since 0.2.0
-    double near = 28;
+    double near = 30;
     // since 0.2.0
-    double far = 29;
+    double far = 31;
     // since 0.2.0
-    double fov = 30;
+    double fov = 32;
     // since 0.2.0
-    double ipd = 31;
+    double ipd = 33;
     // since 0.2.0
-    double fov_left = 32;
+    double fov_left = 34;
     // since 0.2.0
-    double fov_right = 33;
+    double fov_right = 35;
     // since 0.2.0
-    double fov_up = 34;
+    double fov_up = 36;
     // since 0.2.0
-    double fov_down = 35;
+    double fov_down = 37;
     // since 0.2.0
-    uint64 layer_budget = 36;
+    uint64 layer_budget = 38;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2211,26 +2346,30 @@ message Controller {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
-    // since 0.2.0
-    string hand = 26;
-    // since 0.2.0
-    bool tracked = 27;
-    // since 0.2.0
-    double trigger = 28;
-    // since 0.2.0
-    double grip = 29;
-    // since 0.2.0
-    double thumbstick_x = 30;
-    // since 0.2.0
-    double thumbstick_y = 31;
-    // since 0.2.0
-    bool thumbstick_click = 32;
-    // since 0.2.0
-    bool primary = 33;
-    // since 0.2.0
-    bool secondary = 34;
     // since 0.2.0; list
-    repeated string claimed = 35;
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
+    // since 0.2.0
+    string hand = 28;
+    // since 0.2.0
+    bool tracked = 29;
+    // since 0.2.0
+    double trigger = 30;
+    // since 0.2.0
+    double grip = 31;
+    // since 0.2.0
+    double thumbstick_x = 32;
+    // since 0.2.0
+    double thumbstick_y = 33;
+    // since 0.2.0
+    bool thumbstick_click = 34;
+    // since 0.2.0
+    bool primary = 35;
+    // since 0.2.0
+    bool secondary = 36;
+    // since 0.2.0; list
+    repeated string claimed = 37;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2349,10 +2488,14 @@ message Lock {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0
-    string state = 26;
+    string state = 28;
     // since 0.2.0
-    bool engaged = 27;
+    bool engaged = 29;
   }
 
   // Method `lock`, since 0.2.0.
@@ -2700,6 +2843,10 @@ message Node {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2760,110 +2907,116 @@ message Screen {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0; object id of `node`
-    string source = 26;
+    string source = 28;
     // since 0.2.0
-    uint64 fps = 27;
+    uint64 fps = 29;
     // since 0.2.0; object id of `node`
-    string camera = 28;
+    string camera = 30;
     // since 0.2.0
-    bool transparent = 29;
+    bool transparent = 31;
     // since 0.2.0
-    string make = 30;
+    string make = 32;
     // since 0.2.0
-    string model = 31;
+    string model = 33;
     // since 0.2.0
-    double screen_x = 32;
+    double screen_x = 34;
     // since 0.2.0
-    double screen_y = 33;
+    double screen_y = 35;
     // since 0.2.0
-    double screen_width = 34;
+    double screen_width = 36;
     // since 0.2.0
-    double screen_height = 35;
+    double screen_height = 37;
     // since 0.2.0
-    double output_scale = 36;
+    double output_scale = 38;
     // since 0.2.0
-    string transform = 37;
+    string transform = 39;
     // since 0.2.0
-    bool primary = 38;
+    bool primary = 40;
     // since 0.2.0
-    bool enabled = 39;
+    bool enabled = 41;
     // since 0.2.0
-    string mode = 40;
+    string mode = 42;
     // since 0.2.0
-    string connector = 41;
+    string connector = 43;
     // since 0.2.0
-    string identity = 42;
+    string identity = 44;
     // since 0.2.0
-    string mirror_of = 43;
+    string mirror_of = 45;
     // since 0.2.0
-    double supersample = 44;
+    double supersample = 46;
     // since 0.2.0
-    double gpu_memory_target_bytes = 45;
+    double gpu_memory_target_bytes = 47;
     // since 0.2.0
-    double gpu_memory_scratch_bytes = 46;
+    double gpu_memory_scratch_bytes = 48;
     // since 0.2.0
-    double gpu_memory_staging_bytes = 47;
+    double gpu_memory_staging_bytes = 49;
     // since 0.2.0
-    double gpu_memory_views_bytes = 48;
+    double gpu_memory_views_bytes = 50;
     // since 0.2.0
-    double gpu_memory_capture_bytes = 49;
+    double gpu_memory_capture_bytes = 51;
     // since 0.2.0
-    double gpu_memory_bytes = 50;
+    double gpu_memory_bytes = 52;
     // since 0.2.0
-    double gpu_memory_clients_bytes = 51;
+    double gpu_memory_clients_bytes = 53;
     // since 0.2.0
-    double gpu_memory_budget_bytes = 52;
+    double gpu_memory_budget_bytes = 54;
     // since 0.2.0
-    double gpu_memory_refused_total = 53;
+    double gpu_memory_refused_total = 55;
     // since 0.2.0
-    double gpu_memory_evicted_total = 54;
+    double gpu_memory_evicted_total = 56;
     // since 0.2.0
-    bool powered = 55;
+    bool powered = 57;
     // since 0.2.0
-    bool black_out = 56;
+    bool black_out = 58;
     // since 0.2.0
-    double frame_draw_ms = 57;
+    double frame_draw_ms = 59;
     // since 0.2.0
-    double frame_draw_max_ms = 58;
+    double frame_draw_max_ms = 60;
     // since 0.2.0
-    double frame_interval_ms = 59;
+    double frame_interval_ms = 61;
     // since 0.2.0
-    double frame_interval_max_ms = 60;
+    double frame_interval_max_ms = 62;
     // since 0.2.0
-    double frame_missed_total = 61;
+    double frame_missed_total = 63;
     // since 0.2.0
-    double frame_presented_total = 62;
+    double frame_presented_total = 64;
     // since 0.2.0
-    bool frame_events = 63;
+    bool frame_events = 65;
     // since 0.2.0
-    double frame_sequence = 64;
+    double frame_sequence = 66;
     // since 0.2.0
-    double frame_last_draw_ms = 65;
+    double frame_last_draw_ms = 67;
     // since 0.2.0
-    double frame_last_interval_ms = 66;
+    double frame_last_interval_ms = 68;
     // since 0.2.0
-    bool frame_last_missed = 67;
+    bool frame_last_missed = 69;
     // since 0.2.0
-    double frame_last_presented_ms = 68;
+    double frame_last_presented_ms = 70;
     // since 0.2.0
-    string renderer_kind = 69;
+    string renderer_kind = 71;
     // since 0.2.0
-    string renderer_api_version = 70;
+    string renderer_api_version = 72;
     // since 0.2.0
-    string renderer_device = 71;
+    string renderer_device = 73;
     // since 0.2.0
-    string renderer_driver = 72;
+    string renderer_driver = 74;
     // since 0.2.0
-    string renderer_driver_info = 73;
+    string renderer_driver_info = 75;
     // since 0.2.0; list
-    repeated double reserved = 74;
+    repeated double reserved = 76;
     // since 0.2.0; list
-    repeated double reserve = 75;
+    repeated double reserve = 77;
     // since 0.2.0; list
-    repeated double area = 76;
+    repeated double area = 78;
     // since 0.2.0; list
-    repeated double colour_matrix = 77;
+    repeated double colour_matrix = 79;
+    // since 0.2.0
+    double effective_scale = 80;
   }
 
   // Method `capture`, since 0.2.0.
@@ -2942,52 +3095,56 @@ message Seat {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0; object id of `node`
-    string focus = 26;
+    string focus = 28;
     // since 0.2.0; object id of `node`
-    string screen = 27;
+    string screen = 29;
     // since 0.2.0
-    double pointer_x = 28;
+    double pointer_x = 30;
     // since 0.2.0
-    double pointer_y = 29;
+    double pointer_y = 31;
     // since 0.2.0; list
-    repeated string device = 30;
+    repeated string device = 32;
     // since 0.2.0; list
-    repeated string input_sources = 31;
+    repeated string input_sources = 33;
     // since 0.2.0
-    int64 active_input_source = 32;
+    int64 active_input_source = 34;
     // since 0.2.0
-    bool reduced_motion = 33;
+    bool reduced_motion = 35;
     // since 0.2.0; list
-    repeated string effect_kinds = 34;
+    repeated string effect_kinds = 36;
     // since 0.2.0
-    bool user_shaders = 35;
+    bool user_shaders = 37;
     // since 0.2.0
-    bool decorations_available = 36;
+    bool decorations_available = 38;
     // since 0.2.0
-    string active_workspace = 37;
+    string active_workspace = 39;
     // since 0.2.0
-    bool builtin_motion = 38;
+    bool builtin_motion = 40;
     // since 0.2.0
-    string grabbed = 39;
+    string grabbed = 41;
     // since 0.2.0
-    bool text_input = 40;
+    bool text_input = 42;
     // since 0.2.0; list
-    repeated double caret = 41;
+    repeated double caret = 43;
     // since 0.2.0
-    string cursor_shape = 42;
+    string cursor_shape = 44;
     // since 0.2.0
-    bytes cursor_image = 43;
+    bytes cursor_image = 45;
     // since 0.2.0
-    int64 cursor_hotspot_x = 44;
+    int64 cursor_hotspot_x = 46;
     // since 0.2.0
-    int64 cursor_hotspot_y = 45;
+    int64 cursor_hotspot_y = 47;
     // since 0.2.0
-    bool cursor_hidden = 46;
+    bool cursor_hidden = 48;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 47;
+    repeated string desktop_workspaces = 49;
     // since 0.2.0; list
-    repeated string shown_workspaces = 48;
+    repeated string shown_workspaces = 50;
   }
 
   // Method `warp`, since 0.2.0.
@@ -3255,32 +3412,36 @@ message Surface {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
-    // since 0.2.0
-    string role = 26;
-    // since 0.2.0
-    bool mapped = 27;
-    // since 0.2.0
-    string app_id = 28;
-    // since 0.2.0
-    bool placement_override = 29;
-    // since 0.2.0
-    int64 stack = 30;
     // since 0.2.0; list
-    repeated double reserve = 31;
-    // since 0.2.0
-    string namespace = 32;
-    // since 0.2.0
-    string layer = 33;
+    repeated string pin = 26;
     // since 0.2.0; list
-    repeated string anchor = 34;
-    // since 0.2.0; list
-    repeated double margin = 35;
-    // since 0.2.0; list
-    repeated double requested_size = 36;
+    repeated double pin_offset = 27;
     // since 0.2.0
-    double exclusive_zone = 37;
+    string role = 28;
     // since 0.2.0
-    bool pointer_through = 38;
+    bool mapped = 29;
+    // since 0.2.0
+    string app_id = 30;
+    // since 0.2.0
+    bool placement_override = 31;
+    // since 0.2.0
+    int64 stack = 32;
+    // since 0.2.0; list
+    repeated double reserve = 33;
+    // since 0.2.0
+    string namespace = 34;
+    // since 0.2.0
+    string layer = 35;
+    // since 0.2.0; list
+    repeated string anchor = 36;
+    // since 0.2.0; list
+    repeated double margin = 37;
+    // since 0.2.0; list
+    repeated double requested_size = 38;
+    // since 0.2.0
+    double exclusive_zone = 39;
+    // since 0.2.0
+    bool pointer_through = 40;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -3341,12 +3502,16 @@ message Tween {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0
-    double progress = 26;
+    double progress = 28;
     // since 0.2.0
-    bool paused = 27;
+    bool paused = 29;
     // since 0.2.0
-    bool reverse = 28;
+    bool reverse = 30;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -3407,14 +3572,18 @@ message View {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0; object id of `node`
-    string source = 26;
+    string source = 28;
     // since 0.2.0
-    uint64 fps = 27;
+    uint64 fps = 29;
     // since 0.2.0; object id of `node`
-    string camera = 28;
+    string camera = 30;
     // since 0.2.0
-    bool transparent = 29;
+    bool transparent = 31;
   }
 
   // Method `capture`, since 0.2.0.
@@ -3478,68 +3647,74 @@ message Window {
     repeated string skipped = 24;
     // since 0.2.0; list
     repeated double mesh = 25;
+    // since 0.2.0; list
+    repeated string pin = 26;
+    // since 0.2.0; list
+    repeated double pin_offset = 27;
     // since 0.2.0
-    string title = 26;
+    string title = 28;
     // since 0.2.0
-    string app_id = 27;
+    string app_id = 29;
     // since 0.2.0
-    bool focused = 28;
+    bool focused = 30;
     // since 0.2.0
-    bool fullscreen = 29;
+    bool fullscreen = 31;
     // since 0.2.0
-    bool maximised = 30;
+    bool maximised = 32;
     // since 0.2.0
-    bool minimised = 31;
+    bool minimised = 33;
     // since 0.2.0
-    bool tiled = 32;
+    bool tiled = 34;
     // since 0.2.0
-    bool unresponsive = 33;
+    bool unresponsive = 35;
     // since 0.2.0; object id of `window`
-    string parent_window = 34;
+    string parent_window = 36;
     // since 0.2.0
-    bool from_launcher = 35;
+    bool from_launcher = 37;
     // since 0.2.0
-    string decoration = 36;
+    string decoration = 38;
     // since 0.2.0
-    string decoration_wanted = 37;
+    string decoration_wanted = 39;
     // since 0.2.0
-    string appmenu_service = 38;
+    string appmenu_service = 40;
     // since 0.2.0
-    string appmenu_path = 39;
+    string appmenu_path = 41;
     // since 0.2.0
-    string frame_policy = 40;
+    string frame_policy = 42;
     // since 0.2.0
-    double frame_rate = 41;
+    double frame_rate = 43;
     // since 0.2.0
-    bool report_presented = 42;
+    bool report_presented = 44;
     // since 0.2.0
-    uint64 presented = 43;
+    uint64 presented = 45;
     // since 0.2.0
-    string toplevel_id = 44;
+    string toplevel_id = 46;
     // since 0.2.0; list
-    repeated double extent = 45;
+    repeated double extent = 47;
     // since 0.2.0
-    string kind = 46;
+    string kind = 48;
     // since 0.2.0
-    bool xwayland = 47;
+    bool xwayland = 49;
     // since 0.2.0
-    string x11_class = 48;
+    string x11_class = 50;
     // since 0.2.0
-    string x11_instance = 49;
+    string x11_instance = 51;
     // since 0.2.0
-    int64 linger_ms = 50;
+    int64 linger_ms = 52;
     // since 0.2.0
-    bool closed = 51;
+    bool closed = 53;
     // since 0.2.0; list
-    repeated double blur_region = 52;
+    repeated double blur_region = 54;
     // since 0.2.0; list
-    repeated double committed_size = 53;
+    repeated double committed_size = 55;
     // since 0.2.0; list
-    repeated double size_hints = 54;
+    repeated double size_hints = 56;
     // since 0.2.0; list
-    repeated string tiled_edges = 55;
+    repeated string tiled_edges = 57;
     // since 0.2.0; list
-    repeated string resize_edges = 56;
+    repeated string resize_edges = 58;
+    // since 0.2.0; list
+    repeated double minimise_target = 59;
   }
 
   // Method `focus`, since 0.2.0.

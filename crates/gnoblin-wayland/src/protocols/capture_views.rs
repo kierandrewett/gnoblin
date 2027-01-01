@@ -40,7 +40,7 @@ use std::sync::Arc;
 use gnoblin_backend::Backend;
 use gnoblin_capture::{FrameClaim, Session as CaptureSession, SessionId, Target};
 use gnoblin_lock::CaptureStream;
-use gnoblin_types::{NodeId, OutputId, Point, Rect};
+use gnoblin_types::{NodeId, OutputId, Point, Rect, WindowId};
 
 use super::CapturePixels;
 use crate::State;
@@ -82,11 +82,24 @@ impl State {
         }
     }
 
-    /// Whether `view` has no capture picture yet, so a frame of it waits for the loop: it is drawn on the GPU and not
-    /// read back yet, or drawn on the CPU at a scale other than 1, whose capture picture the next frame draws.
-    pub(crate) fn view_awaits_readback(&self, view: NodeId) -> bool {
-        (self.composer.has_view_scene(view) || self.composer.view_capture_pending(view))
-            && !self.capture.view_pictures.contains_key(&view)
+    /// Whether the picture of `target`, a View or a window, does not exist yet, so a frame of it waits for the loop: a
+    /// View is drawn on the GPU and not read back yet, or drawn on the CPU at a scale other than 1, whose capture
+    /// picture the next frame draws; a window's picture is drawn at the end of the turn its first reader arrives in.
+    pub(crate) fn picture_awaits_readback(&self, target: Target) -> bool {
+        let node = match target {
+            Target::View(view) => view,
+            Target::Window(window) => match self.composer.window_node(window) {
+                Some(node) => node,
+                None => return false,
+            },
+            Target::Output(_) => return false,
+        };
+        if self.capture.view_pictures.contains_key(&node) {
+            return false;
+        }
+        matches!(target, Target::Window(_))
+            || self.composer.has_view_scene(node)
+            || self.composer.view_capture_pending(node)
     }
 
     /// Queues a frame of a View session until the loop has read the View's picture back.
@@ -125,6 +138,18 @@ impl State {
         sessions.chain(stills).collect()
     }
 
+    /// The windows some consumer is reading: the target of an open session. Only these have a picture.
+    pub(crate) fn viewed_windows(&self) -> BTreeSet<WindowId> {
+        self.capture
+            .table
+            .sessions()
+            .filter_map(|session| match session.target() {
+                Target::Window(window) => Some(window),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Reads back the picture of each GPU View a consumer is reading, answers the frames and stills that waited for
     /// one, and so serves every consumer of a View from the same turn the View was drawn in.
     ///
@@ -134,7 +159,13 @@ impl State {
         let scenes = self.composer.view_scenes();
         let live: Vec<u64> = scenes.iter().map(|(view, _)| view.get()).collect();
         let viewed = if self.capture_allowed() {
-            self.viewed()
+            let mut viewed = self.viewed();
+            viewed.extend(
+                self.viewed_windows()
+                    .into_iter()
+                    .filter_map(|window| self.composer.window_node(window)),
+            );
+            viewed
         } else {
             // The session is locked: no reader is served, so no View is read, and nothing of the desktop is kept for
             // a bug to find. The readbacks go, and so do the textures the backend holds for them; a View a reader
@@ -167,9 +198,8 @@ impl State {
                         .insert(*view, (scene.revision(), Arc::clone(&picture)));
                     self.capture.view_pictures.insert(*view, picture);
                     // The picture is new, so every consumer's next frame reports the whole of it.
-                    self.capture
-                        .table
-                        .note_damage(Target::View(*view), Rect::from_size(size));
+                    let target = self.capture.picture_target(*view);
+                    self.capture.table.note_damage(target, Rect::from_size(size));
                 }
                 Err(error) => {
                     log::warn!(
@@ -209,6 +239,7 @@ impl State {
             buffer,
             offset: Point::new(0, 0),
             with_cursor: false,
+            shown: None,
         };
         let presented = source.presented(target).unwrap_or(tick);
         let outcome = self.capture.table.capture(claim, tick, capture, &mut source);

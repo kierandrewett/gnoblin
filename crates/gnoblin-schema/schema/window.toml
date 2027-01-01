@@ -130,6 +130,27 @@ name = "unresponsive"
 type = "bool"
 since = "0.2.0"
 
+# The buffer scale the client committed its surface with (`wl_surface.set_buffer_scale`): 1 for a client that draws at the output's
+# logical size, 2 for one that draws twice as many pixels. 1 for an X11 window. Read-only: the compositor sets it.
+[[object.property]]
+name = "buffer_scale"
+type = "double"
+since = "0.2.0"
+
+# Whether the window is an X11 window, shown through the session's X server. Read-only: the compositor sets it.
+[[object.property]]
+name = "xwayland"
+type = "bool"
+since = "0.2.0"
+
+# How many times a second the window's client committed its surfaces, counted over the last second and published at most
+# twice a second, only while it changes: a commit of the window's surface, of a subsurface of it or of one of its popups.
+# 0 for a window that committed nothing in the last second. Read-only: the compositor sets it.
+[[object.property]]
+name = "commit_rate"
+type = "double"
+since = "0.2.0"
+
 # Kill the process that owns the window with SIGKILL. The compositor refuses when the
 # owning process is unknown, is the compositor itself or is init.
 [[object.method]]

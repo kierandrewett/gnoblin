@@ -818,6 +818,8 @@ pub struct Mapper {
     asks: Option<zxdg_toplevel_decoration_v1::Mode>,
     /// Whether every window asks to be fullscreen (`xdg_toplevel.set_fullscreen`) before its first commit.
     opens_fullscreen: bool,
+    /// The colour (`0xAARRGGBB`, premultiplied) every buffer the client attaches is filled with: 0 leaves them transparent.
+    fill: u32,
     /// The window geometry (`xdg_surface.set_window_geometry`: x, y, width, height in surface coordinates) every window
     /// sets before its first buffer, as a client that draws a title bar outside its main surface does.
     geometry: Option<(i32, i32, i32, i32)>,
@@ -887,6 +889,7 @@ impl Mapper {
             windows: Vec::new(),
             asks: None,
             opens_fullscreen: false,
+            fill: 0,
             geometry: None,
             margin: (0, 0),
             decorations: Vec::new(),
@@ -910,7 +913,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Top,
-            height,
+            (0, height),
             zwlr_layer_surface_v1::Anchor::Top
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
@@ -926,7 +929,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Top,
-            height,
+            (0, height),
             zwlr_layer_surface_v1::Anchor::Top
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
@@ -942,7 +945,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Top,
-            height,
+            (0, height),
             zwlr_layer_surface_v1::Anchor::Bottom
                 | zwlr_layer_surface_v1::Anchor::Left
                 | zwlr_layer_surface_v1::Anchor::Right,
@@ -959,7 +962,7 @@ impl Mapper {
         self.map_layer(
             namespace,
             zwlr_layer_shell_v1::Layer::Overlay,
-            0,
+            (0, 0),
             zwlr_layer_surface_v1::Anchor::Top
                 | zwlr_layer_surface_v1::Anchor::Bottom
                 | zwlr_layer_surface_v1::Anchor::Left
@@ -969,14 +972,28 @@ impl Mapper {
         );
     }
 
-    /// Maps a layer surface of `namespace` on `layer`, anchored to `anchor`, `height` pixels tall (0: as tall as the compositor
-    /// configures it) and as wide as it is configured, with the exclusive zone `zone` and `margin` on every edge it is
-    /// anchored to.
+    /// Maps a layer surface on the `overlay` layer, `width` by `height` pixels and centred on the first output, with no
+    /// exclusive zone: an on-screen display, such as the one that shows a volume change. Like [`Mapper::map_bar`], it needs
+    /// the session socket and lives as long as the client.
+    pub fn map_osd(&mut self, namespace: &str, width: u32, height: u32) {
+        self.map_layer(
+            namespace,
+            zwlr_layer_shell_v1::Layer::Overlay,
+            (width, height),
+            zwlr_layer_surface_v1::Anchor::empty(),
+            -1,
+            0,
+        );
+    }
+
+    /// Maps a layer surface of `namespace` on `layer`, anchored to `anchor`, `width` pixels wide and `height` pixels tall (0: as
+    /// the compositor configures it, which is what a surface anchored to both edges of that side gets), with the exclusive zone
+    /// `zone` and `margin` on every edge it is anchored to.
     fn map_layer(
         &mut self,
         namespace: &str,
         layer: zwlr_layer_shell_v1::Layer,
-        height: u32,
+        size: (u32, u32),
         anchor: zwlr_layer_surface_v1::Anchor,
         zone: i32,
         margin: i32,
@@ -987,7 +1004,8 @@ impl Mapper {
             .expect("the session socket advertises zwlr_layer_shell_v1");
         let surface = self.compositor.create_surface(&self.qh, ());
         let layer = shell.get_layer_surface(&surface, None, layer, namespace.to_owned(), &self.qh, ());
-        layer.set_size(0, height);
+        let (requested_width, height) = size;
+        layer.set_size(requested_width, height);
         layer.set_anchor(anchor);
         layer.set_exclusive_zone(zone);
         layer.set_margin(margin, margin, margin, margin);
@@ -1021,6 +1039,14 @@ impl Mapper {
     #[must_use]
     pub fn opening_fullscreen(mut self) -> Self {
         self.opens_fullscreen = true;
+        self
+    }
+
+    /// Fills every buffer this client attaches from now on with `argb` (`0xAARRGGBB`, premultiplied), so what it maps is
+    /// seen in a frame: a window, a bar or a display of one flat colour. Without it the buffers are transparent.
+    #[must_use]
+    pub fn painting(mut self, argb: u32) -> Self {
+        self.fill = argb;
         self
     }
 
@@ -1068,6 +1094,15 @@ impl Mapper {
             .expect("the session advertises xdg_wm_dialog_v1");
         let dialog = manager.get_xdg_dialog(&self.windows[window].2, &self.qh, ());
         self.dialogs.push(dialog);
+        self.roundtrip();
+    }
+
+    /// Makes window number `window` a modal dialog: [`Mapper::dialog`], then `xdg_dialog_v1.set_modal`, committed, as GTK 4 does
+    /// for a window with a parent that blocks it.
+    pub fn modal(&mut self, window: usize) {
+        self.dialog(window);
+        self.dialogs.last().expect("the dialog object").set_modal();
+        self.windows[window].0.commit();
         self.roundtrip();
     }
 
@@ -1628,11 +1663,17 @@ impl Mapper {
 
     /// A shared-memory buffer of `width` by `height`.
     fn buffer(&self, width: i32, height: i32) -> wl_buffer::WlBuffer {
+        use std::os::unix::fs::FileExt as _;
         let stride = width * 4;
         let length = stride * height;
+        let bytes = usize::try_from(length).expect("a length");
         let file = tempfile::tempfile().expect("a shared memory file");
         file.set_len(u64::try_from(length).expect("a length"))
             .expect("a buffer that big");
+        if self.fill != 0 {
+            let pixels: Vec<u8> = self.fill.to_le_bytes().into_iter().cycle().take(bytes).collect();
+            file.write_all_at(&pixels, 0).expect("the pixels");
+        }
         let pool = self.shm.create_pool(file.as_fd(), length, &self.qh, ());
         pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, &self.qh, ())
     }

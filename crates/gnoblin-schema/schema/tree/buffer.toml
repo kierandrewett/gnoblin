@@ -28,9 +28,10 @@ name = "pixels"
 type = "bytes"
 since = "0.2.0"
 
-# The scale to render the picture at: the largest of the scales of the outputs the node is on (1 on none). A picture
-# of `ceil(width * buffer_scale)` by `ceil(height * buffer_scale)` pixels is sharp on each of them. Published by the
-# compositor when it changes; a plugin watches it and renders again.
+# The scale to render the picture at: the largest `effective_scale` (the screen's `output_scale * supersample`, the scale
+# clients are told) of the outputs the node is on, and 1 on none. A picture of `ceil(width * buffer_scale)` by
+# `ceil(height * buffer_scale)` pixels is composed one pixel to one pixel, and so is as sharp on each of them as on an
+# output with no supersampling. Published by the compositor when it changes; a plugin watches it and renders again.
 [[object.property]]
 name = "buffer_scale"
 type = "double"
@@ -49,6 +50,20 @@ name = "placement"
 type = "string"
 since = "0.2.0"
 default = "frame"
+
+# Whether the picture is painted for the node's size, so that a new size needs a new picture (a titlebar the plugin lays out for
+# its width). False, the default, is a picture that is stretched over whatever size the node has. A node with this true that is
+# a child of a window and follows the window's size (`pin` names both `left` and `right`, or both `top` and `bottom`) is one the
+# window's new size waits for: the compositor does not tell the window's client a new size until the node's picture has that
+# size on the axes it follows (`ceil(size * buffer_scale)` pixels), so the picture and the content under it reach the screen in
+# the same frame. A plugin that has not painted the picture within 50 ms of the size does not hold the window: the compositor
+# shows the new size, the picture stretched until the new one comes, and logs that it did. A node that is not visible is not
+# waited for.
+[[object.property]]
+name = "repaint_on_resize"
+type = "bool"
+since = "0.2.0"
+default = false
 
 # What the picture shows, as text: a titlebar's title, a menu's items, a toast's message. Pixels cannot be read by a
 # screen reader or a test; this can. The compositor does not draw it.

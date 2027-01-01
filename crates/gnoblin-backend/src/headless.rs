@@ -1068,10 +1068,46 @@ impl Headless {
     /// Reads what the devkit sent, when the session is shown in one: its input joins the input queue.
     fn pump_link(&mut self) {
         let Self {
-            link, outputs, input, ..
+            link,
+            outputs,
+            input,
+            pending,
+            ..
         } = self;
-        if let Some(link) = link {
-            link.pump(outputs, |event| input.push(event));
+        let Some(link) = link else {
+            return;
+        };
+        link.pump(outputs, |event| input.push(event));
+        // The monitor the devkit's window is on states the output's refresh rate, so a client that paces by the
+        // output paces by the screen the picture is shown on.
+        for (connector, refresh_mhz) in link.take_refreshes() {
+            let Some(entry) = outputs.iter_mut().find(|output| output.connector == connector) else {
+                continue;
+            };
+            if refresh_mhz == 0 || entry.mode.refresh_mhz == refresh_mhz {
+                continue;
+            }
+            log::info!(
+                area = "devkit",
+                connector = %connector,
+                refresh_mhz,
+                "the devkit's window is on a monitor with another refresh rate; the output follows it"
+            );
+            entry.mode.refresh_mhz = refresh_mhz;
+            let (output, mode, scale, supersample) = (entry.id, entry.mode, entry.scale, entry.supersample);
+            // One pending change per output, the latest.
+            pending.retain(|event| {
+                !matches!(
+                    event,
+                    BackendEvent::OutputResized { output: changed, .. } if *changed == output
+                )
+            });
+            pending.push(BackendEvent::OutputResized {
+                output,
+                mode,
+                scale,
+                supersample,
+            });
         }
     }
 
@@ -1196,6 +1232,15 @@ impl<S: Host + 'static> Backend<S> for Headless {
         !self.link.as_ref().is_some_and(|link| link.awaiting(output))
     }
 
+    fn reports_presentation(&self) -> bool {
+        // A devkit that told the session when the desktop showed a frame is asked for that time for every frame after.
+        self.link.as_ref().is_some_and(DevkitLink::reports_presentation)
+    }
+
+    fn presentation_depth(&self) -> usize {
+        crate::devkit_link::PRESENTATION_DEPTH
+    }
+
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
         Self::capture(self, output, with_cursor)
     }
@@ -1212,6 +1257,11 @@ impl<S: Host + 'static> Backend<S> for Headless {
 
     fn dispatch(&mut self, host: &mut S) -> Vec<BackendEvent> {
         self.pump_link();
+        if let Some(link) = &mut self.link {
+            for (output, shown) in link.take_presented() {
+                host.presented(output, shown);
+            }
+        }
         self.deliver_input(host);
         self.apply_requests();
         // What a handle queued this turn is delivered this turn.
@@ -1226,6 +1276,16 @@ impl<S: Host + 'static> Backend<S> for Headless {
             .iter()
             .filter_map(|target| target.recovery.retry_in(now))
             .min()
+    }
+
+    fn frame_period(&self, output: OutputId) -> Option<std::time::Duration> {
+        // A viewer on the devkit link clocks the output: it answers each frame it shows.
+        if self.link.as_ref().is_some_and(DevkitLink::is_open) {
+            return None;
+        }
+        let refresh = self.outputs.get(self.index(output)?)?.mode.refresh_mhz;
+        // A mode with no rate has no period.
+        (refresh > 0).then(|| std::time::Duration::from_nanos(1_000_000_000_000 / u64::from(refresh)))
     }
 
     fn secure_treatment(&self) -> SecureTreatment {

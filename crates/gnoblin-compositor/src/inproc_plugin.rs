@@ -206,6 +206,33 @@ pub trait PluginControl: Send + Sync {
     /// glob matches, added or removed), or `config reload` asked. The host thread reads its plugin set again and applies it, so the
     /// plugins follow every file the compositor follows.
     fn config_read(&self);
+
+    /// Hands the host the way to wake the dispatcher: it calls `wake` when the plugin thread goes from idle to busy, and at no
+    /// other time, so a session whose plugins are idle wakes nothing. The dispatcher answers a wake, and every later
+    /// [`PluginFigures::read_again`], with [`PluginControl::figures`]. Called once, before the dispatcher serves.
+    fn watch_figures(&self, wake: Arc<dyn Fn() + Send + Sync>);
+
+    /// What the plugin thread did in the last second. Reads shared counters and takes no turn of the thread's.
+    fn figures(&self) -> PluginFigures;
+
+    /// The name of the plugin that made the tree node `node`, `None` for a node no plugin made (or one that is gone). Reads what
+    /// the host last wrote and takes no turn of the thread's.
+    fn node_owner(&self, node: u64) -> Option<String>;
+}
+
+/// What the plugin thread did in the last second, as the IPC's `plugin_host` object shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PluginFigures {
+    /// The longest turn, in milliseconds: a callback or `init` the thread ran for a plugin, one still running counted for as long
+    /// as it has run. 0 when no turn ran.
+    pub turn_max_ms: f64,
+    /// The plugin that took it, by name; empty when `turn_max_ms` is 0.
+    pub turn_max_plugin: String,
+    /// Every plugin's callback-budget strikes inside the strike window, in load order.
+    pub strikes: Vec<(String, u64)>,
+    /// When the figures are to be read again, `None` when nothing changes until the thread is woken: a quarter second while it is
+    /// busy, a second while a strike waits to leave its window.
+    pub read_again: Option<Duration>,
 }
 
 /// How a call of an export is answered: run once on the plugin host thread with the outcome.

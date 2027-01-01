@@ -19,6 +19,8 @@ gnoblin-window-match = { path = "../../crates/gnoblin-window-match" }
 [dev-dependencies]
 # The config tests read a config.kdl as the session does.
 gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+# The golden tests draw the program of `gnoblin::blur`, which this crate compiles without the SDK's link stubs.
+gnoblin-blur = { path = "../../crates/gnoblin-blur" }
 # The golden tests draw the plugin's program on GLES and Vulkan; gpu_time measures what it costs there.
 gnoblin-render = { path = "../../crates/gnoblin-render" }
 gnoblin-render-frame = { path = "../../crates/gnoblin-render-frame" }

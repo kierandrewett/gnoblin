@@ -46,7 +46,7 @@ use gnoblin_render_frame::grade::{self, Grade};
 use gnoblin_render_frame::image::READBACK_FORMAT;
 use gnoblin_types::{Color, Scale};
 
-use crate::blur::sweep_picture;
+use crate::blur::blur_picture;
 use crate::raster::{self, Area, Patch, RoundedShape, ShadowCast, Stroke};
 use crate::{colour, failed, layer_damage, log, source, tinted};
 
@@ -342,8 +342,7 @@ fn filter_picture(
     filter: &FilterParams,
 ) -> Result<(), RenderError> {
     let factor = canvas.scale.as_f64() as f32;
-    let BlurReach { radius, reach } = BlurReach::filter(filter, factor);
-    let reach = reach as i32;
+    let reach = BlurReach::filter(filter, factor).reach as i32;
     // What the pieces cover: the layer, its outline, every outer shadow and every border.
     let painted = raster::area_of(effect::painted(
         raster::rect_of(parts.dst),
@@ -367,7 +366,9 @@ fn filter_picture(
         return Ok(());
     }
     let mut picture = draw_picture(canvas, parts, layer, texture, extent)?;
-    sweep_picture(&mut picture, radius);
+    if let Some(program) = effect::filter_program(filter) {
+        blur_picture(&mut picture, &program, factor);
+    }
     picture.rect = extent;
     let mut frame = canvas.read(need)?;
     raster::compose(&mut frame, &picture, grade_of(filter), parts.tint, parts.opacity);

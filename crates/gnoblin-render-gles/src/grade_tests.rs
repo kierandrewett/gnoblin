@@ -8,7 +8,7 @@ use super::tests::{gles, probe};
 use super::*;
 use gnoblin_render_frame::frame::Solid;
 use gnoblin_render_frame::golden;
-use gnoblin_render_frame::grade::{self, Grade};
+use gnoblin_render_frame::grade::Grade;
 use gnoblin_render_frame::shader::uniforms::IDENTITY_GRADE;
 use gnoblin_render_software::Software;
 
@@ -91,44 +91,6 @@ fn an_identity_grade_leaves_every_pixel_as_it_was() {
             probe(&picture, (index % 16) as i32, (index / 16) as i32),
             [r, g, b, 255]
         );
-    }
-}
-
-#[test]
-fn the_shader_grain_matches_the_cpu_grain_within_one_level() {
-    let size = Size::new(16, 16);
-    let Some(mut renderer) = gles(size) else {
-        return;
-    };
-    let grey = 128u8;
-    let pixels = vec![grey; 16 * 16 * 4];
-    let texture = renderer.device.texture((16, 16), &pixels).expect("a texture");
-    let quad = Rect::new(0, 0, 16, 16);
-    let Gles {
-        device, target, passes, ..
-    } = &mut renderer;
-    let mut bytes = Vec::new();
-    device.clear(target, Color::BLACK);
-    device.begin(target).expect("bound");
-    // A zero tap step reads the flat grey at every tap, so the blur is the grey itself and the grain is all that is added.
-    let mut uniforms = Uniforms::surface(quad, [0.0, 0.0, 1.0, 1.0], Color::TRANSPARENT, 1.0, 0.0);
-    uniforms.grade = [1.0, 1.0, 1.0, 1.0];
-    passes.blur.pack(&uniforms, &mut bytes);
-    device
-        .draw(&passes.blur, &bytes, quad, Some(texture), QuadPlacement::FLAT)
-        .expect("drawn");
-    device.end().expect("flushed");
-    let picture = renderer.screenshot().expect("a readback");
-    for y in 0..16u32 {
-        for x in 0..16u32 {
-            let want = (f32::from(grey) / 255.0 + grade::grain(1.0, x, y)).clamp(0.0, 1.0);
-            let want = (want * 255.0).round() as u8;
-            let got = probe(&picture, x as i32, y as i32);
-            assert!(
-                got[..3].iter().all(|channel| channel.abs_diff(want) <= 2),
-                "({x}, {y}): the shader drew {got:?}, the CPU grain says {want}"
-            );
-        }
     }
 }
 

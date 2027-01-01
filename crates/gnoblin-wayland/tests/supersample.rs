@@ -767,7 +767,7 @@ fn a_factor_changes_on_a_live_output_many_times_and_the_frame_follows() {
 }
 
 #[test]
-fn the_capture_protocols_advertise_the_composed_size() {
+fn the_screencopy_advertises_the_mode_and_image_copy_the_composed_size() {
     let (session, _outputs, plugin) = start();
     session.run(move |handle| {
         plugin.attach();
@@ -784,8 +784,8 @@ fn the_capture_protocols_advertise_the_composed_size() {
         probe.wait("the screencopy buffer", |seen| seen.screencopy_buffer.is_some());
         assert_eq!(
             probe.seen.screencopy_buffer,
-            Some((2048, 1536)),
-            "wlr-screencopy asks for a buffer of the composed frame"
+            Some((1024, 768)),
+            "wlr-screencopy clients size their buffer from the mode, so it asks for the frame the display shows"
         );
 
         let sources = probe

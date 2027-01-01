@@ -150,7 +150,7 @@ impl KeySource {
     }
 
     /// The document id again: `us`, `us+intl`.
-    fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         if self.variant.is_empty() {
             self.layout.clone()
         } else {
@@ -485,6 +485,7 @@ impl State {
     /// Publishes the switchable layouts and the active one on the main seat, as `input_sources` and
     /// `active_input_source`.
     fn publish_input_sources(&mut self) {
+        self.seat_figures.mark_stale();
         let items = self
             .keyboard_tables
             .sources
@@ -569,6 +570,7 @@ impl State {
 
     /// Sets the modifier state a virtual keyboard reports to the seat.
     pub(crate) fn set_modifier_state(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+        self.seat_figures.mark_stale();
         let handle = self.keyboard.clone();
         handle.with_xkb_state(self, |mut context| {
             context.set_modifier_mask(depressed, latched, locked, group);
@@ -968,6 +970,8 @@ impl State {
         time: InputTime,
     ) {
         let keyboard = self.keyboard.clone();
+        // A key may change a modifier or the layout.
+        self.seat_figures.mark_stale();
         let key_state = match state {
             KeyState::Pressed => SmithayKeyState::Pressed,
             KeyState::Released => SmithayKeyState::Released,

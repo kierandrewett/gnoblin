@@ -82,6 +82,10 @@ fn a_client_learns_who_provides_each_slot() {
     properties.insert("x11_display".to_owned(), Value::Text(String::new()));
     properties.insert("x11_pending".to_owned(), Value::Bool(false));
     properties.insert("keyring_enabled".to_owned(), Value::Bool(true));
+    properties.insert("window_count".to_owned(), Value::Uint(0));
+    properties.insert("client_count".to_owned(), Value::Uint(0));
+    properties.insert("layer_surface_count".to_owned(), Value::Uint(0));
+    properties.insert("popup_count".to_owned(), Value::Uint(0));
     let session = server
         .create(TypeKey::gnoblin("session"), properties)
         .expect("the slot fields are the schema's");
