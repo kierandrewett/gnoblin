@@ -84,9 +84,10 @@ async fn connect(address: &str) -> Connection {
 /// Serve the ScreenSaver interface on `address`, with `recorder` as the compositor. The
 /// returned service is the handle a test feeds lock observations through.
 fn serve(address: &str, recorder: Recorder) -> (Connection, ScreenSaver) {
-    let server = zbus::block_on(connect(address));
     let service = ScreenSaver::new(Box::new(recorder));
-    service.register(&server).expect("the service registers on the bus");
+    let server = service
+        .register(Builder::address(address))
+        .expect("the service registers on the bus");
     (server, service)
 }
 
@@ -410,14 +411,17 @@ fn a_gnome_name_held_by_another_owner_is_not_taken() {
     // displaced. The name stays with its owner, and the freedesktop name is still served.
     let bus = Bus::start();
     let squatter_locks = Arc::new(AtomicUsize::new(0));
-    let owner = zbus::block_on(connect(bus.address()));
-    zbus::block_on(owner.object_server().at(
-        GNOME_PATH,
-        SquatterLock {
-            locks: squatter_locks.clone(),
-        },
-    ))
-    .expect("the other owner serves its interface");
+    let owner = zbus::block_on(
+        Builder::address(bus.address())
+            .serve_at(
+                GNOME_PATH,
+                SquatterLock {
+                    locks: squatter_locks.clone(),
+                },
+            )
+            .build(),
+    )
+    .expect("the other owner connects and serves its interface");
     zbus::block_on(owner.request_name_with_flags(GNOME_NAME, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE))
         .expect("the other owner holds the name");
 

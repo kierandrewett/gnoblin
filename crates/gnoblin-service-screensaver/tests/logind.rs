@@ -184,15 +184,17 @@ impl Manager {
     }
 }
 
-async fn connect(address: &str) -> Connection {
-    Builder::address(address).build().await.expect("the private bus is up")
-}
-
 /// Serve the fake logind on `address` as `org.freedesktop.login1`. The returned connection is the one the fake emits its
 /// signals from; dropping it is logind leaving the bus.
 fn fake_logind(address: &str, world: World) -> Connection {
-    let server = block_on(connect(address));
-    block_on(server.object_server().at(MANAGER_PATH, Manager { world })).expect("the manager path is free");
+    // The connection serves the manager from the first message it reads, and the name is requested after that: a call that reaches
+    // the name always finds the manager.
+    let server = block_on(
+        Builder::address(address)
+            .serve_at(MANAGER_PATH, Manager { world })
+            .build(),
+    )
+    .expect("the fake connects and serves the manager");
     block_on(server.request_name(LOGIND)).expect("the fake owns the logind name");
     server
 }
