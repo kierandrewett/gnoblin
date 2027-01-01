@@ -152,6 +152,21 @@ once.
 When the plugin host stops, Gnoblin lights every monitor a plugin switched off, shows the desktop on every black one and
 clears every tint.
 
+## Read a monitor's scales
+
+A monitor's node holds three read-only numbers. Each is published with the mode and again when it changes:
+
+| Property          | Type   | Value                                                              | Use it for                   |
+| ----------------- | ------ | ------------------------------------------------------------------ | ---------------------------- |
+| `output_scale`    | number | The scale the user set, such as `1.25`                             | Showing the setting          |
+| `supersample`     | number | The factor the monitor is composed above its mode; `1` is none     | Showing the setting          |
+| `effective_scale` | number | `output_scale` times `supersample`: the scale every client is told | Sizing the pictures you draw |
+
+In Rust they are `output_scale()`, `supersample()` and `effective_scale()` of the monitor. Draw a picture at
+`effective_scale`, so that it is as sharp on a supersampled monitor as on one with no supersampling. A picture drawn at
+`output_scale` is stretched by the factor and shows soft. [Draw a picture](/write-a-plugin#draw-a-picture) has a whole
+plugin.
+
 ## Watch for dropped frames
 
 ```rust

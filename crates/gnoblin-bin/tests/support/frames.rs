@@ -42,6 +42,11 @@ fn near(a: u32, b: u32) -> bool {
 }
 
 impl Shot<'_> {
+    /// The frame's width and height in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
     /// The colour at (`x`, `y`) without its alpha, or `None` off the output.
     pub fn pixel(&self, x: i32, y: i32) -> Option<u32> {
         let (column, row) = (u32::try_from(x).ok()?, u32::try_from(y).ok()?);

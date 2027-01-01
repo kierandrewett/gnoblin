@@ -71,6 +71,7 @@ pub(super) const OUTPUT_KEYS: &[&str] = &[
     "height",
     "output_scale",
     "supersample",
+    "effective_scale",
     "transform",
     "mode",
     "primary",
