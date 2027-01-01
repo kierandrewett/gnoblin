@@ -1871,8 +1871,10 @@ mod tests {
         for matrix in [warm(), warmer()] {
             let mut buffer = varied_pixels();
             let expected: Vec<u8> = varied_pixels()
-                .chunks_exact(4)
-                .flat_map(|pixel| tint_pixel([pixel[0], pixel[1], pixel[2], pixel[3]], &matrix))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|pixel| tint_pixel(*pixel, &matrix))
                 .collect();
             tint_pixels(&mut buffer, &matrix);
             assert_eq!(buffer, expected);
