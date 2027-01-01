@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use async_io::Timer;
 use futures_lite::StreamExt;
 use gnoblin_client::SessionLock;
 use gnoblin_service_screensaver::{BUS_NAME, Compositor, PATHS, ScreenSaver};
@@ -125,21 +126,15 @@ fn lock_changed(locked: bool) -> SessionLock {
     }
 }
 
-/// Wait for one `ActiveChanged`, bounded so a missing signal fails the test instead of hanging.
-async fn active_changed(stream: &mut zbus::proxy::SignalStream<'_>) -> Option<bool> {
-    futures_lite::future::race(
-        async {
-            let message = stream.next().await?;
-            message.body().deserialize().ok()
-        },
-        async {
-            for _ in 0..20_000 {
-                futures_lite::future::yield_now().await;
-            }
-            None
-        },
-    )
+/// Wait for one `ActiveChanged`, and fail the test naming the wait when none arrives within [`TIMEOUT`].
+async fn active_changed(stream: &mut zbus::proxy::SignalStream<'_>) -> bool {
+    let message = futures_lite::future::or(stream.next(), async {
+        Timer::after(TIMEOUT).await;
+        None
+    })
     .await
+    .unwrap_or_else(|| panic!("ActiveChanged did not arrive within {TIMEOUT:?}"));
+    message.body().deserialize().expect("ActiveChanged carries a boolean")
 }
 
 #[test]
@@ -252,18 +247,22 @@ fn active_changed_reaches_a_subscriber_once_per_change() {
             }
         }
 
-        // Read exactly the two changes the service should announce. A duplicate `true`
-        // would arrive as the second signal and fail the comparison, and a stray signal
-        // after the unlock is caught by the final `None`.
+        // Read exactly the two changes the service should announce. A duplicate `true` would arrive as the second signal and fail
+        // the comparison.
         let mut seen = Vec::new();
         for _ in 0..2 {
-            seen.push(active_changed(&mut stream).await.expect("a change is announced"));
+            seen.push(active_changed(&mut stream).await);
         }
-        let extra = active_changed(&mut stream).await;
-        (seen, extra)
+        // Signals arrive in the order they were sent, so a stray one after the unlock would arrive before this change: lock again,
+        // and the next signal must be that change.
+        if let Some(active) = service.observe(lock_changed(true)) {
+            ScreenSaver::publish(&server, active);
+        }
+        seen.push(active_changed(&mut stream).await);
+        seen
     });
 
-    assert_eq!(received, (vec![true, false], None));
+    assert_eq!(received, vec![true, false, true]);
 }
 
 /// A stand-in for GNOME Shell: it serves `org.gnome.ScreenSaver` and counts the `Lock` calls
@@ -393,15 +392,21 @@ fn gnome_active_changed_reaches_a_subscriber_once_per_change() {
         }
     }
 
-    let received = zbus::block_on(async {
+    let mut seen = zbus::block_on(async {
         let mut seen = Vec::new();
         for _ in 0..2 {
-            seen.push(active_changed(&mut stream).await.expect("a change is announced"));
+            seen.push(active_changed(&mut stream).await);
         }
-        (seen, active_changed(&mut stream).await)
+        seen
     });
+    // Signals arrive in the order they were sent, so a stray one after the unlock would arrive before this change: lock again, and the
+    // next signal must be that change.
+    if let Some(active) = service.observe(lock_changed(true)) {
+        ScreenSaver::publish(&server, active);
+    }
+    seen.push(zbus::block_on(active_changed(&mut stream)));
 
-    assert_eq!(received, (vec![true, false], None));
+    assert_eq!(seen, vec![true, false, true]);
 }
 
 #[test]
