@@ -15,9 +15,11 @@
 //! its own titlebar and asks for these drags itself, is dragged the same way when `gtk4-demo` is installed. A titlebar
 //! the window frames draw and a Super drag keep a visible pointer too.
 
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
@@ -177,6 +179,80 @@ fn a_resize_request_resizes_from_the_edge_its_client_names_wherever_the_press_is
     );
     pressed.pointer.button(BTN_LEFT, false);
     assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// A session of the bundled plugins on `renderer`. `None`, with the reason printed, when the machine cannot create that renderer:
+/// the compositor refuses to start then, as it must, and there is nothing to test.
+fn session_on(renderer: &str) -> Option<(Prefix, Gnoblin)> {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write(
+        "config/gnoblin/config.kdl",
+        &format!("{NO_PINGS}compositor {{\n    renderer \"{renderer}\"\n}}\n"),
+    );
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    let (ipc, wayland) = (session.ipc(), session.wayland());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !(UnixStream::connect(&ipc).is_ok() && wayland.exists()) {
+        if session.log_text().contains("the renderer could not be created") {
+            eprintln!("skipping: the {renderer} renderer cannot be created on this machine");
+            return None;
+        }
+        assert!(
+            session.exited().is_none() && Instant::now() < deadline,
+            "the compositor never served on {renderer}\n{}",
+            session.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    Some((prefix, session))
+}
+
+/// gnoblin #999: a corner resize whose pointer goes to the top and left of the output goes as far as the pointer reaches: the
+/// corner the drag holds follows it there and the opposite corner stays where it was. The press is 5 pixels inside the window's
+/// top-left corner, so the window's corner ends 5 pixels beyond the edge the pointer reached.
+fn corner_resize_to_the_output_corner(renderer: &str) {
+    let Some((_prefix, mut session)) = session_on(renderer) else {
+        return;
+    };
+    let mut pressed = press(&mut session, |window| (window.x + 5.0, window.y + 5.0));
+    pressed.client.request_resize(0, ResizeEdge::TopLeft);
+    let before = pressed.before.clone();
+    let (right, bottom) = (before.x + before.width, before.y + before.height);
+    // Up and left to the output's corner, the farthest the pointer goes.
+    drag(&mut pressed.pointer, pressed.at, (-pressed.at.0, -pressed.at.1));
+    let want = (before.x - 5.0, before.y - 5.0);
+    let client = &mut pressed.client;
+    session.wait_for("the window's corner is where the pointer reached", |session| {
+        client.roundtrip();
+        window_of(session, APP).is_some_and(|window| {
+            (window.x - want.0).abs() < 1.0
+                && (window.y - want.1).abs() < 1.0
+                && (window.x + window.width - right).abs() < 1.0
+                && (window.y + window.height - bottom).abs() < 1.0
+        })
+    });
+    pressed.pointer.button(BTN_LEFT, false);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_corner_resize_dragged_to_the_output_corner_stops_where_the_pointer_does_on_software() {
+    corner_resize_to_the_output_corner("software");
+}
+
+#[test]
+fn a_corner_resize_dragged_to_the_output_corner_stops_where_the_pointer_does_on_gles() {
+    corner_resize_to_the_output_corner("gles");
+}
+
+#[test]
+fn a_corner_resize_dragged_to_the_output_corner_stops_where_the_pointer_does_on_vulkan() {
+    corner_resize_to_the_output_corner("vulkan");
 }
 
 // ---- The pointer the drag shows ------------------------------------------------------------------------------------
