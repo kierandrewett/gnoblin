@@ -21,10 +21,11 @@ mod unlock;
 use std::fmt;
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use futures_lite::future::block_on;
 use zbus::Connection;
+use zbus::connection::Builder;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::names::BusName;
 
@@ -63,9 +64,9 @@ impl fmt::Display for ServeError {
 /// Serve the Secret Service over the session bus, with the store at `store_path` and the unlock
 /// hand-off on `socket`.
 ///
-/// The store starts locked. The objects are registered before the name is requested, so the
-/// first call that reaches the name finds them all. The hand-off socket is bound only after the
-/// name is ours, so a service that lost the name never accepts a password. If the name is already
+/// The store starts locked. The objects are registered on the connection's builder, so the connection serves them from the first
+/// message it reads, and the name is requested only after that: the first call that reaches the name finds them all. The hand-off
+/// socket is bound only after the name is ours, so a service that lost the name never accepts a password. If the name is already
 /// taken, [`ServeError::NameTaken`] is returned and the connection is dropped, which removes the
 /// objects again. The returned connection serves until it is dropped. The [`Secrets`] handle reads
 /// app secrets from the same store, and the [`PromptAnswers`] hands each answer to the prompt that
@@ -75,24 +76,26 @@ pub async fn serve(
     socket: &Path,
     offers: Box<dyn PasswordOffer>,
 ) -> Result<(Connection, Secrets, PromptAnswers), ServeError> {
-    let connection = Connection::session().await.map_err(ServeError::Bus)?;
-    serve_on(connection, store_path, socket, offers).await
+    serve_on(Builder::session(), store_path, socket, offers).await
 }
 
-/// [`serve`] on a connection the caller chose. The tests use it to serve on a private bus, which
-/// `Connection::session()` cannot do without changing the developer's environment.
+/// [`serve`] on the bus `builder` connects to. The tests use it to serve on a private bus, which
+/// `Builder::session()` cannot do without changing the developer's environment.
 pub async fn serve_on(
-    connection: Connection,
+    builder: Builder<'_>,
     store_path: &Path,
     socket: &Path,
     offers: Box<dyn PasswordOffer>,
 ) -> Result<(Connection, Secrets, PromptAnswers), ServeError> {
     let state = objects::new_state(None);
-    let exporter = connection.clone();
+    // The connection does not exist until the objects are registered on its builder, and the hand-off thread reaches it through this cell.
+    let exporter = Arc::new(OnceLock::<Connection>::new());
+    let exporting = Arc::clone(&exporter);
     let exported = Arc::clone(&state);
     // Called on the hand-off thread once the store is open, so the collections appear on the bus.
     let on_unlock = Box::new(move || {
-        if let Err(error) = block_on(objects::export_tree(exporter.object_server(), &exported)) {
+        let Some(connection) = exporting.get() else { return };
+        if let Err(error) = block_on(objects::export_tree(connection.object_server(), &exported)) {
             log::warn!("the collections could not be exported: {error:?}");
         }
     });
@@ -103,20 +106,18 @@ pub async fn serve_on(
         offers,
     )));
     objects::install_source(&state, &source);
-    connection
-        .object_server()
-        .at(
-            SERVICE_PATH,
-            objects::ServiceObject {
-                state: Arc::clone(&state),
-                source: Arc::clone(&source),
-            },
-        )
+    let builder = builder.serve_at(
+        SERVICE_PATH,
+        objects::ServiceObject {
+            state: Arc::clone(&state),
+            source: Arc::clone(&source),
+        },
+    );
+    let connection = objects::serve_default_collection(builder, &state)
+        .build()
         .await
         .map_err(ServeError::Bus)?;
-    objects::export_default_collection(connection.object_server(), &state)
-        .await
-        .map_err(ServeError::Bus)?;
+    let _ = exporter.set(connection.clone());
     match connection
         .request_name_with_flags(BUS_NAME, RequestNameFlags::DO_NOT_QUEUE)
         .await
