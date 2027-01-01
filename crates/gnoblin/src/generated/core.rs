@@ -2717,6 +2717,15 @@ pub(crate) mod classes {
             self.0.set("colour_matrix", Value::List(value.to_vec()))
         }
 
+        /// The `effective_scale` property (`double`, read-only).
+        ///
+        /// # Errors
+        ///
+        /// The node is gone (`NoSuchNode`) or the generation has retired (`Retired`).
+        pub fn effective_scale(&self) -> Result<f64> {
+            self.0.get_f64("effective_scale")
+        }
+
         /// Calls the `capture` method.
         ///
         /// # Errors
@@ -3352,7 +3361,7 @@ pub mod schema {
 
     /// A fingerprint of the catalog this SDK was generated from. `gnoblin::catalog_hash()` is the installed core's: equal means the
     /// core and this SDK describe the same classes, properties, methods and signals.
-    pub const CATALOG_HASH: u64 = 0x6749aaa4a5e5c883;
+    pub const CATALOG_HASH: u64 = 0x72463557f353d75b;
 
     /// The `gnoblin` namespace.
     pub mod gnoblin {
@@ -4937,6 +4946,8 @@ pub mod schema {
                 pub const AREA: &str = "area";
                 /// `colour_matrix`.
                 pub const COLOUR_MATRIX: &str = "colour_matrix";
+                /// `effective_scale`.
+                pub const EFFECTIVE_SCALE: &str = "effective_scale";
             }
             /// The class's methods.
             pub mod method {
