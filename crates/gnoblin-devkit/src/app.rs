@@ -25,7 +25,9 @@
 //! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
 //! command…* (a small run dialog); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
 //! with its state beside it (*Input* holds *Send keys*, the chords of [`gnoblin_devkit::chords`]); *Show log*, *Show
-//! stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
+//! stats* (also Ctrl+Shift+F12) and the *Stats* submenu, a switch and a slot for each panel of the overlay
+//! ([`crate::stats_menu`]); and a line for each state that is not the normal one. Its button stays pressed while it is
+//! open. The *Renderer* submenu starts a session
 //! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
 //! sizes, and the session thread serves the new one). The frame rate and what a frame costs the window go to the log
 //! every [`STATS_LOG_PERIOD`], and to the stats overlay over each output's picture ([`crate::panel`]).
@@ -43,10 +45,12 @@ use eframe::egui::containers::menu::SubMenu;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::chords::{self, Chord};
 use gnoblin_devkit::display::{DisplayHandle, Pixels, Shown};
+use gnoblin_devkit::figures;
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
-use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
+use gnoblin_devkit::layout::Panel;
+use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput, SessionFigures};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
-use gnoblin_devkit::stats::{DevkitMemory, DevkitState, FrameHistory, Grab};
+use gnoblin_devkit::stats::{CompositorFrames, DevkitMemory, DevkitState, FrameHistory, Grab};
 use gnoblin_devkit::status::SessionStatus;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 use gnoblin_proto::devkit_link::TouchPhase;
@@ -54,8 +58,9 @@ use gnoblin_proto::devkit_link::TouchPhase;
 use crate::SessionPlan;
 use crate::egl::Egl;
 use crate::host::{HostFlags, HostInput, HostSeat, STATS_SHORTCUT};
-use crate::panel::{FramePath, HudView, StatsPanel};
+use crate::panel::{self, FramePath, HudView, StatsPanel};
 use crate::presentation::HostPresentation;
+use crate::stats_menu::{self, StatsChange};
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::OutputTexture;
 use crate::worker::{SessionCommand, SessionWorker, Update};
@@ -454,6 +459,8 @@ enum MenuAction {
     Reload,
     Screenshot,
     ShowStats(bool),
+    /// A switch or a slot of the *Stats* submenu.
+    Stats(StatsChange),
 }
 
 /// What the actions menu shows. *Emulate touch* and *Show log* change in place; the rest are [`MenuAction`]s.
@@ -514,11 +521,24 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     let stats = Row::new(label::SHOW_STATS)
         .mark(Mark::Check(model.stats.open))
         .state(label::STATS_SHORTCUT, weak);
+    let stats_state = stats_menu::state(&model.stats.layout);
+    let stats_panels = Row::new(stats_menu::label::STATS).state(&stats_state, weak).submenu();
     let painter = ui.painter().clone();
     ui.set_width(style::menu_width(
-        [screenshot, reload, run, outputs, input, plugins, renderer, log, stats]
-            .iter()
-            .map(|row| row.width(&painter)),
+        [
+            screenshot,
+            reload,
+            run,
+            outputs,
+            input,
+            plugins,
+            renderer,
+            log,
+            stats,
+            stats_panels,
+        ]
+        .iter()
+        .map(|row| row.width(&painter)),
     ));
 
     if style::row(ui, screenshot).clicked() {
@@ -585,6 +605,12 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     if style::row(ui, stats).clicked() {
         actions.push(MenuAction::ShowStats(!model.stats.open));
     }
+    let response = style::row(ui, stats_panels);
+    SubMenu::new().show(ui, &response, |ui| {
+        if let Some(change) = stats_menu::stats_menu(ui, &model.stats.layout) {
+            actions.push(MenuAction::Stats(change));
+        }
+    });
 
     if !model.alerts.is_empty() {
         style::separator(ui);
@@ -993,6 +1019,11 @@ struct OutputView {
     history: FrameHistory,
     /// How the last frame reached the window.
     path: Option<FramePath>,
+    /// The compositor's mean draw time over each period it published for the output, oldest first, in milliseconds: the
+    /// stats overlay's draw chart.
+    draw: VecDeque<f32>,
+    /// How many frames the compositor had presented when the last reading was kept.
+    presented: u64,
 }
 
 impl OutputView {
@@ -1001,7 +1032,25 @@ impl OutputView {
             stats: FrameStats::new(now),
             history: FrameHistory::new(now),
             path: None,
+            draw: VecDeque::new(),
+            presented: 0,
         }
+    }
+
+    /// Keeps the compositor's draw time when it published a new period (it presented more frames since the last reading).
+    #[allow(clippy::cast_possible_truncation)]
+    fn keep_draw(&mut self, frames: Option<CompositorFrames>) {
+        let Some(frames) = frames else {
+            return;
+        };
+        if frames.presented == self.presented {
+            return;
+        }
+        self.presented = frames.presented;
+        if self.draw.len() == panel::DRAW_HISTORY {
+            self.draw.pop_front();
+        }
+        self.draw.push_back(frames.draw_ms as f32);
     }
 }
 
@@ -1173,6 +1222,13 @@ struct Devkit {
     status: SessionStatus,
     /// Whether the session thread was last told to read them (it reads them while the overlay is shown).
     status_watched: Option<bool>,
+    /// What the session says of the focused window, its counts, the plugin thread and the seat, as the session thread last
+    /// read them for the overlay.
+    figures: SessionFigures,
+    /// The last warnings and errors of the session's log, for the overlay, worked out from `log` when it changes.
+    log_tail: Vec<figures::LogEntry>,
+    /// Whether `log_tail` was worked out on the last turn, that is the log panel was shown.
+    log_tail_kept: bool,
     /// The desktop's presentation feedback for the root window's paints, when the window is on Wayland.
     host_presentation: Option<HostPresentation>,
     /// The frames of the session uploaded since the root window last asked the desktop about a paint, as connector and
@@ -1259,6 +1315,9 @@ impl Devkit {
             memory,
             status: SessionStatus::default(),
             status_watched: None,
+            figures: SessionFigures::default(),
+            log_tail: Vec::new(),
+            log_tail_kept: false,
             host_presentation,
             unpainted: Vec::new(),
             painted: BTreeMap::new(),
@@ -1306,12 +1365,19 @@ impl Devkit {
                             self.spare_textures.push(texture);
                         }
                     }
+                    for output in &outputs {
+                        self.views
+                            .entry(output.number)
+                            .or_insert_with(|| OutputView::new(Instant::now()))
+                            .keep_draw(output.frames);
+                    }
                     self.outputs = outputs;
                 }
                 Update::Plugins(rows) => self.switches.report(rows),
                 Update::Shortcuts(shortcuts) => self.chords = chords::menu(&shortcuts),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::Status(status) => self.status = status,
+                Update::Figures(figures) => self.figures = *figures,
                 Update::Message(text) => {
                     self.note(text.clone());
                     self.alert = Some(text);
@@ -1331,9 +1397,16 @@ impl Devkit {
         if let Some(session) = &self.session {
             let (lines, total) = session.log().since(self.log_seen);
             self.log_seen = total;
+            let new = !lines.is_empty();
             for line in lines {
                 push_line(&mut self.log, line);
             }
+            // Worked out while the panel is shown: when a line arrived, and when it was just switched on.
+            let wanted = self.memory.layout().is_on(Panel::LogTail);
+            if wanted && (new || !self.log_tail_kept) {
+                self.log_tail = figures::log_tail(self.log.iter().map(String::as_str), panel::LOG_ENTRIES);
+            }
+            self.log_tail_kept = wanted;
         }
     }
 
@@ -1624,6 +1697,10 @@ impl Devkit {
                         self.memory.toggle();
                     }
                 }
+                MenuAction::Stats(change) => match change {
+                    StatsChange::Show(panel, on) => self.memory.set_panel(panel, on),
+                    StatsChange::Move(panel, slot) => self.memory.set_slot(panel, slot),
+                },
             }
         }
     }
@@ -2063,6 +2140,7 @@ impl Devkit {
             return;
         }
         let stream = self.views.get(&output.number);
+        let draw: Vec<f32> = stream.map_or_else(Vec::new, |stream| stream.draw.iter().copied().collect());
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let view = HudView {
             output: output.lines(),
@@ -2080,6 +2158,11 @@ impl Devkit {
                 RendererChoice::Auto | RendererChoice::Fixed(Renderer::Gles | Renderer::Vulkan)
             ),
             grab: self.grab_state(),
+            layout: self.memory.layout(),
+            gpu_memory: output.gpu_memory,
+            figures: &self.figures,
+            draw_history: &draw,
+            log: &self.log_tail,
         };
         crate::panel::paint(ctx, area, &view);
     }
@@ -2132,7 +2215,7 @@ impl eframe::App for Devkit {
         let open = self.memory.is_open();
         if open {
             let root_pid = self.session.as_ref().and_then(NestedSession::pid);
-            self.panel.tick(&ctx, Instant::now(), root_pid);
+            self.panel.tick(&ctx, Instant::now(), root_pid, self.memory.layout());
         }
         if let Err(line) = self.memory.save() {
             self.note(line);
@@ -2885,6 +2968,7 @@ mod tests {
             mode: "1280x800@60.000".to_owned(),
             frames: None,
             renderer: None,
+            gpu_memory: None,
         }
     }
 
@@ -2997,7 +3081,11 @@ mod tests {
             renderer: Some(Renderer::Software),
             restarting: false,
             show_log: log,
-            stats: DevkitState { open: true, grab: true },
+            stats: DevkitState {
+                open: true,
+                grab: true,
+                ..DevkitState::default()
+            },
             alerts,
         }
     }
@@ -3028,6 +3116,8 @@ mod tests {
                 label::SHOW_LOG,
                 label::STATS_SHORTCUT,
                 label::SHOW_STATS,
+                "10 shown",
+                stats_menu::label::STATS,
             ],
             "the rows in order (a row paints its state, then its label); no header, no field, no Remove output, no status \
              footer"

@@ -232,7 +232,8 @@ A plugin reloads when:
 - You change its `path` in `config.kdl`.
 - It was `failed`, `stopped` or `degraded` and you edit its block in `config.kdl`, its own settings included.
 
-The other plugins are not touched.
+The other plugins are not touched. The old generation's library is unmapped once nothing of it runs; see
+[What keeps a retired library mapped](/write-a-plugin#what-keeps-a-retired-library-mapped).
 
 A native library you cannot write (a package's file, or one in a read-only folder) runs from its own file. A library you
 can write runs from a copy in `$XDG_CACHE_HOME/gnoblin/modules`, so a build that overwrites the file in place leaves

@@ -116,10 +116,10 @@ Specific causes:
   plugins that use neither. Install the library the message names.
 - **A plugin names a different ABI version.** It was built against another Gnoblin release. Install a build of the plugin
   that matches your Gnoblin.
-- **A reload is refused because too many retired libraries are still mapped.** Each reload keeps the old library in
-  memory, because code that may still run is never unloaded. Once the limit is reached the running generation keeps
-  serving. Log out and
-  back in to reload again.
+- **A load is refused because too many retired libraries are still mapped.** A retired plugin's library is unmapped once the
+  plugin has nothing left running. Past the limit, a plugin that stops cannot load again, and the running generation keeps
+  serving. [What keeps a retired library mapped](/write-a-plugin#what-keeps-a-retired-library-mapped) names the causes. Log
+  out and back in to load it again.
 - **A plugin is `missing`.** No file was found for its block. The error lists the directories Gnoblin searched; give the
   block a `path`, or turn the plugin off with `NAME false`.
 - **Two files for one plugin in one place.** `libwindow_menu.so` and `window-menu.so` in one directory are the same

@@ -19,8 +19,10 @@
 //! - [`plugins`]: a plugin's switch as an edit of `config.kdl`.
 //! - [`switches`]: the plugin menu's rows, in alphabetical order, and their switches from pending to applied or failed.
 //! - [`renderer`]: which renderer the session draws with: what `config.kdl` says, or what the devkit is asked for.
-//! - [`stats`]: the stats overlay's numbers: each output's recent frames, the devkit's and the session's CPU, and the
-//!   overlay's corner and detail.
+//! - [`stats`]: the stats overlay's numbers: each output's recent frames, the devkit's and the session's CPU, and what
+//!   the overlay keeps between runs.
+//! - [`layout`]: the overlay's panels and its six slots, and which panel is shown in which.
+//! - [`figures`]: the newer panels' figures: GPU memory, the focused window, the host GPU, leaks, the log's tail.
 //! - [`status`]: the session's configuration (its file, revision and problems) and its plugins, for the stats overlay.
 
 // The component the devkit's own lines log under; the binary installs the log (`gnoblin_log::init`).
@@ -28,7 +30,9 @@ gnoblin_log::logger!(log = "devkit");
 
 pub mod chords;
 pub mod display;
+pub mod figures;
 pub mod launch;
+pub mod layout;
 pub mod link;
 pub mod plugins;
 pub mod renderer;

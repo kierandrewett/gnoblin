@@ -184,6 +184,7 @@ headless session. The log window says which renderer started and why each one be
 | **Outputs**      | Shows the output's two lines, sets its size, scale and supersample factor, and adds or removes one |
 | **Input**        | Grabs the desktop's shortcuts, emulates touch, or sends a key chord                                |
 | **Show stats**   | Shows the stats overlay, as Ctrl+Shift+F12 does                                                    |
+| **Stats**        | Switches each panel of the stats overlay on or off and moves it to one of six slots                |
 
 The **Outputs** lines read as `gnoblinctl output list` shows them: see
 [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers).
@@ -223,7 +224,34 @@ still click and type in the session underneath it. The session never gets Ctrl+S
 whether the overlay was shown for next time.
 
 The overlay shows only what the devkit measured or the session reported. A value it does not know is left out, and so
-is a line with nothing in it. Labels and units are grey, values are light, and each line sits on its own dark strip.
+is a panel with nothing in it. Labels and units are grey, values are light, and each line sits on its own dark strip.
+
+The overlay is made of panels, and each panel sits in one of six slots: the four corners, and the middle of the left and
+right edges. The **Stats** submenu lists every panel:
+
+- A check shows whether the panel is shown, and its slot stands beside it.
+- A panel's own menu has **Show**, which switches it, and the six slots, which move it.
+- A change applies at once. The devkit remembers the panels and their slots for next time, as it does **Show stats**.
+- Ctrl+Shift+F12 still shows and hides the whole overlay.
+
+- A slot stacks its panels in the order of the panels below. A top slot grows down, a bottom slot grows up, and a middle
+  slot is centred between the top and the bottom of the picture, or starts below the top slot of its side when that
+  slot reaches past the centre.
+- Panels never overlap. When a window is too small, the top slots keep their panels first, then the bottom slots, then
+  the middle slots. Within a slot, the panel furthest from the corner is hidden first. A panel that does not fit is
+  hidden whole, and shows again when the window grows.
+- A right slot aligns its lines and charts to the right edge.
+
+The panels at the top and the bottom are shown at first, in these slots:
+
+| Slot         | Panels, in order                                         |
+| ------------ | -------------------------------------------------------- |
+| Top left     | Session, Output, Configuration, Plugins                  |
+| Top right    | Renderer and GPU, CPU and memory, Frame path, Input grab |
+| Bottom left  | Frame chart                                              |
+| Bottom right | CPU chart                                                |
+
+The panels in [the other panels](#the-other-panels) are off at first, each with the slot it takes when you switch it on.
 
 The top left is about the session:
 
@@ -251,6 +279,8 @@ The top left is about the session:
 - `refused` follows the count when the file cannot be read at all, for example after a syntax error. The session then
   keeps the revision it had.
 - More than six plugins are listed in two columns.
+- **Compact plugins** is the same count line, then only the plugins that are off or failed, so a session with many
+  plugins takes a few lines.
 
 A running plugin is shown by its name alone. Any other plugin has its state after its name:
 
@@ -285,6 +315,39 @@ The bottom left is a chart of frame times, one bar per frame, in the order the f
 The bottom right is the compositor's CPU over the last minute, one bar a second, with lines at 50 % and 100 % of one
 core.
 
+### The other panels
+
+These panels are off until you switch them on in the **Stats** submenu. Each shows only what is known: a session that
+does not say a figure, or a driver that does not give one, leaves that part out, and a panel with nothing known is not
+drawn.
+
+| Panel                | Default slot | What it shows                                                                                               |
+| -------------------- | ------------ | ----------------------------------------------------------------------------------------------------------- |
+| Focused window       | Left middle  | The app id, the title, the size, the scale, Wayland or X11, commits a second, and `unresponsive` in red     |
+| Session counts       | Left middle  | How many windows, clients, layer surfaces and popups the session has                                        |
+| Plugin thread        | Left middle  | The longest turn of the last second and which plugin took it, then each plugin with budget strikes          |
+| Pointer and keyboard | Left middle  | The pointer's output and place, what is under it and who owns it, the keyboard layout and held modifiers    |
+| Warnings and errors  | Left middle  | The last 5 warnings and errors of the session log, with the level in yellow or red                          |
+| GPU memory           | Right middle | What the compositor and its clients hold on the output's GPU against the budget, and evictions and refusals |
+| Host GPU             | Right middle | The GPU's busy share, video memory and temperature, each where the driver gives it                          |
+| Leak watch           | Right middle | The compositor's memory over ten minutes, its open files and threads, and the retired plugin libraries      |
+| Draw-time chart      | Bottom left  | The compositor's draw time, a bar for each period it published                                              |
+| Compact plugins      | Top left     | The plugins in short                                                                                        |
+
+- **GPU memory** counts the compositor's own memory (targets, scratch, views, staging and the last frame kept for
+  capture) and every client's buffers together against the budget. It shows no range when the budget is off.
+    - `evicted` is what the compositor gave back from its caches to make room for a client's buffer.
+    - `refused` counts the requests it refused for passing a bound.
+- **Host GPU** reads the files the driver publishes under `/sys/class/drm`, on the GPU the compositor has open, else on
+  the first one that has a busy share. A driver without a file leaves its part out.
+- **Leak watch** keeps the compositor's resident memory every 5 seconds while the overlay is shown, and draws the last
+  ten minutes. The chart starts below the lowest reading, so a slow climb shows as one. `retired libs` is how many
+  plugin libraries that were replaced by a reload are still mapped, added up over the plugins.
+- **Plugin thread**: every plugin runs on one thread, so one long turn stalls all of them. The turn is yellow past half
+  of the 2 second callback budget and red past it. A plugin's strikes are yellow, and red from 3, which is when the
+  plugin host stops the plugin.
+- The **Draw-time chart** has a line at the refresh period. A bar is yellow over half of it and red over all of it.
+
 A value is light while it is in its range, and yellow or red out of it:
 
 | Value               | Yellow                                              | Red                                    |
@@ -298,6 +361,12 @@ A value is light while it is in its range, and yellow or red out of it:
 | `failed` plugins    |                                                     | any                                    |
 | `Renderer`          | `software` when the devkit asked for a GPU renderer |                                        |
 | `Input grab`        | `refused`                                           |                                        |
+| GPU memory          | past three quarters of the budget                   | past nine tenths of it                 |
+| `refused` (memory)  | any                                                 |                                        |
+| plugin thread turn  | past half the callback budget                       | past the budget                        |
+| plugin strikes      | 1 or 2                                              | 3 or more                              |
+| log level           | `WARN`                                              | `ERROR`                                |
+| `unresponsive`      |                                                     | the focused window                     |
 
 These ranges have exceptions:
 
@@ -308,7 +377,8 @@ These ranges have exceptions:
 - Missed refreshes count from the moment the output appeared. The session reports totals, not a count per time window.
 - CPU has no range. The compositor runs plugins on threads of their own, so its share of one core is not the load of
   the single thread that draws frames.
-- Mem, the GPU, the driver, the frames, the output's lines, the configuration file and its revision have no range.
+- Mem, the GPU, the driver, the frames, the output's lines, the configuration file and its revision have no range. Nor
+  have the counts, the host GPU, the pointer and keyboard, and the leak watch.
 
 ## On hardware
 
