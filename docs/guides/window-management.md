@@ -298,6 +298,18 @@ it, whatever size the app draws.
 
 [Window menu](/guides/window-menu#move-and-resize) has the details.
 
+### Modal dialogs move with their parent
+
+A dialog that blocks its parent (an app's Properties or Open window, a Wayland `xdg_dialog_v1` modal or an X11 window
+with `_NET_WM_STATE_MODAL`) stays attached to it:
+
+- Moving the dialog moves its parent by the same distance, whether you drag it, drag it with `Super`, or use `Alt+F7`.
+- Moving the parent moves its dialogs.
+- Dropping the dialog at a screen edge does not tile it.
+- A parent that is maximised, fullscreen or tiled holds its dialog where it is: the dialog is not moved.
+
+A dialog that is not modal moves on its own.
+
 ### Minimised windows
 
 A minimised window is hidden completely. With no taskbar, `Super+Shift+H` is the way back: each press brings back, and

@@ -684,6 +684,9 @@ pub struct State {
     /// The window that holds focus: the keyboard's, or, while a layer surface or the lock holds the
     /// keyboard, the one it returns to.
     pub(crate) focus: Option<WindowId>,
+    /// The window that held the keyboard when the plugin took it onto one of its own nodes: where the keyboard goes back to when
+    /// that node is destroyed, as it is when the plugin that made it stops.
+    pub(crate) focus_before_plugin: Option<WindowId>,
     /// The protocol objects of the managed windows, keyed by policy identity.
     pub(crate) windows: BTreeMap<WindowId, WindowEntry>,
     /// The outputs, in connection order.
@@ -794,6 +797,10 @@ pub struct State {
     pub(crate) gpu_memory_digest: u64,
     /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
     pub(crate) frame_stats: crate::gpu_memory::Publisher,
+    /// The main seat's pointer and keyboard and the session's counts, as last read: see [`crate::seat_figures`].
+    pub(crate) seat_figures: crate::seat_figures::SeatFigures,
+    /// How often each window's client commits: see [`crate::window_rates`].
+    pub(crate) commit_rates: crate::window_rates::CommitRates,
 
     /// What each client holds and the bounds on it (`gpu_memory/ledger.rs`). Shared, so the request screen reads it
     /// through `&State` and an embedder reads it from outside the loop.
@@ -1090,6 +1097,7 @@ impl State {
             window_process_override: None,
             wm,
             focus: None,
+            focus_before_plugin: None,
             windows: BTreeMap::new(),
             outputs: Vec::new(),
             output_policy: crate::output_policy::OutputPolicy::default(),
@@ -1133,6 +1141,8 @@ impl State {
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
             gpu_memory_digest: 0,
             frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
+            seat_figures: crate::seat_figures::SeatFigures::default(),
+            commit_rates: crate::window_rates::CommitRates::default(),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),
             )),
@@ -1323,6 +1333,7 @@ impl State {
             stream,
             Arc::clone(&data) as Arc<dyn smithay::reexports::wayland_server::backend::ClientData>,
         )?;
+        self.seat_figures.track_client(&data);
         // The pid and the process's start time are read now, while the peer still holds
         // the pid. The start time tells the process apart from a later one that reuses
         // the number, so a kill can refuse a process that has changed.
@@ -1696,6 +1707,7 @@ impl State {
             mode: mode_text(shadow.mode),
             scale: shadow.scale.as_f64(),
             supersample: shadow.supersample.as_f64(),
+            effective_scale: shadow.scale.product(shadow.supersample).as_f64(),
             transform: shadow.orientation,
             primary: false,
             connector,
@@ -1866,6 +1878,7 @@ impl State {
             mode: mode_text(entry.mode),
             scale: entry.scale.as_f64(),
             supersample: entry.supersample.as_f64(),
+            effective_scale: entry.scale.product(entry.supersample).as_f64(),
             transform: entry.orientation,
             primary: entry.primary,
             connector: entry.output.name(),
@@ -2343,6 +2356,7 @@ impl State {
         time: InputTime,
     ) {
         self.pointer_position = position;
+        self.seat_figures.mark_stale();
         self.observe_motion(position.x, position.y);
         // A corner or edge a plugin claimed is entered or left wherever the motion goes next.
         self.follow_hot_regions();
@@ -2394,6 +2408,15 @@ impl State {
         self.pointer_placed = true;
         let pointer = self.pointer.clone();
         let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(focus, _)| focus);
+        if entering {
+            log::debug!(
+                area = "pointer",
+                x = position.x,
+                y = position.y,
+                surface = ?focus.as_ref().map(|(focus, origin)| (focus, origin.x, origin.y)),
+                "the surface under the pointer changed"
+            );
+        }
         let serial = SERIAL_COUNTER.next_serial();
         self.activation.remember_serial(u32::from(serial));
         pointer.motion(
@@ -2621,6 +2644,32 @@ impl State {
             .iter()
             .find(|entry| entry.backend == output)
             .map(|entry| entry.output.current_scale().fractional_scale())
+    }
+
+    /// How many pixels of the frame the display shows make one logical pixel of `output`: the user's scale, without the
+    /// supersample factor.
+    pub(crate) fn display_scale(&self, output: OutputId) -> Option<f64> {
+        self.outputs
+            .iter()
+            .find(|entry| entry.backend == output)
+            .map(|entry| entry.scale.as_f64())
+    }
+
+    /// The size of the frame the display shows for `output`: its mode, turned as it is.
+    pub(crate) fn display_extent(&self, output: OutputId) -> Option<gnoblin_types::Size> {
+        self.outputs.iter().find(|entry| entry.backend == output).map(|entry| {
+            entry
+                .mode
+                .logical_size(entry.orientation, gnoblin_types::Scale::IDENTITY)
+        })
+    }
+
+    /// Whether `output` composes more pixels than its mode has.
+    pub(crate) fn output_supersampled(&self, output: OutputId) -> bool {
+        self.outputs
+            .iter()
+            .find(|entry| entry.backend == output)
+            .is_some_and(|entry| !entry.supersample.is_identity())
     }
 
     /// The output whose rectangle contains a global position.
@@ -3048,6 +3097,7 @@ impl State {
                     hdr_refused: entry.hdr_refused.clone(),
                     frames: self.published_frames(entry.backend),
                     renderer: self.renderers.get(&entry.backend).cloned().unwrap_or_default(),
+                    memory: self.composer.output_memory(entry.backend),
                     name,
                 }
             })
@@ -3555,11 +3605,31 @@ impl State {
     /// A seat focus the plugin wrote in a drain moves the keyboard to that window. The compositor's own focus is published
     /// before the frame's drain, so it never reads back as the plugin's.
     fn follow_plugin_seat_focus(&mut self) {
+        // The node that held the seat focus is gone, destroyed by the plugin or with it when the plugin stopped, and the plugin wrote
+        // no focus of its own for it: the keyboard is the window's again, the one that had it before the node took it.
+        if self.composer.plugin_focus_node_gone() && !self.composer.main_seat_focus_written_by_plugin() {
+            self.composer.release_plugin_focus();
+            let back = self.focus_before_plugin.take();
+            if self.lock.state() == LockState::Unlocked {
+                let target = back.and_then(|window| self.surface_of(window));
+                self.focus = back.filter(|_| target.is_some());
+                self.set_keyboard_focus(target);
+            }
+            return;
+        }
         if !self.composer.main_seat_focus_written_by_plugin() {
             return;
         }
         let written = self.composer.main_seat_focus_window();
         if self.lock.state() == LockState::Unlocked {
+            // The window the keyboard leaves for a plugin's node is the one it returns to: the first node of a run of them notes it.
+            if written.is_none() {
+                if !self.composer.plugin_holds_seat_focus() {
+                    self.focus_before_plugin = self.focus;
+                }
+            } else {
+                self.focus_before_plugin = None;
+            }
             self.focus = written;
             // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
             if written.is_none() {
@@ -4115,6 +4185,8 @@ impl State {
             menu_requests: self.menu_requests.iter().cloned().collect(),
             selection: self.clipboard_mime_types(),
             primary_selection: self.primary_mime_types(),
+            seat: self.seat_figures.seat().clone(),
+            counts: self.seat_figures.counts(),
             ..SessionSnapshot::default()
         };
         // The X server stacks the X11 windows as the session does, so a click reaches the one drawn on top.
@@ -4145,12 +4217,25 @@ impl State {
                     modal: window.kind == WindowKind::Modal,
                     unresponsive,
                     transient_for: window.transient_for,
+                    buffer_scale: entry.map_or(1.0, crate::window_rates::buffer_scale),
+                    xwayland: entry.is_some_and(|entry| matches!(entry.surface, Managed::X11(_))),
+                    commit_rate: self.commit_rates.rate(window.id),
                 },
             );
         }
         // The plugin reads the same answer on the window's node.
         for (window, unresponsive) in liveness {
             self.composer.set_window_unresponsive(window, unresponsive);
+        }
+        // What is under a still pointer follows the windows, so a change of the stack or of a window is read again. A
+        // publication that only carries the idle count changes neither, and an idle session wakes nothing for it.
+        let unchanged = self
+            .observation
+            .lock()
+            .is_ok_and(|old| old.stack == snapshot.stack && old.windows == snapshot.windows);
+        let moved = !unchanged;
+        if moved {
+            self.seat_figures.mark_stale();
         }
         match self.observation.lock() {
             Ok(mut guard) => {
@@ -4307,6 +4392,15 @@ impl State {
     pub(crate) fn plugin_pointer(&mut self, pick: Option<(NodeId, PointF)>) {
         let previous = self.plugin_hover;
         let current = pick.map(|(node, _)| node);
+        if previous != current {
+            log::debug!(
+                area = "pointer",
+                from = ?previous,
+                to = ?current,
+                window = ?current.and_then(|node| self.composer.window_of_node(node)),
+                "the plugin node under the pointer changed"
+            );
+        }
         if let Some(old) = previous.filter(|old| Some(*old) != current) {
             self.tree.input(old, TreeInput::Leave);
         }
@@ -4563,7 +4657,7 @@ impl State {
     /// The node the plugin is told the pointer is over while it holds the tree: a node of its own that the ray
     /// picks, otherwise the window under the ray. A window's pointer edges are the plugin's to read (its focus and
     /// raise policy follows them), and still reach the window's client as well.
-    fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
+    pub(crate) fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
@@ -5265,13 +5359,15 @@ impl Host for State {
         // The commit wait may have taken a commit of a subsurface or a popup, which reaches the picture only when its
         // window's tree is built again. It is built now, so the frame draws every commit whose frame callback it answers.
         self.flush_surface_trees();
-        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it.
-        let captured = if self.capture_allowed() {
-            self.viewed()
+        // A View drawn on the CPU at a scale other than 1 draws the picture a capture reads only while one reads it, and
+        // a window has a picture only while one reads it.
+        let (captured, captured_windows) = if self.capture_allowed() {
+            (self.viewed(), self.viewed_windows())
         } else {
             Default::default()
         };
         self.composer.set_captured_views(captured);
+        self.composer.set_captured_windows(&captured_windows);
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
@@ -5488,6 +5584,16 @@ impl Host for State {
                     Some(node) => self.grab_local(node).map(|local| (node, local)),
                     None => self.pointer_target(self.pointer_position),
                 };
+                log::debug!(
+                    area = "pointer",
+                    button,
+                    pressed,
+                    held = ?self.plugin_grab,
+                    target = ?target,
+                    window = ?target.and_then(|(node, _)| self.composer.window_of_node(node)),
+                    surface = ?self.pointer_surface(),
+                    "a pointer button and what it picked"
+                );
                 if pressed && held.is_none() {
                     self.layer_press(self.pointer_position);
                     self.plugin_grab = target

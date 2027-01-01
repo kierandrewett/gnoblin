@@ -214,13 +214,24 @@ pub fn render_rig<'a, F>(
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
-    render_rig_dressed(scene, root, rig, size, Scale::IDENTITY, buffers, |_| None, transparent)
+    render_rig_dressed(
+        scene,
+        root,
+        rig,
+        size,
+        Scale::IDENTITY,
+        buffers,
+        |_| None,
+        transparent,
+        true,
+    )
 }
 
 /// [`render_rig`] into a picture of [`crate::pixel_size`] of `size` at `scale`, with each node's look around its pixels
 /// that `dressings` gives ([`crate::dress`], drawn at the same scale) drawn with them: a View of a window shows its
 /// shadows, its rounded corners and its borders as an output of that scale does. Each eye of a stereo rig takes the
-/// pixels its half of the logical picture covers, with both edges rounded.
+/// pixels its half of the logical picture covers, with both edges rounded. `root_opacity` says whether the root's own
+/// opacity applies; a window's picture leaves it out.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rig_dressed<'a, F, D>(
     scene: &Scene,
@@ -231,6 +242,7 @@ pub fn render_rig_dressed<'a, F, D>(
     buffers: F,
     dressings: D,
     transparent: bool,
+    root_opacity: bool,
 ) -> ViewImage
 where
     F: Fn(NodeId) -> Option<&'a Image>,
@@ -246,7 +258,16 @@ where
                 scale: ratio,
                 pixels,
             };
-            render_eye(scene, root, camera, eye, &buffers, &dressings, transparent)
+            render_eye(
+                scene,
+                root,
+                camera,
+                eye,
+                &buffers,
+                &dressings,
+                transparent,
+                root_opacity,
+            )
         }
         ViewRig::Blank => blank(),
         ViewRig::Stereo(stereo) => {
@@ -266,8 +287,26 @@ where
                 scale: ratio,
                 pixels: Size::new(pixels.width - split, pixels.height),
             };
-            let left = render_eye(scene, root, &left_eye, left, &buffers, &dressings, transparent);
-            let right = render_eye(scene, root, &right_eye, right, &buffers, &dressings, transparent);
+            let left = render_eye(
+                scene,
+                root,
+                &left_eye,
+                left,
+                &buffers,
+                &dressings,
+                transparent,
+                root_opacity,
+            );
+            let right = render_eye(
+                scene,
+                root,
+                &right_eye,
+                right,
+                &buffers,
+                &dressings,
+                transparent,
+                root_opacity,
+            );
             join(pixels, &left, &right)
         }
     }

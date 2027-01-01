@@ -47,7 +47,7 @@
 //!   by the shader's smoothstep (an inset one by its reflection), and a border's band is anti-aliased at both its edges
 //!   and at a rounded corner. A `filter` grades each piece of the layer as it is drawn (`gnoblin_render_frame::grade`,
 //!   the function the GPU shaders are checked against, so the colours agree), and one that blurs draws the pieces into
-//!   a transparent picture of their own, blurs that with the shader's nine-tap Gaussian (`blur.rs`), grades it and
+//!   a transparent picture of their own, blurs that with the blur program of `gnoblin_blur`, pass for pass (`blur.rs`), grades it and
 //!   composes it over the frame, as the GLES renderer does (`layers.rs`, "The filter"). The shared goldens
 //!   (`tests/golden.rs`) hold all of it to the GPU pictures.
 //!

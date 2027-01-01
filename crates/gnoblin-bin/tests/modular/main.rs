@@ -12,6 +12,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod attached_modals;
 mod blur_plugin;
 mod blur_tagged_nodes;
 mod bundled_clients;
@@ -20,6 +21,7 @@ mod client_dnd;
 mod default_desktop;
 mod desktop_windows;
 mod exported_keys;
+mod fullscreen_cover;
 mod idle;
 mod input_devices;
 mod launcher;
@@ -68,6 +70,7 @@ mod shader_filter;
 mod shortcuts;
 mod signal_stop;
 mod stepped_sizes;
+mod supersample_capture;
 mod switcher_overview;
 mod touchpad_gestures;
 mod two_outputs;

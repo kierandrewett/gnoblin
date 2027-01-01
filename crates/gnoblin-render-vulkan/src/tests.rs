@@ -94,6 +94,22 @@ fn driver_returns_a_whole_header(device: &ash::Device) -> bool {
     }
 }
 
+/// Draws `frame` until the worker has built every pipeline in it (a filter's blur is drawn with the blur program, whose
+/// passes are built like a plugin's), then reads the target back. The draws before the last find a pass still compiling and
+/// leave the blur out; their reports are dropped.
+fn drawn_when_built(vulkan: &mut Vulkan, frame: &OutputFrame, scale: Scale) -> Image {
+    for _ in 0..4000 {
+        vulkan.draw(frame, scale).expect("the frame");
+        if vulkan.drawing.shaders.borrow().pending() == 0 {
+            vulkan.draw(frame, scale).expect("the frame");
+            return vulkan.screenshot().expect("a readback");
+        }
+        frame.shader_timings().take();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the worker did not answer in 20 s");
+}
+
 /// Fails if the validation layer reported anything.
 fn clean(vulkan: &Vulkan) {
     let messages = vulkan.take_validation_messages();

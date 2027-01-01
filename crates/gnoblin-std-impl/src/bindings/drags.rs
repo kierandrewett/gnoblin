@@ -146,8 +146,13 @@ impl RuleDrag {
                 asked[0] = (bounds.width, bounds.height);
                 let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
                 // The rectangle the drag asks for, its held sides where they were: a Wayland client that draws its own size (whole
-                // character cells) is placed by the compositor so they stay, in the frame that draws it.
-                nodes::write_rect(&st.g, client, &bounds);
+                // character cells) is placed by the compositor so they stay, in the frame that draws it. A move of a modal dialog takes
+                // the window it is attached to along.
+                if resizes {
+                    nodes::write_rect(&st.g, client, &bounds);
+                } else {
+                    st.place_moved(client, &bounds);
+                }
                 // The sides the drag does not move stay where it put them, whatever size the client draws.
                 if holds && let Some(rec) = st.rec.get_mut(&client) {
                     rec.anchor = Some(ResizeAnchor {
@@ -165,7 +170,9 @@ impl RuleDrag {
                 rec.state.left_at(floating);
             }
             // A drop tiles only at an outer edge of the layout: an edge the output under the pointer shares with another is crossed.
+            // A modal dialog is not tiled: it stays with the window it is attached to.
             if let (Some(zone), Some(area)) = (outcome.snap_zone, event.work_area)
+                && st.attached_parent(client).is_none()
                 && st
                     .desk_output_at(event.position.x, event.position.y)
                     .is_none_or(|output| st.outer_edge(output, zone))
@@ -207,13 +214,15 @@ impl RuleDrag {
         event
     }
 
-    /// A move dropped on another output: the window joins the workspace that output shows, where it now is.
+    /// A move dropped on another output: the window joins the workspace that output shows, where it now is. A modal dialog goes with the
+    /// window it is attached to, which is the one that has the workspace.
     fn rehome(&self, std: &Rc<Std>, event: &DragCtx) {
         let (Some(held), DragRule::Move { .. }) = (&self.held, &self.rule) else {
             return;
         };
-        let client = held.client;
+        let dropped = held.client;
         with_state(std, |st| {
+            let client = st.attachment_root(dropped);
             let target = st
                 .desk_output_at(event.position.x, event.position.y)
                 .and_then(|output| st.shown_on(output));
@@ -248,6 +257,10 @@ impl DragHandler for RuleDrag {
         let Some(client) = event.client else {
             return false;
         };
+        // A modal dialog whose parent cannot be moved is not taken by a move: the parent holds it.
+        if matches!(self.rule, DragRule::Move { .. }) && !std.st.borrow().attachments_hold(client) {
+            return false;
+        }
         let workspace = std.st.borrow().rec.get(&client).and_then(|rec| rec.workspace);
         // The layout answers outside the library's borrow of its state.
         let split = self
@@ -294,7 +307,7 @@ impl DragHandler for RuleDrag {
         // Where a move may go is a plugin's to say (`window_state.move_limit`); asked outside the library's borrow of its state.
         if let (DragRule::Move { .. }, Some(held), Some(bounds)) = (&self.rule, &self.held, outcome.bounds) {
             let ctx = std.st.borrow().ctx;
-            outcome.bounds = Some(crate::policy::limit_move(ctx, held.client, "drag", bounds));
+            outcome.bounds = Some(crate::policy::limit_move_attached(ctx, held.client, "drag", bounds));
         }
         self.apply(std, &event, &outcome);
     }
