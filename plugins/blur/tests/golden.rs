@@ -2,11 +2,12 @@
 //! compared pixel by pixel over the window with a picture checked in under `tests/golden/`. A machine with no GLES or no
 //! Vulkan prints why and skips that renderer.
 //!
-//! The goldens are what the renderers' own backdrop blur (`Pass::Blur`, which this plugin replaced) drew of the same scenes
-//! on GLES before it was removed, so they pin the look the blur had then. The program matched it within [`TOLERANCE`] on
-//! both renderers when they were written (its passes write each sweep into a picture of 8 bits a channel, and at a
-//! fraction of the resolution step their taps by logical pixels rather than the reduced picture's own, so a channel may
-//! round once more), and a change that moves the program further shows as a failing case and, rewritten, as a diff.
+//! The goldens are what the blur program draws today, written from it on the renderer under test (`GNOBLIN_UPDATE_GOLDEN`):
+//! they pin the program's output so a change to it shows as a failing case and, rewritten, as a diff, and the two renderers
+//! are held to the same pictures within [`TOLERANCE`] (each pass writes into a picture of 8 bits a channel, so a channel
+//! may round once more on one driver). They are a regression pin and a parity check, not evidence that the blur is a
+//! Gaussian: `smooth.rs` measures that. The window sits within the program's pad of the output's edge, so these scenes
+//! mostly exercise edge clamping; `smooth.rs` keeps its window clear of the edge.
 //!
 //! The masked case blurs behind a region of the window only (a client's `ext-background-effect-v1` region): its golden is
 //! the whole window's blur inside the region and the unblurred backdrop outside it.
@@ -17,9 +18,7 @@
 //! `GNOBLIN_UPDATE_GOLDEN=gles` or `=vulkan` writes the files from the program on that renderer instead of comparing. Read
 //! the diff before committing it.
 
-#[path = "../src/program.rs"]
-#[allow(dead_code)]
-mod program;
+use gnoblin_blur as program;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -55,10 +54,11 @@ fn programmed(settings: &Settings, resolve: Option<&str>, second: Option<PassInp
         .map(|(at, pass)| {
             let first = match pass.first {
                 Input::Backdrop => PassInput::Backdrop,
+                Input::Content => PassInput::Content,
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
-            let source = resolve.filter(|_| at == last).unwrap_or(pass.source);
+            let source = resolve.filter(|_| at == last).unwrap_or(pass.source.as_str());
             let second = second.filter(|_| at == last);
             ProgramPass::new(source, first, second, pass.downscale, &params)
         })
@@ -234,7 +234,8 @@ fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
     let update = std::env::var("GNOBLIN_UPDATE_GOLDEN").is_ok_and(|name| name.eq_ignore_ascii_case(renderer));
     let bare = draw(&scene(None, Color::TRANSPARENT));
     for case in cases() {
-        let resolve = case.masked.then(|| program::masked_resolve(&REGION));
+        let plan = program::plan(&case.settings).expect("a blur");
+        let resolve = case.masked.then(|| program::masked_resolve(&REGION, &plan));
         let image = draw(&scene(
             Some(programmed(&case.settings, resolve.as_deref(), None)),
             Color::TRANSPARENT,
@@ -282,7 +283,7 @@ fn check_alpha_mask(renderer: &str, draw: &mut impl FnMut(&OutputFrame) -> Image
     let whole = window_of(&draw(&scene(Some(programmed(&settings, None, None)), grey)));
     let unblurred = window_of(&draw(&scene(None, grey)));
     let masked = |alpha: f64, draw: &mut dyn FnMut(&OutputFrame) -> Image| {
-        let resolve = program::alpha_masked_resolve(alpha);
+        let resolve = program::alpha_masked_resolve(alpha, &program::plan(&settings).expect("a blur"));
         window_of(&draw(&scene(
             Some(programmed(&settings, Some(&resolve), Some(PassInput::Content))),
             grey,

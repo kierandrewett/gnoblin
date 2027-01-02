@@ -200,7 +200,7 @@ where
         scale: 1.0,
         pixels: size,
     };
-    render_with_scan(scene, root, camera, eye, &buffers, &|_| None, true, false)
+    render_with_scan(scene, root, camera, eye, &buffers, &|_| None, true, false, true)
 }
 
 /// The image one camera draws: the camera's view of a picture of `logical` size, drawn with `scale` pixels to the
@@ -223,6 +223,7 @@ pub fn pixel_size(size: Size, scale: Scale) -> Size {
 /// [`render_view`] on a transparent image when `transparent`: what no node covers keeps alpha 0, and a node's pixels
 /// blend over what is below them by both alphas, still straight. `dressings` gives a node's look around its pixels
 /// ([`Dressing`]), drawn with them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_eye<'a>(
     scene: &Scene,
     root: NodeId,
@@ -231,8 +232,19 @@ pub(crate) fn render_eye<'a>(
     buffers: &dyn Fn(NodeId) -> Option<&'a Image>,
     dressings: &dyn Fn(NodeId) -> Option<&'a Dressing>,
     transparent: bool,
+    root_opacity: bool,
 ) -> ViewImage {
-    render_with_scan(scene, root, camera, eye, buffers, dressings, true, transparent)
+    render_with_scan(
+        scene,
+        root,
+        camera,
+        eye,
+        buffers,
+        dressings,
+        true,
+        transparent,
+        root_opacity,
+    )
 }
 
 /// [`render_eye`], with `restrict_scan` saying whether a node's pixels are looked for only where its bounds project.
@@ -247,6 +259,7 @@ fn render_with_scan<'a>(
     dressings: &dyn Fn(NodeId) -> Option<&'a Dressing>,
     restrict_scan: bool,
     transparent: bool,
+    root_opacity: bool,
 ) -> ViewImage {
     let size = eye.pixels;
     // The camera projects onto the logical picture; each logical pixel is `scale` pixels of the image.
@@ -282,6 +295,7 @@ fn render_with_scan<'a>(
         far: camera.far,
         size,
         restrict_scan,
+        root_opacity,
     };
     let lookups = Lookups { buffers, dressings };
     draw_node(&context, &lookups, root, 1.0, &mut Vec::new(), &mut pixels);
@@ -313,6 +327,9 @@ struct ViewContext<'s> {
     /// Whether a node's pixels are looked for only in the part of the image its bounds project onto, which is what a
     /// render does. A test turns it off to compare the result with the scan of the whole image the restriction replaces.
     restrict_scan: bool,
+    /// Whether the root's own opacity applies. A window's picture leaves it out: the picture is the window as it is,
+    /// not as the plugin shows it now.
+    root_opacity: bool,
 }
 
 /// A node's plane mapped to pixels, both ways.
@@ -446,7 +463,12 @@ fn draw_node(
     let Some(transform) = ctx.scene.transform(id) else {
         return;
     };
-    let opacity = parent_opacity * f64::from(transform.opacity);
+    let own = if id == ctx.root && !ctx.root_opacity {
+        1.0
+    } else {
+        f64::from(transform.opacity)
+    };
+    let opacity = parent_opacity * own;
     if !opacity.is_finite() || opacity <= 0.0 {
         return;
     }
@@ -807,6 +829,7 @@ pub fn pick_view(
         far: camera.far,
         size,
         restrict_scan: true,
+        root_opacity: true,
     };
     let mut pick = YieldingPick::new();
     pick_node(&context, root, &mut Vec::new(), pixel, accept, &mut pick);
@@ -1494,6 +1517,7 @@ mod tests {
                 &|_| None,
                 true,
                 transparent,
+                true,
             );
             let whole = render_with_scan(
                 &scene,
@@ -1508,6 +1532,7 @@ mod tests {
                 &|_| None,
                 false,
                 transparent,
+                true,
             );
             assert_eq!(
                 restricted.data(),

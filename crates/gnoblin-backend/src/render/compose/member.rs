@@ -154,10 +154,12 @@ pub mod screen {
         MODEL = "model";
         /// The mode, as `WxH@Hz`.
         MODE = "mode";
-        /// The scale.
+        /// The scale the user set.
         OUTPUT_SCALE = "output_scale";
         /// The supersampling factor.
         SUPERSAMPLE = "supersample";
+        /// The scale pictures are drawn at: the scale times the supersampling factor.
+        EFFECTIVE_SCALE = "effective_scale";
         /// The transform.
         TRANSFORM = "transform";
         /// Whether it is the primary output.

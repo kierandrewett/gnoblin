@@ -7,7 +7,7 @@
 //! program first asks for it.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::abi::{GnoblinCtx, GnoblinObjectApi, GnoblinStr};
@@ -46,8 +46,10 @@ impl PartialEq for Std {
 }
 
 thread_local! {
-    /// The handle `open` made last on this thread: a plugin opens the library once and every object finds it here.
-    static OPENED: RefCell<Option<Std>> = const { RefCell::new(None) };
+    /// The handle `open` made last on this thread: a plugin opens the library once and every object finds it here. It is leaked, so
+    /// the slot has nothing to drop: a thread-local that needs dropping registers a destructor with the loader, and glibc then keeps the
+    /// plugin's library mapped for as long as the thread runs.
+    static OPENED: Cell<Option<&'static Std>> = const { Cell::new(None) };
 }
 
 /// The text of the library's last failure on this thread.
@@ -73,10 +75,10 @@ impl Std {
     /// The installed library is of another ABI major (the text names both), is older than this SDK, or cannot attach to the tree.
     pub(crate) fn open(g: &Host) -> Result<Std> {
         let ctx = crate::private::ctx_of(g);
-        if let Some(std) = OPENED.with(|opened| opened.borrow().clone())
+        if let Some(std) = OPENED.get()
             && std.inner.ctx == ctx
         {
-            return Ok(std);
+            return Ok(std.clone());
         }
         let std = Std {
             inner: Rc::new(Inner {
@@ -84,7 +86,7 @@ impl Std {
                 ctx,
             }),
         };
-        OPENED.with(|opened| *opened.borrow_mut() = Some(std.clone()));
+        OPENED.set(Some(Box::leak(Box::new(std.clone()))));
         Ok(std)
     }
 

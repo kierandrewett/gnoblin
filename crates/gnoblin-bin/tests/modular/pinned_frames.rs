@@ -42,8 +42,8 @@ const BUTTON_LEFT: u32 = 0x110;
 /// The keys that maximise a window.
 const KEYS: &str = "shortcuts {\n    maximise binding=\"Super+Up\" call=\"window-state::maximise\"\n}\n";
 
-/// The maximise motion, which draws the window at sizes in between. It is long enough that a machine which draws a frame in a
-/// tenth of a second or more (a debug build on a busy runner) still copies three frames of it.
+/// The maximise motion, which draws the window at sizes in between. A machine that draws few of its frames, or copies few, is
+/// given the motion again (see [`maximise_recorded`]).
 const MOTION: &str = "window-state {\n    maximize-motion true\n    maximize-duration 1200\n}\n";
 
 /// The character cell and the colour of the test window, as the compositor copies it (without its alpha).
@@ -122,31 +122,40 @@ fn start(renderer: &str, frames: Frames) -> Option<(Prefix, Gnoblin)> {
     Some((prefix, session))
 }
 
-/// Waits until the window of `app` is maximised and its rectangle has held for 400 ms; returns the rectangle.
+/// Waits until the window of `app` is maximised (or, with `maximised` false, is not) and its rectangle has held for 400 ms; returns
+/// the rectangle.
 #[track_caller]
-fn wait_maximised(session: &mut Gnoblin, app: &str) -> (f64, f64, f64, f64) {
+fn wait_settled(session: &mut Gnoblin, app: &str, maximised: bool) -> (f64, f64, f64, f64) {
+    let state = if maximised { "maximised" } else { "restored" };
     let mut held: Option<((f64, f64, f64, f64), Instant)> = None;
-    session.wait_for(&format!("{app} is maximised and holds"), |session| {
+    session.wait_for(&format!("{app} is {state} and holds"), |session| {
         let Some(rect) = rect_of(session, app).filter(|rect| rect.2 > 0.0) else {
             held = None;
             return false;
         };
-        let maximised = flag_of(&session.ipc(), app, "maximised");
+        let settled = flag_of(&session.ipc(), app, "maximised") == maximised;
         let since = match held {
-            Some((before, since)) if before == rect && maximised => since,
+            Some((before, since)) if before == rect && settled => since,
             _ => Instant::now(),
         };
         held = Some((rect, since));
         // A snapshot is work for the compositor: read it a few times a second.
         std::thread::sleep(Duration::from_millis(50));
-        maximised && since.elapsed() >= Duration::from_millis(400)
+        settled && since.elapsed() >= Duration::from_millis(400)
     });
     held.expect("a rectangle").0
 }
 
+/// How long [`maximise_recorded`] goes on maximising the window in search of frames of the motion.
+const MOTION_DEADLINE: Duration = Duration::from_secs(120);
+
 /// Maps the test window, focuses it with a click, copies every frame while a key maximises it, and returns the frames and the
 /// rectangle the window ends on. The tree holds the area under a bar of `bar_height` from the key press: the compositor draws the
 /// window's presented rectangle through the sizes in between, and a bar pinned to the window is placed from that rectangle.
+///
+/// A busy machine copies few frames of the motion, so this restores the window and maximises it again, each run with a recorder
+/// of its own, until the frames copied so far hold a resize ([`holds_a_resize`]) or [`MOTION_DEADLINE`] passes. It returns every
+/// copied frame of every run, and the window ends maximised.
 fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64) -> (Vec<Seen>, (f64, f64, f64, f64)) {
     let _cells = CellClient::map(&session.wayland(), "pinned", CELL, (420, 260), 0xff00_0000 | GREEN);
     let window = placed(session, "pinned");
@@ -157,17 +166,36 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64
     );
     pointer.click(BUTTON_LEFT);
     let mut keys = Typist::connect(&session.wayland());
-    let recorder = FrameRecorder::start(&session.wayland(), move |shot| Seen {
-        bar: shot.columns_of(bar),
-        content: shot.columns_of(&[GREEN]),
-    });
-    keys.super_plus(KEY_UP);
-    let end = wait_maximised(session, "pinned");
     let area = (0.0, bar_height, f64::from(SCREEN.0), f64::from(SCREEN.1) - bar_height);
-    assert_eq!(end, area, "the tree holds the area the window was maximised to");
-    // Frames of the settled window: a slow runner copies few, and may not have drawn the motion when the tree has settled.
-    std::thread::sleep(Duration::from_millis(1500));
-    (recorder.finish(), end)
+    let started = Instant::now();
+    let mut frames = Vec::new();
+    loop {
+        let recorder = FrameRecorder::start(&session.wayland(), move |shot| Seen {
+            bar: shot.columns_of(bar),
+            content: shot.columns_of(&[GREEN]),
+        });
+        keys.super_plus(KEY_UP);
+        let mut end = wait_settled(session, "pinned", true);
+        if end != area {
+            // The window is flagged maximised, and a machine so busy that the client has not answered the configure yet holds it
+            // at its old size: wait for the area.
+            session.wait_for(
+                &format!("the maximised window reaches {area:?} from {end:?}"),
+                |session| rect_of(session, "pinned") == Some(area),
+            );
+            end = area;
+        }
+        // Frames of the settled window: a slow runner copies few, and may not have drawn the motion when the tree has settled.
+        std::thread::sleep(Duration::from_millis(1500));
+        frames.extend(recorder.finish());
+        if holds_a_resize(&frames) || started.elapsed() >= MOTION_DEADLINE {
+            return (frames, end);
+        }
+        // Restore the window, and let the motion that draws it end, so the next recorder starts from a window at rest.
+        keys.super_plus(KEY_UP);
+        wait_settled(session, "pinned", false);
+        std::thread::sleep(Duration::from_millis(1500));
+    }
 }
 
 /// Whether a bar spanning `bar` covers the columns of `content` in a frame. A frame at a size the window rests at (`exact`) shows the
@@ -182,26 +210,35 @@ fn covers(bar: (i32, i32), content: (i32, i32), exact: bool) -> bool {
     }
 }
 
-/// Asserts that the bar covers the columns the content covers in every frame that shows both, and that the window did grow.
-#[track_caller]
-fn assert_bar_follows_content(frames: &[Seen], what: &str) {
-    let both: Vec<&Seen> = frames
+/// The widths of the content, smallest first, in the frames that show both the bar and the content.
+fn widths_shown(frames: &[Seen]) -> Vec<i32> {
+    let mut widths: Vec<i32> = frames
         .iter()
-        .filter(|seen| seen.bar.is_some() && seen.content.is_some())
-        .collect();
-    assert!(
-        both.len() >= 3,
-        "{what}: only {} frames of {} show the bar and the content: {frames:?}",
-        both.len(),
-        frames.len()
-    );
-    let mut widths: Vec<i32> = both
-        .iter()
+        .filter(|seen| seen.bar.is_some())
         .filter_map(|seen| seen.content.map(|(left, right)| right - left))
         .collect();
     widths.sort_unstable();
     widths.dedup();
-    assert!(widths.len() >= 2, "{what}: the window never changed width: {widths:?}");
+    widths
+}
+
+/// Whether the frames that show the bar and the content show the window at three widths or more: the one it started at, one on
+/// the way and the one it ended at. With fewer, no copied frame belongs to the resize, so there is no bar to compare with its window.
+fn holds_a_resize(frames: &[Seen]) -> bool {
+    widths_shown(frames).len() >= 3
+}
+
+/// Asserts that the bar covers the columns the content covers in every frame that shows both, and that the frames hold a resize
+/// of the window ([`holds_a_resize`]).
+#[track_caller]
+fn assert_bar_follows_content(frames: &[Seen], what: &str) {
+    let widths = widths_shown(frames);
+    assert!(
+        holds_a_resize(frames),
+        "{what}: the frames show the window at only {} widths, and a resize takes at least three (its first, one in between \
+         and its last): {widths:?} in {frames:?}",
+        widths.len()
+    );
     // The window rests at the narrowest width seen and ends on the screen's: every other width is a frame of the motion.
     let rests = |width: i32| width == widths[0] || i32::try_from(SCREEN.0).is_ok_and(|end| width == end);
     let off: Vec<(usize, &Seen)> = frames
@@ -411,7 +448,7 @@ fn x11_maximised(paints: bool) -> Option<(Prefix, Gnoblin, X11Window)> {
     pointer.click(BUTTON_LEFT);
     let mut keys = Typist::connect(&session.wayland());
     keys.super_plus(KEY_UP);
-    wait_maximised(&mut session, "x11pinned");
+    wait_settled(&mut session, "x11pinned", true);
     let want = (SCREEN.0 as u16, (f64::from(SCREEN.1) - FIXTURE_BAR_HEIGHT) as u16);
     session.wait_for("the X server holds the maximised size", |_| x11.size() == want);
     Some((prefix, session, x11))

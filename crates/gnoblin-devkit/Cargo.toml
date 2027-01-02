@@ -69,6 +69,9 @@ libloading = "0.8.9"
 wayland-client = "0.31.15"
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
+# The data winit keeps for each `wl_output` it bound (`src/presentation.rs` reads the refresh of the output a frame was shown
+# on from it): the release winit has, so no package is added. No features: only the `output` module is used.
+smithay-client-toolkit = { version = "0.19.2", default-features = false }
 
 [dev-dependencies]
 # The tests' private homes and prefixes.
@@ -77,7 +80,8 @@ tempfile = "3.23.0"
 # has through the window stack.
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
-# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, the output texture module
+# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call and the presentation module
+# (`src/presentation.rs`) makes a proxy of the window's `wl_surface` with another, the output texture module
 # (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`, the EGL module
 # (`src/egl.rs`) calls libEGL through pointers. So the crate states the root workspace's lint table with
 # `unsafe_code = "deny"` and those alone allow it (Cargo.toml at the root says how).
@@ -93,3 +97,10 @@ all = { level = "deny", priority = -1 }
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# The root manifest's `gate` profile, stated here for the same reason: the release optimisation level without fat LTO and one
+# codegen unit, for checks and preview sessions.
+[profile.gate]
+inherits = "release"
+lto = false
+codegen-units = 16

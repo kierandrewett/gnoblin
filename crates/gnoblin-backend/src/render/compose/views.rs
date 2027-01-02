@@ -43,6 +43,10 @@ pub enum Landing {
 /// The camera counts as the rig it makes, which is all of it the picture sees: a camera that moved together with the View
 /// (both under one moving node) leaves the rig, and so the picture, as it was, and one that moved within the source's
 /// world changes it.
+///
+/// A window's picture is drawn the same way from a framing of its own ([`Composer::window_framing`]): its source is the
+/// window's node, its size the window's extent, and `window` is set. The root's own opacity does not apply to it, and its
+/// capture is the display picture at its scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ViewFraming {
     pub(super) size: Size,
@@ -50,6 +54,7 @@ pub(super) struct ViewFraming {
     pub(super) source: Option<NodeId>,
     pub(super) rig: ViewRig,
     pub(super) transparent: bool,
+    pub(super) window: bool,
 }
 
 /// A View node's rendered picture: what it was drawn from, the image of its source
@@ -93,19 +98,18 @@ pub(super) struct DrawnView {
     pub(super) scene: Option<Arc<ViewScene>>,
 }
 
-/// The pixels of one node of a View's source, in the form a GPU renderer samples.
+/// The pixels of one node of a View's source, in the form a GPU renderer samples. They cover the node's rectangle.
 pub(super) struct ViewPixels {
     pub(super) source: SurfaceSource,
     pub(super) size: Size,
-    /// The part of the picture inside the node's rectangle, for a window's own surface when its buffer is not exactly
-    /// the window geometry; `None` draws the whole picture over the node's rectangle.
-    pub(super) crop: Option<ViewCrop>,
 }
 
 /// What one eye's walk of the source subtree draws with.
 pub(super) struct ViewEmit<'a> {
     /// The root of the source subtree, the world the camera sits in.
     pub(super) root: NodeId,
+    /// Whether the root's own opacity applies: a window's picture leaves it out.
+    pub(super) root_opacity: bool,
     /// The camera: the subtree's world to the eye's pixels and clip depth.
     pub(super) projection: &'a Mat4,
     /// The pixels of each node that has any.
@@ -145,47 +149,25 @@ impl ViewEmit<'_> {
         }
         let pixels = self.pictures.get(&node)?;
         let masked = self.secure.is_some_and(|secure| secure.contains(&node));
-        let (source, src, dst, origin) = if masked {
+        let (source, src) = if masked {
             let source = match self.treatment {
                 SecureTreatment::Mask => SurfaceSource::Snapshot(Arc::clone(self.mask)),
                 SecureTreatment::Omit => return None,
             };
-            (
-                source,
-                RectF::new(0.0, 0.0, 1.0, 1.0),
-                Rect::new(0, 0, bounds.width, bounds.height),
-                (0, 0),
-            )
+            (source, RectF::new(0.0, 0.0, 1.0, 1.0))
         } else {
-            match pixels.crop {
-                None => (
-                    pixels.source.clone(),
-                    RectF::new(0.0, 0.0, f64::from(pixels.size.width), f64::from(pixels.size.height)),
-                    Rect::new(0, 0, bounds.width, bounds.height),
-                    (0, 0),
-                ),
-                // The picture covers part of the node's rectangle: its layer starts where that part does.
-                Some(crop) => (
-                    pixels.source.clone(),
-                    crop.src,
-                    Rect::new(0, 0, crop.dst.width, crop.dst.height),
-                    (crop.dst.x, crop.dst.y),
-                ),
-            }
-        };
-        let model = Model {
-            matrix: model
-                .matrix
-                .mul(&Mat4::translation(f64::from(origin.0), f64::from(origin.1), 0.0)),
-            ..model
+            (
+                pixels.source.clone(),
+                RectF::new(0.0, 0.0, f64::from(pixels.size.width), f64::from(pixels.size.height)),
+            )
         };
         // The frame is stated on the layer's own plane, from the layer's corner, as the output's layers state it.
         let (effects, corner_radius, silhouette) = match look {
             Some(look) => {
                 let silhouette = look.silhouette.map(|frame| {
                     Rect::new(
-                        (frame.x - f64::from(origin.0)).round() as i32,
-                        (frame.y - f64::from(origin.1)).round() as i32,
+                        frame.x.round() as i32,
+                        frame.y.round() as i32,
                         frame.width.round() as u32,
                         frame.height.round() as u32,
                     )
@@ -197,7 +179,7 @@ impl ViewEmit<'_> {
         Some(Layer::Surface(Surface {
             source,
             src,
-            dst,
+            dst: Rect::new(0, 0, bounds.width, bounds.height),
             transform: Transform::Normal,
             opacity: opacity.min(1.0) as f32,
             tint: Color::WHITE,
@@ -210,73 +192,6 @@ impl ViewEmit<'_> {
             content: None,
         }))
     }
-}
-
-/// The part of a window's buffer a View draws, and where it lies in the node's plane: the buffer's rectangle cut to the
-/// window geometry, which is the node's own rectangle.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ViewCrop {
-    /// The rectangle of the buffer's pixels to sample.
-    pub(super) src: RectF,
-    /// The rectangle of the node's plane it covers, in logical pixels.
-    pub(super) dst: Rect,
-}
-
-/// The crop of a buffer of `pixels` that lies inside the window geometry `frame`, when the buffer, which spans `local` in
-/// the node's plane, is not exactly it. `None` when none of the buffer is inside.
-pub(super) fn view_crop(local: Rect, frame: Rect, pixels: Size) -> Option<ViewCrop> {
-    let inside = local.intersection(frame)?;
-    let (scale_x, scale_y) = (
-        f64::from(pixels.width) / f64::from(local.width.max(1)),
-        f64::from(pixels.height) / f64::from(local.height.max(1)),
-    );
-    Some(ViewCrop {
-        src: RectF::new(
-            f64::from(inside.x - local.x) * scale_x,
-            f64::from(inside.y - local.y) * scale_y,
-            f64::from(inside.width) * scale_x,
-            f64::from(inside.height) * scale_y,
-        ),
-        dst: inside,
-    })
-}
-
-/// A window's buffer cut to the window geometry `frame` and padded to its size with transparent pixels where the
-/// buffer does not reach: the picture a View stretches over the window's node. `local` is where the buffer lies in
-/// the node's plane.
-pub(super) fn geometry_crop(image: &Image, local: Rect, frame: Rect) -> Image {
-    let pixels = image.size();
-    let (scale_x, scale_y) = (
-        f64::from(pixels.width) / f64::from(local.width.max(1)),
-        f64::from(pixels.height) / f64::from(local.height.max(1)),
-    );
-    let width = ((f64::from(frame.width) * scale_x).round() as u32).max(1);
-    let height = ((f64::from(frame.height) * scale_y).round() as u32).max(1);
-    let stride = width as usize * 4;
-    let mut data = vec![0u8; stride * height as usize];
-    if let Some(inside) = local.intersection(frame) {
-        let to_x = (f64::from(inside.x - frame.x) * scale_x).round() as usize;
-        let to_y = (f64::from(inside.y - frame.y) * scale_y).round() as usize;
-        let from_x = (f64::from(inside.x - local.x) * scale_x).round() as usize;
-        let from_y = (f64::from(inside.y - local.y) * scale_y).round() as usize;
-        let columns = ((f64::from(inside.width) * scale_x).round() as usize)
-            .min(width as usize - to_x.min(width as usize))
-            .min((pixels.width as usize).saturating_sub(from_x));
-        let rows = ((f64::from(inside.height) * scale_y).round() as usize)
-            .min(height as usize - to_y.min(height as usize))
-            .min((pixels.height as usize).saturating_sub(from_y));
-        for row in 0..rows {
-            let from = (from_y + row) * image.stride() + from_x * 4;
-            let to = (to_y + row) * stride + to_x * 4;
-            if let (Some(source), Some(target)) = (
-                image.data().get(from..from + columns * 4),
-                data.get_mut(to..to + columns * 4),
-            ) {
-                target.copy_from_slice(source);
-            }
-        }
-    }
-    Image::new(Size::new(width, height), stride, data).unwrap_or_else(|| image.clone())
 }
 
 /// Whether a node's plane, through a camera, lands as a plane a picture can show: the matrix's columns for `u`, `v`
@@ -374,27 +289,42 @@ impl Composer {
     /// capture must not wait out a slot with pixels the user has since marked secure.
     pub(super) fn render_views(&mut self, own_changes: &BTreeMap<NodeId, OwnChange>, reader: &mut ReadDmabuf<'_>) {
         let views = self.view_nodes();
-        self.views.retain(|view, _| views.contains(view));
+        let windows = self.window_picture_nodes();
+        let subjects: BTreeSet<NodeId> = views.union(&windows).copied().collect();
+        self.views.retain(|view, _| subjects.contains(view));
         self.paced_views.retain(|view| views.contains(view));
-        for view in views {
-            let Some(bounds) = self.scene.bounds(view) else {
-                continue;
-            };
-            let size = Size::new(bounds.width, bounds.height);
-            // A View nothing draws (one only a capture or a headset reads) keeps scale 1, whatever lies under it.
-            let scale = if self.scene.drawn(view) {
-                self.canvas_scale(view)
+        for view in subjects {
+            let window = windows.contains(&view);
+            let framing = if window {
+                let Some(framing) = self.window_framing(view) else {
+                    // A window with no extent has no picture.
+                    self.views.remove(&view);
+                    continue;
+                };
+                framing
             } else {
-                Scale::IDENTITY
+                let Some(bounds) = self.scene.bounds(view) else {
+                    continue;
+                };
+                let size = Size::new(bounds.width, bounds.height);
+                // A View nothing draws (one only a capture or a headset reads) keeps scale 1, whatever lies under it.
+                let scale = if self.scene.drawn(view) {
+                    self.canvas_scale(view)
+                } else {
+                    Scale::IDENTITY
+                };
+                ViewFraming {
+                    size,
+                    scale,
+                    source: self.scene.source(view),
+                    rig: self.view_rig(view, size),
+                    transparent: self.scene.value(view, "transparent") == Some(&TreeValue::Bool(true)),
+                    window: false,
+                }
             };
-            let source = self.scene.source(view);
-            let framing = ViewFraming {
-                size,
-                scale,
-                source,
-                rig: self.view_rig(view, size),
-                transparent: self.scene.value(view, "transparent") == Some(&TreeValue::Bool(true)),
-            };
+            let ViewFraming {
+                size, scale, source, ..
+            } = framing;
             let shown: Vec<NodeId> = source.map(|root| self.subtree(root)).unwrap_or_default();
             let secure = self.secure_nodes(shown.iter().copied());
             let picture = self
@@ -406,6 +336,7 @@ impl Composer {
             // A consumer that starts to read a View drawn at another scale waits for the capture's picture: it is
             // drawn now, whatever `fps` says, as a change in what is secure is.
             let capture_wanted = captured
+                && !window
                 && !self.gpu_views
                 && picture.is_some_and(|picture| !picture.framing.scale.is_identity() && picture.capture.is_none());
             let urgent = secure_changed || capture_wanted;
@@ -455,7 +386,8 @@ impl Composer {
                     track,
                 },
             );
-            if let Some(bounds) = self.scene.absolute_bounds(view) {
+            // A window's picture is no layer on screen: its redraw changes nothing the outputs show.
+            if !window && let Some(bounds) = self.scene.absolute_bounds(view) {
                 self.scene.damage_rect(bounds);
             }
         }
@@ -541,6 +473,7 @@ impl Composer {
             source,
             rig,
             transparent,
+            window,
         } = *framing;
         if !size_fits(pixel_size(size, scale)) {
             return DrawnView::default();
@@ -552,25 +485,32 @@ impl Composer {
             return DrawnView::default();
         }
         let nodes: BTreeSet<NodeId> = self.subtree(source).into_iter().collect();
-        if nodes.contains(&view) {
+        if !window && nodes.contains(&view) {
             log::debug!(area = "render", %view, "a view inside its own source draws nothing");
             return DrawnView::default();
         }
         if self.gpu_views {
-            let scene = self
-                .view_scene(view, source, size, &rig, &nodes, secure, revision)
+            let mut scene = self
+                .view_scene(view, source, size, &rig, &nodes, secure, revision, !window)
                 .transparent(transparent)
                 .at_scale(scale);
+            if window {
+                scene = scene.captured_at_scale();
+            }
             return DrawnView {
                 scene: Some(Arc::new(scene)),
                 ..DrawnView::default()
             };
         }
+        // A window's capture is drawn at the display's scale, and a View's at 1.
+        let capture_scale = if window { scale } else { Scale::IDENTITY };
         // The CPU rig draws straight alpha; a picture the compositor shows is premultiplied, which only a transparent
         // picture's edges tell apart.
         let mut pictures = self.window_pictures(&nodes, reader);
+        let root_opacity = !window;
         let picture = |pictures: &BTreeMap<NodeId, Image>, scale: Scale| {
-            let dressings = self.view_dressings(pictures.keys().copied(), scale);
+            let dressed = pictures.keys().copied().chain(self.window_nodes_of(&nodes));
+            let dressings = self.view_dressings(dressed, scale);
             let image = render_rig_dressed(
                 &self.scene,
                 source,
@@ -580,6 +520,7 @@ impl Composer {
                 |node| pictures.get(&node),
                 |node| dressings.get(&node),
                 transparent,
+                root_opacity,
             )
             .into_image();
             if transparent {
@@ -593,8 +534,8 @@ impl Composer {
             return DrawnView {
                 image: Some(image),
                 // A capture is the View's own size: a picture of its own when the display's is drawn at another scale,
-                // drawn only while a consumer reads the View.
-                capture: (captured && !scale.is_identity()).then(|| picture(&pictures, Scale::IDENTITY)),
+                // drawn only while a consumer reads the View. A window's capture is its display picture.
+                capture: (captured && !window && !scale.is_identity()).then(|| picture(&pictures, Scale::IDENTITY)),
                 scene: None,
             };
         }
@@ -614,7 +555,7 @@ impl Composer {
         }
         DrawnView {
             image: Some(image),
-            capture: Some(picture(&pictures, Scale::IDENTITY)),
+            capture: Some(picture(&pictures, capture_scale)),
             scene: None,
         }
     }
@@ -637,6 +578,7 @@ impl Composer {
         nodes: &BTreeSet<NodeId>,
         secure: &BTreeSet<NodeId>,
         revision: u64,
+        root_opacity: bool,
     ) -> ViewScene {
         let pictures = self.view_sources(nodes);
         let mask = Arc::new(secure_mask());
@@ -649,6 +591,7 @@ impl Composer {
                     let mut ops = Vec::new();
                     let emit = ViewEmit {
                         root: source,
+                        root_opacity,
                         projection: &projection,
                         pictures: &pictures,
                         secure: redacted.then_some(secure),
@@ -675,7 +618,12 @@ impl Composer {
         let Some(transform) = self.scene.transform(id) else {
             return;
         };
-        let opacity = parent_opacity * f64::from(transform.opacity);
+        let own = if id == emit.root && !emit.root_opacity {
+            1.0
+        } else {
+            f64::from(transform.opacity)
+        };
+        let opacity = parent_opacity * own;
         if !opacity.is_finite() || opacity <= 0.0 {
             return;
         }
@@ -745,17 +693,30 @@ impl Composer {
                 frame.height,
             )
         };
+        // A window's node has no pixels of its own: its toplevel surface node carries the look. What it keeps is the
+        // borders, a ring round the whole frame over the window's children.
         if self.scene.class(node) == Some("window") {
-            let (effects, borders) = effects.split_borders();
-            let radius = transform.corner_radius;
+            let (_, borders) = effects.split_borders();
             let frame = corner(self.window_frame_local(node)?, 0.0, 0.0);
+            return (!borders.is_empty()).then_some(NodeLook {
+                effects: Effects::new(),
+                radius: transform.corner_radius,
+                silhouette: None,
+                ring: Some((borders, frame)),
+            });
+        }
+        // The window's surface carries the window's corner radius and its effects but its borders, rounded to the frame.
+        if let Some(window) = self.toplevel_window_node(node) {
+            let (effects, _) = self.scene.effects(window).cloned().unwrap_or_default().split_borders();
+            let radius = self.scene.transform(window)?.corner_radius;
+            let offset = transform.base.offset;
+            let frame = corner(self.window_frame_local(window)?, offset.x, offset.y);
             let silhouette = (radius > 0.0 || effects.has_frame_shadow()).then_some(frame);
-            let ring = (!borders.is_empty()).then_some((borders, frame));
             return Some(NodeLook {
                 effects,
                 radius,
                 silhouette,
-                ring,
+                ring: None,
             });
         }
         // A decoration of a rounded window is rounded to the window's frame; a layer over or under it (`placement`) is not.
@@ -823,30 +784,26 @@ impl Composer {
         dressings
     }
 
-    /// The pixels every surface a View can draw is made of: each window's own surface and the surfaces of its tree, and each
-    /// layer surface's own and the surfaces of its tree. Each comes with the node that draws it and, when the picture does
-    /// not start at the node's corner, where it lies in the node and the node's rectangle.
-    fn drawn_sources(&self) -> impl Iterator<Item = (NodeId, &SurfaceSource, Option<(Rect, Rect)>)> {
+    /// The pixels every surface a View can draw is made of: each window's toplevel surface and the surfaces of its tree,
+    /// and each layer surface's own and the surfaces of its tree. Each comes with the node that draws it, over whose
+    /// rectangle the picture is stretched.
+    fn drawn_sources(&self) -> impl Iterator<Item = (NodeId, &SurfaceSource)> {
         let windows = self.windows.values().flat_map(|entry| {
-            let placement = Self::own_placement(entry);
-            let own = entry
-                .node
-                .zip(entry.buffer.as_ref())
-                .map(|(node, source)| (node, source, placement));
+            let own = entry.toplevel.map(ToplevelNode::node).zip(entry.buffer.as_ref());
             let below = entry
                 .tree
                 .list
                 .iter()
-                .filter_map(|surface| Some((entry.tree.nodes.get(&surface.key)?.node, &surface.source, None)));
+                .filter_map(|surface| Some((entry.tree.nodes.get(&surface.key)?.node, &surface.source)));
             own.into_iter().chain(below)
         });
         let layers = self.layer_nodes.iter().flat_map(|(node, layer)| {
-            let own = layer.source.as_ref().map(|source| (*node, source, None));
+            let own = layer.source.as_ref().map(|source| (*node, source));
             let below = layer
                 .tree
                 .list
                 .iter()
-                .filter_map(|surface| Some((layer.tree.nodes.get(&surface.key)?.node, &surface.source, None)));
+                .filter_map(|surface| Some((layer.tree.nodes.get(&surface.key)?.node, &surface.source)));
             own.into_iter().chain(below)
         });
         windows.chain(layers)
@@ -856,24 +813,15 @@ impl Composer {
     /// is shared, not read, so a GPU renderer samples the client's own memory and a GPU buffer needs no readback.
     pub(super) fn view_sources(&self, nodes: &BTreeSet<NodeId>) -> BTreeMap<NodeId, ViewPixels> {
         let mut pictures = BTreeMap::new();
-        for (node, source, placement) in self.drawn_sources() {
+        for (node, source) in self.drawn_sources() {
             let (true, Some(size)) = (nodes.contains(&node), source_size(source)) else {
                 continue;
-            };
-            let crop = match placement {
-                None => None,
-                Some((local, frame)) => match view_crop(local, frame, size) {
-                    Some(crop) => Some(crop),
-                    // The buffer lies wholly outside the window geometry: nothing of it is the window.
-                    None => continue,
-                },
             };
             pictures.insert(
                 node,
                 ViewPixels {
                     source: source.clone(),
                     size,
-                    crop,
                 },
             );
         }
@@ -885,7 +833,6 @@ impl Composer {
                     ViewPixels {
                         source: SurfaceSource::Picture(Arc::clone(image)),
                         size: image.size(),
-                        crop: None,
                     },
                 );
             }
@@ -902,15 +849,9 @@ impl Composer {
         reader: &mut ReadDmabuf<'_>,
     ) -> BTreeMap<NodeId, Image> {
         let mut pictures: BTreeMap<NodeId, Image> = BTreeMap::new();
-        for (node, source, placement) in self.drawn_sources() {
+        for (node, source) in self.drawn_sources() {
             let Some(image) = nodes.contains(&node).then(|| source_picture(source, reader)).flatten() else {
                 continue;
-            };
-            // A window's own picture is the part of its buffer inside the window geometry, which is what the
-            // node's rectangle is.
-            let image = match placement {
-                Some((local, frame)) => geometry_crop(&image, local, frame),
-                None => image,
             };
             pictures.insert(node, image);
         }
@@ -1145,15 +1086,20 @@ impl Composer {
     /// It is the picture the View drew the last time it was rendered, unless a node in its source is `secure`: then it
     /// is the same subtree with those nodes replaced as an output capture replaces a secure layer, so no capture of a
     /// View, whether the plugin's still, a `view`-role session or a stream, ever holds a secure node's pixels.
+    ///
+    /// A window a consumer reads ([`Composer::set_captured_windows`]) has its picture here too, keyed by the window's
+    /// node ([`Composer::window_picture`]): drawn at the scale of its output, with the same replacement of secure nodes.
     #[must_use]
     pub fn view_pictures(&self) -> Vec<(NodeId, Arc<Image>)> {
         self.views
             .iter()
             .filter_map(|(view, picture)| {
-                let capture = picture
-                    .capture
-                    .as_ref()
-                    .or_else(|| picture.image.as_ref().filter(|_| picture.framing.scale.is_identity()))?;
+                let capture = picture.capture.as_ref().or_else(|| {
+                    picture
+                        .image
+                        .as_ref()
+                        .filter(|_| picture.framing.window || picture.framing.scale.is_identity())
+                })?;
                 Some((*view, Arc::clone(capture)))
             })
             .collect()
@@ -1171,7 +1117,10 @@ impl Composer {
     #[must_use]
     pub fn view_capture_pending(&self, view: NodeId) -> bool {
         self.views.get(&view).is_some_and(|picture| {
-            picture.scene.is_none() && !picture.framing.scale.is_identity() && picture.capture.is_none()
+            picture.scene.is_none()
+                && !picture.framing.window
+                && !picture.framing.scale.is_identity()
+                && picture.capture.is_none()
         })
     }
 

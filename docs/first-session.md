@@ -58,6 +58,7 @@ open your terminal with one key, add a shortcut, as [Change a setting](#change-a
 | `Super` and a right drag  | Resizes the window under the pointer            |
 | `Alt+space`               | Opens the window menu of the focused window     |
 | `Super+Shift+H`           | Brings back the last window you minimised       |
+| `Super+Shift+E`           | Opens the power menu                            |
 | A three-finger swipe      | Slides to the next or previous workspace        |
 | The volume and media keys | Change the volume and control the playing media |
 
@@ -118,12 +119,18 @@ how to add one.
 
 ## Log out
 
-Run this in a terminal:
+Press `Super+Shift+E`. The power menu lists Lock, Log out, Suspend, Restart and Power off. Up, Down and Tab move between
+the rows, Return picks one, and Escape closes the menu. Every row except Lock asks first, with the keyboard on Cancel.
+
+From a terminal, `gnoblinctl` does the same, without asking:
 
 ```sh
-gnoblinctl session list               # prints the session's ID
-gnoblinctl session call ID logout     # replace ID with that number
+gnoblinctl logout      # ends the session
+gnoblinctl poweroff    # also: reboot, suspend, hibernate
+gnoblinctl lock
 ```
+
+[gnoblinctl](gnoblinctl.md#session-commands) describes each verb.
 
 ## When something goes wrong
 

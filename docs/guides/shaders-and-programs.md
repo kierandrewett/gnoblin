@@ -81,7 +81,8 @@ The backdrop is what a screen capture shows and nothing more:
 
 ### Limits
 
-The compositor checks every source when you write it, so a bad shader is refused the same way on every renderer.
+The compositor checks every source when you write it, so a bad shader is refused the same way on every renderer. It keeps
+its answer for a source, so writing the same source again, for the next window say, costs no new check.
 
 | Limit                                    | Value                                                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,15 +169,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-| Type            | Field       | Accepted values                   | Default  | Effect                                          |
-| --------------- | ----------- | --------------------------------- | -------- | ----------------------------------------------- |
-| `ProgramFilter` | `passes`    | 1 to 20 `ProgramPass` values      | required | Drawn in order                                  |
-| `ProgramFilter` | `pad`       | `0` to `2048` logical pixels      | `0`      | Grows the picture beyond the window's rectangle |
-| `ProgramPass`   | `source`    | WGSL text with `fn draw`          | required | The pass's code                                 |
-| `ProgramPass`   | `first`     | `backdrop`, `content` or `pass:N` | required | The pass's first input                          |
-| `ProgramPass`   | `second`    | The same inputs, or empty text    | empty    | An optional second input                        |
-| `ProgramPass`   | `downscale` | `1`, `2`, `4` or `8`              | `1`      | Draws at full, half, quarter or eighth size     |
-| `ProgramPass`   | `params`    | Up to 8 numbers                   | none     | Read by the pass as `p`                         |
+| Type            | Field       | Accepted values                   | Default  | Effect                                                 |
+| --------------- | ----------- | --------------------------------- | -------- | ------------------------------------------------------ |
+| `ProgramFilter` | `passes`    | 1 to 20 `ProgramPass` values      | required | Drawn in order                                         |
+| `ProgramFilter` | `pad`       | `0` to `2048` logical pixels      | `0`      | Grows the picture beyond the window's rectangle        |
+| `ProgramPass`   | `source`    | WGSL text with `fn draw`          | required | The pass's code                                        |
+| `ProgramPass`   | `first`     | `backdrop`, `content` or `pass:N` | required | The pass's first input                                 |
+| `ProgramPass`   | `second`    | The same inputs, or empty text    | empty    | An optional second input                               |
+| `ProgramPass`   | `downscale` | `1`, `2`, `4`, `8`, `16` or `32`  | `1`      | Draws at 1/1, 1/2, 1/4, 1/8, 1/16 or 1/32 of full size |
+| `ProgramPass`   | `params`    | Up to 8 numbers                   | none     | Read by the pass as `p`                                |
 
 Each pass draws a picture of the window's rectangle grown by the `pad`, in logical pixels. The last pass draws the
 window's glass: the layer under its background and content, faded with the window and cut to its corners.

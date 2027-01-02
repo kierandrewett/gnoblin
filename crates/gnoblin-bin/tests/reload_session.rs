@@ -256,6 +256,55 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
     );
 }
 
+#[test]
+fn example_10_switching_the_plugin_off_takes_every_node_it_made_with_it_and_on_again_makes_them_once() {
+    let mut run = running();
+    assert_eq!(
+        named(&run.session, "buffer", "reload-badge").len(),
+        1,
+        "the badge is up"
+    );
+    assert_eq!(
+        named(&run.session, "buffer", "reload-toast").len(),
+        1,
+        "and so is the toast"
+    );
+
+    // Off: `enabled false` in the block, saved. Nothing takes over from the plugin, so its nodes go, the badge that a reload keeps too.
+    let off = format!(
+        "{NAME} {{\n    path \"{}\"\n    enabled false\n}}\n",
+        run.live.display()
+    );
+    save_over(&run.config, &off);
+    run.session.wait_log("the plugin is switched off", |line| {
+        line.contains(&format!("the plugin {NAME} is disabled"))
+    });
+    run.session.wait_for("the plugin's nodes are gone", |session| {
+        named(session, "buffer", "reload-badge").is_empty() && named(session, "buffer", "reload-toast").is_empty()
+    });
+    // The windows are the client's, and stay.
+    run.client.roundtrip();
+    let windows = support::scene(&run.session.ipc());
+    for (app, id) in [("first", run.ids[0]), ("second", run.ids[1])] {
+        let window = windows
+            .iter()
+            .find(|window| window.app_id == app)
+            .unwrap_or_else(|| panic!("`{app}` went with the plugin: {windows:?}"));
+        assert_eq!(window.id, id, "`{app}` is the same node");
+    }
+
+    // On again: the nodes are made, once.
+    save_over(&run.config, &block(&run.live));
+    run.session.wait_for("the plugin makes its nodes again", |session| {
+        named(session, "buffer", "reload-badge").len() == 1 && named(session, "buffer", "reload-toast").len() == 1
+    });
+    assert!(
+        run.session.exited().is_none(),
+        "the session runs on:\n{}",
+        run.session.log_text()
+    );
+}
+
 /// The `z` of the reload badge: what `<Super>n` counts.
 fn badge_z(session: &Gnoblin) -> Option<f64> {
     named(session, "buffer", "reload-badge").first().map(|badge| badge.3)
@@ -540,17 +589,207 @@ fn is_plugin_copy(path: &str) -> bool {
     path.contains("/gen-")
 }
 
+/// The libraries of plugins that the session has mapped: how many copies, and the address space they hold.
+fn plugin_mappings(session: &Gnoblin) -> (usize, u64) {
+    let maps = fs::read_to_string(format!("/proc/{}/maps", session.pid())).unwrap_or_default();
+    let mut copies = std::collections::BTreeSet::new();
+    let mut bytes = 0u64;
+    for line in maps.lines() {
+        let mut fields = line.split_whitespace();
+        let Some((start, end)) = fields.next().and_then(|range| range.split_once('-')) else {
+            continue;
+        };
+        let Some(path) = fields.nth(4).filter(|path| is_plugin_copy(path)) else {
+            continue;
+        };
+        let from = u64::from_str_radix(start, 16).unwrap_or(0);
+        let to = u64::from_str_radix(end, 16).unwrap_or(0);
+        copies.insert(path.to_owned());
+        bytes += to.saturating_sub(from);
+    }
+    (copies.len(), bytes)
+}
+
+/// Waits until every plugin of `names` is in `state`, for at most `patience`, and returns the ones that are not.
+fn settle(session: &mut Gnoblin, names: &[String], state: &str, patience: Duration) -> Vec<String> {
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        let rows = plugin_rows(session);
+        let missing: Vec<String> = names
+            .iter()
+            .filter(|name| {
+                !rows
+                    .iter()
+                    .any(|row| row["name"] == name.as_str() && row["state"] == state)
+            })
+            .cloned()
+            .collect();
+        if missing.is_empty() || std::time::Instant::now() >= deadline {
+            return missing;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 #[test]
-fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refused_while_the_plugin_serves_on() {
-    // A retired native generation is never unloaded, so every reload keeps one library mapped for the life of the process. The
-    // bound is 32 libraries, the ones of failed replacements included (a library that was mapped and refused may have left a thread
-    // or a destructor behind, as a retired one may). Past it a reload is refused with a text that says what to do, and nothing else
-    // changes: the running generation serves, the client stays connected.
+fn switching_plugins_off_and_on_again_leaves_none_of_their_libraries_mapped() {
+    // The report behind this test: a session that switched 13 plugins off and on several times held 36 libraries of retired
+    // plugins, 1.4 GB of mappings. Each switch off retires a generation and each switch on loads a new copy of the library.
+    const ROUNDS: usize = 6;
+    let plugins = plugins();
+    let home = Home::new();
+    fs::create_dir_all(home.user_plugins()).expect("the plugin folder");
+    let installed = [
+        ("p_minimal", &plugins.minimal),
+        ("p_tiler", &plugins.tiler),
+        ("p_idle", &plugins.idle),
+        ("p_model", &plugins.model),
+        ("p_verbs", &plugins.verbs),
+    ];
+    let mut names = Vec::new();
+    for (file, plugin) in installed {
+        std::os::unix::fs::symlink(plugin, home.user_plugins().join(format!("lib{file}.so"))).expect("a link");
+        names.push(file.replace('_', "-"));
+    }
+    let all = |on: bool| names.iter().map(|name| format!("{name} {on}\n")).collect::<String>();
+    let config = home.write("config/gnoblin/config.kdl", &all(true));
+    let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
+    session.wait_serving();
+    let stuck = settle(&mut session, &names, "running", PATIENCE);
+    assert!(stuck.is_empty(), "{stuck:?} did not start:\n{}", session.log_text());
+    let (start_copies, start_bytes) = plugin_mappings(&session);
+    assert_eq!(
+        start_copies,
+        names.len(),
+        "one copy of each plugin is mapped at the start"
+    );
+
+    let mut rounds = Vec::new();
+    for round in 1..=ROUNDS {
+        fs::write(&config, all(false)).expect("switch every plugin off");
+        let still_on = settle(&mut session, &names, "disabled", Duration::from_secs(30));
+        fs::write(&config, all(true)).expect("switch every plugin on");
+        let not_back = settle(&mut session, &names, "running", Duration::from_secs(30));
+        let (copies, bytes) = plugin_mappings(&session);
+        rounds.push((round, copies, bytes >> 20, still_on.len(), not_back));
+    }
+    // A library whose plugin ran a thread goes once the thread has ended, which is a moment after the switch.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let (mut copies, mut bytes) = plugin_mappings(&session);
+    while copies > names.len() && std::time::Instant::now() < deadline {
+        std::thread::sleep(POLL);
+        (copies, bytes) = plugin_mappings(&session);
+    }
+    println!(
+        "TOGGLE {} plugins, {ROUNDS} rounds: at the start {start_copies} copies, {} MiB; at the end {copies} copies, {} MiB; \
+         per round (round, copies, MiB, still on, not back): {rounds:?}",
+        names.len(),
+        start_bytes >> 20,
+        bytes >> 20
+    );
+    assert!(
+        rounds
+            .iter()
+            .all(|(_, _, _, still_on, not_back)| *still_on == 0 && not_back.is_empty()),
+        "every plugin switched off and on again after each round (round, copies mapped, MiB mapped, still on, not back): {rounds:?}\n{}",
+        session.log_text()
+    );
+    assert_eq!(
+        copies,
+        names.len(),
+        "{} plugins run and {ROUNDS} rounds of switching them off and on left {} copies mapped, {} MiB (at the start {start_copies} \
+         copies, {} MiB). Per round (round, copies, MiB, still on, not back): {rounds:?}",
+        names.len(),
+        copies,
+        bytes >> 20,
+        start_bytes >> 20
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_plugin_the_host_calls_a_closure_of_leaves_no_library_mapped_after_it_is_switched_off() {
+    // The host calling a closure of a plugin makes the SDK lend the answer on the plugin thread. The slot that holds it must not need
+    // dropping, or glibc keeps the plugin's library mapped for as long as the thread runs.
+    let plugins = plugins();
+    let home = Home::new();
+    fs::create_dir_all(home.user_plugins()).expect("the plugin folder");
+    std::os::unix::fs::symlink(&plugins.root, home.user_plugins().join("libp_root.so")).expect("a link");
+    let names = vec!["p-root".to_owned()];
+    let config = home.write("config/gnoblin/config.kdl", "p-root true\n");
+    let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
+    session.wait_serving();
+    let stuck = settle(&mut session, &names, "running", PATIENCE);
+    assert!(stuck.is_empty(), "{stuck:?} did not start:\n{}", session.log_text());
+    // Its timer is a closure of the plugin that the host calls.
+    session.wait_log("the host called the plugin's timer closure", |line| {
+        line.contains("root: the timer fired after its time: true")
+    });
+    assert_eq!(plugin_mappings(&session).0, 1, "the plugin's library is mapped");
+    fs::write(&config, "p-root false\n").expect("switch the plugin off");
+    let still_on = settle(&mut session, &names, "disabled", Duration::from_secs(30));
+    assert!(
+        still_on.is_empty(),
+        "{still_on:?} did not stop:\n{}",
+        session.log_text()
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut copies = plugin_mappings(&session).0;
+    while copies > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(POLL);
+        copies = plugin_mappings(&session).0;
+    }
+    assert_eq!(
+        copies,
+        0,
+        "the stopped plugin's library is still mapped:\n{}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_library_that_a_thread_of_its_plugin_still_runs_in_stays_mapped_and_the_session_serves_on() {
+    // A thread that never ends is inside its library for good: unmapping it would end the session. The library stays, and the log
+    // says why.
     let hot = hot();
     let mut run = running();
-    let last = run.first + 30;
+    let lingering = run.first + 1;
+    swap_in(&hot.lingering, &run.live);
+    wait_reloaded(
+        &mut run.session,
+        "the generation with the thread that never ends",
+        lingering,
+    );
+    swap_in(&hot.v1, &run.live);
+    wait_reloaded(&mut run.session, "the reload that retires it", lingering + 1);
+    let said = run.session.wait_log("the log says why the library stays", |line| {
+        line.contains(&format!("the library of generation {lingering} ")) && line.contains("is inside it")
+    });
+    let (copies, bytes) = plugin_mappings(&run.session);
+    assert!(
+        copies >= 2,
+        "the library a thread is in and the running one stay mapped: {copies} copies, {bytes} bytes: {}",
+        said.text
+    );
+    wait_status(&mut run.session, &[&runs(lingering + 1)]);
+    assert!(run.session.exited().is_none(), "{}", run.session.log_text());
+}
+
+#[test]
+fn the_libraries_that_cannot_be_unmapped_are_bounded_at_32_and_the_load_past_the_limit_is_refused_while_the_plugin_serves_on()
+ {
+    // A retired generation's library goes once nothing can reach it. One that glibc keeps mapped, because the plugin thread (which
+    // lives) has a thread-local destructor of that library registered, stays for good, and those are bounded at 32. Past the bound a
+    // reload is refused with a text that says what to do, and nothing else changes: the running generation serves, the client stays
+    // connected.
+    let hot = hot();
+    let mut run = running();
+    // 32 reloads to the build that registers the destructor. The first generation started a thread, so glibc keeps its library
+    // too: the 32 retired generations are the first one and the next 31.
+    let last = run.first + 32;
     for generation in run.first + 1..=last {
-        swap_in(&hot.v1, &run.live);
+        swap_in(&hot.pinned, &run.live);
         wait_reloaded(
             &mut run.session,
             &format!("the rebuild reloaded the plugin to generation {generation}"),
@@ -558,27 +797,13 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
         );
     }
     let still = format!("still running generation {last}");
-    // 30 reloads retired 30 generations. Two replacements whose `init` fails and panics are refused, and their libraries stay mapped: 32.
-    for (n, (replacement, why)) in [(&hot.bad, "init failed"), (&hot.panics, "E_PANIC")]
-        .into_iter()
-        .enumerate()
-    {
-        swap_in(replacement, &run.live);
-        wait_count(&mut run.session, &format!("the refusal for {why}"), n + 1, |line| {
-            did_not_reload(line) && line.contains(&still)
-        });
-        assert!(
-            run.session
-                .log_text()
-                .lines()
-                .any(|line| did_not_reload(line) && line.contains(why)),
-            "{}",
-            run.session.log_text()
-        );
-    }
+    // After the 32nd reload the host holds 32 retired libraries, each counted as soon as it retires. Whether each has been pinned yet is
+    // not certain: the host calls `dlclose` on a library only after it has read the stacks of the session's threads, and a parked thread
+    // whose stack holds a word inside the library's mapping (an address that once meant something else is enough) keeps the library
+    // waiting, retained and counted like a pinned one, for as long as that word stays. So the test waits for the count, not for "32 pinned".
     wait_status(&mut run.session, &["32 of 32 retired plugin libraries retained"]);
 
-    // The 33rd library would be one past the bound: a good replacement is refused, before anything is copied or mapped.
+    // The 33rd library would be one past the bound: a replacement is refused, before anything is copied or mapped.
     swap_in(&hot.v2, &run.live);
     let refused = run.session.wait_log("the reload past the bound is refused", |line| {
         did_not_reload(line) && line.contains("32 retired plugin libraries are still mapped (the limit is 32)")
@@ -593,28 +818,30 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
         "and which generation serves: {}",
         refused.text
     );
-    let copies = run
-        .session
-        .mapped_files()
-        .iter()
-        .filter(|path| is_plugin_copy(path))
-        .count();
+    let (copies, bytes) = plugin_mappings(&run.session);
     assert_eq!(
         copies,
         33,
-        "30 retired generations, 2 refused replacements and the running one stay mapped, and the refused reload mapped nothing: {:#?}",
+        "32 retired generations that glibc keeps and the running one are mapped ({bytes} bytes), and the refused reload mapped nothing: {:#?}",
         run.session.mapped_files()
+    );
+    // Every one stays mapped and counted, pinned by glibc or still waiting: the host unmapped none.
+    assert_eq!(
+        count(&run.session, |line| line.contains("unloaded generation")),
+        0,
+        "the host unmapped a library that cannot be unmapped:\n{}",
+        run.session.log_text()
     );
 
     // The plugin that serves is the last generation, by its own step: a window opened now is placed by it, the client never noticed, and the
-    // session runs on. A chord asking for a reload meets the same refusal and the same running generation.
+    // session runs on.
     run.client.roundtrip();
     run.client.map_window("third", "Third");
     wait_for_window(
         &mut run.session,
-        "the last generation places the third window by its 40 pixel step",
+        "the last generation places the third window by its 80 pixel step",
         "third",
-        |window| at(window, 2, 40.0),
+        |window| at(window, 2, 80.0),
     );
     wait_status(&mut run.session, &[&runs(last)]);
     assert!(run.session.exited().is_none(), "{}", run.session.log_text());

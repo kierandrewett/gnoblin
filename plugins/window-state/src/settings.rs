@@ -200,9 +200,9 @@ mod tests {
 
     use super::*;
 
-    /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
+    /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin. Each call
+    /// reads from a directory of its own, so tests that run in parallel never share or remove one another's file.
     fn read_text(text: &str) -> (Settings, Vec<String>) {
-        // Tests run in parallel: one directory each, whatever the length of the text.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("window-state-{}-{n}", std::process::id()));

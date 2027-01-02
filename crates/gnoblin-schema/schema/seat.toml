@@ -1,0 +1,70 @@
+# The `seat` object: where the main seat's pointer is, what is under it, and what its keyboard is set to.
+#
+# A tool that shows what the session is doing reads these figures. They are read-only: the compositor sets them. They
+# describe the main seat, the one the session's devices belong to.
+#
+# The figures are published at most four times a second, and only while they change: a pointer that moves is
+# published as the place it had when the publication was made, and an idle seat publishes nothing.
+#
+# It is its own object for the reason `idle` is: an object is additive, and a property on `session` would have to be
+# published by every creator of that object.
+namespace = "gnoblin"
+version = "0.2.0"
+
+[[object]]
+name = "seat"
+since = "0.2.0"
+
+# The connector name of the output the pointer is on (`output`'s `name`), or empty while it is over no output.
+[[object.property]]
+name = "pointer_output"
+type = "string"
+since = "0.2.0"
+
+# The pointer's position on that output, in logical pixels from the output's top-left corner. Both are 0 while the
+# pointer is over no output.
+[[object.property]]
+name = "pointer_x"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "pointer_y"
+type = "double"
+since = "0.2.0"
+
+# What the pointer is over: `window` (a window's surface), `popup` (a menu or tooltip of a window or a layer surface),
+# `layer` (a layer surface, such as a bar or a launcher), `plugin` (a node a plugin drew) or `none` (the bare
+# background, or no output).
+[[object.property]]
+name = "pointer_surface"
+type = "string"
+since = "0.2.0"
+
+# Whose surface that is: `plugin` when a plugin drew it, `client` when an application did, `none` when `pointer_surface` is
+# `none`.
+[[object.property]]
+name = "pointer_owner_kind"
+type = "string"
+since = "0.2.0"
+
+# The owner's name: the plugin's name in `config.kdl` for a plugin, the window's application id for a client (or its
+# process name when it has none, or the layer surface's namespace for a layer). Empty when it is not known.
+[[object.property]]
+name = "pointer_owner"
+type = "string"
+since = "0.2.0"
+
+# The keyboard layout in use, as the XKB layout the session switches to (`us`, or a layout and a variant joined by `+`,
+# `gb+dvorak`). Empty while the configuration names no layout.
+[[object.property]]
+name = "keyboard_layout"
+type = "string"
+since = "0.2.0"
+
+# The modifiers in effect, each one of `shift`, `ctrl`, `alt`, `super`, `altgr`, `caps-lock` and `num-lock`, in that
+# order: a modifier a key holds down, one a key latched for the next key, and one that is locked.
+[[object.property]]
+name = "modifiers"
+type = "list<string>"
+since = "0.2.0"

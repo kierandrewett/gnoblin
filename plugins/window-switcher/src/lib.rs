@@ -28,7 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gnoblin::stdlib::prelude::*;
-use gnoblin::stdlib::{ShowOptions, Workspaces};
+use gnoblin::stdlib::{ShowOptions, WindowState, Workspaces};
 use gnoblin::tree::{Node, NodeId};
 use gnoblin::{Client, FocusFilter, Gnoblin, Host, LogLevel};
 use iced_core::alignment::Horizontal;
@@ -185,7 +185,7 @@ fn pressed(shared: &Shared, host: &Host, delta: i32) -> gnoblin::Result<()> {
     let first = first_choice(&clients, delta);
     if !keys.still_held() {
         // Alt went up before the plugin heard the chord: switch now, without drawing.
-        return switch_to(&clients[first]);
+        return switch_to(&g, &clients[first]);
     }
     show(shared, host, clients, first)?;
     if !keys.open() {
@@ -469,6 +469,7 @@ fn choose(shared: &Shared, delta: i32) -> gnoblin::Result<()> {
 
 /// Focuses and raises the chosen window (or the next one still open) and closes the switcher.
 fn commit(shared: &Shared) -> gnoblin::Result<()> {
+    let g = shared.borrow().g.clone();
     let target = shared.borrow().open.as_ref().and_then(|open| {
         let count = open.entries.len();
         (0..count)
@@ -478,13 +479,13 @@ fn commit(shared: &Shared) -> gnoblin::Result<()> {
     });
     close(shared);
     match target {
-        Some(client) => switch_to(&client),
+        Some(client) => switch_to(&g, &client),
         None => Ok(()),
     }
 }
 
 /// Shows `client`'s workspace, brings it back if minimised, and focuses and raises it.
-fn switch_to(client: &Client) -> gnoblin::Result<()> {
+fn switch_to(g: &Gnoblin, client: &Client) -> gnoblin::Result<()> {
     if let Some(workspace) = client.workspace()?
         && !workspace.active()?
     {
@@ -495,7 +496,8 @@ fn switch_to(client: &Client) -> gnoblin::Result<()> {
         })?;
     }
     if client.minimised()? {
-        client.set_minimised(false)?;
+        // std plays the restore motion; a plain write of `minimised` shows the window at once.
+        WindowState::get(&g.objects()?.std()?)?.unminimise(client)?;
     }
     client.raise()?;
     client.focus()?;

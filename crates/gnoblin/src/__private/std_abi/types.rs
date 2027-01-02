@@ -1292,7 +1292,7 @@ abi_structs! {
     pub struct GnoblinStdProgramPass {
         /// Size of this struct, set by whoever builds it.
         pub size: u32,
-        /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8.
+        /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4, 8, 16 or 32.
         pub downscale: u32,
         /// The WGSL source, at most 16 KiB.
         pub source: GnoblinStr,

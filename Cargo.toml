@@ -23,6 +23,7 @@ members = [
     "crates/gnoblin-authority",
     "crates/gnoblin-backend",
     "crates/gnoblin-backend-drm",
+    "crates/gnoblin-blur",
     "crates/gnoblin-bin",
     "crates/gnoblin-bridge-client",
     "crates/gnoblin-capture",
@@ -231,6 +232,14 @@ panic = "unwind"
 lto = "fat"
 codegen-units = 1
 
+# Optimised builds for checks, tests and preview sessions (`--profile gate`): the release optimisation level, so timing and frame
+# tests measure the code that ships, without fat LTO and one codegen unit. Those two only shrink the files (see above) and took
+# 15-20% more build time on an idle box. Distribution builds keep `--release`.
+[profile.gate]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 # Versions every member shares, so a bump is one line per dependency instead of
 # one line per crate. Members inherit these with `serde_json.workspace = true`.
 #
@@ -383,6 +392,7 @@ gnoblin = { path = "crates/gnoblin", version = "=0.2.0-alpha.0" }
 # too, so a library never depends on `gnoblin` and the stubs its build script links; see `gnoblin-core`.
 gnoblin-core-abi = { path = "crates/gnoblin-core-abi" }
 gnoblin-std-abi = { path = "crates/gnoblin-std-abi" }
+gnoblin-blur = { path = "crates/gnoblin-blur" }
 gnoblin-services-abi = { path = "crates/gnoblin-services-abi" }
 gnoblin-object = { path = "crates/gnoblin-object" }
 gnoblin-bridge-client = { path = "crates/gnoblin-bridge-client" }

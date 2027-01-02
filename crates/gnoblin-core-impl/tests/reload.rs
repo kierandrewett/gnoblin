@@ -30,7 +30,8 @@ struct Stage {
     hot: BTreeMap<&'static str, PathBuf>,
     example_v1: PathBuf,
     example_v2: PathBuf,
-    /// A directory with the helper program example 10 starts: it records that it started, then sleeps.
+    /// A directory with the helper program example 10 starts: it records that it started, then runs until the test removes the
+    /// marker (at most ten minutes), so a slow box cannot end it early and have the plugin start it again.
     bin: PathBuf,
 }
 
@@ -64,6 +65,7 @@ fn build_stage() -> Result<Stage, String> {
         ("rooted", "rooted", None),
         ("bad", "bad", None),
         ("panic", "panic", None),
+        ("pinned", "pinned", None),
         ("wrong-abi", "wrong-abi", Some("gnoblin-fixture-plugin-hot/wrong-abi")),
         (
             "newer-symbol",
@@ -92,7 +94,7 @@ fn build_stage() -> Result<Stage, String> {
     let helper = bin.join("hot-reload-helper");
     fs::write(
         &helper,
-        "#!/bin/sh\necho started >> \"$GNOBLIN_TEST_MARKER\"\nexec sleep 5\n",
+        "#!/bin/sh\necho started >> \"$GNOBLIN_TEST_MARKER\"\nn=0\nwhile [ -e \"$GNOBLIN_TEST_MARKER\" ] && [ $n -lt 600 ]; do\n    sleep 1\n    n=$((n + 1))\ndone\n",
     )
     .map_err(|error| error.to_string())?;
     fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())?;
@@ -332,11 +334,8 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
         "{}",
         first[0]
     );
-    assert_eq!(
-        word(first[0], "retained"),
-        "1",
-        "the old library is kept mapped, counted and never unloaded"
-    );
+    // The old library goes once nothing can reach it: the example's own thread is inside it for up to 50 ms after the retirement.
+    assert!(number(first[0], "retained") <= 1.0, "{}", first[0]);
     assert_eq!(word(first[0], "stale_calls"), "0");
     assert!(
         number(first[0], "removed") >= 4.0,
@@ -416,7 +415,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
     // The two requests reload twice more: generation 3 and generation 4.
     let two = run.lines(Some("reload-two"), "reload ");
     assert!(two[0].starts_with("reload ok generation=3 previous=2 "), "{}", two[0]);
-    assert_eq!(word(two[0], "retained"), "2");
+    assert!(number(two[0], "retained") <= 2.0, "{}", two[0]);
     let three = run.lines(Some("reload-three"), "reload ");
     assert!(!three.is_empty(), "{}", run.dump());
     assert!(
@@ -424,7 +423,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
         "{}",
         three[0]
     );
-    assert_eq!(word(three[0], "retained"), "3");
+    assert!(number(three[0], "retained") <= 3.0, "{}", three[0]);
     let status_waiting: Vec<&str> = run.lines(Some("reload-three"), "status a reload is waiting");
     assert_eq!(
         status_waiting,
@@ -436,41 +435,17 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
 
     // The helper program was started by generation 1 and adopted by every later generation with the same arguments.
     let started = fs::read_to_string(&marker).unwrap_or_default();
+    // The helper ends once the marker is gone.
+    let _ = fs::remove_file(&marker);
     assert_eq!(
         started.lines().count(),
         1,
         "one helper, however many generations asked for it: {started:?}"
     );
 
-    // The callback canary. Every retired generation's counters stood still after it retired, and each dropped exactly the
-    // registrations it made. The core holds only the running generation's.
+    // The callback canary. A call from a retired generation's code that reached its unmapped library would crash the process, so
+    // the strongest claim is that the core holds only the running generation's registrations and the process is still here.
     let final_stats = run.section(Some("reload-three"));
-    let retired: Vec<&str> = final_stats
-        .iter()
-        .copied()
-        .filter(|line| line.starts_with("retired "))
-        .collect();
-    assert_eq!(retired.len(), 3, "generations 1, 2 and 3 retired: {}", run.dump());
-    let first_snapshot = *run
-        .section(Some("reload-one"))
-        .iter()
-        .find(|line| line.starts_with("retired generation=1 "))
-        .unwrap_or_else(|| panic!("generation 1 not in the stats after the first reload\n{}", run.dump()));
-    let last_snapshot = retired
-        .iter()
-        .find(|line| line.starts_with("retired generation=1 "))
-        .expect("generation 1 stays on the retired list");
-    assert_eq!(
-        first_snapshot, *last_snapshot,
-        "generation 1's counters did not move after it retired (no stale call reached it)"
-    );
-    for line in &retired {
-        assert_eq!(
-            word(line, "registered"),
-            word(line, "drops"),
-            "every registration released exactly once: {line}"
-        );
-    }
     let current = final_stats
         .iter()
         .find(|line| line.starts_with("current "))
@@ -487,19 +462,30 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
     );
     // The example's own poster thread (habit 5) posts every 50 ms and ends at its first refusal, and the core counts a refused post
     // as a stale call. Whether that refusal came before the stats were read depends on how fast the three reloads ran, so each
-    // retired generation may have one stale call and no more: anything beyond that is a call of something else.
+    // of the three retired generations may have one stale call and no more: anything beyond that is a call of something else.
     let stale = number(core, "stale");
     assert!(
-        stale <= retired.len() as f64,
+        stale <= 3.0,
         "no call from a retired generation reached the core but each poster's refused post: {core}"
     );
-    // One private copy of the library is mapped per generation that ever loaded, plus the core once.
+    // The example starts a thread with `std::thread::spawn` on the plugin thread, which leaves a thread-local destructor of its own
+    // copy of std on that thread, so glibc keeps each retired copy mapped while that thread lives. What is retained is exactly
+    // what stays mapped besides the running generation's copy, and nothing is held back that the host could unmap.
+    let retained: usize = final_stats
+        .iter()
+        .find_map(|line| line.strip_prefix("retained="))
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("retained count missing:\n{}", run.dump()));
+    assert!(
+        retained <= 3,
+        "at most the three retired generations are kept: {retained}"
+    );
     let maps = final_stats.iter().find(|line| line.starts_with("maps ")).expect("maps");
     assert_eq!(word(maps, "core_copies"), "1");
     assert_eq!(
         word(maps, "plugin_mappings"),
-        "4",
-        "generations 1 to 4, each in a copy of its own: {maps}"
+        (retained + 1).to_string(),
+        "the retired generations that are kept and the running one are mapped: {maps}"
     );
     assert_eq!(word(maps, "std_mappings"), "0");
 }
@@ -528,6 +514,8 @@ fn example_10_reloaded_with_the_same_build_still_reloads_and_keeps_counting() {
         ],
         &[("GNOBLIN_TEST_MARKER", marker.as_path())],
     );
+    // The helper ends once the marker is gone.
+    let _ = fs::remove_file(&marker);
     assert_eq!(run.code, 0, "{}", run.dump());
     let reloads = run.lines(None, "reload ");
     assert_eq!(reloads.len(), 2, "{}", run.dump());
@@ -715,10 +703,10 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
         "{bad_current}"
     );
 
-    // A library that was mapped and refused is counted and kept (never unloaded); one the dynamic loader refused maps nothing.
-    // Mapped and refused: bad, panic, wrong-abi: three. Everything else failed before a mapping existed.
+    // A library that was mapped and refused (bad, panic, wrong-abi) is unmapped at once when no thread or thread-local
+    // destructor of its code is left; one the dynamic loader refused maps nothing.
     let retained = run.lines(Some("newer-symbol"), "retained=");
-    assert_eq!(retained, ["retained=3"], "{}", run.dump());
+    assert_eq!(retained, ["retained=0"], "{}", run.dump());
 
     // The failed build: the step's stderr is in the status and the log; no reload was asked for; the plugin stayed.
     let build = run.lines(Some("build"), "build ");
@@ -780,8 +768,10 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
 #[test]
 fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_the_plugin_serves_on() {
     let stage = stage();
-    let module = live(stage, "example-18-limit", &stage.hot["v1"]);
-    let v2 = stage.hot["v2"].to_string_lossy().into_owned();
+    // Both generations are the build that touches a thread-local with a destructor on the loading thread: glibc keeps each
+    // library when it retires, so the limit of 2 is reached by the two retired generations.
+    let module = live(stage, "example-18-limit", &stage.hot["pinned"]);
+    let v2 = stage.hot["pinned"].to_string_lossy().into_owned();
     let run = scenario_run(
         stage,
         &module,
@@ -816,14 +806,16 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
             &module,
             3,
             // The limit counts the retired libraries of every plugin of the session, so the advice is about any plugin.
-            "2 retired plugin libraries are still mapped (the limit is 2). Retired native code is never unloaded, so restart \
-             gnoblin to reload a plugin again"
+            "2 retired plugin libraries are still mapped (the limit is 2). A library is unmapped once no thread is inside it and \
+             nothing of its plugin is registered; these stay because a thread the plugin started still runs or a thread-local \
+             destructor reaches them, so restart gnoblin to load a plugin again"
         )],
         "{}",
         run.dump()
     );
     assert!(
-        run.section(Some("full")).contains(&"[plugin-hot v2] lock.requested"),
+        run.section(Some("full"))
+            .contains(&"[plugin-hot pinned] lock.requested"),
         "the running generation serves on: {}",
         run.dump()
     );
@@ -918,6 +910,8 @@ fn example_10_asks_for_its_own_reload_with_a_chord_even_straight_after_a_reload(
         ],
         &[("GNOBLIN_TEST_MARKER", marker.as_path())],
     );
+    // The helper ends once the marker is gone.
+    let _ = fs::remove_file(&marker);
     assert_eq!(run.code, 0, "{}", run.dump());
     let asked = run.section(Some("asked"));
     assert!(
