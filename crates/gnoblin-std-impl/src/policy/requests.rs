@@ -29,6 +29,7 @@
 use std::rc::Rc;
 
 use gnoblin_core::host::{Rect, Subscription};
+use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, PluginImpl};
 use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi::{STD_SIDE_BOTTOM, STD_SIDE_LEFT, STD_SIDE_RIGHT, STD_SIDE_TOP};
@@ -173,6 +174,18 @@ pub(crate) struct WindowRequests {
     /// The window whose request the listeners hear now, with where the press that holds the pointer went down and the edge a resize
     /// named: a listener's `answer` starts the stock drag from there.
     asking: Option<(u64, DragFrom)>,
+}
+
+/// What a `window_state` object is to the moves of windows: it is told of them while it lives.
+struct Told {
+    ctx: GnoblinCtx,
+    key: u64,
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        let _ = crate::generation::release(self.ctx, crate::generation::Kind::WindowState, self.key);
+    }
 }
 
 /// The state of a `client_request`.
@@ -999,8 +1012,13 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(Val::None)
         });
     let _ = builder
-        .class::<()>("window_state")
-        .ctor(|_cx, _inits| Ok(()))
+        .class::<Told>("window_state")
+        .ctor(|cx, _inits| {
+            // The moves of windows are told to every object a plugin makes (`moves.rs`), until it ends.
+            let (ctx, key) = (cx.ctx(), crate::state::next_id());
+            crate::generation::hold(ctx, crate::generation::Kind::WindowState, key, cx.me());
+            Ok(Told { ctx, key })
+        })
         .get("started", |_, cx| Ok(Val::Bool(started(&*runtime_of(cx)?))))
         .get("dragging", |_, cx| {
             Ok(Val::Bool(runtime_of(cx)?.policy.borrow().requests.drag.is_some()))

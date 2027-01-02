@@ -69,6 +69,7 @@ mod services_privacy;
 mod shader_filter;
 mod shortcuts;
 mod signal_stop;
+mod snap_motion;
 mod stepped_sizes;
 mod supersample_capture;
 mod switcher_overview;

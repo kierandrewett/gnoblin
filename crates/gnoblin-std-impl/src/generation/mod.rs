@@ -97,6 +97,8 @@ pub(crate) enum Kind {
     Viewport,
     /// The display manager (key 0).
     DisplayManager,
+    /// A window state service, one for each the plugin made (a key of its own): each is told of the moves of windows.
+    WindowState,
     /// The root list `displays` (key 0).
     DisplayList,
     /// The root list `output_profiles` (key 0).
@@ -123,6 +125,19 @@ impl Identities {
     /// Forgets the object of `key`, and gives it.
     pub(crate) fn remove(&self, kind: Kind, key: u64) -> Option<Obj> {
         self.held.borrow_mut().remove(&(kind, key))
+    }
+
+    /// Every object of `kind` that is kept, in the order of their keys.
+    pub(crate) fn all(&self, kind: Kind) -> Vec<Obj> {
+        let mut found: Vec<(u64, Obj)> = self
+            .held
+            .borrow()
+            .iter()
+            .filter(|((one, _), _)| *one == kind)
+            .map(|((_, key), obj)| (*key, *obj))
+            .collect();
+        found.sort_by_key(|(key, _)| *key);
+        found.into_iter().map(|(_, obj)| obj).collect()
     }
 
     /// How many objects of `kind` are kept.
@@ -270,7 +285,7 @@ pub(crate) fn hold(ctx: GnoblinCtx, kind: Kind, key: u64, obj: Obj) {
         generation.objects.insert(kind, key, obj);
         // What tells of windows (a workspace, a collection of clients) is told with the `Client` of each, which the core hands out only
         // while the window is open: the generation keeps them from now on.
-        if matches!(kind, Kind::Workspace | Kind::Collection) {
+        if matches!(kind, Kind::Workspace | Kind::Collection | Kind::WindowState) {
             crate::object::client::track(ctx);
         }
     }

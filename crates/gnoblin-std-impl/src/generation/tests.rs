@@ -8,7 +8,7 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx};
 use super::{GENERATIONS, GenerationRecord, Kind, RetireStep, STEPS, find, kept_for, model_of, retire};
 
 /// Kinds of the identity map, every one.
-const KINDS: [Kind; 11] = [
+const KINDS: [Kind; 12] = [
     Kind::Transition,
     Kind::Style,
     Kind::Workspace,
@@ -18,6 +18,7 @@ const KINDS: [Kind; 11] = [
     Kind::Display,
     Kind::Viewport,
     Kind::DisplayManager,
+    Kind::WindowState,
     Kind::DisplayList,
     Kind::ProfileList,
 ];

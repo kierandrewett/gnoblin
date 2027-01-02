@@ -18,7 +18,10 @@ use gnoblin_core::host::Rect;
 
 use super::steps::{ClientView, DragAnswer, DragInput, DragRule, Sides, SizeHints, SplitView, Tile};
 use super::{DragCtx, DragHandler, with_state};
+use crate::builtin::Pt;
 use crate::nodes;
+use crate::plugin_state::Tiling;
+use crate::policy::{Move, announce_move};
 use crate::state::{ASKED_KEPT, NodeId, ResizeAnchor, State, Std};
 
 /// The `STD_DRAG_CLIENT_*` flags of a client, as the library knows it.
@@ -177,7 +180,7 @@ impl RuleDrag {
                     .desk_output_at(event.position.x, event.position.y)
                     .is_none_or(|output| st.outer_edge(output, zone))
             {
-                st.snap_client(client, zone, &area, true, true);
+                st.snap_client(client, Tiling::Zone(zone), &area, true, true);
             }
         });
         let Some(workspace) = workspace else {
@@ -233,6 +236,13 @@ impl RuleDrag {
                 st.move_client(client, Some(target), false);
             }
         });
+    }
+
+    /// Tells every plugin that holds `window_state` of a move: the signals of `policy/moves.rs`. Other drags tell nothing.
+    fn tell(&self, std: &Std, what: Move, at: Pt) {
+        if let (DragRule::Move { .. }, Some(held)) = (&self.rule, &self.held) {
+            announce_move(std, what, held.client, at);
+        }
     }
 
     /// The drag is over: the edges it holds are held once more, for the size the client draws for its last step, and the
@@ -298,6 +308,7 @@ impl DragHandler for RuleDrag {
             }
         }
         self.apply(std, event, &outcome);
+        self.tell(std, Move::Started, event.position);
         true
     }
 
@@ -310,6 +321,7 @@ impl DragHandler for RuleDrag {
             outcome.bounds = Some(crate::policy::limit_move_attached(ctx, held.client, "drag", bounds));
         }
         self.apply(std, &event, &outcome);
+        self.tell(std, Move::Updated, event.position);
     }
 
     fn end(&mut self, std: &Rc<Std>, event: &DragCtx) {
@@ -335,6 +347,7 @@ impl DragHandler for RuleDrag {
                 }
             });
         }
+        self.tell(std, Move::Ended { dropped: true }, event.position);
         self.held = None;
     }
 
@@ -342,6 +355,7 @@ impl DragHandler for RuleDrag {
         let outcome = self.run(std, STD_DRAG_CANCEL, event, &[]);
         self.apply(std, event, &outcome);
         self.let_go_of_edges(std);
+        self.tell(std, Move::Ended { dropped: false }, event.position);
         self.held = None;
     }
 }

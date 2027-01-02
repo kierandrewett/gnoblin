@@ -376,6 +376,8 @@ pub struct StdPlugins {
     pub glass: PathBuf,
     /// The fixture that draws a bar over every window, pinned to the window's width and painted for it.
     pub pinned: PathBuf,
+    /// The fixture whose keys tile the focused window to a share of its work area (`client_state.snap_to_region`).
+    pub snapper: PathBuf,
 }
 
 /// Builds the std examples into the plugins' target directory. Built once per test binary.
@@ -430,6 +432,8 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "gnoblin-fixture-plugin-glass",
             "-p",
             "gnoblin-fixture-plugin-pinned",
+            "-p",
+            "gnoblin-fixture-plugin-snapper",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -459,6 +463,7 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         reserve: debug.join("libplugin_reserve.so"),
         glass: debug.join("libplugin_glass.so"),
         pinned: debug.join("libplugin_pinned.so"),
+        snapper: debug.join("libplugin_snapper.so"),
     })
 }
 

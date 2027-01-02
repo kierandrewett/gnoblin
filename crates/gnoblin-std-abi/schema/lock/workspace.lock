@@ -15,7 +15,7 @@ augment | core.output | members added to a class of the core catalog | 0.2.0
 
 enum | output_policy_mode | values separate duplicate extend | 0.2.0
 enum | place_mode | values smart center cascade | 0.2.0
-enum | snap_zone | values left right top top_half bottom_half top_left top_right bottom_left bottom_right | 0.2.0
+enum | snap_zone | values left right top top_half bottom_half top_left top_right bottom_left bottom_right region | 0.2.0
 enum | split_axis | values horizontal vertical | 0.2.0
 enum | workspace_policy_mode | values manual per_output | 0.2.0
 
@@ -41,6 +41,7 @@ member | client_query.minimised | property bool rw,optional | 0.2.0
 member | client_query.title | property string rw,optional | 0.2.0
 member | client_query.workspace | property string rw,optional | 0.2.0
 member | client_snap.floating | property object:layout_rect rw | 0.2.0
+member | client_snap.region | property object:snap_region rw,optional | 0.2.0
 member | client_snap.zone | property enum:snap_zone rw | 0.2.0
 member | client_state.floating | property bool rw | 0.2.0
 member | client_state.floating_bounds | property object:layout_rect rw,optional | 0.2.0
@@ -53,6 +54,7 @@ member | client_state.node | property object:gnoblin.model.client ro | 0.2.0
 member | client_state.of | function (client:object:gnoblin.model.client) -> object:client_state | 0.2.0
 member | client_state.snap | property object:client_snap ro,optional | 0.2.0
 member | client_state.snap_to | method (zone:enum:snap_zone, area:object:layout_rect, edge_tiling?:bool) -> bool | 0.2.0
+member | client_state.snap_to_region | method (region:object:snap_region, area:object:layout_rect, edge_tiling?:bool) -> bool | 0.2.0
 member | client_state.unsnap | method () -> bool | 0.2.0
 member | client_state.workspace | property object:workspace ro,optional | 0.2.0
 member | core.client.floating | property bool rw | 0.2.0
@@ -158,6 +160,14 @@ member | show_options.output | property uint rw,optional | 0.2.0
 member | show_options.progress | property double rw | 0.2.0
 member | size_limit.height | property double rw | 0.2.0
 member | size_limit.width | property double rw | 0.2.0
+member | snap_region.bottom | property double rw | 0.2.0
+member | snap_region.height | property double rw | 0.2.0
+member | snap_region.left | property double rw | 0.2.0
+member | snap_region.right | property double rw | 0.2.0
+member | snap_region.top | property double rw | 0.2.0
+member | snap_region.width | property double rw | 0.2.0
+member | snap_region.x | property double rw | 0.2.0
+member | snap_region.y | property double rw | 0.2.0
 member | workspace.active | property bool ro | 0.2.0
 member | workspace.attached | property bool ro | 0.2.0
 member | workspace.client_added | signal (client:object:gnoblin.model.client) | 0.2.0
@@ -220,6 +230,7 @@ object | output_desk | base none record | 0.2.0
 object | output_policy | base none record | 0.2.0
 object | show_options | base none record | 0.2.0
 object | size_limit | base none record | 0.2.0
+object | snap_region | base none record | 0.2.0
 object | workspace | base none retained ctor(id) | 0.2.0
 object | workspace_policy | base none record | 0.2.0
 object | workspace_query | base none record | 0.2.0

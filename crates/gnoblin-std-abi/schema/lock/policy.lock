@@ -168,7 +168,10 @@ member | window_state.maximise_motion | property bool rw | 0.2.0
 member | window_state.minimise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.minimise_duration | property double rw | 0.2.0
 member | window_state.minimise_easing | property enum:motion_easing rw | 0.2.0
+member | window_state.move_ended | signal (client:object:gnoblin.model.client, x:double, y:double, dropped:bool) | 0.2.0
 member | window_state.move_limit | property callback:move_limit rw | 0.2.0
+member | window_state.move_started | signal (client:object:gnoblin.model.client, x:double, y:double) | 0.2.0
+member | window_state.move_updated | signal (client:object:gnoblin.model.client, x:double, y:double) | 0.2.0
 member | window_state.now | property callback:time_source rw | 0.2.0
 member | window_state.present | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.raise | method (client:object:gnoblin.model.client) | 0.2.0
