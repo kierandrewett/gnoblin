@@ -98,7 +98,17 @@
 //!     and follows the window to another one. Only a parent that states no rate at all gives
 //!     [`DEFAULT_REFRESH_MHZ`], and that is logged: `gnoblin-wayland`'s
 //!     `tests/nested.rs::a_nested_output_reports_the_rate_and_scale_of_the_host_output_it_is_on`.
+//! 12. **A frame stamped with the time `render` returned, not the time the parent showed it.** A parent that offers
+//!     `wp_presentation` is asked for the feedback of every frame the host queued, and the host is told what it
+//!     answers (`Backend::reports_presentation`): the time of the parent's frame, on `CLOCK_MONOTONIC`, its sequence,
+//!     its refresh period and whether it was a vertical blank. The parent usually answers a frame callback before
+//!     it shows the frame, so up to [`feedback::PRESENTATION_DEPTH`] frames wait and are reported in order. A parent
+//!     with no `wp_presentation`, or one on a clock this session cannot read, leaves the frame stamped when it is
+//!     drawn, and a parent that states no output rate gives the output the refresh period its feedback states:
+//!     `gnoblin-wayland`'s `tests/nested_presentation.rs`.
 
+/// The parent's presentation feedback for the frames this session presents.
+mod feedback;
 /// The parent-facing protocol handler: state and event dispatch.
 mod handler;
 /// What the parent's dmabuf import accepts.
@@ -132,6 +142,7 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1;
 use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1;
 use wayland_protocols::wp::pointer_gestures::zv1::client::zwp_pointer_gestures_v1;
+use wayland_protocols::wp::presentation_time::client::wp_presentation;
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_device_manager_v1;
 use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_manager_v1;
 use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_manager_v2;
@@ -624,6 +635,10 @@ impl Nested {
         let decoration_manager = globals
             .bind::<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, Handler, ()>(&qh, 1..=1, ())
             .ok();
+        // The parent's presentation feedback is optional: without it a frame is stamped when it is drawn.
+        let presentation = globals
+            .bind::<wp_presentation::WpPresentation, Handler, ()>(&qh, 1..=2, ())
+            .ok();
         // Every output of the parent is bound, for the scale and the refresh rate of the one a surface is on.
         let parent_outputs: Vec<(u32, u32)> = globals.contents().with_list(|list| {
             list.iter()
@@ -659,6 +674,7 @@ impl Nested {
                 dmabuf: dmabuf_global,
                 outputs,
                 decoration_manager,
+                presentation,
             },
             config.app_id.clone(),
             config.icon.clone(),
@@ -1327,6 +1343,25 @@ impl Nested {
         Ok((index, chosen, changed, plan))
     }
 
+    /// Tells the host when the parent showed the frames this session presented, in the order they were presented.
+    ///
+    /// What the parent's presentation feedback answered is kept against the frame it is about ([`feedback::Flights`]),
+    /// and a frame is reported once it and every frame before it is answered: the time the parent's frame reached its
+    /// screen on `CLOCK_MONOTONIC`, its sequence and its refresh period.
+    fn report_presentations<S: Host + 'static>(&mut self, host: &mut S) {
+        for (index, serial, answer) in self.handler.take_feedback_answers() {
+            if let Some(target) = self.targets.get_mut(index).and_then(Option::as_mut) {
+                target.feedback_answered(serial, answer);
+            }
+        }
+        for target in self.targets.iter_mut().flatten() {
+            let output = target.output().id;
+            while let Some(shown) = target.next_presentation() {
+                host.presented(output, shown);
+            }
+        }
+    }
+
     /// Tells the host what the parent's selections did since the last dispatch.
     ///
     /// A selection the parent offers is narrowed to the types that cross before the host hears of it; a paste the
@@ -1564,6 +1599,7 @@ impl<S: Host + 'static> Backend<S> for Nested {
             frame,
             share,
             pacer,
+            handler,
             ..
         } = self;
         let Some(target) = targets.get_mut(index).and_then(Option::as_mut) else {
@@ -1613,7 +1649,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
             drawn.map_err(BackendError::Render)?;
         }
         let damage = if described { frame.damage() } else { &[] };
-        let present = target.present(damage);
+        // A frame the host queued is shown by the parent, and the host is told when and how it says so.
+        let feedback = if described { handler.presentation() } else { None };
+        let present = target.present_frame(damage, feedback);
         self.flush();
         Ok(present)
     }
@@ -1626,6 +1664,14 @@ impl<S: Host + 'static> Backend<S> for Nested {
             .and_then(|index| self.targets.get(index))
             .and_then(Option::as_ref)
             .is_some_and(|target| !target.awaiting_frame())
+    }
+
+    fn reports_presentation(&self) -> bool {
+        self.handler.presentation_offered()
+    }
+
+    fn presentation_depth(&self) -> usize {
+        feedback::PRESENTATION_DEPTH
     }
 
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
@@ -1794,6 +1840,7 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.apply_requests();
         self.pump();
         self.settle();
+        self.report_presentations(host);
         let pointer = self.handler.table_mut().seat().pointer_output();
         while let Some(event) = self.handler.table_mut().seat().next_event() {
             // The parent states positions on the window, which shows a turned output's frame turned and a scaled

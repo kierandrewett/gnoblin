@@ -1146,7 +1146,7 @@ fn a_program_filter_is_one_program_effect_on_the_node_and_its_checks_name_the_fi
         (
             "backdrop_filter",
             program_filter(vec![pass(REDUCE, "backdrop", "", 3, &[])], 0.0),
-            "backdropFilter[0].passes[0].downscale: must be 1, 2, 4 or 8, got 3",
+            "backdropFilter[0].passes[0].downscale: must be 1, 2, 4, 8, 16 or 32, got 3",
         ),
         (
             "backdrop_filter",

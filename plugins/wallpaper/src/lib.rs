@@ -14,9 +14,9 @@
 //!
 //! Each output gets one `buffer` node at the `background` band: over the surfaces of the background layer (a wallpaper client)
 //! and under everything else, so the windows, the bars and the desktop's own nodes are drawn over it. It takes no input. The
-//! picture is made at the output's own pixels (`output_scale`, or the node's `buffer_scale` once the compositor publishes it),
-//! shrunk evenly only when it passes the tree's limit on a picture. A saved change of the block applies at once (`on_config`),
-//! and an output that comes, goes, moves or changes its size or scale is painted again.
+//! picture is made at the output's own composed pixels (`effective_scale`, or the node's `buffer_scale` once the compositor
+//! publishes it), shrunk evenly only when it passes the tree's limit on a picture. A saved change of the block applies at
+//! once (`on_config`), and an output that comes, goes, moves or changes its size or scale is painted again.
 //!
 //! Gnoblin draws no UI: the plugin decodes and scales the picture itself (the `image` crate, on the CPU) and hands the
 //! compositor the pixels. The decoded picture is kept for [`FORGET_MS`] after a paint, which is long enough for the repaints that
@@ -41,7 +41,7 @@ use image::DynamicImage;
 use config::{Look, Settings};
 
 /// What the screen properties that change a picture are called.
-const SCREEN_PROPERTIES: [&str; 6] = ["x", "y", "width", "height", "output_scale", "enabled"];
+const SCREEN_PROPERTIES: [&str; 6] = ["x", "y", "width", "height", "effective_scale", "enabled"];
 
 /// How long a burst of output changes (a mode switch moves, resizes and rescales at once) is waited out before painting.
 const SETTLE_MS: u32 = 30;
@@ -228,7 +228,7 @@ fn paint(shared: &Shared, host: &Host, output: &Node) -> gnoblin::Result<()> {
     let scale = node
         .get_f64("buffer_scale")
         .unwrap_or(1.0)
-        .max(output.get_f64("output_scale").unwrap_or(1.0));
+        .max(output.get_f64("effective_scale").unwrap_or(1.0));
     let (pixel_width, pixel_height) = picture::pixel_size(width, height, scale);
     let image = look.image.as_deref().and_then(|path| picture_at(shared, host, path));
     let rows = picture::compose(image.as_deref(), look.mode, look.colour, pixel_width, pixel_height);

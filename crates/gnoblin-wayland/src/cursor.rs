@@ -62,6 +62,7 @@ impl State {
         self.cursor_chain = cursor_chain(cursor);
         self.cursor_size = cursor.size;
         self.cursor_shape_changed = true;
+        self.refresh_x11_pointer();
     }
 
     /// Tells the composer where the cursor is drawn now, in global layout coordinates, so
@@ -93,14 +94,18 @@ impl State {
         &self,
         output: gnoblin_types::OutputId,
     ) -> Option<gnoblin_render_frame::frame::Overlay> {
-        let choice = match self.cursor_choice() {
-            CursorChoice::Hidden => return None,
-            CursorChoice::Client => match &self.cursor_image {
+        // A drag a client's request started shows its own shape for the whole drag, over a plugin's image or shape: the pointer
+        // leaves the window as the window lags behind it, and a plugin node it crosses must not turn the resize arrow back into the
+        // plain one (`request_drag.rs`). Only a plugin that hides the cursor outranks it.
+        let choice = match (self.cursor_choice(), self.request_drag_cursor) {
+            (CursorChoice::Hidden, _) => return None,
+            (_, Some(shape)) => CursorChoice::Named(shape.name()),
+            (CursorChoice::Client, None) => match &self.cursor_image {
                 smithay::input::pointer::CursorImageStatus::Named(icon) => CursorChoice::Named(icon.name()),
                 smithay::input::pointer::CursorImageStatus::Surface(_) => CursorChoice::Client,
                 _ => return None,
             },
-            choice => choice,
+            (choice, None) => choice,
         };
         // The pointer's own place, not the seat's last delivered one: a pointer a plugin's grab or drag holds does not
         // move the seat's.

@@ -115,6 +115,8 @@ pub fn run(args: &[OsString]) -> i32 {
     };
     match request {
         CoreRequest::Compositor => {
+            // Before the plugins start: their pictures are mappings of their own, so freeing one returns its memory.
+            crate::heap::tune();
             // The configuration is read before the log exists, so a problem with it is reported once the log is installed.
             // The defaults apply meanwhile. A dry run keeps its own quiet log (`check_role`) and never writes the session's
             // file.

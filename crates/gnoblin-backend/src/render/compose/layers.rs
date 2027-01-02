@@ -17,6 +17,9 @@
 //!   Surfaces in one layer are drawn in the order the plugin's `stack` gives and then in the order they were created.
 //!   A popup of a layer surface is drawn above every layer and every band, so a menu of a bar on the `bottom` layer is not
 //!   hidden behind the windows it opens over ([`Composer::compose`]).
+//!   While the topmost window of an output is fullscreen, the `top` layer and the plugin's nodes at the `top` band are left
+//!   out of that output: a fullscreen window covers the panel level, and only the `overlay` level stays over it
+//!   ([`Composer::panels_covered`]).
 //!
 //! # Failure modes
 //!
@@ -380,6 +383,7 @@ impl Composer {
             node,
             tree: &layer.tree,
             tint: transform.tint,
+            scale: (1.0, 1.0),
         })
     }
 }

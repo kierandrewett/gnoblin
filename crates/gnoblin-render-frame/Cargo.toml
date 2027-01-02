@@ -24,6 +24,8 @@ all = { level = "deny", priority = -1 }
 smithay.workspace = true
 # Points, rectangles and sizes are stated in the shared primitives.
 gnoblin-types.workspace = true
+# The program of a filter's blur: the one blur program every blur in Gnoblin draws (`gnoblin::blur`).
+gnoblin-blur.workspace = true
 # The scene's colour, matrix and effect vocabulary that a frame's layers carry.
 gnoblin-render = { path = "../gnoblin-render" }
 # The front end and the validator of the user shader pass (`shader::user`), the same `naga` the renderers compile with.

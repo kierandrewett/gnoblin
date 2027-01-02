@@ -58,6 +58,7 @@ mod host_tablet;
 mod host_window;
 
 use std::io::{Read, Seek};
+use std::time::Duration;
 
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::GlobalListContents;
@@ -77,6 +78,7 @@ use wayland_protocols::wp::pointer_constraints::zv1::client::{
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
 };
+use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_device_manager_v1;
 use wayland_protocols::wp::relative_pointer::zv1::client::{zwp_relative_pointer_manager_v1, zwp_relative_pointer_v1};
 use wayland_protocols::wp::tablet::zv2::client::{zwp_tablet_manager_v2, zwp_tablet_seat_v2};
@@ -138,6 +140,9 @@ pub(crate) struct Objects {
     inhibitor: Option<Inhibitor>,
     /// The window on the parent: what the parent answered about its frame, and the configure being read.
     window: HostWindow,
+    /// The refresh rate the parent's presentation feedback last stated for this surface's frames, in millihertz, or
+    /// zero before it has. It stands in for an output rate the parent's outputs do not state.
+    feedback_mhz: u32,
 }
 
 /// One output's shortcut inhibitor and whether the parent granted it.
@@ -205,6 +210,8 @@ pub(crate) struct Bound {
     pub dmabuf: Option<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1>,
     /// The parent's `xdg-decoration`, if it offers one.
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
+    /// The parent's `wp_presentation`, if it offers one.
+    pub presentation: Option<wp_presentation::WpPresentation>,
     /// Every output the parent has.
     pub outputs: Vec<HostOutput>,
 }
@@ -294,6 +301,13 @@ pub(crate) struct Handler {
     dmabuf: dmabuf::DmabufHost,
     /// The parent's `xdg-decoration`, if it offers one: every toplevel asks it to draw the frame.
     decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
+    /// The parent's `wp_presentation`, if it offers one and states a clock this session can read.
+    presentation: Option<wp_presentation::WpPresentation>,
+    /// The clock the parent's presentation feedback is stamped on, once it has said which.
+    clock: Option<super::feedback::HostClock>,
+    /// What the parent's feedback said about frames this session presented, not yet handed to the outputs: the output
+    /// index, the frame's serial and the answer ([`None`]: discarded).
+    answers: Vec<(usize, u64, Option<crate::Presentation>)>,
 }
 
 impl Handler {
@@ -333,6 +347,9 @@ impl Handler {
             tablets: super::tablet::Tablets::new(),
             dmabuf: dmabuf::DmabufHost::new(bound.dmabuf),
             decoration_manager: bound.decoration_manager,
+            presentation: bound.presentation,
+            clock: None,
+            answers: Vec::new(),
         }
     }
 
@@ -397,6 +414,7 @@ impl Handler {
             inhibitor,
             decoration,
             window: HostWindow::new(self.initial_size),
+            feedback_mhz: 0,
         }));
         let added = self.table.add(output, connector);
         // The parent's outputs may have stated their modes already, so the window starts at the rate of the first one
@@ -513,9 +531,26 @@ impl Handler {
         self.format
     }
 
+    /// Whether the parent's presentation feedback can stamp this session's frames: it offers `wp_presentation` and
+    /// states a clock this session can read.
+    pub fn presentation_offered(&self) -> bool {
+        self.presentation.is_some() && self.clock.is_some()
+    }
+
+    /// The parent's `wp_presentation`, when [`Handler::presentation_offered`].
+    pub fn presentation(&self) -> Option<&wp_presentation::WpPresentation> {
+        self.clock.and(self.presentation.as_ref())
+    }
+
+    /// What the parent's feedback answered since the last call: the output index, the frame's serial and the answer.
+    pub fn take_feedback_answers(&mut self) -> Vec<(usize, u64, Option<crate::Presentation>)> {
+        std::mem::take(&mut self.answers)
+    }
+
     /// Tells the table the refresh rate of the parent output a surface is on: the highest rate of the outputs it has
-    /// entered, or, before the parent has said which those are, the first output that states one. Zero when no output
-    /// of the parent states a rate.
+    /// entered, or, before the parent has said which those are, the first output that states one. When no output of
+    /// the parent states a rate, the rate the parent's presentation feedback last gave the surface's frames; zero
+    /// when that is not known either.
     fn rerate(&mut self, index: usize) {
         let Some(objects) = self.objects.get(index).and_then(Option::as_ref) else {
             return;
@@ -534,8 +569,21 @@ impl Handler {
                     .map(|output| output.refresh_mhz)
                     .find(|refresh| *refresh > 0)
             })
-            .unwrap_or(0);
+            .unwrap_or(objects.feedback_mhz);
         self.table.prefer_refresh(index, refresh);
+    }
+
+    /// Remembers the rate the parent's feedback stated for the frames of one surface, and follows it when no output of
+    /// the parent states one. A rate within one percent of the one kept is the same rate: a parent that varies its
+    /// refresh slightly from frame to frame does not reconfigure the output on each of them.
+    fn note_feedback_rate(&mut self, index: usize, refresh_mhz: u32) {
+        let Some(objects) = self.objects.get_mut(index).and_then(Option::as_mut) else {
+            return;
+        };
+        if objects.feedback_mhz.abs_diff(refresh_mhz) * 100 > refresh_mhz {
+            objects.feedback_mhz = refresh_mhz;
+            self.rerate(index);
+        }
     }
 
     /// Tells the table the refresh rate of every surface: an output of the parent changed its mode, or went away.
@@ -1181,6 +1229,90 @@ impl Dispatch<wl_buffer::WlBuffer, SlotKey> for Handler {
     ) {
         if let wl_buffer::Event::Release = event {
             state.table.released(key.index, key.generation, key.slot);
+        }
+    }
+}
+
+/// Which frame of which output a presentation feedback request is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct FeedbackKey {
+    /// The record index of the output the frame was presented on.
+    pub index: usize,
+    /// The frame, as [`super::feedback::Flights::begin`] numbered it.
+    pub serial: u64,
+}
+
+impl Dispatch<wp_presentation::WpPresentation, ()> for Handler {
+    fn event(
+        state: &mut Self,
+        _: &wp_presentation::WpPresentation,
+        event: <wp_presentation::WpPresentation as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_presentation::Event::ClockId { clk_id } = event {
+            state.clock = super::feedback::HostClock::from_wire(clk_id);
+            if state.clock.is_none() {
+                crate::log::info!(
+                    area = "nested",
+                    clock = clk_id,
+                    "the host stamps its presentation feedback on a clock this session cannot read; frames are stamped when they are drawn"
+                );
+            }
+        }
+    }
+}
+
+impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, FeedbackKey> for Handler {
+    fn event(
+        state: &mut Self,
+        _: &wp_presentation_feedback::WpPresentationFeedback,
+        event: <wp_presentation_feedback::WpPresentationFeedback as Proxy>::Event,
+        key: &FeedbackKey,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wp_presentation_feedback::Event::Presented {
+                tv_sec_hi,
+                tv_sec_lo,
+                tv_nsec,
+                refresh,
+                seq_hi,
+                seq_lo,
+                flags,
+            } => {
+                let Some(clock) = state.clock else {
+                    state.answers.push((key.index, key.serial, None));
+                    return;
+                };
+                let flags = match flags {
+                    WEnum::Value(flags) => flags,
+                    WEnum::Unknown(bits) => wp_presentation_feedback::Kind::from_bits_truncate(bits),
+                };
+                let stated = Duration::new(
+                    (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo),
+                    tv_nsec.min(999_999_999),
+                );
+                let period = super::feedback::refresh_period(refresh);
+                state.answers.push((
+                    key.index,
+                    key.serial,
+                    Some(crate::Presentation {
+                        time: clock.to_monotonic(stated),
+                        sequence: (u64::from(seq_hi) << 32) | u64::from(seq_lo),
+                        hardware_clock: flags.contains(wp_presentation_feedback::Kind::HwClock),
+                        refresh: period,
+                        vsync: flags.contains(wp_presentation_feedback::Kind::Vsync),
+                    }),
+                ));
+                if let Some(period) = period {
+                    state.note_feedback_rate(key.index, super::feedback::period_mhz(period));
+                }
+            }
+            wp_presentation_feedback::Event::Discarded => state.answers.push((key.index, key.serial, None)),
+            _ => {}
         }
     }
 }

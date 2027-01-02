@@ -9,16 +9,17 @@
 //! and the edges resize it. Below the bar is the output's picture and nothing else. Each output's window:
 //!
 //! - draws its output's newest frame from the devkit link ([`gnoblin_devkit::display`]) as a texture at the output's
-//!   logical size (one session logical pixel per host logical pixel), from the top-left corner of the area inside the
-//!   frame, and answers the frame once it is uploaded, so the session draws its next one; frames are taken and
+//!   pixel size (one output pixel per host logical pixel, whatever the output's scale), from the top-left corner of the
+//!   area inside the frame, and answers the frame once it is uploaded, so the session draws its next one; frames are taken and
 //!   answered also while the desktop holds the window's paints back (`App::logic`), so a hidden window or a late frame
 //!   callback never stops the session;
 //! - sends what the pointer does over that area to the session over the link, as motion, buttons and scroll in the
-//!   output's logical coordinates, or as one touch point while *Emulate touch* is on; the session draws its own cursor
-//!   into its frames, so the desktop's is hidden over the picture; a click there gives the picture the focus, and while
+//!   output's logical coordinates (the position in the picture divided by the scale), or as one touch point while
+//!   *Emulate touch* is on; the session draws its own cursor into its frames, so the desktop's is hidden over the picture; a click there gives the picture the focus, and while
 //!   it has it (and the window has the host's), the host keyboard's evdev keys go to the session ([`crate::host`]);
-//! - follows its size: when the area inside the frame stays a different size from the output's logical size for
-//!   [`SETTLE`], the output is driven at that size (in pixels at the output's scale); when the output's size changes
+//! - follows its size: when the area inside the frame stays a different size from the output's pixel size for
+//!   [`SETTLE`], the output is driven at that size in pixels, keeping its scale (the scale sets how big things are drawn
+//!   in those pixels: the logical size is the pixels divided by the scale); when the output's size changes
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
 //!
 //! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
@@ -41,7 +42,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::containers::menu::SubMenu;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::chords::{self, Chord};
-use gnoblin_devkit::display::{DisplayHandle, Pixels};
+use gnoblin_devkit::display::{DisplayHandle, Pixels, Shown};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
@@ -54,6 +55,7 @@ use crate::SessionPlan;
 use crate::egl::Egl;
 use crate::host::{HostFlags, HostInput, HostSeat, STATS_SHORTCUT};
 use crate::panel::{FramePath, HudView, StatsPanel};
+use crate::presentation::HostPresentation;
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::OutputTexture;
 use crate::worker::{SessionCommand, SessionWorker, Update};
@@ -94,7 +96,7 @@ const TITLE_SIZE: f32 = 14.0;
 /// How often the window looks at a pending plugin switch again (to fail it once it timed out).
 const SWITCH_POLL: Duration = Duration::from_millis(250);
 
-/// The smallest output the window drives, in logical pixels.
+/// The smallest output the window drives, in pixels.
 const MIN_LOGICAL: f32 = 64.0;
 
 /// How long the area under the title bar must keep a new size before the output follows it.
@@ -324,11 +326,12 @@ fn window_builder(title: &str, inner: Vec2) -> egui::ViewportBuilder {
         ))
 }
 
-/// The size a new window opens at: the output's logical size and room for the frame.
+/// The size a new window opens at: the output's pixel size and room for the frame.
 fn initial_size(output: &DevkitOutput) -> Vec2 {
+    let (width, height) = pixel_size(output);
     Vec2::new(
-        logical(output.width).max(MIN_LOGICAL * 4.0) + border() * 2.0,
-        logical(output.height).max(MIN_LOGICAL) + TITLE_BAR + border(),
+        logical(width).max(MIN_LOGICAL * 4.0) + border() * 2.0,
+        logical(height).max(MIN_LOGICAL) + TITLE_BAR + border(),
     )
 }
 
@@ -602,6 +605,15 @@ fn input_state(grab: bool, touch: bool) -> Option<String> {
     }
 }
 
+/// What picking `scale_percent` in the *Outputs* menu asks for: the output's pixel size, unchanged, at the new scale.
+fn scale_action(pixels: (u32, u32), scale_percent: u32) -> MenuAction {
+    MenuAction::Resize {
+        width: pixels.0,
+        height: pixels.1,
+        scale_percent,
+    }
+}
+
 /// A supersample factor in the *Outputs* menu: `Off`, or the factor as `1.25x`.
 fn supersample_label(percent: u32) -> String {
     if percent == 100 {
@@ -615,7 +627,7 @@ fn supersample_label(percent: u32) -> String {
 /// the scales and the supersample factors under their headers, then adding this output's twin and removing this output
 /// (which is not offered for the session's last output). Answers what a click asked for.
 fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Option<MenuAction> {
-    let pixels = output.pixels().unwrap_or((output.width, output.height));
+    let pixels = pixel_size(output);
     let scale_percent = output.scale_percent();
     let supersample_percent = link::percent(output.supersample);
     let lines = output.lines();
@@ -657,12 +669,10 @@ fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Op
     style::header(ui, label::SCALE);
     for (&scale, text) in SCALE_PRESETS.iter().zip(&scales) {
         if style::row(ui, Row::new(text).mark(Mark::Radio(scale_percent == scale))).clicked() {
-            // The same logical size at the new scale, so the window keeps its size.
-            action = Some(MenuAction::Resize {
-                width: scaled(output.width, scale),
-                height: scaled(output.height, scale),
-                scale_percent: scale,
-            });
+            // The same pixel size at the new scale, so the window keeps its size and everything in it draws bigger (or
+            // smaller): the logical size becomes the pixels divided by the scale. Supersample is the control for a
+            // sharper picture at the same size.
+            action = Some(scale_action(pixels, scale));
         }
     }
     style::header(ui, label::SUPERSAMPLE);
@@ -965,7 +975,12 @@ fn start_session(
     Ok((started.session, link, started.renderer))
 }
 
-/// A logical size as points. Output sides are at most 8192, which an `f32` holds exactly.
+/// The output's size in pixels: its mode's, or its logical size when the mode cannot be read.
+fn pixel_size(output: &DevkitOutput) -> (u32, u32) {
+    output.pixels().unwrap_or((output.width, output.height))
+}
+
+/// A pixel size as points. Output sides are at most 8192, which an `f32` holds exactly.
 #[allow(clippy::cast_precision_loss)]
 fn logical(side: u32) -> f32 {
     side as f32
@@ -1044,11 +1059,11 @@ impl FrameStats {
 struct OutputWindow {
     /// The size the window opens at; kept so the viewport's builder does not change.
     initial: Vec2,
-    /// The output's logical size when the window last looked.
-    last_logical: (u32, u32),
+    /// The output's size in pixels when the window last looked.
+    last_pixels: (u32, u32),
     /// A size the area under the title bar has had since an instant, which the output does not have yet.
     mismatch: Option<((u32, u32), Instant)>,
-    /// The logical size the output was last asked for.
+    /// The size in pixels the output was last asked for.
     requested: Option<(u32, u32)>,
     /// Until when a size different from the output's is the window still fitting it.
     fit_until: Option<Instant>,
@@ -1066,7 +1081,7 @@ impl OutputWindow {
     fn new(output: &DevkitOutput) -> Self {
         Self {
             initial: initial_size(output),
-            last_logical: (0, 0),
+            last_pixels: (0, 0),
             mismatch: None,
             requested: None,
             fit_until: None,
@@ -1158,6 +1173,15 @@ struct Devkit {
     status: SessionStatus,
     /// Whether the session thread was last told to read them (it reads them while the overlay is shown).
     status_watched: Option<bool>,
+    /// The desktop's presentation feedback for the root window's paints, when the window is on Wayland.
+    host_presentation: Option<HostPresentation>,
+    /// The frames of the session uploaded since the root window last asked the desktop about a paint, as connector and
+    /// sequence.
+    unpainted: Vec<(String, u64)>,
+    /// The frames each request the desktop has not answered covers, by the request's number.
+    painted: BTreeMap<u64, Vec<(String, u64)>>,
+    /// The refresh rate last told the session for each output, in millihertz.
+    refresh_sent: BTreeMap<String, u32>,
 }
 
 impl Devkit {
@@ -1195,6 +1219,7 @@ impl Devkit {
                 None
             }
         };
+        let host_presentation = host.as_ref().map(HostInput::presentation);
         let display = session.display();
         connect_display(&display, egl.as_ref(), &seat, &ctx);
         let root_title = outputs.first().map(title).unwrap_or_default();
@@ -1234,6 +1259,10 @@ impl Devkit {
             memory,
             status: SessionStatus::default(),
             status_watched: None,
+            host_presentation,
+            unpainted: Vec::new(),
+            painted: BTreeMap::new(),
+            refresh_sent: BTreeMap::new(),
         })
     }
 
@@ -1319,12 +1348,7 @@ impl Devkit {
         let sizes: Vec<((u32, u32), u32)> = self
             .outputs
             .iter()
-            .map(|output| {
-                (
-                    output.pixels().unwrap_or((output.width, output.height)),
-                    output.scale_percent(),
-                )
-            })
+            .map(|output| (pixel_size(output), output.scale_percent()))
             .collect();
         if let Some(worker) = &self.worker
             && !worker.detach()
@@ -1556,7 +1580,7 @@ impl Devkit {
             alerts,
         };
         let actions = actions_menu_ui(ui, &mut model);
-        let pixels = output.pixels().unwrap_or((output.width, output.height));
+        let pixels = pixel_size(output);
         for action in actions {
             match action {
                 MenuAction::AddOutput => self.send(SessionCommand::AddOutput {
@@ -1578,7 +1602,7 @@ impl Devkit {
                 }),
                 MenuAction::Grab(grab) => {
                     self.grab = grab;
-                    self.flags.grab.store(grab, Ordering::Relaxed);
+                    self.flags.set_grab(grab);
                     self.memory.set_grab(grab);
                 }
                 MenuAction::SendKeys(keys) => {
@@ -1654,6 +1678,12 @@ impl Devkit {
                         Err(reason) => {
                             // Nothing can show the frame; the answer keeps the session drawing.
                             display.shown(connector, taken.sequence);
+                            note_frame(
+                                &mut self.unpainted,
+                                self.host_presentation.as_ref(),
+                                connector,
+                                taken.sequence,
+                            );
                             if self.texture_error.as_deref() != Some(reason.as_str()) {
                                 lines.push(format!("{connector} cannot be shown: {reason}"));
                                 self.texture_error = Some(reason);
@@ -1675,6 +1705,12 @@ impl Devkit {
                     }
                     texture.upload(&memory);
                     display.shown(connector, taken.sequence);
+                    note_frame(
+                        &mut self.unpainted,
+                        self.host_presentation.as_ref(),
+                        connector,
+                        taken.sequence,
+                    );
                     view.path = Some(FramePath::Memory);
                     let shape = (memory.width, memory.height);
                     display.recycle(memory.data);
@@ -1689,6 +1725,12 @@ impl Devkit {
                     match copied {
                         Ok(()) => {
                             display.shown(connector, taken.sequence);
+                            note_frame(
+                                &mut self.unpainted,
+                                self.host_presentation.as_ref(),
+                                connector,
+                                taken.sequence,
+                            );
                             view.path = Some(FramePath::Gpu);
                         }
                         Err(reason) => {
@@ -1714,6 +1756,61 @@ impl Devkit {
         }
     }
 
+    /// Asks the desktop for the feedback of the paint the root window is about to make, when it holds frames of the
+    /// session the desktop has not been asked about: the paint shows them, and the session's clients are told when it
+    /// was shown. It runs in [`eframe::App::ui`], before the window commits.
+    fn request_presentation(&mut self, frame: &eframe::Frame) {
+        let Some(host) = &self.host_presentation else {
+            return;
+        };
+        if self.unpainted.is_empty() {
+            return;
+        }
+        let frames = std::mem::take(&mut self.unpainted);
+        if let Some(tag) = host.request(frame) {
+            self.painted.insert(tag, frames);
+        }
+    }
+
+    /// Tells the session what the desktop said: when it showed the frames each answered request covers, and the refresh
+    /// rate of the monitor the window is on, for every output whose rate the session was not told yet. It runs in
+    /// [`eframe::App::logic`], so an answer reaches the session without waiting for a paint.
+    fn follow_presentation(&mut self) {
+        let (Some(host), Some(display)) = (&self.host_presentation, &self.display) else {
+            return;
+        };
+        for (tag, shown) in host.take_done() {
+            let Some(frames) = self.painted.remove(&tag) else {
+                continue;
+            };
+            // A paint that showed several frames of one output showed the newest of them: the desktop's time is its,
+            // and the older ones were shown with no time of their own.
+            let mut newest: BTreeMap<&str, u64> = BTreeMap::new();
+            for (connector, sequence) in &frames {
+                let latest = newest.entry(connector.as_str()).or_insert(*sequence);
+                *latest = (*latest).max(*sequence);
+            }
+            for (connector, sequence) in &frames {
+                let said = if newest.get(connector.as_str()) == Some(sequence) {
+                    shown.unwrap_or_default()
+                } else {
+                    Shown::default()
+                };
+                display.presented(connector, *sequence, said);
+            }
+        }
+        if let Some(refresh) = host.refresh_mhz() {
+            for output in &self.outputs {
+                let sent = self.refresh_sent.get(&output.connector).copied().unwrap_or(0);
+                // One percent is the same rate: a desktop that varies the period a little frame to frame states one.
+                if sent.abs_diff(refresh).saturating_mul(100) > refresh {
+                    display.refresh(&output.connector, refresh);
+                    self.refresh_sent.insert(output.connector.clone(), refresh);
+                }
+            }
+        }
+    }
+
     /// The picture area: the newest frame, the window's size, and the pointer's input. `frame` is the window's rectangle
     /// while its edges resize it; a press there is not the session's. Answers whether the picture has the keyboard.
     fn stream_view(
@@ -1726,7 +1823,8 @@ impl Devkit {
         let number = output.number;
         let area = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(area, Sense::click_and_drag());
-        let image = Rect::from_min_size(area.min, Vec2::new(logical(output.width), logical(output.height)));
+        let (pixels_wide, pixels_high) = pixel_size(output);
+        let image = Rect::from_min_size(area.min, Vec2::new(logical(pixels_wide), logical(pixels_high)));
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, Color32::BLACK);
         match (self.textures.get(&number), &self.restarting) {
@@ -1769,11 +1867,11 @@ impl Devkit {
             .windows
             .entry(output.number)
             .or_insert_with(|| OutputWindow::new(output));
-        let current = (output.width, output.height);
+        let current = pixel_size(output);
         let matches =
             |size: (u32, u32)| (area.x - logical(size.0)).abs() < 1.0 && (area.y - logical(size.1)).abs() < 1.0;
-        if window.last_logical != current {
-            window.last_logical = current;
+        if window.last_pixels != current {
+            window.last_pixels = current;
             if window.requested == Some(current) || matches(current) {
                 window.requested = None;
             } else if let Some(inner) = inner {
@@ -1796,12 +1894,11 @@ impl Devkit {
                 if now.duration_since(since) >= SETTLE {
                     window.mismatch = None;
                     window.requested = Some(wanted);
-                    let scale_percent = output.scale_percent();
                     self.send(SessionCommand::Resize {
                         number: output.number,
-                        width: scaled(wanted.0, scale_percent),
-                        height: scaled(wanted.1, scale_percent),
-                        scale_percent,
+                        width: wanted.0,
+                        height: wanted.1,
+                        scale_percent: output.scale_percent(),
                     });
                 } else {
                     ctx.request_repaint_after_for(SETTLE, ViewportId::ROOT);
@@ -1834,9 +1931,11 @@ impl Devkit {
             .windows
             .entry(output.number)
             .or_insert_with(|| OutputWindow::new(output));
-        // In the output's logical coordinates.
+        // In the output's logical coordinates: the picture is in pixels, so its positions are divided by the scale.
+        let scale = if output.scale > 0.0 { output.scale } else { 1.0 };
         let place = |pos: Pos2| -> (f64, f64) {
             let local = image.clamp(pos) - image.min;
+            let local = Vec2::new(local.x / scale as f32, local.y / scale as f32);
             let max_x = f64::from(output.width.saturating_sub(1));
             let max_y = f64::from(output.height.saturating_sub(1));
             (f64::from(local.x).min(max_x), f64::from(local.y).min(max_y))
@@ -1996,10 +2095,12 @@ impl eframe::App for Devkit {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.drain(ctx);
         self.upload_frames(frame);
+        self.follow_presentation();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.request_presentation(frame);
         if self.switches.any_pending() {
             ui.ctx().request_repaint_after(SWITCH_POLL);
         }
@@ -2060,7 +2161,7 @@ impl eframe::App for Devkit {
                 self.log_window(ui)
             });
         }
-        self.flags.forward.store(keyboard, Ordering::Relaxed);
+        self.flags.set_forward(keyboard);
     }
 }
 
@@ -2427,17 +2528,27 @@ fn repaint_for_frame(ctx: &egui::Context) {
     ctx.request_repaint_after_for(FRAME_REPAINT, ViewportId::ROOT);
 }
 
+/// The most frames kept for a paint that has not come: a window the desktop holds back keeps uploading frames and
+/// asks for no feedback, and the oldest are forgotten.
+const MAX_UNPAINTED: usize = 64;
+
+/// Notes that frame `sequence` of `connector` was uploaded, for the next paint's presentation feedback. It notes
+/// nothing without the desktop's presentation.
+fn note_frame(unpainted: &mut Vec<(String, u64)>, host: Option<&HostPresentation>, connector: &str, sequence: u64) {
+    if host.is_none() {
+        return;
+    }
+    if unpainted.len() >= MAX_UNPAINTED {
+        unpainted.remove(0);
+    }
+    unpainted.push((connector.to_owned(), sequence));
+}
+
 /// A logical side, in points, as whole logical pixels no smaller than [`MIN_LOGICAL`].
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn side(points: f32) -> u32 {
     // Clamped to [MIN_LOGICAL, MAX_SIDE] first, so the cast keeps the value.
     points.round().clamp(MIN_LOGICAL, logical(crate::MAX_SIDE)) as u32
-}
-
-/// `side` logical pixels at `scale_percent`, in pixels, within what `output.add` and `apply` take.
-fn scaled(side: u32, scale_percent: u32) -> u32 {
-    let pixels = (u64::from(side) * u64::from(scale_percent) + 50) / 100;
-    u32::try_from(pixels).unwrap_or(u32::MAX).clamp(1, crate::MAX_SIDE)
 }
 
 #[cfg(test)]
@@ -2473,10 +2584,17 @@ mod tests {
     }
 
     #[test]
-    fn sizes_scale_and_round_within_the_output_limits() {
-        assert_eq!(scaled(1280, 125), 1600);
-        assert_eq!(scaled(1001, 150), 1502, "1501.5 rounds up");
-        assert_eq!(scaled(8000, 200), crate::MAX_SIDE);
+    fn a_scale_keeps_the_pixel_size_and_sizes_round_within_the_output_limits() {
+        let rescaled = scale_action((1280, 800), 200);
+        assert_eq!(
+            rescaled,
+            MenuAction::Resize {
+                width: 1280,
+                height: 800,
+                scale_percent: 200
+            },
+            "a scale keeps the pixel size, so the logical size becomes pixels / scale"
+        );
         assert_eq!(side(10.0), 64);
         assert_eq!(side(799.6), 800);
         assert_eq!(detents(1.0), 120);

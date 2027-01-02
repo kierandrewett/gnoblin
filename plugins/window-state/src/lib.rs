@@ -55,8 +55,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 .into_iter()
                 .rev()
                 .find(|window| window.is_minimised().unwrap_or(false));
-            if let Some(window) = minimised {
-                window.set_minimised(false)?;
+            if let Some(window) = minimised
+                && let Some(client) = g.clients()?.get_by_id(&window.id().0.to_string())?
+            {
+                // std plays the restore motion; a plain write of `minimised` shows the window at once.
+                WindowState::get(&g.objects()?.std()?)?.unminimise(&client)?;
                 window.focus()?;
             }
             Ok(true)

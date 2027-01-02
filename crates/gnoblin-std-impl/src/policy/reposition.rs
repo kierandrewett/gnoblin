@@ -135,7 +135,9 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
         && !["fullscreen", "maximised", "tiled"]
             .iter()
             .any(|flag| nodes::flag(&rt.g, client, flag));
-    if !floating || !stack::on_active_workspace(rt, client) {
+    // A modal dialog whose parent cannot be moved is not taken by a move: the parent holds it.
+    let held = mode == MODE_MOVE && !look(rt.ctx, |st| Ok(st.attachments_hold(client)))?;
+    if !floating || held || !stack::on_active_workspace(rt, client) {
         return Ok(false);
     }
     // The keys take the window from where it is drawn, part way through an unmaximise motion too.
@@ -205,16 +207,17 @@ fn resizing(rt: &Runtime, client: u64, edges: &[&str]) {
 }
 
 /// One arrow key of the running mode: the window moves, or grows or shrinks, by `dx` and `dy`. A move goes where the plugin that limits
-/// moves (`window_state.move_limit`) lets it, and with none, where the keys say; nothing here keeps the window inside an area.
+/// moves (`window_state.move_limit`) lets it, and with none, where the keys say; nothing here keeps the window inside an area. A modal
+/// dialog takes the window it is attached to along.
 fn step(rt: &Runtime, grab: &GrabPart, dx: f64, dy: f64) {
     let at = nodes::rect_of(&rt.g, grab.client);
     if grab.mode == MODE_MOVE {
         let moved = Rect::new(at.x + dx, at.y + dy, at.width, at.height);
-        nodes::write_rect(
-            &rt.g,
-            grab.client,
-            &super::limit_move(rt.ctx, grab.client, "keyboard", moved),
-        );
+        let limited = super::limit_move_attached(rt.ctx, grab.client, "keyboard", moved);
+        let _ = edit(rt.ctx, |st| {
+            st.place_moved(grab.client, &limited);
+            Ok(())
+        });
     } else {
         // A client drawn in steps (a terminal's character cells) grows by the whole number of steps nearest a key's travel, at least
         // one, between the least and the most size it states.
@@ -267,7 +270,14 @@ pub(crate) fn finish(rt: &Rc<Runtime>, keep: bool) -> bool {
                 Ok(())
             });
         } else {
-            nodes::write_rect(&rt.g, client, &grab.part.from);
+            if grab.part.mode == MODE_MOVE {
+                let _ = edit(rt.ctx, |st| {
+                    st.place_moved(client, &grab.part.from);
+                    Ok(())
+                });
+            } else {
+                nodes::write_rect(&rt.g, client, &grab.part.from);
+            }
             if let Some(snap) = grab.part.snapped {
                 let _ = edit(rt.ctx, |st| {
                     if let Some(rec) = st.rec.get_mut(&client) {

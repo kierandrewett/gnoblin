@@ -44,17 +44,22 @@
 //!    what is left, because an agent a session can live without must not end it:
 //!    `tests::a_missing_bus_does_not_end_the_role`.
 
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_lite::future::block_on;
 use gnoblin_client::unix::UnixTransport;
 use gnoblin_client::{Client, ClientError, Environment, Inherited, Reporter, inherited_stream, privilege};
+use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 
 use gnoblin_model::{CapabilitySlot, RequestCompletion, RequestId, RequestOutcome, Tick};
-use gnoblin_service_core::{Host, LinkedAgent, Provider};
+use gnoblin_service_core::{Host, LinkedAgent, Provider, Waited};
 use gnoblin_service_polkit::{AGENT_PATH, Polkit};
 use gnoblin_types::Version;
 use zbus::Connection;
+use zbus::connection::Builder;
 
 use gnoblin_service_privacy::Privacy;
 use gnoblin_service_screensaver::ScreenSaver;
@@ -62,8 +67,44 @@ use gnoblin_service_sessionidle::SessionIdle;
 
 use crate::log;
 
-/// How long one read waits before the role looks at its own signals.
+/// How long a read waits for the rest of a frame that has begun to arrive. The role does not read until the connection has
+/// something for it (`Host::wait_input`), so an idle role is asleep in the kernel and this bounds only a frame that arrives in
+/// pieces.
 pub const PUMP_TIMEOUT: Duration = Duration::from_millis(100);
+
+/// What ends [`Role::run`]: a descriptor the loop sleeps on beside the connection, so a stop is heard at once and an idle role
+/// needs no clock to look for one.
+#[derive(Clone, Debug)]
+pub struct Stop(Arc<OwnedFd>);
+
+impl Stop {
+    /// A stop that has not been asked for.
+    ///
+    /// # Errors
+    ///
+    /// The kernel refused the descriptor.
+    pub fn new() -> io::Result<Stop> {
+        let fd = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
+        Ok(Stop(Arc::new(fd)))
+    }
+
+    /// Asks the role to stop. From any thread, and again is harmless.
+    pub fn request(&self) {
+        let _ = rustix::io::write(&*self.0, &1_u64.to_ne_bytes());
+    }
+
+    fn requested(&self) -> bool {
+        let mut fds = [PollFd::new(&*self.0, PollFlags::IN)];
+        let now = rustix::event::Timespec { tv_sec: 0, tv_nsec: 0 };
+        poll(&mut fds, Some(&now)).is_ok_and(|ready| ready > 0)
+    }
+}
+
+impl AsFd for Stop {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
 
 /// How long a prompt or an authentication stands before it fails as timed out.
 ///
@@ -141,7 +182,7 @@ impl Role {
     /// # Errors
     ///
     /// [`RoleError`] for each documented failure mode.
-    pub fn run(self, stop: impl Fn() -> bool, linked: Vec<Box<dyn LinkedAgent>>) -> Result<(), RoleError> {
+    pub fn run(self, stop: &Stop, linked: Vec<Box<dyn LinkedAgent>>) -> Result<(), RoleError> {
         let mut reporter = Reporter::new(&self.env);
         let stream = inherited_stream(privilege::FD_VARIABLE, &self.env)
             .map_err(RoleError::Connection)?
@@ -167,8 +208,8 @@ impl Role {
                 .map_err(|error| RoleError::Claim(error.to_string()))?;
         }
         let host = Host::new(client, self.deadline);
-        // From here on a read that times out is "nothing yet", which is what lets the role
-        // check its own signals in the same loop.
+        // From here on a read that times out is "nothing yet": the rest of a frame that has begun to arrive has not come, and
+        // the agents that call through the host are not held out of the connection for longer than that.
         host.set_read_timeout(Some(PUMP_TIMEOUT));
 
         let mut agents = Agents::start(&host, self.deadline, self.buses, linked);
@@ -182,7 +223,16 @@ impl Role {
             "serving"
         );
 
-        while !stop() {
+        // The role sleeps until the compositor sends something, a call of an agent leaves an event queued, or the stop is asked for.
+        while !stop.requested() {
+            match host.wait_input(stop) {
+                Ok(Waited::Input) => {}
+                Ok(Waited::Stop) => break,
+                Err(error) => {
+                    log::warn!(%error, "the wait on the privileged connection failed");
+                    break;
+                }
+            }
             match host.next_event() {
                 Ok(event) => agents.dispatch(event, &host),
                 Err(ClientError::Idle) => continue,
@@ -358,19 +408,15 @@ impl PolkitSlot {
 
 /// The polkit agent, when the system bus is reachable and accepts the registration.
 fn start_polkit(host: &Host, deadline: Tick) -> PolkitSlot {
-    let connection = match block_on(Connection::system()) {
+    let polkit = Polkit::new(host.clone(), deadline);
+    // The connection serves the agent from the first message it reads, before polkitd is told where to call it.
+    let connection = match block_on(Builder::system().serve_at(AGENT_PATH, polkit.clone()).build()) {
         Ok(connection) => connection,
         Err(error) => {
             log::info!(%error, "no system bus, so no polkit agent");
             return PolkitSlot::Absent;
         }
     };
-    let polkit = Polkit::new(host.clone(), deadline);
-    let exported = block_on(async { connection.object_server().at(AGENT_PATH, polkit.clone()).await });
-    if let Err(error) = exported {
-        log::warn!(%error, "the polkit agent could not be exported");
-        return PolkitSlot::Failed(error.to_string());
-    }
     if let Err(error) = block_on(polkit.register(&connection)) {
         log::warn!(%error, "polkitd refused the agent");
         return PolkitSlot::Failed(error.to_string());

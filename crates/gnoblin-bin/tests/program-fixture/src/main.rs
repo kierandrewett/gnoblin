@@ -7,6 +7,8 @@
 //! - `hover`: it makes a node at ([`HOVER`]) in the tree, listens to the pointer over it (`fixture: hover enter X Y`, `fixture: hover
 //!   leave`, `fixture: hover motion X Y`; the place is the node's own) and keeps its entry function open for [`HOLD`] after the
 //!   node is sent, as a program that is slow to start does.
+//! - `panel`: it makes a red strip [`PANEL_HEIGHT`] high along the top of every output, in the `top` band, as a bar that a plugin
+//!   draws is.
 //!
 //! It logs `fixture: ready in mode MODE` when its entry function is done.
 #![allow(unsafe_code)]
@@ -15,6 +17,7 @@ use std::ffi::c_void;
 
 use gnoblin::__private::{abi, api_of, ctx_of, last_error};
 use gnoblin::hooks::{Hit, Verdict};
+use gnoblin::tree::Pixels;
 use gnoblin::{CoreError, Gnoblin, Val};
 
 /// A protocol to ask to serve: the request is refused before the XML is read.
@@ -56,6 +59,35 @@ fn hover(g: &Gnoblin) -> gnoblin::Result<()> {
     // Send the node now, so the compositor has it (and the pointer over it) while this generation is still staged.
     host.flush(|_| {})?;
     std::thread::sleep(HOLD);
+    Ok(())
+}
+
+/// The height of the strip of mode `panel`, in logical pixels.
+const PANEL_HEIGHT: f64 = 40.0;
+
+/// One red pixel, premultiplied; the compositor stretches it over the node.
+const RED: [u8; 4] = [255, 0, 0, 255];
+
+/// Makes the strip of mode `panel` on every output: a node of the plugin's own in the `top` band, over the windows.
+fn panel(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    for output in host.outputs()? {
+        let node = host.create_node("buffer")?;
+        node.set("name", "fixture-panel")?;
+        node.set("x", output.get_f64("x")?)?;
+        node.set("y", output.get_f64("y")?)?;
+        node.set("width", output.get_f64("width")?)?;
+        node.set("height", PANEL_HEIGHT)?;
+        node.set("input", false)?;
+        node.set("band", "top")?;
+        node.set_pixels(&Pixels {
+            width: 1,
+            height: 1,
+            rows: &RED,
+            damage: &[],
+        })?;
+        host.insert_on_top(&node)?;
+    }
     Ok(())
 }
 
@@ -153,6 +185,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }
         "refused" => ask_for_the_refused(g),
         "hover" => hover(g)?,
+        "panel" => panel(g)?,
         _ => {}
     }
     g.log(&format!("fixture: ready in mode {mode}"));

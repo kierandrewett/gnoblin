@@ -1996,6 +1996,58 @@ fn a_capture_of_a_placed_window_is_its_placed_rectangle() {
     });
 }
 
+/// A window's capture is the window and not the output it is on: what hangs past the window is in it, and a window that
+/// lies over it is not.
+#[test]
+fn a_capture_of_a_window_holds_its_popup_and_not_the_window_over_it() {
+    let session = Session::start();
+    session.run(|session| {
+        let mut app = Client::app(session.socket());
+        let window = app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
+        let subcompositor: wl_subcompositor::WlSubcompositor = app
+            .globals
+            .bind(&app.qh, 1..=1, ())
+            .expect("the session advertises wl_subcompositor");
+        let child = app.compositor.create_surface(&app.qh, ());
+        let subsurface = subcompositor.get_subsurface(&child, &window.surface, &app.qh, ());
+        subsurface.set_position(180, 100);
+        let shm = Shm::new(&app, 60, 40, GREEN);
+        child.attach(Some(&shm.buffer), 0, 0);
+        child.damage(0, 0, 60, 40);
+        child.commit();
+        app.damage_and_wait(&window, 0, 0, 1, 1);
+        let mut over_app = Client::app(session.socket());
+        let _over = over_app.map_window("org.gnoblin.Over", "Over", 200, 150, 0xFF00_00FF);
+        let observation =
+            session.wait_for(|observation| observation.titled("Red").is_some() && observation.titled("Over").is_some());
+        let red_id = observation.titled("Red").expect("the red window").id;
+        let over_id = observation.titled("Over").expect("the window over it").id;
+        session
+            .control
+            .move_window(red_id, gnoblin_types::Rect::new(0, 0, 200, 150));
+        session
+            .control
+            .move_window(over_id, gnoblin_types::Rect::new(100, 0, 200, 150));
+        session.wait_for(|observation| {
+            observation
+                .titled("Over")
+                .is_some_and(|window| window.geometry == gnoblin_types::Rect::new(100, 0, 200, 150))
+        });
+
+        let mut capture = Client::capturer(session.socket());
+        let picture = capture_window(&mut capture, "Red");
+        assert_eq!(
+            (picture.width, picture.height),
+            (240, 150),
+            "the window and the part of its subsurface that hangs past it"
+        );
+        assert_eq!(picture.pixel(5, 5), RED, "the window's own pixels");
+        assert_eq!(picture.pixel(150, 50), RED, "not the window that lies over it");
+        assert_eq!(picture.pixel(220, 120), GREEN, "what hangs past the window is in it");
+        assert_eq!(picture.pixel(220, 20), 0, "and what nothing covers is clear");
+    });
+}
+
 #[test]
 fn a_window_the_plugin_marks_secure_is_masked_in_its_capture() {
     let session = Session::start();

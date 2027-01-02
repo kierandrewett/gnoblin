@@ -343,6 +343,17 @@ impl Session {
         Self::create_with(Box::new(Headless::new()), Protocols::default(), tree)
     }
 
+    /// [`Session::start_with_plugin`] for a session that also has the plugin hooks `hooks`, so a hit test answers for the points
+    /// the compositor picks at while a plugin holds the tree.
+    pub fn start_with_plugin_hooks(tree: TreeHooks, hooks: gnoblin_wayland::PluginHooks) -> Self {
+        let config = Config {
+            hooks,
+            tree,
+            ..crate::stock::config()
+        };
+        Self::launch(Box::new(Headless::new()), config)
+    }
+
     /// [`Session::start_with_plugin_detached`] with the memory bounds a test chose.
     pub fn start_with_plugin_limited(
         tree: TreeHooks,

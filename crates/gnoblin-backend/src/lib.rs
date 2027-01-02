@@ -350,6 +350,11 @@ pub struct Presentation {
     /// Whether `time` is the display's own (the kernel's page-flip timestamp) rather than a reading the compositor
     /// took when it heard of the flip.
     pub hardware_clock: bool,
+    /// The refresh period of the display that showed the frame, when the backend knows it of that frame itself (the
+    /// parent compositor's presentation feedback). [`None`] is the period of the output's mode.
+    pub refresh: Option<std::time::Duration>,
+    /// Whether the frame was shown at a vertical blank, so `time` is one a client may pace against.
+    pub vsync: bool,
 }
 
 /// A surface a backend can present to, and the renderer that draws into it.
@@ -1004,6 +1009,19 @@ pub trait Backend<S: Host + 'static> {
         None
     }
 
+    /// The time between two frames of `output` when the backend has no display to clock them, or [`None`] when something
+    /// does.
+    ///
+    /// The page flips of DRM, a nested parent's frame callbacks and a devkit viewer's answers each clock their frames, and
+    /// the host answers a client's frame callback when its frame is drawn. Headless with no viewer has no clock, so a
+    /// client that draws on its frame callback would draw as fast as the loop turns, hundreds of times a second, on an
+    /// output whose mode says 60 Hz. That backend answers the period of the mode it advertises, and the host answers each
+    /// client's frame callbacks no more often than that. [`Host::frame`] still describes and draws every change at once,
+    /// so a capture reads the latest commit. The default is a backend whose frames have a clock.
+    fn frame_period(&self, _output: OutputId) -> Option<std::time::Duration> {
+        None
+    }
+
     /// What a capture draws in place of a secure layer, from the `capture.secure-treatment` setting this backend was
     /// built with. The host reads it to treat a View's capture the way the backend treats an output's.
     fn secure_treatment(&self) -> gnoblin_render_frame::frame::SecureTreatment {
@@ -1074,6 +1092,15 @@ pub trait Backend<S: Host + 'static> {
     /// with its own clock then.
     fn reports_presentation(&self) -> bool {
         false
+    }
+
+    /// How many frames of one output [`Backend::render`] may have answered [`Present::Rendered`] for that are not yet
+    /// reported through [`Host::presented`], when [`Backend::reports_presentation`] is true. A display that flips one
+    /// frame at a time has one in flight; a nested session has several when its parent answers a frame callback before
+    /// it has shown the frame. When this many wait and another is rendered, the host tells the oldest one's requests
+    /// `discarded` and the backend stops reporting it. The default is one.
+    fn presentation_depth(&self) -> usize {
+        1
     }
 
     /// How many frames this backend's renderer has submitted and how many the GPU has finished, which is what the host
