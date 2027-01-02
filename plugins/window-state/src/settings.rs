@@ -21,8 +21,6 @@ pub(crate) const KEYS: &[&str] = &[
     "maximize-motion",
     "maximize-duration",
     "maximize-easing",
-    "minimize-duration",
-    "minimize-easing",
 ];
 
 /// The longest `auto-raise-delay`, in milliseconds.
@@ -58,10 +56,6 @@ pub(crate) struct Settings {
     pub(crate) maximize_duration: f64,
     /// `maximize-easing`.
     pub(crate) maximize_easing: MotionEasing,
-    /// `minimize-duration`, in milliseconds: none says the motion of `maximize-duration`.
-    pub(crate) minimize_duration: Option<f64>,
-    /// `minimize-easing`: none says the curve of `maximize-easing`.
-    pub(crate) minimize_easing: Option<MotionEasing>,
     /// `action-double-click-titlebar`.
     pub(crate) double_click: TitlebarAction,
     /// `action-middle-click-titlebar`.
@@ -86,8 +80,6 @@ impl Default for Settings {
             maximize_motion: false,
             maximize_duration: 250.0,
             maximize_easing: MotionEasing::EaseOutCubic,
-            minimize_duration: None,
-            minimize_easing: None,
             double_click: TitlebarAction::ToggleMaximize,
             middle_click: TitlebarAction::Lower,
             right_click: TitlebarAction::Menu,
@@ -143,8 +135,6 @@ fn apply(settings: &mut Settings, node: &Node) -> Result<(), Problem> {
         // every caller, and `configure` reports its refusal at this key's line.
         "maximize-duration" => settings.maximize_duration = node.int()? as f64,
         "maximize-easing" => settings.maximize_easing = motion_easing(choice(node, &MOTION_EASINGS)?),
-        "minimize-duration" => settings.minimize_duration = Some(node.int()? as f64),
-        "minimize-easing" => settings.minimize_easing = Some(motion_easing(choice(node, &MOTION_EASINGS)?)),
         _ => {}
     }
     Ok(())
@@ -200,9 +190,9 @@ mod tests {
 
     use super::*;
 
-    /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
+    /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin. Each call
+    /// reads from a directory of its own, so tests that run in parallel never share or remove one another's file.
     fn read_text(text: &str) -> (Settings, Vec<String>) {
-        // Tests run in parallel: one directory each, whatever the length of the text.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("window-state-{}-{n}", std::process::id()));
@@ -271,8 +261,6 @@ mod tests {
                 maximize_motion: true,
                 maximize_duration: 250.0,
                 maximize_easing: MotionEasing::EaseOutCubic,
-                minimize_duration: None,
-                minimize_easing: None,
                 double_click: TitlebarAction::Minimize,
                 middle_click: TitlebarAction::None,
                 right_click: TitlebarAction::ToggleMaximizeVertically,
@@ -288,11 +276,6 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert!((settings.maximize_duration - 400.0).abs() < f64::EPSILON);
         assert_eq!(settings.maximize_easing, MotionEasing::EaseOutQuad);
-        let (settings, problems) =
-            read_text("window-state {\n    minimize-duration 400\n    minimize-easing \"ease-out-expo\"\n}\n");
-        assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(settings.minimize_duration, Some(400.0));
-        assert_eq!(settings.minimize_easing, Some(MotionEasing::EaseOutExpo));
         for (word, curve) in [
             ("linear", MotionEasing::Linear),
             ("ease-out-cubic", MotionEasing::EaseOutCubic),

@@ -239,9 +239,12 @@ mod tests {
 
     use super::*;
 
-    /// The rules and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
+    /// The rules and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin. Each call reads from
+    /// a directory of its own, so tests that run in parallel never share or remove one another's file.
     fn read_text(text: &str) -> (Vec<Rule>, Vec<String>) {
-        let dir = std::env::temp_dir().join(format!("layer-rules-{}-{}", std::process::id(), text.len()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("layer-rules-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("the file");
