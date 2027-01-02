@@ -150,8 +150,8 @@ fn wait_settled(session: &mut Gnoblin, app: &str, maximised: bool) -> (f64, f64,
 const MOTION_DEADLINE: Duration = Duration::from_secs(120);
 
 /// Maps the test window, focuses it with a click, copies every frame while a key maximises it, and returns the frames and the
-/// rectangle the window ends on. The motion lands on the area under a bar of `bar_height`: a machine so busy that the compositor
-/// does not run for the length of the motion holds the window short of it for a while, and the window is waited for there.
+/// rectangle the window ends on. The tree holds the area under a bar of `bar_height` from the key press: the compositor draws the
+/// window's presented rectangle through the sizes in between, and a bar pinned to the window is placed from that rectangle.
 ///
 /// A busy machine copies few frames of the motion, so this restores the window and maximises it again, each run with a recorder
 /// of its own, until the frames copied so far hold a resize ([`holds_a_resize`]) or [`MOTION_DEADLINE`] passes. It returns every
@@ -177,25 +177,36 @@ fn maximise_recorded(session: &mut Gnoblin, bar: &'static [u32], bar_height: f64
         keys.super_plus(KEY_UP);
         let mut end = wait_settled(session, "pinned", true);
         if end != area {
-            let held_short = Instant::now();
+            // The window is flagged maximised, and a machine so busy that the client has not answered the configure yet holds it
+            // at its old size: wait for the area.
             session.wait_for(
                 &format!("the maximised window reaches {area:?} from {end:?}"),
                 |session| rect_of(session, "pinned") == Some(area),
             );
-            eprintln!(
-                "the window held at {end:?} reached the area {} ms later",
-                held_short.elapsed().as_millis()
-            );
             end = area;
         }
-        // A last copy or two of the settled window.
-        std::thread::sleep(Duration::from_millis(200));
+        // Frames of the settled window: a slow runner copies few, and may not have drawn the motion when the tree has settled.
+        std::thread::sleep(Duration::from_millis(1500));
         frames.extend(recorder.finish());
         if holds_a_resize(&frames) || started.elapsed() >= MOTION_DEADLINE {
             return (frames, end);
         }
+        // Restore the window, and let the motion that draws it end, so the next recorder starts from a window at rest.
         keys.super_plus(KEY_UP);
         wait_settled(session, "pinned", false);
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+}
+
+/// Whether a bar spanning `bar` covers the columns of `content` in a frame. A frame at a size the window rests at (`exact`) shows the
+/// two ends the same. While the compositor draws the window stretched between two sizes, a column at either edge of its picture is
+/// blended with what is behind it, so the colour the test looks for starts and ends a column in; the bar, a solid fill, covers whole
+/// pixels and so is not narrower than the window, and may be a pixel wider on each side.
+fn covers(bar: (i32, i32), content: (i32, i32), exact: bool) -> bool {
+    if exact {
+        bar == content
+    } else {
+        bar.0 <= content.0 && content.0 <= bar.0 + 1 && bar.1 - 1 <= content.1 && content.1 <= bar.1
     }
 }
 
@@ -228,10 +239,15 @@ fn assert_bar_follows_content(frames: &[Seen], what: &str) {
          and its last): {widths:?} in {frames:?}",
         widths.len()
     );
+    // The window rests at the narrowest width seen and ends on the screen's: every other width is a frame of the motion.
+    let rests = |width: i32| width == widths[0] || i32::try_from(SCREEN.0).is_ok_and(|end| width == end);
     let off: Vec<(usize, &Seen)> = frames
         .iter()
         .enumerate()
-        .filter(|(_, seen)| matches!((seen.bar, seen.content), (Some(bar), Some(content)) if bar != content))
+        .filter(|(_, seen)| {
+            matches!((seen.bar, seen.content),
+                (Some(bar), Some(content)) if !covers(bar, content, rests(content.1 - content.0)))
+        })
         .collect();
     assert!(
         off.is_empty(),

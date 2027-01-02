@@ -1106,6 +1106,7 @@ object window since 0.2.0 secret false
   property tiled_edges type list<string> since 0.2.0 secret false
   property resize_edges type list<string> since 0.2.0 secret false
   property minimise_target type list<double> since 0.2.0 secret false
+  property minimising type bool since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -3715,6 +3716,8 @@ message Window {
     repeated string resize_edges = 58;
     // since 0.2.0; list
     repeated double minimise_target = 59;
+    // since 0.2.0
+    bool minimising = 60;
   }
 
   // Method `focus`, since 0.2.0.

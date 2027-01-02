@@ -380,6 +380,8 @@ struct Cells {
     drawn: Arc<Mutex<(i32, i32)>>,
     /// Every size it committed, in order, shared with the test.
     history: Arc<Mutex<Vec<(i32, i32)>>>,
+    /// How long it waits, after the first picture, between acknowledging a configure and drawing it: a client busy with other work.
+    lag: Duration,
 }
 
 impl Cells {
@@ -453,6 +455,10 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Cells {
                     (height / state.cell.1).max(1) * state.cell.1,
                 )
             };
+            // The first picture is not held up: only a window that is up has to catch up with a new size.
+            if !state.lag.is_zero() && !state.history.lock().expect("the sizes drawn").is_empty() {
+                std::thread::sleep(state.lag);
+            }
             state.draw(qh, size);
         }
     }
@@ -504,6 +510,19 @@ pub struct CellClient {
 impl CellClient {
     /// Maps a window of `app_id` at `size` (whole cells) on the session listening on `socket`.
     pub fn map(socket: &Path, app_id: &str, cell: (i32, i32), size: (i32, i32), colour: u32) -> Self {
+        Self::map_lagging(socket, app_id, cell, size, colour, Duration::ZERO)
+    }
+
+    /// [`map`](Self::map) for a client that draws each size `lag` after it acknowledged the configure that asked for it, once its
+    /// first picture is up, as a client does on a busy machine: until then the compositor has only the picture of the old size.
+    pub fn map_lagging(
+        socket: &Path,
+        app_id: &str,
+        cell: (i32, i32),
+        size: (i32, i32),
+        colour: u32,
+        lag: Duration,
+    ) -> Self {
         let stream = UnixStream::connect(socket).expect("the session is listening");
         let drawn = Arc::new(Mutex::new((0, 0)));
         let shared = Arc::clone(&drawn);
@@ -544,6 +563,7 @@ impl CellClient {
                     own: size,
                     drawn: shared,
                     history: committed,
+                    lag,
                 };
                 while queue.blocking_dispatch(&mut state).is_ok() {}
                 drop((toplevel, decoration, base, compositor));

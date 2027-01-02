@@ -56,6 +56,7 @@ mod plugin_hooks;
 mod popups;
 mod program_languages;
 mod program_plugins;
+mod reduced_motion;
 mod request_drags;
 mod resize_borders;
 mod safe_areas;

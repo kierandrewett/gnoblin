@@ -393,6 +393,17 @@ type = "list<double>"
 since = "0.2.0"
 default = []
 
+# Whether the window is on its way to being minimised: true from the write that starts a minimise motion until the motion ends
+# (`minimised` is true then) or a restore turns it round. `minimised` stays false while the motion plays, as the window is drawn and
+# shown, so a plugin that decides what a click on the window's item does asks `minimised` or `minimising`: true either way means
+# restore. The library writes it with the motion of the `maximise_motion` setting of `WindowState`; a minimise with no motion
+# never sets it. A write of a plugin is overwritten by the next change of the motion.
+[[object.property]]
+name = "minimising"
+type = "bool"
+since = "0.2.0"
+default = false
+
 # Let a lingering window's node go now: the plugin's close animation is done. Does nothing for a window that is not
 # lingering.
 [[object.method]]

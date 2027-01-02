@@ -169,7 +169,8 @@ Saving the block applies it at once. A key it leaves out, or one with a mistake,
 
 - Dragging across the monitor's width turns one face. Dragging right brings the workspace before into view, and left
   the one after, round the end of the list.
-- Let go, and the cube settles on the nearest face and shows that workspace. With
+- Let go, and the cube settles on the nearest face and shows that workspace. A new drag during the settle takes the cube
+  where it is drawn and turns it from there. With
   [reduced motion](/guides/appearance#light-and-dark) it settles at once.
 - A face shows each window as the monitor does, with its titlebar, rounded corners, shadow and border. The software
   renderer draws them without the shadow, the border and the rounded corners.

@@ -140,7 +140,7 @@ impl Composer {
             .windows
             .values()
             .filter(|entry| entry.closing.is_none())
-            .filter_map(|entry| Some((entry.node?, Self::frame_size(entry, entry.content?))))
+            .filter_map(|entry| Some((entry.node?, self.shown_size(entry)?)))
             .collect();
         let canvases = &self.canvases;
         self.frame_parts.retain(|canvas, _| canvases.contains_key(canvas));

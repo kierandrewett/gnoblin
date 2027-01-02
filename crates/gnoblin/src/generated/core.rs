@@ -3188,6 +3188,24 @@ pub(crate) mod classes {
             self.0.set("minimise_target", Value::List(value.to_vec()))
         }
 
+        /// The `minimising` property (`bool`, read-write).
+        ///
+        /// # Errors
+        ///
+        /// The node is gone (`NoSuchNode`) or the generation has retired (`Retired`).
+        pub fn is_minimising(&self) -> Result<bool> {
+            self.0.get_bool("minimising")
+        }
+
+        /// Writes the `minimising` property; the write leaves with the turn's other writes.
+        ///
+        /// # Errors
+        ///
+        /// The node is gone, the generation has retired, or the compositor refuses the value.
+        pub fn set_minimising(&self, value: bool) -> Result<()> {
+            self.0.set("minimising", value)
+        }
+
         /// Calls the `close` method.
         ///
         /// # Errors
@@ -3361,7 +3379,7 @@ pub mod schema {
 
     /// A fingerprint of the catalog this SDK was generated from. `gnoblin::catalog_hash()` is the installed core's: equal means the
     /// core and this SDK describe the same classes, properties, methods and signals.
-    pub const CATALOG_HASH: u64 = 0x72463557f353d75b;
+    pub const CATALOG_HASH: u64 = 0x4a6ca29e911efe1c;
 
     /// The `gnoblin` namespace.
     pub mod gnoblin {
@@ -5561,6 +5579,8 @@ pub mod schema {
                 pub const RESIZE_EDGES: &str = "resize_edges";
                 /// `minimise_target`.
                 pub const MINIMISE_TARGET: &str = "minimise_target";
+                /// `minimising`.
+                pub const MINIMISING: &str = "minimising";
             }
             /// The class's methods.
             pub mod method {

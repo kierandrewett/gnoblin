@@ -89,7 +89,7 @@ impl State {
         if nodes::flag(&g, client, "maximised") {
             nodes::write_rect(&g, client, &shrink(area, &inset));
         } else if let Some(zone) = zone {
-            self.snap_client(client, zone, area, true);
+            self.snap_client(client, zone, area, true, false);
         } else if !nodes::flag(&g, client, "tiled") || floats {
             let own = nodes::rect_of(&g, client);
             nodes::write_rect(&g, client, &moved(&own));
@@ -131,7 +131,7 @@ impl State {
         if nodes::flag(&g, client, "maximised") {
             nodes::write_rect(&g, client, &shrink(area, &inset));
         } else if let Some(zone) = zone {
-            self.snap_client(client, zone, area, true);
+            self.snap_client(client, zone, area, true, false);
         }
     }
 }

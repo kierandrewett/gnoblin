@@ -25,7 +25,7 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::support::frames::CellClient;
+use crate::support::frames::{CellClient, FrameRecorder};
 use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, bindings_of, save_over};
 use crate::support::{Mapper, Watcher, flag_of};
 
@@ -402,9 +402,10 @@ fn a_window_an_output_shrink_made_smaller_gets_its_size_back_when_the_output_gro
 }
 
 /// Presses each of `chords` (Super and a key, then a wait of so many milliseconds), waits until `app` is maximised (`maximised`) or
-/// not and holds still. Returns the widths `cells` committed meanwhile, which are what the compositor draws of it, and the widths the
-/// compositor published for the window, each in order and once where one repeats. The compositor publishes both the sizes the
-/// window is given and, a step behind while it plays, the sizes its client draws.
+/// not and holds still. Returns the widths `cells` committed meanwhile, the widths the compositor published for the window, and the
+/// widths of the picture the compositor drew on the screen (every frame it copied), each in order and once where one repeats. The
+/// client is asked the size a motion ends at, once, so what it committed and what was published are the sizes of the ends of the
+/// motion; the window is drawn stretched through the sizes in between.
 fn recorded(
     session: &mut Gnoblin,
     keys: &mut Typist,
@@ -412,9 +413,12 @@ fn recorded(
     chords: &[(u32, u64)],
     app: &str,
     maximised: bool,
-) -> (Vec<i32>, Vec<i32>) {
+) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     let watcher = Watcher::attach(&session.ipc());
     let from = cells.drawn_sizes().len();
+    let frames = FrameRecorder::start(&session.wayland(), |shot| {
+        shot.columns_of(&[GREEN]).map(|(left, right)| right - left)
+    });
     for (key, after_ms) in chords {
         keys.super_plus(*key);
         std::thread::sleep(Duration::from_millis(*after_ms));
@@ -437,9 +441,12 @@ fn recorded(
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    // A last copy or two of the settled window.
+    std::thread::sleep(Duration::from_millis(200));
+    let shown: Vec<i32> = frames.finish().into_iter().flatten().collect();
     let drawn: Vec<i32> = cells.drawn_sizes()[from..].iter().map(|size| size.0).collect();
     let published: Vec<i32> = watcher.shapes(app).iter().map(|shape| shape.2 as i32).collect();
-    (once(&drawn), once(&published))
+    (once(&drawn), once(&published), once(&shown))
 }
 
 /// `values` in order, each once where it repeats.
@@ -460,14 +467,15 @@ fn between(widths: &[i32], from: f64, to: f64) -> usize {
 }
 
 #[test]
-fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
-    // gnoblin-wt6q. The test window answers each configure at once and records every size it commits: what the compositor draws of
-    // it, however few frames a loaded machine copies. By default a maximise is one jump. With `maximize-motion true` the window
-    // grows through sizes in between, each at least as wide as the one before; an unmaximise that a maximise turns round 100 ms in
-    // shrinks part of the way and grows back, never down to its floating size (or, when the compositor handles the second press only
-    // after the restore ended, shrinks to it and grows back over a whole leg); and each motion ends on its target exactly.
-    // The motion is driven by time: when the compositor stalls it writes fewer steps, but it still ends on time and on its target.
-    // So the test asks for at least one size in between, not a number of them.
+fn maximise_jumps_by_default_and_with_the_motion_is_asked_the_final_size_once_and_drawn_along_the_curve() {
+    // gnoblin-wt6q. The test window answers each configure at once and records every size it commits. By default a maximise is one
+    // jump, in what the client draws, in what the compositor publishes and in the frames on the screen. With `maximize-motion true`
+    // the client is still asked the final size once, so it and the published geometry have no size in between; the compositor draws
+    // the client's picture stretched through the sizes in between, each at least as wide as the one before, and the frames end on
+    // the target. An unmaximise that a maximise turns round 100 ms in shrinks part of the way on the screen and grows back, never
+    // down to its floating size (or, when the compositor handles the second press only after the restore ended, shrinks to it and
+    // grows back over a whole leg). The motion is driven by time: when the compositor stalls it draws fewer frames, but it still
+    // ends on time and on its target. So the test asks for at least one size in between, not a number of them.
     let (_prefix, mut session, _bars) = barred(1.0, STILL);
     let cells = CellClient::map(&session.wayland(), "glide", CELL, (420, 260), 0xff00_0000 | GREEN);
     // Read where the window floats only once it has been fitted inside the work area, below the bar.
@@ -481,49 +489,64 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     pointer.move_to(middle(floating).0, middle(floating).1);
     pointer.click(BUTTON_LEFT);
     let full = filled(&session, "glide", 1.0);
-    let rising = |widths: &[i32]| widths.windows(2).all(|pair| pair[1] >= pair[0]);
-    let falling = |widths: &[i32]| widths.windows(2).all(|pair| pair[1] <= pair[0]);
+    // A frame's width is read off its pixels, and the stretched picture's edges land on whole pixels each: two pixels of slack.
+    let rising = |widths: &[i32]| widths.windows(2).all(|pair| pair[1] >= pair[0] - 2);
+    let falling = |widths: &[i32]| widths.windows(2).all(|pair| pair[1] <= pair[0] + 2);
+    let near = |width: Option<&i32>, want: f64| width.is_some_and(|width| (f64::from(*width) - want).abs() <= 2.0);
 
-    // By default: one jump each way, in what the client draws and in what the compositor publishes.
+    // By default: one jump each way, in what the client draws, what the compositor publishes and what it draws on the screen.
     for (key, maximised) in [(KEY_UP, true), (KEY_DOWN, false)] {
-        let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(key, 0)], "glide", maximised);
+        let (drawn, published, shown) = recorded(&mut session, &mut keys, &cells, &[(key, 0)], "glide", maximised);
         assert_eq!(
             between(&drawn, floating.2, full.2) + between(&published, floating.2, full.2),
             0,
             "without the motion the window never has a size in between: drawn {drawn:?}, published {published:?}"
         );
+        assert_eq!(
+            between(&shown, floating.2 + 2.0, full.2 - 2.0),
+            0,
+            "and no frame shows one: {shown:?}"
+        );
     }
 
-    // With the motion: it grows through the sizes in between, each drawn at least as wide as the one before, and ends filling the
-    // area exactly.
+    // With the motion: the client is asked the final size once, and the frames grow through the sizes in between, each at least as
+    // wide as the one before, and end filling the area exactly.
     save_over(&session.home().config().join("config.kdl"), &config(1.0, MOTION));
     std::thread::sleep(Duration::from_millis(700));
-    let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(KEY_UP, 0)], "glide", true);
-    eprintln!("glide grows: drawn {drawn:?}, published {published:?}");
-    assert!(
-        between(&drawn, floating.2, full.2) >= 1,
-        "the client draws a size in between: {drawn:?}"
-    );
-    assert!(
-        rising(&drawn),
-        "each drawn at least as wide as the one before: {drawn:?}"
+    let (drawn, published, shown) = recorded(&mut session, &mut keys, &cells, &[(KEY_UP, 0)], "glide", true);
+    eprintln!("glide grows: drawn {drawn:?}, published {published:?}, shown {shown:?}");
+    assert_eq!(
+        between(&drawn, floating.2, full.2) + between(&published, floating.2, full.2),
+        0,
+        "the client is asked the final size at once: drawn {drawn:?}, published {published:?}"
     );
     assert_eq!(
         drawn.last(),
         Some(&(full.2 as i32)),
         "the last size drawn is the target"
     );
+    assert!(
+        between(&shown, floating.2 + 2.0, full.2 - 2.0) >= 1,
+        "a frame shows a size in between: {shown:?}"
+    );
+    assert!(
+        rising(&shown),
+        "each frame at least as wide as the one before: {shown:?}"
+    );
+    assert!(near(shown.last(), full.2), "the last frame is the target: {shown:?}");
     assert_eq!(
         rect_of(&session, "glide"),
         Some(full),
-        "the motion ends on the work area exactly"
+        "the tree holds the work area exactly"
     );
 
-    // Restored, and maximised again 100 ms in: it turns round where it is, part of the way down, and never gets back to its
-    // floating size. When the compositor is held up so long that it handles the second press after the restore ended, it gave the
-    // window its floating size: then the restore is a whole leg down and the maximise a whole leg up. The sizes the compositor
-    // published tell which happened, and each case is checked strictly.
-    let (drawn, published) = recorded(
+    // Restored, and maximised again 100 ms in: it turns round where it is drawn, and never gets back to its floating size. How far
+    // down the window got is the speed of the renderer, not a property of the motion: a software renderer on a busy machine draws a
+    // frame in a tenth of a second or more, and a turn that the compositor handles before its second frame starts from the first one
+    // (a pixel or two down), so the window grows straight back. When the compositor is held up so long that it handles the second
+    // press after the restore ended, the restore is a whole leg down and the maximise a whole leg up, which the narrowest frame tells.
+    // Whichever it is, the frames only shrink and then only grow. The client is asked only the floating size and then the full one.
+    let (drawn, published, shown) = recorded(
         &mut session,
         &mut keys,
         &cells,
@@ -531,33 +554,25 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
         "glide",
         true,
     );
-    eprintln!("glide turns round: drawn {drawn:?}, published {published:?}");
-    let narrowest = *drawn.iter().min().expect("sizes drawn");
-    let turn = drawn.iter().position(|width| *width == narrowest).expect("the turn");
-    if published.contains(&(floating.2 as i32)) {
-        // The compositor was held up past the end of the restore, so it handled the second press after the window floated: the
-        // restore played to its end and the maximise grew back over a whole leg.
-        assert_eq!(
-            narrowest, floating.2 as i32,
-            "the restore ended on the floating size before the maximise: {drawn:?}"
-        );
-    } else {
-        // It turned round at a size the compositor published, part of the way down. The client draws whole cells, so a turn
-        // within a cell of the floating width is drawn at the floating width, which is whole cells.
-        let turned = *published.iter().min().expect("sizes published");
+    eprintln!("glide turns round: drawn {drawn:?}, published {published:?}, shown {shown:?}");
+    assert_eq!(
+        between(&drawn, floating.2, full.2) + between(&published, floating.2, full.2),
+        0,
+        "no size in between is asked: drawn {drawn:?}, published {published:?}"
+    );
+    let narrowest = *shown.iter().min().expect("frames shown");
+    let turn = shown.iter().position(|width| *width == narrowest).expect("the turn");
+    if f64::from(narrowest) <= floating.2 + 2.0 {
         assert!(
-            f64::from(turned) < full.2 && f64::from(turned) > floating.2,
-            "it shrank part of the way and turned round: published {published:?}"
-        );
-        assert!(
-            f64::from(narrowest) < full.2 && f64::from(narrowest) > floating.2 - f64::from(CELL.0),
-            "it drew the turn within a cell of where it was published: {drawn:?}, published {published:?}"
+            near(Some(&narrowest), floating.2),
+            "the restore ended on the floating size before the maximise: {shown:?}"
         );
     }
     assert!(
-        falling(&drawn[..=turn]) && rising(&drawn[turn..]),
-        "it only shrank, then only grew: {drawn:?}"
+        falling(&shown[..=turn]) && rising(&shown[turn..]),
+        "it only shrank, then only grew: {shown:?}"
     );
+    assert!(near(shown.last(), full.2), "the last frame is the target: {shown:?}");
     assert_eq!(
         drawn.last(),
         Some(&(full.2 as i32)),
@@ -566,19 +581,28 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     assert_eq!(
         rect_of(&session, "glide"),
         Some(full),
-        "and it ends on the work area exactly"
+        "and the tree ends on the work area exactly"
     );
 
-    // Restored to the end: it shrinks through the sizes in between to the floating rectangle exactly.
-    let (drawn, published) = recorded(&mut session, &mut keys, &cells, &[(KEY_DOWN, 0)], "glide", false);
-    eprintln!("glide shrinks: drawn {drawn:?}, published {published:?}");
-    assert!(
-        between(&drawn, floating.2, full.2) >= 1,
-        "the client draws a size in between: {drawn:?}"
+    // Restored to the end: the frames shrink through the sizes in between to the floating rectangle exactly.
+    let (drawn, published, shown) = recorded(&mut session, &mut keys, &cells, &[(KEY_DOWN, 0)], "glide", false);
+    eprintln!("glide shrinks: drawn {drawn:?}, published {published:?}, shown {shown:?}");
+    assert_eq!(
+        between(&drawn, floating.2, full.2) + between(&published, floating.2, full.2),
+        0,
+        "the client is asked the floating size at once: drawn {drawn:?}, published {published:?}"
     );
     assert!(
-        falling(&drawn),
-        "each drawn at most as wide as the one before: {drawn:?}"
+        between(&shown, floating.2 + 2.0, full.2 - 2.0) >= 1,
+        "a frame shows a size in between: {shown:?}"
+    );
+    assert!(
+        falling(&shown),
+        "each frame at most as wide as the one before: {shown:?}"
+    );
+    assert!(
+        near(shown.last(), floating.2),
+        "the last frame is the floating one: {shown:?}"
     );
     assert_eq!(
         drawn.last(),
@@ -589,12 +613,95 @@ fn maximise_jumps_by_default_and_with_the_motion_grows_and_turns_round() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// The `config.kdl` blocks of a user who asked for reduced motion, with the window motion on.
+const REDUCED: &str = "appearance {\n    reduced-motion true\n}\nwindow-state {\n    maximize-motion true\n}\n";
+
+#[test]
+fn with_reduced_motion_a_maximise_and_an_unmaximise_land_at_once_whatever_the_client_is_slow_to_draw() {
+    // The window is configured with the size it lands on at once, and its client draws it 600 ms later, as a client does on a busy
+    // machine. Until then the compositor has only the picture of the old size. Every frame must show the window where it was or
+    // where it landed: the first frame after the key shows the landing rectangle (the old picture stretched to it), and none shows
+    // the old picture at its old size at the new corner, or any rectangle in between.
+    let (_prefix, mut session, _bars) = barred(1.0, REDUCED);
+    let lag = Duration::from_millis(600);
+    let cells = CellClient::map_lagging(
+        &session.wayland(),
+        "landing",
+        CELL,
+        (420, 260),
+        0xff00_0000 | GREEN,
+        lag,
+    );
+    let inside = filled(&session, "landing", 1.0);
+    session.wait_for("the test window is inside the work area", |session| {
+        rect_of(session, "landing").is_some_and(|rect| rect.2 > 0.0 && rect.0 >= inside.0 && rect.1 >= inside.1)
+    });
+    let (placed, _) = settled(&mut session, "landing", "the test window is placed");
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    pointer.move_to(middle(placed).0, middle(placed).1);
+    pointer.click(BUTTON_LEFT);
+    // A window at the corner of the work area would leave nothing to tell the old picture at the new corner from the rectangle the
+    // window left, so it is moved to the middle of the area first.
+    super_drag(&mut keys, &mut pointer, BUTTON_LEFT, middle(placed), (200, 120));
+    let (floating, _) = settled(&mut session, "landing", "the test window is moved");
+    assert!(
+        floating.0 >= placed.0 + 100.0 && floating.1 >= placed.1 + 60.0,
+        "the window moved away from the corner: {placed:?} to {floating:?}"
+    );
+    let full = filled(&session, "landing", 1.0);
+    let columns = |rect: Rect4| (rect.0.round() as i32, (rect.0 + rect.2).round() as i32);
+    let (rest, end) = (columns(floating), columns(full));
+    // A frame's columns are read off its pixels, and the edges of a stretched picture are blended: two pixels of slack.
+    let at = |seen: (i32, i32), want: (i32, i32)| (seen.0 - want.0).abs() <= 2 && (seen.1 - want.1).abs() <= 2;
+
+    for (key, maximised, from, to, size) in [
+        (KEY_UP, true, rest, end, full.2),
+        (KEY_DOWN, false, end, rest, floating.2),
+    ] {
+        let frames = FrameRecorder::start(&session.wayland(), |shot| shot.columns_of(&[GREEN]));
+        std::thread::sleep(Duration::from_millis(300));
+        keys.super_plus(key);
+        wait_state(&mut session, "landing", maximised, "the window lands");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while cells.drawn().0 != size as i32 {
+            assert!(
+                Instant::now() < deadline,
+                "the client draws {size} wide: it drew {:?}",
+                cells.drawn_sizes()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // A last copy or two of the settled window.
+        std::thread::sleep(Duration::from_millis(300));
+        let seen: Vec<(i32, i32)> = frames.finish().into_iter().flatten().collect();
+        eprintln!("reduced motion, maximised {maximised}: from {from:?} to {to:?}, frames {seen:?}");
+        assert!(
+            seen.iter().all(|columns| at(*columns, from) || at(*columns, to)),
+            "each frame shows the window where it was, {from:?}, or where it landed, {to:?}: {seen:?}"
+        );
+        let first = seen.iter().find(|columns| !at(**columns, from));
+        assert!(
+            first.is_some_and(|columns| at(*columns, to)),
+            "the first frame that changes shows the landing rectangle, {to:?}: {seen:?}"
+        );
+        assert!(
+            seen.last().is_some_and(|columns| at(*columns, to)),
+            "the last frame is the landing rectangle, {to:?}: {seen:?}"
+        );
+        let landed = seen.iter().filter(|columns| at(**columns, to)).count();
+        assert!(landed >= 1, "the landing rectangle is shown: {seen:?}");
+    }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 #[test]
 fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_motion_is() {
-    // `maximize-duration 2500` is ten times the default: 700 ms in, the window is part of the way, and it ends on the work area
-    // exactly. The curve's values are held to the millisecond by the unit tests of `glide.rs` and the policy test; this proves the
-    // keys reach the library. Read from the compositor's own rectangle, so a loaded client changes nothing; only a compositor held
-    // up for 1.8 s would find the motion over.
+    // `maximize-duration 2500` is ten times the default: 1200 ms in, the picture on the screen is part of the way, and the window
+    // ends on the work area exactly. The tree holds the work area from the key press (the client is asked that size at once), so
+    // the way along is read off the frames the compositor copies. The curve's values are held to the millisecond by the unit tests
+    // of `glide.rs` and the policy test; this proves the keys reach the library. Only a compositor held up for 1.3 s would find the
+    // motion over.
     let (_prefix, mut session, _bars) = barred(
         1.0,
         "window-state {\n    maximize-motion true\n    maximize-duration 2500\n    maximize-easing \"ease-out-quad\"\n}\n",
@@ -610,12 +717,16 @@ fn the_duration_and_the_easing_of_the_config_set_how_long_and_how_far_along_the_
     pointer.move_to(middle(floating).0, middle(floating).1);
     pointer.click(BUTTON_LEFT);
     let full = filled(&session, "stretch", 1.0);
+    let frames = FrameRecorder::start(&session.wayland(), |shot| {
+        shot.columns_of(&[GREEN]).map(|(left, right)| right - left)
+    });
     keys.super_plus(KEY_UP);
-    std::thread::sleep(Duration::from_millis(700));
-    let (_, _, width, _) = rect_of(&session, "stretch").expect("the window");
+    std::thread::sleep(Duration::from_millis(1200));
+    let shown: Vec<i32> = frames.finish().into_iter().flatten().collect();
+    let width = f64::from(*shown.last().expect("a frame of the window"));
     assert!(
-        width > floating.2 && width < full.2,
-        "700 ms into 2500 the window is part of the way: {width} wide, from {} to {}",
+        width > floating.2 + 2.0 && width < full.2 - 2.0,
+        "1200 ms into 2500 the picture is part of the way: {width} wide, from {} to {}",
         floating.2,
         full.2
     );
@@ -710,9 +821,10 @@ fn measure(session: &mut Gnoblin, program: &str, app: &str) -> [usize; 2] {
             assert_eq!(rect, floating, "{program} floats where it did");
         }
         assert_eq!(last, Some((rect.2, rect.3)), "{program}'s last configure is the target");
+        // The compositor asks for the size the motion ends at, once; a client may be configured again for its own states.
         assert!(
-            (2..=20).contains(&count),
-            "{program} is configured through the motion, once a frame at most: {count}"
+            (1..=3).contains(&count),
+            "{program} is asked the final size at once, not through the motion: {count} configures"
         );
         counts[at] = count;
     }
@@ -720,9 +832,9 @@ fn measure(session: &mut Gnoblin, program: &str, app: &str) -> [usize; 2] {
 }
 
 #[test]
-fn foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_configured_once_a_frame_at_most() {
+fn foot_and_a_gtk_window_end_the_motion_on_the_target_and_are_asked_the_final_size_at_once() {
     // gnoblin-wt6q, with real clients: foot under the frame `window-frames` draws, and gtk4-demo with its own header bar. Each
-    // motion configures the client with the sizes on the way, at most once a frame (16 in 250 ms), and its last configure and the
+    // motion configures the client with the size it ends at, at once and not through the sizes on the way, and its last configure and the
     // window's rectangle are the target exactly. The counts are what each client got.
     if !installed("foot") || !installed("gtk4-demo") || !installed("dbus-run-session") {
         eprintln!("skipping: foot, gtk4-demo or dbus-run-session is not on PATH");
