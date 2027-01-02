@@ -3273,27 +3273,33 @@ fn a_cast_of_a_window_delivers_that_windows_own_pixels_and_reports_its_place_and
 }
 
 /// A window that is moved is followed: the stream carries the window's pixels at the new place and none of what the
-/// desktop shows where it was, and a stream started after the move reports the new place.
+/// desktop shows where it was, and a stream started after the move reports the new place. A move alone draws nothing new in
+/// the window, so the stream has no frame to send for it; the frame that shows where the stream cuts is the one of the window's next
+/// repaint.
 #[test]
 fn a_cast_of_a_window_follows_the_window_when_it_moves() {
     let daemon = Daemon::start();
     let (session, _owner, watch) = start_watching(false, &daemon, false).expect("the software renderer");
     session.run(move |handle| {
         let mut app = Connected::connect(handle.socket(), App::default());
-        let _window = Window::map(&mut app, SOURCE);
+        let mut window = Window::map(&mut app, SOURCE);
         let (id, frame) = watch.mapped();
         let stream = cast_window(handle, id);
         let consumer = FrameConsumer::connect(&daemon.socket(), stream.node);
         consumer.wait_for_frame("of the window", |received| received.is_solid(rgb(SOURCE)));
 
+        consumer.forget();
         let (x, y) = (frame.x + 120, frame.y + 70);
         move_window(handle, &watch, id, x, y);
-        consumer.forget();
-        consumer.listen(Duration::from_millis(600));
-        let frames = consumer.frames();
-        assert!(!frames.is_empty(), "the stream keeps delivering frames after the move");
+        window.paint(&mut app, REPAINTED);
+        consumer.wait_for_frame("of the window repainted at its new place", |received| {
+            received.is_solid(rgb(REPAINTED))
+        });
         assert!(
-            frames.iter().all(|received| received.is_solid(rgb(SOURCE))),
+            consumer
+                .frames()
+                .iter()
+                .all(|received| received.is_solid(rgb(SOURCE)) || received.is_solid(rgb(REPAINTED))),
             "every frame after the move is the window, not a stale cut of the desktop"
         );
 

@@ -158,7 +158,9 @@ impl State {
                 )
             });
         let (pointer_output, pointer_x, pointer_y) = on.unwrap_or_default();
-        let (surface, owner) = if pointer_output.is_empty() {
+        // A pointer no device has placed is at the layout's corner by default and is over nothing. Reading it would ask the
+        // plugins' hit tests about a point the pointer was never at, and a hit test that counts entries fires on it.
+        let (surface, owner) = if pointer_output.is_empty() || !self.pointer_placed {
             (PointerSurface::None, PointerOwner::None)
         } else {
             self.pointer_owner(position)

@@ -705,7 +705,7 @@ pub struct State {
     pub(crate) pointer_origin: Option<SmithayPoint<f64, Logical>>,
     /// Whether a device has put the pointer anywhere yet. Until it has, the pointer is at the layout's corner by
     /// default and no surface is under it in any sense a client should hear of.
-    pointer_placed: bool,
+    pub(crate) pointer_placed: bool,
     /// The plugin node the pointer ray is over, when the plugin's tree picks one. Its edges are
     /// sent to the plugin; no client holds the pointer while it is set.
     plugin_hover: Option<NodeId>,
