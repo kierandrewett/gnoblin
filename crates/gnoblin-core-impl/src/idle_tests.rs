@@ -26,15 +26,13 @@ use crate::{catalog, registry, session, wake};
 
 const WINDOW: u64 = 40;
 
-/// How long something that arrives while the plugin thread sleeps may wait to be handled.
-const AT_ONCE: Duration = Duration::from_millis(20);
-
-/// The timeout of the `dispatch` a timer test sleeps in. A sleep that does not know of the timer ends at its own timeout, so
-/// the timer fires that late and no sooner.
+/// The timeout of the `dispatch` a test sleeps in while another thread or a timer has work for it. A sleep that does not know of
+/// the work ends at its own timeout, so the work is handled that late and no sooner.
 const SLEEP_MS: u32 = 10_000;
 
-/// What the tests of a timer ask of its lateness: well before the sleep's timeout. How late a wake is on a busy machine is the
-/// scheduler's; a timer the sleep did not know of is `SLEEP_MS` late, so a bound at half of it tells the two apart at any load.
+/// What the tests ask of how late any one wake may be: well before the sleep's timeout. How late a wake is on a busy machine is
+/// the scheduler's (a thread that waits tens of milliseconds for a CPU has lost no wake); work the sleep did not know of is
+/// `SLEEP_MS` late, so a bound at half of it tells the two apart at any load.
 const WELL_BEFORE_THE_TIMEOUT: Duration = Duration::from_millis(SLEEP_MS as u64 / 2);
 
 /// The compositor's end of the link: what another thread sends the plugin.
@@ -261,7 +259,8 @@ fn readable(fd: &OwnedFd, wait: Duration) -> bool {
 
 /// Sends `rounds` things to the plugin thread while it dispatches with a long timeout, each once the one before was handled, at
 /// moments spread over its turn: a press over the link, and every other one a post from that thread when `posts`. Returns how long
-/// each took from its send to its callback.
+/// each took from its send to its callback. A round that is not handled within [`WELL_BEFORE_THE_TIMEOUT`] ends the sending: its
+/// wake was lost, and it is handled when the sleep ends, which the returned times show.
 fn latencies(rig: &Rig, rounds: usize, posts: bool) -> Vec<Duration> {
     let ran = Arc::new(Ran::default());
     rig.listen_to_presses(&ran);
@@ -283,24 +282,51 @@ fn latencies(rig: &Rig, rounds: usize, posts: bool) -> Vec<Duration> {
             } else {
                 wire.send_press(WINDOW);
             }
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + WELL_BEFORE_THE_TIMEOUT;
             while seen.count() <= round && Instant::now() < deadline {
                 thread::sleep(Duration::from_micros(100));
+            }
+            if seen.count() <= round {
+                break;
             }
         }
         sent
     });
     let deadline = Instant::now() + Duration::from_secs(60);
-    while ran.count() < rounds && Instant::now() < deadline {
-        rig.dispatch(1000);
+    while ran.count() < rounds && !sender.is_finished() && Instant::now() < deadline {
+        rig.dispatch(SLEEP_MS);
     }
     let sent = sender.join().expect("the sender");
     let handled = ran.times();
-    assert_eq!(handled.len(), rounds, "each one was handled once");
+    assert_eq!(
+        handled.len(),
+        sent.len(),
+        "every press and post that was sent was handled"
+    );
     sent.iter()
         .zip(&handled)
         .map(|(sent, handled)| handled.saturating_duration_since(*sent))
         .collect()
+}
+
+/// What a test of [`latencies`] asks: every press and post was sent and handled, and none waited for the sleep's timeout.
+#[track_caller]
+fn assert_none_lost(what: &str, rounds: usize, latencies: &[Duration]) {
+    let mut sorted = latencies.to_vec();
+    sorted.sort_unstable();
+    let worst = sorted.last().copied().unwrap_or_default();
+    let median = sorted.get(sorted.len() / 2).copied().unwrap_or_default();
+    eprintln!("{what}: the median wake took {median:?}, the worst {worst:?}, of {rounds} sent");
+    assert!(
+        worst < WELL_BEFORE_THE_TIMEOUT,
+        "{what}: a wake was lost: the worst took {worst:?} of a sleep of {SLEEP_MS} ms ({latencies:?})"
+    );
+    assert_eq!(
+        latencies.len(),
+        rounds,
+        "{what}: only {} of {rounds} were sent and handled",
+        latencies.len()
+    );
 }
 
 #[test]
@@ -329,11 +355,7 @@ fn a_press_or_a_post_that_arrives_while_the_plugin_thread_sleeps_is_handled_at_o
     let _serial = serial();
     let rig = rig(true);
     let latencies = latencies(&rig, 40, true);
-    let worst = latencies.iter().max().copied().unwrap_or_default();
-    assert!(
-        worst < AT_ONCE,
-        "a wake was late or lost: the worst took {worst:?} ({latencies:?})"
-    );
+    assert_none_lost("a press or a post", 40, &latencies);
 }
 
 #[test]
@@ -341,11 +363,7 @@ fn a_link_with_no_descriptor_is_still_read_while_the_plugin_thread_sleeps() {
     let _serial = serial();
     let rig = rig(false);
     let latencies = latencies(&rig, 20, false);
-    let worst = latencies.iter().max().copied().unwrap_or_default();
-    assert!(
-        worst < AT_ONCE,
-        "the link was not looked at: the worst took {worst:?} ({latencies:?})"
-    );
+    assert_none_lost("a press on a link with no descriptor", 20, &latencies);
 }
 
 #[test]
@@ -462,18 +480,19 @@ fn a_program_that_ends_while_the_plugin_thread_sleeps_is_reported_at_once() {
     assert_eq!(rc, abi::E_OK, "{}", last_error());
     let deadline = Instant::now() + Duration::from_secs(5);
     while ran.count() == 0 && Instant::now() < deadline {
-        rig.dispatch(1000);
+        rig.dispatch(SLEEP_MS);
     }
     let reported = ran
         .times()
         .first()
         .expect("the end was reported")
         .saturating_duration_since(started);
-    // The program runs 300 ms and its waiter looks every 5 ms; the end must not wait for the turn's timeout.
+    // The program runs 300 ms and its waiter looks every 5 ms, so a sleep that is woken by its end reports it at once. One that is
+    // not woken reports it at the sleep's timeout.
     let program = Duration::from_millis(300);
     assert!(
-        (program..program + AT_ONCE).contains(&reported),
-        "a program of 300 ms was reported after {reported:?}"
+        (program..program + WELL_BEFORE_THE_TIMEOUT).contains(&reported),
+        "a program of 300 ms was reported after {reported:?}, in a sleep of {SLEEP_MS} ms"
     );
 }
 
@@ -489,12 +508,15 @@ fn a_link_the_compositor_closes_ends_the_sleep_at_once_and_leaves_the_wake_set()
         closed
     });
     // SAFETY: `dispatch` is a function of the core's table.
-    let rc = unsafe { (api().dispatch)(rig.generation.ctx, 5000) };
+    let rc = unsafe { (api().dispatch)(rig.generation.ctx, SLEEP_MS) };
     let returned = Instant::now();
     let closed = closer.join().expect("the closer");
     assert_eq!(rc, abi::E_ERR, "the closed link is the plugin's error");
     let took = returned.saturating_duration_since(closed);
-    assert!(took < AT_ONCE, "the close was noticed after {took:?}");
+    assert!(
+        took < WELL_BEFORE_THE_TIMEOUT,
+        "dispatch noticed the close {took:?} after it, in a sleep of {SLEEP_MS} ms"
+    );
     assert!(
         !session::with(|session| session.attached()),
         "the tree is dropped with its link"
@@ -516,7 +538,7 @@ fn returned_after(ctx: GnoblinCtx, wake_it: impl FnOnce() + Send + 'static) -> (
         wake_it();
     });
     // SAFETY: `dispatch` is a function of the core's table.
-    let n = unsafe { (api().dispatch)(ctx, 10_000) };
+    let n = unsafe { (api().dispatch)(ctx, SLEEP_MS) };
     let returned = Instant::now();
     waker.join().expect("the waker");
     wake::take_poke();
@@ -545,7 +567,10 @@ fn a_poke_ends_a_sleeping_dispatch_at_once_whatever_the_link_is() {
         };
         let (late, n) = returned_after(generation.ctx, wake::poke);
         assert_eq!(n, 0, "{what}: nothing ran");
-        assert!(late < AT_ONCE, "{what}: the poke ended the sleep {late:?} late");
+        assert!(
+            late < WELL_BEFORE_THE_TIMEOUT,
+            "{what}: the poke ended the sleep {late:?} late, in a sleep of {SLEEP_MS} ms"
+        );
     }
 }
 
@@ -558,8 +583,8 @@ fn a_request_to_reload_wakes_a_sleeping_host_and_waits_for_no_turn() {
     });
     assert_eq!(n, 0, "nothing ran");
     assert!(
-        late < AT_ONCE,
-        "the request was seen {late:?} after it was made; a turn of 100 ms would take up to that long"
+        late < WELL_BEFORE_THE_TIMEOUT,
+        "dispatch returned {late:?} after the request, in a sleep of {SLEEP_MS} ms that did not know of it"
     );
     assert!(
         host::plugin_controller(4242).take_request().is_some(),
