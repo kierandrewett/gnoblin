@@ -390,3 +390,22 @@ fn a_partial_write_through_a_shader_damages_the_whole_node() {
         "a shader samples where it likes, so no rectangle bounds what it changes"
     );
 }
+
+#[test]
+fn a_picture_the_tree_applies_moves_into_the_scene_and_on_to_the_composer_without_a_copy() {
+    let mut scene = scene();
+    let mut ops = make(10, 4.0, 2.0);
+    let bytes = picture(8, 4, &[[1, 1, 2, 2]], 7);
+    let rows = bytes.as_ptr();
+    ops.push(set(10, "pixels", TreeValue::Bytes(bytes)));
+    apply(&mut scene, ops).expect("applies");
+    assert_eq!(
+        scene.pixels(id(10)).map(<[u8]>::as_ptr),
+        Some(rows),
+        "the scene holds the buffer the transaction carried: a copy of a supersampled picture is up to 56 MiB"
+    );
+    let PixelsUpdate::Picture(taken) = scene.take_pixels(id(10)) else {
+        panic!("the picture is handed over");
+    };
+    assert_eq!(taken.as_ptr(), rows, "and the composer is handed that buffer too");
+}

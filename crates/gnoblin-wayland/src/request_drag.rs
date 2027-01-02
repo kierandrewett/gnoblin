@@ -27,6 +27,10 @@
 //!    sets one on entering: `a_move_request_draws_the_grabbing_cursor_for_the_whole_drag`,
 //!    `a_resize_request_draws_the_resize_cursor_of_its_edge_for_the_whole_drag` and, with GTK 4,
 //!    `a_gtk4_window_dragged_by_its_header_bar_and_its_border_keeps_the_pointer_drawn` (the same file).
+//! 5. **A plugin's node under the pointer turns the arrow back.** The window lags behind a fast drag, so the pointer crosses
+//!    nodes of the plugin's, which may write the cursor shape or image there. The drag's shape stands over them for the whole
+//!    drag; only a plugin that hides the cursor outranks it:
+//!    `a_resize_request_keeps_its_arrow_over_what_a_plugin_writes_to_the_cursor` (`tests/cursor_shape.rs`).
 
 use gnoblin_wayland_protocols::zwp_pointer_constraints_v1::PointerConstraintsExt as _;
 use smithay::input::pointer::{

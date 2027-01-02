@@ -1337,6 +1337,7 @@ dependencies = [
  "gnoblin-testkit",
  "gnoblin-tree-client",
  "gnoblin-wm-api",
+ "libc",
  "rustix 1.1.6",
  "signal-hook",
 ]

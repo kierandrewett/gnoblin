@@ -6,6 +6,8 @@
 //! after the plugin's transactions have applied, decodes a changed image once, and draws by this order: hidden, the
 //! image, the named shape, the client's cursor. A plugin that writes none of them, or clears them, leaves the client's
 //! cursor as it was; nothing here changes what the client asked for, only what is drawn.
+//! A drag that a client's request holds the pointer for draws its own shape instead; only a hidden cursor outranks it
+//! (`request_drag.rs`).
 //!
 //! # Failure modes
 //!
