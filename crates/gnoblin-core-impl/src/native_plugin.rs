@@ -1473,11 +1473,17 @@ mod tests {
     // ---- the host loop with no turn: what it wakes for by itself --------------------------------------------------------------
     //
     // Each runs the real loop (`turn_until_done`) on this thread, the plugin host thread of the test, until the state it waits for is
-    // there. With no turn the loop sleeps until a deadline of the bridge, so each one is acted on at its deadline or not at all: a
-    // watchdog pokes the loop a second late, which turns a missing deadline into a late answer instead of a hang.
+    // there. With no turn the loop sleeps until a deadline of the bridge: it acts on the deadline then, or not until something else
+    // wakes it. A watchdog pokes it `WATCHDOG_AFTER` past the deadline, which turns a missing deadline into a late answer instead of
+    // a hang.
 
-    /// How late a deadline may be acted on, on a loaded machine.
-    const LATE: Duration = Duration::from_millis(100);
+    /// How long past its deadline the watchdog pokes a loop that has not acted on it.
+    const WATCHDOG_AFTER: Duration = Duration::from_secs(30);
+
+    /// How late a deadline may be acted on: well before the watchdog. How late a thread runs on a loaded machine is the scheduler's
+    /// (a thread that waits for a CPU can come back a second late); a deadline the loop did not sleep for is answered by the
+    /// watchdog, `WATCHDOG_AFTER` late, so a bound at half of it tells the two apart at any load.
+    const LATE: Duration = Duration::from_secs(15);
 
     /// Turns the host loop of `plugins` until `done` (given the rows the loop publishes) says so; when it did, or `None` once `limit` has
     /// passed.
@@ -1575,7 +1581,7 @@ mod tests {
     fn a_program_that_never_says_it_is_ready_is_given_up_at_its_deadline_with_no_turn() {
         let root = scratch("ready");
         let program = program_file(&root, "silent", "sleep 60");
-        let took = crashed_after(&program, crate::bridge::testing::READY_WITHIN + Duration::from_secs(1));
+        let took = crashed_after(&program, crate::bridge::testing::READY_WITHIN + WATCHDOG_AFTER);
         let due = crate::bridge::testing::READY_WITHIN;
         assert!(
             took >= due && took < due + LATE,
@@ -1589,7 +1595,7 @@ mod tests {
         let root = scratch("closed");
         // It closes its end of the bridge (descriptor 3) and runs on: no message, no end of the process, only the closed socket.
         let program = program_file(&root, "closer", "exec 3>&-\nsleep 60");
-        let took = crashed_after(&program, crate::bridge::testing::CLOSED_GRACE + Duration::from_secs(1));
+        let took = crashed_after(&program, crate::bridge::testing::CLOSED_GRACE + WATCHDOG_AFTER);
         let due = crate::bridge::testing::CLOSED_GRACE;
         assert!(
             took >= due && took < due + LATE,
@@ -1610,7 +1616,7 @@ mod tests {
         ]);
         let reached = turn_until(
             &mut plugins,
-            crate::bridge::testing::STOP_GRACE + Duration::from_secs(1),
+            crate::bridge::testing::STOP_GRACE + WATCHDOG_AFTER,
             |_| crate::bridge::testing::processes_running() == 0,
         )
         .expect("the program was never killed");
@@ -1633,7 +1639,7 @@ mod tests {
         }));
         let reached = turn_until(
             &mut plugins,
-            crate::bridge::testing::EXPORT_WITHIN + Duration::from_secs(1),
+            crate::bridge::testing::EXPORT_WITHIN + WATCHDOG_AFTER,
             |_| answered.lock().unwrap_or_else(PoisonError::into_inner).is_some(),
         )
         .expect("the call was never answered");
