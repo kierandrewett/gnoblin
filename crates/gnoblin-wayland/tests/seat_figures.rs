@@ -1,11 +1,14 @@
 //! The seat's figures in the session snapshot: where the pointer is on its output, what is under it and whose it is, the
 //! keyboard's modifiers, and the counts the `session` object publishes.
 
+use std::sync::{Arc, Mutex};
+
 use gnoblin_wayland_testkit::session;
 
 use gnoblin_backend::InputEvent;
 use gnoblin_types::{DeviceId, Point};
-use gnoblin_wayland::{PointerOwner, PointerSurface, SessionSnapshot};
+use gnoblin_wayland::{Hit, HitTester, HookOwner, PluginHooks, PointerOwner, PointerSurface, SessionSnapshot};
+use session::plugin::Plugin;
 use session::{Client, Handle, Session};
 
 /// The evdev code of the left shift key.
@@ -97,5 +100,55 @@ fn the_session_counts_its_clients_and_windows() {
         assert_eq!(snapshot.len(), 1);
         assert!(snapshot.counts().clients >= 1, "the client is counted");
         assert_eq!(snapshot.counts().popups, 0);
+    });
+}
+
+/// A hit test that records the points it is asked about and answers for none of them.
+struct Asked(Arc<Mutex<Vec<(f64, f64)>>>);
+
+impl HitTester for Asked {
+    fn hit(&self, x: f64, y: f64) -> Hit {
+        self.0.lock().expect("the list of points").push((x, y));
+        Hit::Default
+    }
+}
+
+/// A pointer no device has placed is at the layout's corner by default and is over nothing. Reading the seat does not ask a hit
+/// test about that corner: a hot corner that fires on each entry would fire for a pointer that was never near it.
+#[test]
+fn a_pointer_no_device_has_placed_is_over_nothing_and_no_hit_test_is_asked_about_its_corner() {
+    let (plugin, tree) = Plugin::new();
+    let hooks = PluginHooks::new();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let owner = HookOwner {
+        generation: 1,
+        plugin: "seat-figures-test".to_owned(),
+        rank: 0,
+        active: true,
+    };
+    hooks.add_hit_test(&owner, 0, Box::new(Asked(Arc::clone(&asked))));
+    let session = Session::start_with_plugin_hooks(tree, hooks);
+    session.run(move |session| {
+        plugin.attach();
+        // A client that connects makes the seat's figures stale, and the snapshot that counts it holds the figures read after it.
+        let _client = Client::connect(session.socket());
+        let snapshot = session.wait_for(|snapshot| snapshot.counts().clients >= 1);
+        assert_eq!(snapshot.seat().surface, PointerSurface::None);
+        assert_eq!(snapshot.seat().owner, PointerOwner::None);
+        let before_any_motion = asked.lock().expect("the list of points").clone();
+        assert!(
+            before_any_motion.is_empty(),
+            "reading the seat asked a hit test about a point the pointer was never at: {before_any_motion:?}"
+        );
+
+        // Once the pointer moves, the hit test hears about the place it moved to and no other.
+        motion(session, Point { x: 40, y: 30 });
+        seat_is(session, |seat| (seat.pointer_x, seat.pointer_y) == (40.0, 30.0));
+        let points = asked.lock().expect("the list of points").clone();
+        assert!(!points.is_empty(), "the motion reaches the hit test");
+        assert!(
+            points.iter().all(|point| *point == (40.0, 30.0)),
+            "the hit test heard of a point other than where the pointer is: {points:?}"
+        );
     });
 }
