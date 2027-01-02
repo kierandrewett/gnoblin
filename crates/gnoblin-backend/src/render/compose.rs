@@ -2198,14 +2198,20 @@ impl Composer {
     /// The picture is read from the window's buffer now, because the client may free that
     /// buffer once it has destroyed the window. A window with no picture to read, or with
     /// motion reduced, is removed at once, as [`Composer::remove_window`] does. A window that is
-    /// already fading for an unmap keeps its fade, and is removed when the fade ends. A window whose node asks to linger
-    /// (`linger_ms`) keeps its node and its picture for the plugin instead (`linger.rs`).
+    /// already fading for an unmap keeps its fade, and is removed when the fade ends; one that lingers for an unmap
+    /// (below) is removed when it is released. A window whose node asks to linger (`linger_ms`) keeps its node and its
+    /// picture for the plugin instead (`linger.rs`).
     pub fn close_window(&mut self, window: WindowId) {
         if let Some(closing) = self.windows.get_mut(&window).and_then(|entry| entry.closing.as_mut()) {
             closing.on_end = CloseEnd::Remove;
+            if self.lingering.contains_key(&window) {
+                // The client destroys a window it unmapped: its popups and subsurfaces go with it, as they do for a window
+                // the client destroys while it is mapped.
+                self.drop_tree_nodes(window);
+            }
             return;
         }
-        if self.linger(window) {
+        if self.linger(window, CloseEnd::Remove) {
             return;
         }
         let closing = self.snapshot(window, CloseEnd::Remove);
@@ -2216,9 +2222,14 @@ impl Composer {
     /// out, then its node goes, but the window stays known so a later map draws it again.
     ///
     /// The picture is read the same way [`Composer::close_window`] reads it. An unmap of a window
-    /// that is already fading changes nothing.
+    /// that is already fading changes nothing. A window whose node asks to linger (`linger_ms`) keeps its node and its
+    /// picture for the plugin instead, as a destroyed one does (`linger.rs`): a toolkit unmaps its window before it
+    /// destroys it, and a client that exits has often done so, so the destroy that follows finds nothing left to keep.
     pub fn unmap_window(&mut self, window: WindowId) {
         if self.is_fading(window) {
+            return;
+        }
+        if self.linger(window, CloseEnd::Hide) {
             return;
         }
         let closing = self.snapshot(window, CloseEnd::Hide);
@@ -3247,8 +3258,12 @@ impl Composer {
     /// It damages the window's rectangle: nothing says which of its pixels changed. A client's commit goes through
     /// [`Composer::commit_window`], which damages only what the client drew. Content given to a window that is fading out
     /// after an unmap cancels the fade: the window eases back to opaque on the node it kept, rather than starting over
-    /// with a new one. A window being destroyed is not revived.
+    /// with a new one. Content given to a window that lingers after an unmap lets the plugin's node go, and the window gets
+    /// a new one (`linger.rs`). A window being destroyed is not revived.
     pub fn set_window_content(&mut self, window: WindowId, content: Option<Content>) {
+        if content.is_some() && self.lingers_unmapped(window) {
+            self.release_lingering(window);
+        }
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
@@ -3259,6 +3274,16 @@ impl Composer {
         self.sync(window, true);
         // The nodes that follow the window's size are placed for the size it shows now, not from the next frame.
         self.resolve_pins();
+    }
+
+    /// Whether `window` lingers after its client unmapped it, so it may still map again.
+    fn lingers_unmapped(&self, window: WindowId) -> bool {
+        self.lingering.contains_key(&window)
+            && self
+                .windows
+                .get(&window)
+                .and_then(|entry| entry.closing.as_ref())
+                .is_some_and(|closing| closing.on_end == CloseEnd::Hide)
     }
 
     /// Stops a window's hide fade because the window is shown again, so its node takes the content
@@ -3273,6 +3298,7 @@ impl Composer {
             return false;
         };
         let hide_fading = entry.visible
+            && !self.lingering.contains_key(&window)
             && entry
                 .closing
                 .as_ref()
