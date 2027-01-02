@@ -153,9 +153,10 @@ The tests need no X server and no GPU. A test that needs a render node prints `s
 `justfile` holds every recipe CI runs, so a local run and a CI job cannot drift. `just --list` shows them.
 
 ```sh
-just build        # cargo build --workspace --all-targets
-just stage        # cargo xtask stage: the core, std and services libraries beside target/debug/gnoblin
-just dist PREFIX  # release build, installed under PREFIX
+just build           # cargo build --workspace --all-targets
+just stage           # cargo xtask stage: the core, std and services libraries beside target/debug/gnoblin
+just dist PREFIX     # release build (fat LTO), installed under PREFIX
+just preview PREFIX  # gate build of the session and the devkit, installed under PREFIX: what a devkit preview ships
 ```
 
 ### The core library in the build tree

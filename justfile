@@ -213,6 +213,22 @@ dist prefix="/usr/local" destdir="":
     cargo build --release --manifest-path {{devkit_manifest}} --target-dir "${CARGO_TARGET_DIR:-target}"
     cargo xtask dist install --prefix "{{prefix}}" --destdir "{{destdir}}"
 
+# Build the session a devkit preview ships and install it under PREFIX, in the gate profile (`cargo xtask dist install` copies what
+# a build wrote and builds nothing). One cargo run builds the three libraries, the bundled plugins, the launcher, `gnoblinctl`, the
+# portal, the PAM module and xtask itself: Cargo unifies features within a run, so a second run for the launcher would build the
+# shared crates again, and the debug build of xtask that `cargo xtask` starts would build its dependencies a third time. The devkit,
+# a workspace of its own, follows in the same target directory. Set CARGO_TARGET_DIR to keep one target directory between previews.
+preview prefix:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target="${CARGO_TARGET_DIR:-target}"
+    packages=(-p gnoblin-core-impl -p gnoblin-std-impl -p gnoblin-services-impl -p gnoblin-bin -p gnoblinctl \
+        -p xdg-desktop-portal-gnoblin -p pam-gnoblin-keyring -p xtask)
+    for plugin in plugins/*/; do packages+=(-p "gnoblin-plugin-$(basename "$plugin")"); done
+    cargo build --profile gate "${packages[@]}"
+    cargo build --profile gate --manifest-path {{devkit_manifest}} --target-dir "$target"
+    "$target/gate/xtask" dist install --profile gate --prefix "{{prefix}}"
+
 # Build the workspace and install the debug build, with the bundled plugins, into target/prefix, so a nested session runs
 # the default desktop: `GNOBLIN_BACKEND=nested target/prefix/bin/gnoblin`. Run it again after each build.
 dev-install:
