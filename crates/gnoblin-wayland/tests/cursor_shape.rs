@@ -121,6 +121,15 @@ impl Handle {
             position: at,
         });
     }
+
+    /// Presses or releases the left button where the pointer is.
+    fn left_button(&self, pressed: bool) {
+        self.control.inject_input(InputEvent::PointerButton {
+            device: DeviceId::VIRTUAL,
+            button: 0x110,
+            pressed,
+        });
+    }
 }
 
 /// Stops the session when the worker finishes, including when it panics.
@@ -326,6 +335,8 @@ impl Shm {
 struct App {
     pointer: Option<wl_pointer::WlPointer>,
     enter_serial: Option<u32>,
+    button_serial: Option<u32>,
+    seat: Option<wl_seat::WlSeat>,
     screencopy_size: Option<(u32, u32, u32)>,
     screencopy_ready: u32,
     screencopy_failed: u32,
@@ -345,6 +356,7 @@ struct Client {
     shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
     screens: Option<zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1>,
     output: Option<wl_output::WlOutput>,
+    toplevel: Option<xdg_toplevel::XdgToplevel>,
 }
 
 impl Client {
@@ -377,6 +389,7 @@ impl Client {
             shapes: Some(shapes),
             screens: None,
             output: None,
+            toplevel: None,
         }
     }
 
@@ -400,6 +413,7 @@ impl Client {
             shapes: None,
             screens: Some(screens),
             output: Some(output),
+            toplevel: None,
         }
     }
 
@@ -439,7 +453,18 @@ impl Client {
         surface.commit();
         self.roundtrip();
         // The window and its buffer stay alive for the rest of the test.
+        self.toplevel = Some(toplevel.clone());
         std::mem::forget((surface, xdg, toplevel, shm));
+    }
+
+    /// Asks the compositor to resize the window from its bottom-right corner, naming the press the client last saw.
+    fn request_resize(&mut self) {
+        self.wait_until(|state| state.button_serial.is_some(), "the button press");
+        let serial = self.state.button_serial.expect("a press serial");
+        let seat = self.state.seat.clone().expect("the seat");
+        let toplevel = self.toplevel.clone().expect("a mapped window");
+        toplevel.resize(&seat, serial, xdg_toplevel::ResizeEdge::BottomRight);
+        self.roundtrip();
     }
 
     /// Names `shape` for the pointer over the window, once the pointer has entered it.
@@ -504,6 +529,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for App {
             && state.pointer.is_none()
         {
             state.pointer = Some(seat.get_pointer(qh, ()));
+            state.seat = Some(seat.clone());
         }
     }
 }
@@ -517,8 +543,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_pointer::Event::Enter { serial, .. } = event {
-            state.enter_serial = Some(serial);
+        match event {
+            wl_pointer::Event::Enter { serial, .. } => state.enter_serial = Some(serial),
+            wl_pointer::Event::Button { serial, .. } => state.button_serial = Some(serial),
+            _ => {}
         }
     }
 }
@@ -1146,6 +1174,52 @@ fn a_pointer_grab_takes_the_clients_cursor_away_and_the_client_has_to_set_it_aga
             plugin.call("ungrab", vec![1], "");
             app.set_pointer_shape(wp_cursor_shape_device_v1::Shape::Text);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
+        },
+    );
+}
+
+/// A drag a client's resize request started draws the resize arrow of its corner for the whole drag, whatever a plugin writes to the
+/// cursor meanwhile: the window lags behind the pointer, which crosses the plugin's own nodes, and those must not turn the arrow back
+/// into the plain one. A plugin that hides the cursor still hides it.
+#[test]
+fn a_resize_request_keeps_its_arrow_over_what_a_plugin_writes_to_the_cursor() {
+    with_plugin_theme(
+        "a_resize_request_keeps_its_arrow_over_what_a_plugin_writes_to_the_cursor",
+        THEME,
+        &[("default", GREEN), ("text", BLUE), ("se-resize", YELLOW)],
+        |session, plugin| {
+            let mut app = Client::app(&session.socket);
+            let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Text);
+            let (x, y) = tip_sample(at);
+            let mut capture = Client::capturer(&session.socket);
+            capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
+
+            plugin.attach();
+            session.left_button(true);
+            app.request_resize();
+            capture_until(&mut capture, |frame| frame.pixel(x, y) == YELLOW);
+
+            // The pointer crosses a node of the plugin's, which shows the plain arrow over it.
+            plugin.write(&[("cursor_shape", TreeValue::Text("default".to_owned()))]);
+            for _ in 0..5 {
+                thread::sleep(Duration::from_millis(40));
+                let frame = capture.capture(1);
+                assert_eq!(
+                    frame.pixel(x, y),
+                    YELLOW,
+                    "the drag draws {} where the arrow of its corner is {YELLOW:#x}",
+                    colour(&frame, x as i32, y as i32)
+                );
+            }
+
+            // A plugin that hides the cursor hides it, drag or not.
+            plugin.write(&[("cursor_hidden", TreeValue::Bool(true))]);
+            capture_until(&mut capture, |frame| frame.pixel(x, y) != YELLOW);
+
+            // The release ends the drag: the plugin's shape is drawn again.
+            plugin.write(&[("cursor_hidden", TreeValue::Bool(false))]);
+            session.left_button(false);
+            capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
         },
     );
 }

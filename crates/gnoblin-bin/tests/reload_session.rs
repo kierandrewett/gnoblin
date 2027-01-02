@@ -797,11 +797,11 @@ fn the_libraries_that_cannot_be_unmapped_are_bounded_at_32_and_the_load_past_the
         );
     }
     let still = format!("still running generation {last}");
+    // After the 32nd reload the host holds 32 retired libraries, each counted as soon as it retires. Whether each has been pinned yet is
+    // not certain: the host calls `dlclose` on a library only after it has read the stacks of the session's threads, and a parked thread
+    // whose stack holds a word inside the library's mapping (an address that once meant something else is enough) keeps the library
+    // waiting, retained and counted like a pinned one, for as long as that word stays. So the test waits for the count, not for "32 pinned".
     wait_status(&mut run.session, &["32 of 32 retired plugin libraries retained"]);
-    run.session
-        .wait_log("the log counts 32 libraries pinned by a destructor", |line| {
-            line.contains("stays mapped") && line.contains("32 pinned by a thread-local destructor")
-        });
 
     // The 33rd library would be one past the bound: a replacement is refused, before anything is copied or mapped.
     swap_in(&hot.v2, &run.live);
@@ -824,6 +824,13 @@ fn the_libraries_that_cannot_be_unmapped_are_bounded_at_32_and_the_load_past_the
         33,
         "32 retired generations that glibc keeps and the running one are mapped ({bytes} bytes), and the refused reload mapped nothing: {:#?}",
         run.session.mapped_files()
+    );
+    // Every one stays mapped and counted, pinned by glibc or still waiting: the host unmapped none.
+    assert_eq!(
+        count(&run.session, |line| line.contains("unloaded generation")),
+        0,
+        "the host unmapped a library that cannot be unmapped:\n{}",
+        run.session.log_text()
     );
 
     // The plugin that serves is the last generation, by its own step: a window opened now is placed by it, the client never noticed, and the

@@ -38,7 +38,7 @@ pub const MODEL_DIRS: [&str; 3] = [
 pub struct SdkSpec {
     /// The schema catalog: the object model of the compositor.
     pub catalog: Catalog,
-    /// [`Catalog::fingerprint`]: what `gnoblin_catalog_hash` reports and every generated header records.
+    /// [`Catalog::fingerprint`]: what `gnoblin_catalog_hash` reports and the generated `CATALOG_HASH` records.
     pub catalog_hash: u64,
     /// The catalogs of the namespaces the libraries serve through the object protocol (`gnoblin.model`, `gnoblin.std`,
     /// `gnoblin.services`), loaded together so a class of one can name a class of another.
