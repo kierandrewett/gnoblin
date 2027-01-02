@@ -180,6 +180,10 @@ fn the_plugins_of_the_blocks_load_in_the_order_the_blocks_are_written() {
     let minimal_at = log.find("the plugin minimal runs from ").expect("minimal runs");
     assert!(tiler_at < minimal_at, "the first block's plugin loads first:\n{log}");
 
+    // The host logs each plugin's start line as it starts the plugin and publishes the rows once the whole set has started, so the
+    // rows are read after they show the plugins, not after the last start line.
+    wait_plugin_state(&mut session, "tiler", "running");
+    wait_plugin_state(&mut session, "minimal", "running");
     let rows: Vec<(String, String)> = plugin_rows(&session)
         .iter()
         .filter(|row| row["state"] == "running")
@@ -265,6 +269,8 @@ fn a_prefixs_bundled_plugins_all_run_from_beside_its_core_and_one_switched_off_d
     session.wait_log("the last bundled plugin runs", |line| {
         line.contains("the plugin media-keys runs from ")
     });
+    // The host publishes the rows once the whole set has started, a moment after the last start line.
+    wait_plugin_state(&mut session, "media-keys", "running");
     // The load order of `PluginSet`: the bundled plugins without a section in bundled order, then the ones with a section in
     // the order written, so `launcher` (its section is `launcher false`) comes last.
     let mut order: Vec<&str> = gnoblin_kdl::BUNDLED
